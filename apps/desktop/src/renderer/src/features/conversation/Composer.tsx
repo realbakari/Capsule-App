@@ -139,6 +139,8 @@ function slashCommands(input: {
 /** Pointer clicks on the primary button are ignored this long after it changes between Send and Stop. */
 const SWAP_SETTLE_MS = 500;
 
+const PICTURE_NAME = /\.(?:png|jpe?g|gif|webp|heic|heif)$/i;
+
 /** How soon after an Escape that closed something another Escape is still read as dismissing. */
 const ESCAPE_SETTLE_MS = 600;
 
@@ -203,6 +205,7 @@ export function Composer({
     pickAttachments,
     attachClipboardImage,
     attachFiles,
+    mode,
     removeAttachment,
     stashCurrentPrompt,
     restorePromptStash,
@@ -557,10 +560,23 @@ export function Composer({
         label: item.name,
         detail: item.path.includes("/") ? item.path.slice(0, item.path.lastIndexOf("/")) : "Project root",
         kind: "file" as const,
-        run: async () => { if (!folderPath || !await attachFiles([`${folderPath.replace(/\/$/, "")}/${item.path}`])) throw new Error("File was not attached. Check the file or choose another."); },
+        /*
+         * Typed after an `@`, the name stays in the sentence and the agent reads
+         * the file itself, so the message can still join a running turn. A
+         * picture goes with it too, since not every agent can open one. Picked
+         * from the attach menu, there is no sentence for it to be part of.
+         */
+        ...(picker ? {} : { insert: `@${item.path} ` }),
+        run: async () => {
+          const attached = async () => Boolean(folderPath) && attachFiles([`${folderPath!.replace(/\/$/, "")}/${item.path}`]);
+          if (picker) { if (!await attached()) throw new Error("File was not attached. Check the file or choose another."); return; }
+          if (mode === "chat") setMode("code");
+          // A picture this agent cannot take is still named, and the refusal says why it was not attached.
+          if (PICTURE_NAME.test(item.path)) await attached();
+        },
       }));
     },
-    [files, folderPath, attachFiles, changedHere, searchQuery, spacedOpen],
+    [files, folderPath, attachFiles, changedHere, searchQuery, spacedOpen, picker, mode, setMode],
   );
   const issueItems = useIssueMentions({ api, projectId, query: menuOpen && !picker && trigger?.kind === "issue" ? trigger.query : undefined, attach: workspace.attachContext });
 

@@ -162,13 +162,17 @@ export function OpenInControl({ target, what, variant, startOpen, onTerminal }: 
       <button
         type="button"
         className="open-in-primary"
+        aria-label={variant === "row" ? favorite ? primaryLabel : `Choose an app to open this ${what} in` : undefined}
         title={favorite ? `Open this ${what} in ${favorite.name}${chord ? ` (${chord})` : ""}` : `Choose an app to open this ${what} in`}
         aria-haspopup={favorite ? undefined : "menu"}
         aria-expanded={favorite ? undefined : open}
         onClick={() => { if (favorite) void openIn(favorite.id, target); else setOpen((value) => !value); }}
       >
-        {favorite ? <AppIcon app={favorite} /> : <span className="open-in-icon open-in-icon-glyph" aria-hidden><ExternalLinkIcon size={14} /></span>}
-        <span className="open-in-name">{primaryLabel}</span>
+        {variant === "row" ? <span className="open-in-name detail-text">{favorite ? favorite.name : "Choose an app…"}</span> : <>
+          {favorite ? <AppIcon app={favorite} /> : <span className="open-in-icon open-in-icon-glyph" aria-hidden><ExternalLinkIcon size={14} /></span>}
+          <span className="open-in-name">{primaryLabel}</span>
+        </>}
+        {!favorite && variant === "row" ? <ChevronDownIcon size={12} /> : null}
         {favorite && variant === "row" && chord ? <kbd className="open-in-kbd">{chord}</kbd> : null}
       </button>
       {favorite ? (

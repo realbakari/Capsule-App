@@ -52,6 +52,11 @@ Paths that begin with `features/` or `lib/` are under
   three controls: Details, Terminal and Panel. It has no app mark and no Stop.
   A connection button appears only while the Gateway is down, and never when
   agents run directly.
+- **Details leads with the state of the work**, which opens Review, then lists facts.
+  A name on the left and its value on the right read as one phrase ("Run Dev
+  server"), without icons, and every value starts on one edge (`DetailRow.tsx`). A
+  long path loses its beginning and keeps the folder's name. A row with nothing to
+  say is left out.
 - **The sidebar collapses by animating its width to 0**, never with
   `display: none`. It is `inert` while collapsed. It is 16rem wide, from 15 to 22.
 - **The transcript is one centred column**, 46rem wide (`--chat-max`). The glass
@@ -223,7 +228,11 @@ other conversations, one line each, with pinned ones at the top. The person can
 group by recent, project, status or tag.
 
 - **The waiting tray only tells.** The answer is given on the card in the
-  conversation, where the whole request can be read.
+  conversation, where the whole request can be read. Opening a request keeps its
+  row in full, so the list does not move under the pointer.
+- **Files dropped on a row join that conversation's draft.** It opens first,
+  because attaching always goes to the open conversation. `useFolderDrop` holds
+  the files until then. Folders become projects wherever they land.
 - **Conversations sort by `threadActivityAt`**, the latest run. `updatedAt` also
   moves on a rename or a setting, so it would reorder the list for no work.
 - **A conversation that is working or waiting is never on a shelf** (Snoozed or
@@ -274,6 +283,13 @@ group by recent, project, status or tag.
   the same tokens as `MarkdownBody`, and a parity test holds them together.
 - Review searches the parsed diff, because most of it is not on the page.
 - Find holds the chosen match, not its number, since older messages can load in front.
+- Changed words come from `changedWords` in `packages/shared/src/diff-words.ts`, for
+  the lines the side-by-side view pairs. They get a bar, not a stronger fill: a fill
+  that shows takes comments below readable contrast in some themes.
+- Review's folds, page and layout, and a pull request's tab, live in `useKeptState`:
+  memory for this window, because the panel unmounts the tool it is not showing.
+- Review's foot is the message, then one row of actions. It is always over the code, so
+  a new action joins that row.
 - Late answers are dropped, and a search that failed never looks like one that found
   nothing.
 
@@ -515,7 +531,12 @@ each route resumes is in
 - Restore offers files, the conversation or both, and leaves a **Redo** until the
   next turn.
 - A fork copies the messages with new ids and its own refs, and keeps their times.
-- A conversation replayed to a new agent is cut to 48,000 characters.
+- A conversation replayed to a new agent is cut to 48,000 characters. It keeps
+  the first request and as many of the newest messages as fit. A message over
+  8,000 characters (24,000 for the newest) keeps its start and end. The run's
+  activity says how many messages were carried.
+- The Gateway sends each reply twice, so a repeated text in one turn is saved
+  once. A direct agent's messages are all saved, repeats included.
 - Listing sessions to import is a write channel, because it shows prompts that are
   not in Capsule yet.
 - A handoff links the two conversations through their `origin`.
@@ -621,6 +642,12 @@ Review `r`, Browser `b`, Simulator `m`, Files `f`, Side chat `s`, Agents `a`,
 Compare `c` and Team `t`. Agents and Compare open from their conversation and are not
 in the launcher's list. Team is offered only to a conversation on one. One that cannot open is disabled with its reason, and one that does not
 apply is left out. The workspace's `inspectorTab` is the only record of what is open.
+
+The launcher (`PanelLauncher.tsx`) is a contents page and not a menu of icons. Each entry
+says what is in the panel now (`surfaceFact`), from state the workspace already holds, so
+opening the launcher reads nothing. With nothing in it, the entry says what it is for. The
+key is a letter of the panel's own name, underlined there, so a new panel's key must be in
+its label.
 
 **There is no command runner.** No channel exposes a general shell.
 

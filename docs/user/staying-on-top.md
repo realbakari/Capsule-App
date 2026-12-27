@@ -30,7 +30,7 @@ Settle and Snooze offer **Undo** for a few seconds.
 A conversation that needs you moves to **Waiting on you** at the top of the
 sidebar. Open it to [answer the request](composer.md#answer-a-request).
 
-When an agent asks a question, press a number or type an answer. **Don't
+When an agent asks a question, press a number and then **Enter**, or type an answer. **Don't
 answer** lets the agent decide. Capsule does not keep your answers to secret
 questions in the conversation. An agent that cannot ask this way asks in its
 reply.

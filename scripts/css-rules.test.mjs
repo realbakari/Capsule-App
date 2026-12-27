@@ -153,7 +153,7 @@ describe("overlays and keys", () => {
   });
 
   it("draw every key cap from one rule", () => {
-    const caps = [".shortcut-keys kbd", ".shortcuts-row kbd", ".palette-hints kbd", ".app-tooltip kbd", ".terminal-add-to-chat kbd", ".panel-launcher-kbd"];
+    const caps = [".shortcut-keys kbd", ".shortcuts-row kbd", ".palette-hints kbd", ".app-tooltip kbd", ".terminal-add-to-chat kbd"];
     const css = app + read("features/terminal/terminal.css");
     for (const cap of caps) {
       const drawn = rules(css).filter((rule) => rule.selectors.includes(cap) && /background|border|font/.test(rule.body));

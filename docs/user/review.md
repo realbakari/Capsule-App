@@ -2,7 +2,7 @@
 
 **Review** shows what changed in the conversation's folder. You keep or reject
 each change, commit, push and open pull requests there. Press `⇧⌘D` to open it,
-or choose **Changes** in **Details**.
+or choose the first line in **Details**.
 
 ## Choose what to compare
 
@@ -17,10 +17,29 @@ The menu at the top of Review sets the comparison.
 | **Branch** | Everything since the branch left its base, plus uncommitted changes | Read only |
 | **Commit** | What one commit on this branch changed | Read only |
 
+Branch measures from the branch your worktree started from, or the default
+branch. It uses the newer of your copy and the remote's, so work others landed
+does not count as yours.
+
 With Branch or a commit chosen, use **against** to pick another base. A turn is
 listed only if it saved a [checkpoint](checkpoints.md).
 
-The **View** menu can hide whitespace changes and test files. While whitespace
+## Read the changes
+
+Removed lines start with **−** and added lines with **+**. When a line was
+edited, a bar runs under the words that changed. A line that was mostly rewritten
+has no bars.
+
+The **View** menu puts the old and new code side by side or wraps long lines.
+Drag the panel's left edge to give the code more room. From the keyboard, `Tab`
+to the edge and press `←` to widen the panel, `→` to narrow it, or `Home` and
+`End` for its limits. Double-click the edge to reset it.
+
+Tick **Viewed** on a file to fold it. If the file changes again, it opens and the
+tick goes. Files you folded and your View choices are still there when you come
+back from another panel, until you quit Capsule.
+
+The **View** menu can also hide whitespace changes and test files. While whitespace
 is hidden, Keep, Unstage and Reject are off, because the diff is not the exact
 patch.
 
@@ -71,8 +90,8 @@ command palette opens Review with the message focused. The first line is the
 subject, and `⌘Enter` commits.
 
 - If anything is staged, only the staged changes are committed.
-- If nothing is staged, every changed file is committed. Open **Commits every
-  changed file** to leave some out.
+- If nothing is staged, every changed file is committed. Open **Choose files** to
+  leave some out.
 
 **Commit and push** does both. If the push fails, the commit stays on this
 computer.
@@ -104,6 +123,9 @@ Set the style with **Commit instructions** and **Pull request instructions** in
 
 Pushing to the default branch asks first and offers a new branch instead.
 
+If GitHub refuses a push, Capsule says why: a protected branch, a file that is
+too large, or something that looks like a secret.
+
 Capsule refuses to pull or switch branches while a conversation or an action is
 working in that folder.
 
@@ -123,6 +145,11 @@ GitHub. Uncommitted files stay out.
 
 **Open pull requests** in Review lists up to 50 for the repository. Select one
 to read its summary, checks, comments and code.
+
+When you work on a pull request in a worktree and already have its branch,
+Capsule uses your branch if it is only behind. If yours has commits of its own or
+is open somewhere else, Capsule leaves it alone and makes a second branch.
+Pushing from either one updates the pull request.
 
 - To check it out, choose **Work on this**. **New worktree** leaves the project
   folder alone. **Project folder** switches that folder and needs it to have no
@@ -154,7 +181,10 @@ merge. An agent cannot do any of these through Capsule.
 
 **Settings > Source control > Pull requests** sets the merge method. It can also
 have Capsule ask the agent to fix failing checks and push, or merge when checks
-pass.
+pass. Each worktree's pull request is watched on its own, and **Stop** ends the
+watch for that conversation only. When a fix does not work, Capsule asks again,
+up to three times, then says it has stopped. It starts again after the checks
+have passed.
 
 ## On another device
 

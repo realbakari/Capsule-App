@@ -139,7 +139,7 @@ async function updates(root: Root) {
 function bar(values: Values = {}, api: Values = {}) {
   return workspace({
     view: "chat", project: { id: "p", name: "Alpha", workingDirectory: "/tmp/alpha" }, projectId: "p", session: { id: "open", projectId: "p", title: "Open" },
-    files: [], git: { isRepo: true, available: true, branch: "main", branches: ["main"], dirty: true, added: 3, removed: 2, files: [] }, keyBindings: [],
+    files: [], git: { isRepo: true, available: true, branch: "main", branches: ["main"], dirty: true, changed: 2, added: 3, removed: 2, files: [{ path: "src/cart.ts", code: " M" }, { path: "src/price.ts", code: " M" }] }, keyBindings: [],
     inspectorOpen: false, inspectorTab: "launcher", openInspector: () => {}, setInspectorOpen: () => {}, setTerminalOpen: () => {}, openTerminal: async () => {}, gitFetch: async () => {}, gitPull: async () => true, runProjectAction: () => {}, ...values,
   }, { platform: "darwin", redoPoint: async () => null, listProjectActionRuns: async () => [], listOpenInApps: async () => ({ apps: [], discovery: "system" }), ...api });
 }
@@ -147,8 +147,8 @@ function bar(values: Values = {}, api: Values = {}) {
 async function panelBar(root: Root) {
   const opened: string[] = [];
   let external = 0;
-  const render = async (values: Values = {}) => {
-    window.testWorkspace = bar({ openInspector: (tab: string) => opened.push(tab), openTerminal: async () => { external++; }, ...values });
+  const render = async (values: Values = {}, api: Values = {}) => {
+    window.testWorkspace = bar({ openInspector: (tab: string) => opened.push(tab), openTerminal: async () => { external++; }, ...values }, api);
     root.render(null); await settle();
     root.render(<header className="page-header" style={{ width: 900 }}><SurfaceBar /></header>); await settle();
   };
@@ -169,18 +169,62 @@ async function panelBar(root: Root) {
       const details = await until(() => query(".session-details"), "details");
       await settle();
       assert(!button(details, "Review"), "a Review button repeats the bar's");
-      assert(details.textContent?.includes("Runs on this computer"), "a closed conversation no longer says where it ran");
-      const counts = details.querySelector<HTMLButtonElement>(".session-details-changes-row button");
-      assert(/Changes/.test(counts?.textContent ?? "") && /3/.test(counts?.textContent ?? "") && /2/.test(counts?.textContent ?? ""), `the Changes row does not say what changed: ${counts?.textContent}`);
+      assert(details.querySelector('[aria-label="Runs"]')?.textContent?.includes("On this computer"), "a closed conversation no longer says where it ran");
+      const lead = details.querySelector<HTMLButtonElement>(".details-lead")!;
+      assert(details.querySelector("button") === lead && lead.textContent!.startsWith("2 files changed"), `Details does not lead with what changed: ${lead.textContent}`);
+      assert(/3 lines added, 2 removed/.test(lead.textContent!) && /cart\.ts, price\.ts/.test(lead.textContent!), `the lead does not say what changed: ${lead.textContent}`);
       assert(!details.textContent?.includes("Background tasks") && !details.textContent?.includes("Nothing running"), "an empty section says nothing is running");
-      assert(!details.querySelector('.session-details-row-actions [aria-label="Open in Terminal"]'), "two terminal icons sit close together");
-      counts!.click(); await settle();
-      assert(opened.at(-1) === "changes", "the counts did not open Review");
+      assert(!details.querySelector('.detail-row > [aria-label="Open in Terminal"]'), "two terminal icons sit close together");
+      lead.click(); await settle();
+      assert(opened.at(-1) === "changes", "the lead did not open Review");
       query<HTMLButtonElement>('[aria-label="Conversation details"]')!.click(); await settle();
       query<HTMLButtonElement>(".open-in-primary")!.click();
       const terminal = await until(() => query<HTMLButtonElement>('.open-in-picker [data-name="Terminal"]'), "Open in Terminal in the Open in menu");
       terminal.click(); await settle();
       assert(external === 1, "Open in Terminal did not run");
+    },
+    "Details lines its values up under one lead": async () => {
+      const show = async (values: Values, api: Values = {}) => {
+        await render(values, api);
+        query<HTMLButtonElement>('[aria-label^="Conversation details"]')!.click();
+        const details = await until(() => query(".session-details"), "details"); await settle();
+        return details;
+      };
+      const folder = { id: "p", name: "Alpha", workingDirectory: "/tmp/somewhere/quite/a/long/way/down/the/tree/of/folders/alpha" };
+      const details = await show({ project: folder });
+      const rows = Array.from(details.querySelectorAll<HTMLElement>(".detail-row"));
+      assert(rows.map((row) => row.querySelector(".detail-label")!.textContent).join() === "Folder,Open in,Branch,Run", `the rows are ${rows.map((row) => row.textContent).join(" | ")}`);
+      assert(rows.every((row) => row.getAttribute("role") === "group" && row.getAttribute("aria-label")), "a row's value is announced without its name");
+      const starts = rows.map((row) => Math.round(row.querySelector(".detail-text")!.getBoundingClientRect().left));
+      assert(new Set(starts).size === 1, `the values start at ${starts.map((left, index) => `${rows[index]!.getAttribute("aria-label")} ${left}`).join(", ")}`);
+      const end = details.querySelector<HTMLElement>(".detail-path-end")!;
+      assert(details.querySelector(".detail-path")!.textContent!.endsWith("/alpha") && end.textContent === "/alpha" && end.scrollWidth <= end.clientWidth && end.getBoundingClientRect().right <= rows[0]!.getBoundingClientRect().right, "a long path lost the folder's own name");
+      assert(details.scrollWidth <= details.clientWidth, "a long path widened Details");
+
+      const clean = await show({ git: { isRepo: true, available: true, branch: "main", branches: ["main"], dirty: false, changed: 0, files: [], upstream: "origin/main", ahead: 1, behind: 0 } });
+      assert(/^No changes/.test(clean.querySelector(".details-lead")!.textContent!) && clean.textContent!.includes("1 to push"), "a clean folder does not say what is left to push");
+
+      const busy = await show({ session: { id: "s", projectId: "p", title: "Busy", tags: ["checkout"] }, project: { ...folder, actions: [{ id: "dev", name: "Dev server", command: "npm run dev" }] } },
+        { listProjectActionRuns: async () => [{ actionId: "dev", status: "running", startedAt: new Date().toISOString(), output: "ready on 5173\n" }],
+          listOpenInApps: async () => ({ apps: [{ id: "/Applications/Editor.app", name: "Editor", kind: "editor" }], favorite: "/Applications/Editor.app", discovery: "system" }) });
+      const running = await until(() => busy.querySelector<HTMLElement>('.detail-row[aria-label="Running"]'), "what is running is missing");
+      const left = (row: string) => Math.round(busy.querySelector(`.detail-row[aria-label="${row}"] .detail-text`)!.getBoundingClientRect().left);
+      assert(left("Running") === left("Folder") && left("Run") === left("Folder"), "a running action sits off the shared edge");
+      running.querySelector<HTMLButtonElement>(".background-task-toggle")!.click(); await settle();
+      assert(running.textContent!.includes("ready on 5173") && running.querySelector('[aria-label="Stop Dev server"]'), "a running action cannot be read or stopped");
+      assert(busy.querySelector('.detail-row[aria-label="Tags"]')?.textContent?.includes("checkout"), "the tags are missing");
+      const app = await until(() => busy.querySelector('.open-in-primary[aria-label="Open in Editor"]'), "the favorite app is not named");
+      assert(app.textContent!.startsWith("Editor"), `the favorite reads ${app.textContent}`);
+
+      let started = 0;
+      const plain = await show({ git: { isRepo: false, available: true, branches: [], files: [] }, initializeGit: async () => { started++; } });
+      assert(plain.querySelector(".details-lead")!.textContent!.includes("Not a Git repository"), "a folder without Git does not say so");
+      button(plain, "Initialize Git in this folder")!.click();
+      assert(started === 1, "Git was not started");
+
+      const failed = await show({ gitError: "The index is locked." });
+      assert(failed.querySelector('.details-lead [role="status"]')?.textContent?.includes("The index is locked."), "the reason Git could not be read is missing");
+      assert(!failed.textContent!.includes("files changed"), "an old count is shown as if it were current");
     },
   };
 }
@@ -221,23 +265,35 @@ async function panel(root: Root) {
       await changeOnDisk("theirs\n");
       assert(field().value === "mine\n", "a draft was replaced");
     },
-    "The launcher is a short list": async () => {
-      await render({ inspectorTab: "launcher" });
+    "The launcher says what is in each panel": async () => {
+      await render({ inspectorTab: "launcher", browserUrl: "http://localhost:5173/cart" });
       const items = Array.from(document.querySelectorAll<HTMLButtonElement>(".panel-launcher-row"));
       assert(items.length >= 3, "the launcher has no rows");
-      assert(!query(".panel-launcher")!.textContent?.includes("Choose what to show"), "the launcher repeats its header");
       assert(new Set(items.map((item) => item.getBoundingClientRect().left)).size === 1, "rows sit in more than one column");
       for (const item of items) {
-        const box = item.getBoundingClientRect();
-        assert(Math.abs(box.height - 32) < 1 && box.width <= 321, `a row is ${box.width} by ${box.height}`);
-        assert(item.querySelector("kbd")?.textContent?.length === 1 && item.getAttribute("aria-keyshortcuts"), "a row does not show or announce its key");
+        const key = item.querySelector("u")?.textContent;
+        assert(key?.length === 1 && item.getAttribute("aria-keyshortcuts") === key.toUpperCase(), `a row does not show or announce its key: ${item.textContent}`);
+        assert(item.querySelector(".panel-launcher-fact")?.textContent, `a row says nothing about its panel: ${item.textContent}`);
+        assert(item.scrollWidth <= item.clientWidth, "a row runs past its edge");
+        const line = item.querySelector(".panel-launcher-fact")!.textContent!;
+        assert(!item.title.startsWith(line), `the tooltip repeats the row: ${item.title}`);
       }
-      assert(items[0]!.title.includes("Changed files"), "what a panel is for is not in its tooltip");
+      assert(/2 files changed/.test(items[0]!.textContent!) && /3 lines added, 2 removed/.test(items[0]!.textContent!), `Review does not say what changed: ${items[0]!.textContent}`);
+      assert(items[1]!.textContent!.includes("localhost:5173/cart"), "Browser does not say which page it holds");
+      assert(items[0]!.textContent!.startsWith("Review") && !/^R\s/.test(items[0]!.textContent!), "the underlined letter splits the name");
+      const press = (name: string) => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+      items[0]!.focus(); press("ArrowDown");
+      assert(document.activeElement === items[1], "Down does not move to the next panel");
+      press("End");
+      assert(document.activeElement === items.at(-1), "End does not go to the last panel");
+      press("ArrowDown");
+      assert(document.activeElement === items[0], "Down from the last panel does not wrap");
       items[1]!.click();
       assert(tabs.at(-1) === "browser", "a row did not open its panel");
       await render({ inspectorTab: "launcher", projectId: undefined, project: undefined });
       const files = Array.from(document.querySelectorAll<HTMLButtonElement>(".panel-launcher-row")).find((item) => item.textContent?.includes("Files"))!;
       assert(files.disabled && files.textContent?.includes("Open a project first."), "a panel that cannot open does not say why");
+      assert(!files.querySelector("u"), "a panel that cannot open still offers its key");
     },
     "An empty Files panel takes one line": async () => {
       await render({ inspectorTab: "files" });

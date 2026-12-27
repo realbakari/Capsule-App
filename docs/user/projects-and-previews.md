@@ -84,7 +84,7 @@ not switch branches while a conversation or an action is working in that folder.
 
 ## Open in another app
 
-Open **Details** and choose **Open in**. The app you choose becomes your
+Open **Details** and choose an app beside **Open in**. It becomes your
 favorite, and `⌥⌘O` opens the conversation's folder there. If your editor is
 missing, choose **Add app…**. Manage the list in **Settings > Projects > Open
 in**.

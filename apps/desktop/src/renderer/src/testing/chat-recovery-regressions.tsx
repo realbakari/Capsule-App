@@ -531,7 +531,11 @@ async function composer(host: HTMLElement, base: Record<string, unknown>, failur
       try {
         await type("see @Release"); await until(() => listed().includes("Release notes.md"), "the first word found files");
         await type("see @Release no"); assert(listed().includes("Release notes.md") && !listed().includes("README"), "the list closed at the space");
-        await enter(); assert(calls.join() === "/tmp/Example Project/docs/Release notes.md" && field.value === "see ", `picking gave “${field.value}” and ${calls.join()}`);
+        await enter(); assert(!calls.length && field.value === "see @docs/Release notes.md ", `picking gave “${field.value}” and ${calls.join()}`);
+        await type(`${field.value}and shorten it`); await new Promise((resolve) => setTimeout(resolve, 200));
+        assert(!listed(), "the list came back over the rest of the sentence");
+        await enter(); assert(calls.join() === "send", "a message that names a file could not be sent"); calls.length = 0;
+        await type("");
         // Typed too quickly for the first word to be looked up.
         await type("see @Release not"); await until(() => listed().includes("Release notes.md"), "a whole name found its file");
         calls.length = 0;
@@ -540,6 +544,18 @@ async function composer(host: HTMLElement, base: Record<string, unknown>, failur
         await type("@README please check it again"); await new Promise((resolve) => setTimeout(resolve, 200));
         assert(!listed() && searches.length === asked, "a sentence after a mention kept searching");
         await enter(); assert(calls.join() === "send", `Enter did ${calls.join() || "nothing"}`);
+      } finally { root.unmount(); delete bridge.searchFiles; }
+    }],
+    ["Picking a picture after @", async () => {
+      const bridge = window.capsule as unknown as { searchFiles?: unknown };
+      bridge.searchFiles = async () => [{ path: "docs/Screen.PNG", name: "Screen.PNG", type: "file" }];
+      const { root, field, enter } = await mount({ attachFiles: async (paths: string[]) => { calls.push(...paths); return true; } }, "");
+      try {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "match @Screen");
+        field.setSelectionRange(13, 13); field.dispatchEvent(new Event("input", { bubbles: true })); await settle();
+        await until(() => host.querySelector('[role="listbox"]')?.textContent?.includes("Screen.PNG"), "the picture was not found");
+        await enter();
+        assert(calls.join() === "/tmp/Example Project/docs/Screen.PNG" && field.value === "match @docs/Screen.PNG ", `picking gave “${field.value}” and ${calls.join()}`);
       } finally { root.unmount(); delete bridge.searchFiles; }
     }],
     ["A long paste before the first message", async () => {

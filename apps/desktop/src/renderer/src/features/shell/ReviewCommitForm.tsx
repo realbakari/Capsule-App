@@ -15,7 +15,7 @@ import { commitPlan, conflictsReason, plural, pushBlocked, syncState } from "../
  * The one place that commits. Mount with a workspace key so drafts never cross folders.
  *
  * What is staged is what commits. With nothing staged it takes every changed
- * file, and the folded list below leaves files out without staging the rest.
+ * file, and the folded Choose files leaves files out without staging the rest.
  * A failed commit keeps its message.
  */
 export function ReviewCommitForm({ files, folder, onCommit, failure, operation, footer }: {
@@ -27,7 +27,7 @@ export function ReviewCommitForm({ files, folder, onCommit, failure, operation, 
   failure?: () => string | undefined;
   /** Git is part-way through something here, which has to end before a commit. */
   operation?: boolean;
-  /** The row under the form. It is given Commit and push, and whether a commit is running. */
+  /** More for the row under the form. It is given Commit and push, and whether a commit is running. */
   footer?: (commitAndPush: ReactNode, busy: boolean) => ReactNode;
 }) {
   const { git } = useWorkspace();
@@ -149,12 +149,15 @@ export function ReviewCommitForm({ files, folder, onCommit, failure, operation, 
         : plan.kind === "conflicts" ? <p className="review-commit-note">{reason}</p>
           : plan.kind === "staged" && plan.count < files.length ? <p className="review-commit-note">Only staged changes are committed. The rest stay in the working tree.</p>
             : null}
-      {plan.kind === "choose" && files.length > 1 ? <CommitFiles files={[...plan.tracked, ...plan.untracked]} chosen={chosen.length} excluded={excluded} disabled={Boolean(busy)}
-        onToggle={toggle} onAll={() => setExcluded(chosen.length ? new Set(files.map((file) => file.path)) : new Set())} /> : null}
     </> : null}
+    {/* One row, so what stands under the code stays small; it wraps where the panel is narrow. */}
+    <div className="review-foot-row">
+    {shown && plan.kind === "choose" && files.length > 1 ? <CommitFiles files={[...plan.tracked, ...plan.untracked]} chosen={chosen.length} excluded={excluded} disabled={Boolean(busy)}
+      onToggle={toggle} onAll={() => setExcluded(chosen.length ? new Set(files.map((file) => file.path)) : new Set())} /> : null}
     {footer?.(shown && sync?.kind !== "no-remote" ? <button className="chip" type="button" disabled={Boolean(reason || pushReason || busy) || writer.busy} title={pushReason ?? reason} onClick={commitAndPush}>
       <CloudUploadIcon size={13} />{busy === "push" ? hooks.length ? "Running hooks, then pushing…" : "Committing and pushing…" : sync?.kind === "publish" ? "Commit and publish" : "Commit and push"}
     </button> : null, Boolean(busy))}
+    </div>
   </div>;
 }
 
@@ -168,7 +171,7 @@ function CommitFiles({ files, chosen, excluded, disabled, onToggle, onAll }: {
   onAll: () => void;
 }) {
   return <details className="review-files-fold commit-files">
-    <summary>{chosen === files.length ? `Commits every changed file` : `Commits ${chosen} of ${files.length} files`}</summary>
+    <summary>{chosen === files.length ? "Choose files" : `${chosen} of ${files.length} files`}</summary>
     <div role="group" aria-label="Files to commit">
       <button type="button" className="chip" disabled={disabled} onClick={onAll}>{chosen ? "Select none" : "Select all"}</button>
       <ul>

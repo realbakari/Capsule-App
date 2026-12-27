@@ -2,11 +2,10 @@
 .apply-local { display: flex; flex-direction: column; gap: 0.15rem; }
 .apply-local .session-details-action:disabled { color: var(--text-faint); }
 .apply-local .session-details-action:disabled:hover { background: transparent; }
-.apply-local .session-details-action:disabled > svg:first-child { color: var(--text-faint); }
-.apply-local-count { flex: 0 0 auto !important; color: var(--text-faint); font-size: var(--text-xs); }
+.apply-local-count { flex: none; color: var(--text-muted); font-size: var(--text-xs); }
 .apply-local-reason {
-  margin: 0 0 0.2rem calc(14px + 0.55rem);
-  color: var(--text-faint); font-size: var(--text-xs); line-height: 1.35;
+  margin: 0 0.4rem 0.35rem 0;
+  color: var(--text-muted); font-size: var(--text-xs); line-height: 1.35;
 }
 .apply-local-last {
   display: flex; align-items: center; gap: 0.55rem; margin: 0 0 0.2rem;

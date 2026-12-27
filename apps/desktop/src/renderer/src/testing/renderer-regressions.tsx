@@ -221,6 +221,12 @@ window.runRendererRegressions = async (part) => {
   document.querySelector('.agent-model-picker')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   await until(() => !document.querySelector('.agent-model-picker'));
   await until(() => document.activeElement === pickerTrigger, "Escape did not restore picker focus");
+  root.render(<AgentModelPicker {...pickerProps} currentModel="" models={{ startingModelId: "example", availableModels: pickerProps.models.availableModels }} availability={{ state: "available", detail: "Reported" }} />);
+  await until(() => pickerTrigger.textContent?.includes("Example model"), "The model a new conversation will start with is not named");
+  pickerTrigger.click(); await until(() => document.querySelector('[data-model-choice]'));
+  assert(!document.querySelector('[data-model-choice][aria-checked="true"], [data-model-choice][aria-selected="true"], [data-model-choice][aria-pressed="true"]'), "A model nobody chose is marked as chosen");
+  document.querySelector('.agent-model-picker')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await until(() => !document.querySelector('.agent-model-picker'));
   const signedOut = "Codex CLI is not authenticated. Run `codex login` and try again.";
   const allHarnesses: HarnessStatus[] = PRESET_HARNESSES.map((preset) => ({ ...preset, runtimeRoute: "direct", readiness: preset.id === "codex" ? "needs_login" : "ready", binaryPath: "/fixture/agent", acpxEnabled: false, dedicatedProjectIds: [], liveSessionIds: [], detail: preset.id === "codex" ? signedOut : "Installed" }));
   root.render(<AgentModelPicker key="all-harnesses" {...pickerProps} agents={[]} harnesses={allHarnesses} models={undefined} liveHarnessId={undefined} availability={{ state: "unavailable", detail: "Start an agent" }} />);
@@ -1098,7 +1104,7 @@ window.runRendererRegressions = async (part) => {
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert(actualWorkspace.browserUrl === "https://example.test/agent", "An agent in another thread changed this browser address");
   window.testWorkspace = { ...actualWorkspace, draft: "", attachments: [], activeRun: undefined, busy: false, session: undefined, sessionId: undefined,
-    git: { isRepo: true, branch: "feature/a-deliberately-long-branch-name", branches: ["main", "feature/a-deliberately-long-branch-name"], dirty: true },
+    git: { isRepo: true, branch: "feature/a-deliberately-long-branch-name", branches: ["main", "feature/a-deliberately-long-branch-name"], dirty: true, changed: 1, files: [{ path: "app.ts", code: " M" }] },
   };
   root.unmount(); root = createRoot(host);
   (document.getElementById("composer-test-styles") as HTMLStyleElement).media = "all";

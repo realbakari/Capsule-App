@@ -1,8 +1,11 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef } from "react";
 import type { DiffFile } from "@capsule/shared";
 import { FileDiff, type HunkSlot, type LineNote } from "./FileDiff";
 import { DIFF_PAGE_FILES, DIFF_PAGE_ROWS, DiffPager } from "./DiffPager";
+import { useKeptState } from "../../lib/kept-state";
 import type { ViewedMarks } from "../review/useViewedFiles";
+
+const NO_FOLDS: ReadonlyMap<string, boolean> = new Map();
 
 /** A file-to-symlink change contains separate delete/add blocks at one path. */
 export function diffBlockKeys(files: readonly DiffFile[]): string[] {
@@ -15,7 +18,7 @@ export function diffBlockKeys(files: readonly DiffFile[]): string[] {
   });
 }
 
-export function PagedFileDiffs({ files, split, wrap = true, onAddComment, lineNote, hunkSlot, viewed }: {
+export function PagedFileDiffs({ files, split, wrap = true, onAddComment, lineNote, hunkSlot, viewed, keep }: {
   files: DiffFile[]; split: boolean; wrap?: boolean;
   onAddComment?: (file: DiffFile, line: number, side: "left" | "right") => void;
   /** Notes to show under a file's lines. */
@@ -24,15 +27,17 @@ export function PagedFileDiffs({ files, split, wrap = true, onAddComment, lineNo
   hunkSlot?: (file: DiffFile) => HunkSlot | undefined;
   /** Per-file "Viewed" marks; a viewed file starts folded. */
   viewed?: ViewedMarks;
+  /** Names the diff, so its folds and page are still there after the panel has shown something else. */
+  keep?: string;
 }) {
   const blocks = useMemo(() => {
     const keys = diffBlockKeys(files);
     return files.map((file, index) => ({ file, key: keys[index]! }));
   }, [files]);
   // A refresh brings new objects for the same files, so the page and the folds are kept by name.
-  const [asked, setAsked] = useState(0);
+  const [asked, changeAsked] = useKeptState(keep && `diff-page:${keep}`, 0);
   const page = Math.min(asked, Math.max(0, Math.ceil(files.length / DIFF_PAGE_FILES) - 1));
-  const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const [folds, changeFolds] = useKeptState(keep && `diff-folds:${keep}`, NO_FOLDS);
   const started = useRef(new Map<string, boolean>());
   const opensAtFirst = useMemo(() => {
     let budget = DIFF_PAGE_ROWS * 4;
@@ -48,11 +53,11 @@ export function PagedFileDiffs({ files, split, wrap = true, onAddComment, lineNo
   const visible = blocks.slice(page * DIFF_PAGE_FILES, (page + 1) * DIFF_PAGE_FILES);
   const allOpen = visible.every(({ key }) => isOpen(key));
   const viewedCount = viewed ? files.filter((file) => viewed.isViewed(file)).length : 0;
-  const expand = (keys: string[], open: boolean) => setFolds((previous) => new Map([...previous, ...keys.map((key) => [key, open] as const)]));
+  const expand = (keys: string[], open: boolean) => changeFolds((previous) => new Map([...previous, ...keys.map((key) => [key, open] as const)]));
   return <div className="pr-file-diffs">
     {/* One file folds from its own header, so it needs no controls for the list. */}
     {files.length > 1 || viewed ? <div className="diff-list-controls">
-      <DiffPager page={page} pages={Math.ceil(files.length / DIFF_PAGE_FILES)} label="Files" onChange={setAsked} />
+      <DiffPager page={page} pages={Math.ceil(files.length / DIFF_PAGE_FILES)} label="Files" onChange={(next) => changeAsked(() => next)} />
       {viewed ? <span className="diff-viewed-count" role="status">{viewedCount} of {files.length} viewed</span> : null}
       {files.length > 1 ? <button type="button" className="chip" onClick={() => expand(visible.map(({ key }) => key), !allOpen)}>
         {allOpen ? "Collapse" : "Expand"} {files.length > DIFF_PAGE_FILES ? "page" : "all"}

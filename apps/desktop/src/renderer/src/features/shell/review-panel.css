@@ -27,6 +27,9 @@
 .review-files-fold > summary:hover { background: var(--bg-hover); color: var(--text); }
 .review-files-fold > summary:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
 .review-files-fold[open] { margin-bottom: 0.5rem; }
+/* The scope, the list and the totals read as one heading over the code. */
+.review-scope-bar + .review-files-fold { margin-top: -0.375rem; }
+.review-files-fold + .review-diff > .review-diff-bar { margin-top: 0; }
 /* Nothing to show, said once in the middle of the space the panel has. */
 .panel-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.375rem; max-width: 19rem; margin: auto; padding: 2.5rem 1rem; color: var(--text-muted); font-size: var(--text-xs); line-height: 1.5; text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
 .panel-empty > svg { margin-bottom: 0.375rem; color: var(--text-faint); }
@@ -46,14 +49,20 @@
   background: var(--bg);
 }
 .review-foot .commit-form { margin-top: 0; }
-.review-foot .panel-review-header { margin: 0.5rem 0 0; }
-.review-foot .panel-review-header:first-child { margin-top: 0; }
-.review-foot .git-actions { margin-top: 0; }
+/* Under the message: which files, a second opinion, then where the commit goes. */
+.review-foot-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.375rem; margin-top: 0.375rem; }
+.review-commit > .review-foot-row:first-child, .review-foot > .review-foot-row:first-child { margin-top: 0; }
+.review-foot-row:not(:has(> :not([hidden]))) { display: none; }
+.review-foot-row .git-actions:not([hidden]) { display: contents; }
+.review-foot-row .chip { gap: 0.375rem; font-size: var(--text-xs); }
+.review-foot-row > .review-commit-note { flex: 1 1 100%; margin: 0; }
+@media (pointer: coarse) { .review-foot-row :is(.chip, summary) { min-height: 2.75rem; } }
 /* A focused control never comes to rest under the pinned foot. */
 .panel-tool-pane:has(> .review-foot) { scroll-padding-bottom: 8rem; }
 
 /* Which files a commit takes while nothing is staged. Folded: every file is the usual answer. */
-.commit-files { margin-top: 0.375rem; }
+.commit-files > summary { padding-right: 0.5rem; min-height: 1.75rem; }
+.commit-files[open] { flex: 1 1 100%; margin-bottom: 0; }
 .commit-files > div { padding: 0.125rem 0 0.25rem 1.4375rem; }
 .commit-files ul { max-height: 12rem; margin: 0.375rem 0 0; padding: 0; overflow: auto; list-style: none; }
 .commit-files label { display: flex; align-items: center; gap: 0.5rem; min-height: 1.625rem; min-width: 0; font-size: var(--text-xs); cursor: pointer; }

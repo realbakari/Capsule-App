@@ -84,6 +84,19 @@ export function suggestBranch(prefix: string | undefined, words: string | undefi
   return name;
 }
 
+/** The working tree in a few words: how many files changed, or that none did. */
+export function changesHeadline(git: Pick<GitStatus, "dirty" | "changed" | "files">): string {
+  if (!git.dirty) return "No changes";
+  const count = git.changed || git.files.length;
+  return count ? `${plural(count, "file")} changed` : "Files changed";
+}
+
+/** The changed files by name, the first few and then how many more. */
+export function changedNames(files: readonly { path: string }[], shown = 3): string {
+  const names = files.slice(0, shown).map(({ path }) => path.replace(/\/$/, "").split("/").pop() || path);
+  return files.length > shown ? `${names.join(", ")} and ${files.length - shown} more` : names.join(", ");
+}
+
 /** What is left to share, in a few words beside the changes; undefined when the branch and its remote agree. */
 export function gitStanding(git: GitStatus): string | undefined {
   const sync = syncState(git);

@@ -4,6 +4,7 @@ import { isSharedAction, PROJECT_FILE_NAME } from "@capsule/shared";
 import { useWorkspace } from "../../lib/workspace";
 import { usePrimaryAction } from "../../lib/project-actions";
 import { ChevronDownIcon, PencilIcon, PlayIcon, PlusIcon, TerminalIcon } from "./icons";
+import { DetailRow } from "./DetailRow";
 import { HeaderPopover } from "./HeaderPopover";
 import { ProjectActionDialog, useProjectActionEdits } from "./ProjectActionDialog";
 
@@ -53,22 +54,22 @@ export function ProjectActionsControl({ onRun }: { onRun?: () => void }) {
 
   if (!primary) {
     return (
-      <div className="session-details-anchor project-actions-control">
+      <DetailRow label="Run"><div className="session-details-anchor project-actions-control">
         <button type="button" className="session-details-action" onClick={() => edit()}>
-          <PlusIcon size={14} />
-          <span>Add project action</span>
+          <span className="detail-text">Add project action</span>
+          <PlusIcon size={12} />
         </button>
         {dialog}
-      </div>
+      </div></DetailRow>
     );
   }
 
   return (
-    <div className="session-details-anchor project-actions-control" ref={root}>
+    <DetailRow label="Run"><div className="session-details-anchor project-actions-control" ref={root}>
       <div className="project-action-split">
-        <button type="button" className="session-details-action" disabled={Boolean(blocked)} title={blocked ?? primary.command} onClick={() => run(primary)}>
-          <PlayIcon size={14} />
-          <span>Run {primary.name}</span>
+        <button type="button" className="session-details-action" aria-label={`Run ${primary.name}`} disabled={Boolean(blocked)} title={blocked ?? primary.command} onClick={() => run(primary)}>
+          <span className="detail-text">{primary.name}</span>
+          <PlayIcon size={12} />
         </button>
         <button
           type="button"
@@ -112,6 +113,6 @@ export function ProjectActionsControl({ onRun }: { onRun?: () => void }) {
         </HeaderPopover>
       ) : null}
       {dialog}
-    </div>
+    </div></DetailRow>
   );
 }

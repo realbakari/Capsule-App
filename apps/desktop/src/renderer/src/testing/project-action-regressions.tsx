@@ -110,11 +110,11 @@ export async function runProjectActionRegressions(host: HTMLElement) {
     root.render(<ProjectActionsControl />);
     const primary = () => container.querySelector<HTMLButtonElement>(".project-action-split > .session-details-action")!;
     await until(() => primary(), "the split button did not render");
-    assert(primary().textContent === "Run dev", `The first action was not the one-click button: ${primary().textContent}`);
+    assert(primary().getAttribute("aria-label") === "Run dev" && primary().textContent === "dev", `The first action was not the one-click button: ${primary().textContent}`);
     primary().click();
     assert(ran.join() === "dev", "The one-click button did not run its action");
     rememberLastAction("p", "test");
-    await until(() => primary().textContent === "Run test", "the last action run did not become the one-click button");
+    await until(() => primary().textContent === "test", "the last action run did not become the one-click button");
     container.querySelector<HTMLButtonElement>('[aria-label="All project actions"]')!.click();
     await until(() => document.querySelectorAll(".project-actions-menu .project-action-run").length === 2, "the chevron did not list every action");
     document.querySelectorAll<HTMLButtonElement>(".project-actions-menu .project-action-run")[0]!.click();

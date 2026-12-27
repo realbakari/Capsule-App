@@ -1,4 +1,5 @@
-import { Fragment, type ReactNode } from "react";
+import { cloneElement, Fragment, isValidElement, type ReactNode } from "react";
+import type { TextRange } from "@capsule/shared";
 import { createLowlight } from "lowlight";
 import bash from "highlight.js/lib/languages/bash";
 import css from "highlight.js/lib/languages/css";
@@ -66,6 +67,29 @@ export function highlight(code: string, language?: string): ReactNode {
   if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value!);
   cache.set(key, result);
   return result;
+}
+
+/** The same code with some stretches of its text wrapped in a class. Ranges are in order and do not overlap. */
+export function markRanges(code: ReactNode, ranges: readonly TextRange[], className: string): ReactNode {
+  let at = 0, next = 0;
+  const walk = (node: ReactNode): ReactNode => {
+    if (Array.isArray(node)) return node.map(walk);
+    if (isValidElement<{ children?: ReactNode }>(node)) return cloneElement(node, undefined, walk(node.props.children));
+    if (typeof node !== "string") return node;
+    const start = at, end = at + node.length;
+    const pieces: ReactNode[] = [];
+    while (at < end) {
+      while (next < ranges.length && ranges[next]!.end <= at) next += 1;
+      const range = ranges[next];
+      const marked = range !== undefined && range.start <= at;
+      const stop = Math.min(end, range ? marked ? range.end : range.start : end);
+      const text = node.slice(at - start, stop - start);
+      pieces.push(marked ? <span className={className} key={at}>{text}</span> : text);
+      at = stop;
+    }
+    return pieces.length === 1 ? pieces[0] : pieces;
+  };
+  return walk(code);
 }
 
 /**

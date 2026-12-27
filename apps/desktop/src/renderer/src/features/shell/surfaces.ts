@@ -1,3 +1,5 @@
+import type { GitStatus } from "@capsule/shared";
+import { changesHeadline, gitStanding, plural } from "../../lib/git-plan";
 import type { InspectorTab } from "../../lib/workspace";
 import { CompareIcon, CpuIcon, DiffSquareIcon, FolderIcon, GlobeIcon, MessageSquareIcon, SmartphoneIcon, UsersIcon } from "./icons";
 
@@ -36,7 +38,7 @@ export interface Surface {
   inList?: (state: SurfaceState) => boolean;
   /** A keymap command, so the shown keys follow the platform and any rebinding. */
   command?: string;
-  /** One key that opens it while the panel's launcher is showing. */
+  /** One key that opens it while the panel's launcher is showing. A letter of the label, which the launcher underlines. */
   key: string;
   blockedBy: (state: SurfaceState) => string | undefined;
 }
@@ -127,6 +129,51 @@ export function offered(surface: Surface, state: SurfaceState): boolean {
 /** Worth a row in the panel's launcher: offered, and when it is listed only in some states, in one of those. */
 export function applies(surface: Surface, state: SurfaceState): boolean {
   return offered(surface, state) && (surface.inList?.(state) ?? true);
+}
+
+/** What the launcher can say about each panel from what the workspace already holds. */
+export interface SurfaceFacts {
+  git?: GitStatus;
+  gitError?: string;
+  browserUrl?: string;
+  simulatorAttached?: boolean;
+  /** The file last open in this conversation's folder. */
+  lastFile?: string;
+  side?: { working: boolean; questions: number };
+  agentsWorking?: number;
+  compared?: number;
+  teamMembers?: number;
+}
+
+/** What is in a panel now, or what it is for while there is nothing in it. */
+export function surfaceFact(surface: Surface, facts: SurfaceFacts): string {
+  return currentFact(surface.tool, facts) ?? surface.detail.replace(/\.$/, "");
+}
+
+function currentFact(tool: Surface["tool"], { git, gitError, browserUrl, simulatorAttached, lastFile, side, agentsWorking, compared, teamMembers }: SurfaceFacts): string | undefined {
+  switch (tool) {
+    case "review": {
+      if (gitError) return "Git status could not be read";
+      if (!git?.isRepo) return undefined;
+      return [changesHeadline(git), gitStanding(git)].filter(Boolean).join(", ");
+    }
+    case "browser": return pageName(browserUrl);
+    case "simulator": return simulatorAttached ? "Attached to this conversation" : undefined;
+    case "files": return lastFile;
+    case "side": return side?.working ? "Answering" : side?.questions ? `${plural(side.questions, "question")} so far` : undefined;
+    case "agents": return agentsWorking ? `${agentsWorking} working` : undefined;
+    case "compare": return compared ? `${plural(compared, "agent")} on one prompt` : undefined;
+    case "team": return teamMembers ? plural(teamMembers, "member") : undefined;
+  }
+}
+
+/** An address as a person says it: no scheme, no query, no bare slash. */
+function pageName(address: string | undefined): string | undefined {
+  if (!address) return undefined;
+  try {
+    const { host, pathname } = new URL(address);
+    return host ? `${host}${pathname === "/" ? "" : pathname}` : undefined;
+  } catch { return undefined; }
 }
 
 export function toolFromTab(tab: InspectorTab): InspectorTool {

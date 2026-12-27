@@ -2,6 +2,7 @@ import { useToasts } from "../../lib/toasts";
 import { addressReviewPrompt, fixChecksPrompt } from "../../lib/pull-request-prompts";
 import { useViewedFiles } from "../review/useViewedFiles";
 import { displayPrefs } from "../../lib/display-prefs";
+import { useKeptState } from "../../lib/kept-state";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   diffPlace,
@@ -168,10 +169,11 @@ export function GitPullRequestDetail({
   actions?: PullRequestActionHost;
   confirm?: (request: ReviewConfirm) => void;
 }) {
-  const [tab, setTab] = useState<PullRequestTab>("summary");
+  // Kept while the panel shows something else, so a glance at a file does not start the review over.
+  const [tab, changeTab] = useKeptState<PullRequestTab>(`pr-tab:${summary.url}`, "summary");
   const [newestFirst, setNewestFirst] = useState(true);
-  const [split, setSplit] = useState(() => displayPrefs().diffLayout === "split");
-  const [wrap, setWrap] = useState(true);
+  const [split, changeSplit] = useKeptState(`pr-split:${summary.url}`, displayPrefs().diffLayout === "split");
+  const [wrap, changeWrap] = useKeptState(`pr-wrap:${summary.url}`, true);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuAnchor = useRef<HTMLDivElement>(null);
   const [selectedCommit, setSelectedCommit] = useState("");
@@ -494,7 +496,7 @@ export function GitPullRequestDetail({
               aria-controls={`pr-panel-${value}`}
               className={tab === value ? "active" : ""}
               key={value}
-              onClick={() => setTab(value)}
+              onClick={() => changeTab(() => value)}
             >
               {TAB_LABELS[value]}
             </button>
@@ -621,7 +623,7 @@ export function GitPullRequestDetail({
               {newestFirst ? "Newest first" : "Oldest first"}
             </button>
           </div>
-          <PullRequestTimeline detail={detail} newestFirst={newestFirst} onOpenUrl={onOpenUrl} onSelectCommit={(oid) => { setTab("code"); void selectCommit(oid); }} />
+          <PullRequestTimeline detail={detail} newestFirst={newestFirst} onOpenUrl={onOpenUrl} onSelectCommit={(oid) => { changeTab(() => "code"); void selectCommit(oid); }} />
         </div>
       ) : null}
 
@@ -642,10 +644,10 @@ export function GitPullRequestDetail({
             </div>
             <div className="pr-code-toolbar-right">
               <div className="pr-view-toggle" role="group" aria-label="Diff layout">
-                <button type="button" aria-pressed={!split} onClick={() => setSplit(false)}>Unified</button>
-                <button type="button" aria-pressed={split} onClick={() => setSplit(true)}>Split</button>
+                <button type="button" aria-pressed={!split} onClick={() => changeSplit(() => false)}>Unified</button>
+                <button type="button" aria-pressed={split} onClick={() => changeSplit(() => true)}>Split</button>
               </div>
-              <button type="button" className="pr-wrap-toggle" aria-pressed={wrap} onClick={() => setWrap((value) => !value)} title="Wrap long lines to fit the panel">Wrap lines</button>
+              <button type="button" className="pr-wrap-toggle" aria-pressed={wrap} onClick={() => changeWrap((value) => !value)} title="Wrap long lines to fit the panel">Wrap lines</button>
             </div>
           </div>
 
@@ -654,7 +656,7 @@ export function GitPullRequestDetail({
           {commitError ? <div className="notice" role="alert">{commitError} <button className="chip" type="button" onClick={() => void selectCommit(selectedCommit)}>Retry diff</button></div> : null}
 
           {diffFiles.length > 0 ? (
-            <PagedFileDiffs key={selectedCommit || "all"} files={diffFiles} split={split} wrap={wrap} onAddComment={selectedCommit ? undefined : (file, line, side) => { const place = diffPlace(file, line, side); if (place) startReviewDraft(notesKey, place); }}
+            <PagedFileDiffs key={selectedCommit || "all"} keep={`${summary.url}#${selectedCommit}`} files={diffFiles} split={split} wrap={wrap} onAddComment={selectedCommit ? undefined : (file, line, side) => { const place = diffPlace(file, line, side); if (place) startReviewDraft(notesKey, place); }}
               lineNote={selectedCommit ? undefined : noteUnder} viewed={selectedCommit ? undefined : viewed} />
           ) : shownDiff.trim() ? (
             <DiffView text={shownDiff} />
