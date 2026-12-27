@@ -27,6 +27,10 @@ with `cli.js`, so there is no second runtime to ship or update.
   Everything else is refused by name on the host, as for a paired device.
 - `remoteControlArgs` drops permission profiles and folders from a new conversation, so
   a terminal cannot ask for more than the app's own defaults.
+- An agent Capsule starts has its conversation's id in `CAPSULE_THREAD`. The command
+  passes it on, and `createSession` gives the new conversation the stricter of that
+  one's permission and the default, as for an agent's tasks. An agent on the Gateway
+  has no such variable, and any agent could unset it.
 - A program under the same account can use the socket, including one an agent starts.
   That is why it is opt-in and why the setting says so. `capsule run` never answers a
   request, and there is no command that does so without a person at the keyboard. These
