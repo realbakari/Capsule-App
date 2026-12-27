@@ -87,3 +87,29 @@ it("says a pairing link is open only until it is used", async () => {
     expect(server.pairingOpenUntil(link)).toBeUndefined();
   } finally { await server.stop(); rmSync(folder, { recursive: true, force: true }); }
 });
+
+it("takes a long message from a browser that may send one, and says how long", async () => {
+  const folder = mkdtempSync(path.join(tmpdir(), "capsule-long-"));
+  const start = (reach: "loopback" | "network") => startRemoteServer({ serveDir: folder, reach, invoke: async (_channel, args) => String(args[0]).length, subscribe: () => () => {} });
+  const ask = async (server: Awaited<ReturnType<typeof start>>, length: number) => {
+    const token = server.pair(["read"]).split("#pair=")[1];
+    const paired = await (await fetch(`${server.url}/pair`, { method: "POST", headers: { "content-type": "application/json", origin: server.url }, body: JSON.stringify({ token }) })).json() as { token: string };
+    return new Promise<unknown>((resolve) => {
+      const socket = new WebSocket(`${server.url.replace("http", "ws")}/rpc`, { origin: server.url });
+      let limit = 0;
+      socket.on("open", () => socket.send(JSON.stringify({ token: paired.token })));
+      socket.on("message", (raw) => {
+        const frame = JSON.parse(String(raw)) as { type: string; maxRequest?: number; result?: unknown };
+        if (frame.type === "ready") { limit = frame.maxRequest!; socket.send(JSON.stringify({ id: 1, channel: "listSessions", args: ["x".repeat(length)] })); }
+        else { resolve({ limit, result: frame.result }); socket.close(); }
+      });
+      socket.on("error", () => {});
+      socket.on("close", (code) => resolve({ limit, closed: code }));
+    });
+  };
+  const local = await start("loopback"), network = await start("network");
+  try {
+    expect(await ask(local, 200_000)).toEqual({ limit: 1024 * 1024, result: 200_000 });
+    expect(await ask(network, 200_000)).toMatchObject({ limit: 64 * 1024, closed: 1009 });
+  } finally { await Promise.all([local.stop(), network.stop()]); rmSync(folder, { recursive: true, force: true }); }
+});

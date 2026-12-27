@@ -46,6 +46,8 @@ export interface RemoteSession {
   tokenHash: string;
   scopes: IpcScope[];
   label: string;
+  /** The device's own random name for itself, so pairing it again takes the place of its earlier pairing. */
+  device?: string;
   createdAt: number;
   lastSeenAt: number;
   expiresAt: number;
@@ -97,6 +99,7 @@ export function exchangeGrant(input: {
   grants: PairingGrant[];
   token: string;
   label: string;
+  device?: string;
   /** The request came from the web app at cpcl.dev. */
   hosted?: boolean;
   now?: number;
@@ -115,6 +118,7 @@ export function exchangeGrant(input: {
       id: `remote_${randomBytes(6).toString("hex")}`,
       ...(grant.transport === "phone" ? { transport: "phone" as const } : {}),
       ...(input.hosted ? { hosted: true as const } : {}),
+      ...(input.device ? { device: input.device } : {}),
       tokenHash: hashToken(token),
       scopes: [...grant.scopes],
       label: input.label.slice(0, 80) || "Paired device",

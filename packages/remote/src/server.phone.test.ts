@@ -280,6 +280,69 @@ describe("a computer whose address changes", () => {
   });
 });
 
+describe("a phone that was here before", () => {
+  const connect = async (port: number, token: unknown) => {
+    const socket = new WebSocket(`wss://127.0.0.1:${port}/rpc`, { rejectUnauthorized: false });
+    socket.on("error", () => {});
+    const greeting = await new Promise<Record<string, unknown>>((resolve) => {
+      socket.on("open", () => socket.send(JSON.stringify({ token })));
+      socket.once("message", (raw) => resolve(JSON.parse(String(raw)) as Record<string, unknown>));
+    });
+    return { socket, greeting };
+  };
+  const pair = (body: Record<string, unknown>) => {
+    const code = phoneCode();
+    const port = Number(code.searchParams.get("port"));
+    return tlsFetch(port, "/pair", { token: code.searchParams.get("token"), ...body }).then((answer) => ({ port, ...answer }));
+  };
+
+  it("takes the place of its own earlier pairing, says it is connected, and leaves another phone alone", async () => {
+    for (const session of handle.sessions()) handle.revoke(session.id);
+    const first = await pair({ label: "iPhone", device: "phone-one" }), other = await pair({ label: "iPhone", device: "phone-two" });
+    const { socket, greeting } = await connect(first.port, first.json.token);
+    expect(greeting).toMatchObject({ port: first.port, addresses: expect.any(Array), uploads: [] });
+    expect(handle.sessions().map((session) => session.connected)).toEqual([true, false]);
+    const ended = new Promise<number>((resolve) => { socket.on("close", resolve); });
+    const again = await pair({ label: "iPhone", device: "phone-one" });
+    expect(await ended).toBe(4401);
+    expect(handle.sessions().map((session) => session.device)).toEqual(["phone-two", "phone-one"]);
+    expect(await ready(first.port, String(first.json.token))).toEqual({ closed: 4401 });
+    for (const phone of [other, again]) expect(await ready(first.port, String(phone.json.token))).toMatchObject({ type: "result" });
+  });
+
+  it("does not let a browser name a phone, or anyone send a long name", async () => {
+    const before = handle.sessions().length;
+    const link = handle.pair(["read"]).split("#pair=")[1];
+    const response = await fetch(`${handle.url}/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: link, device: "phone-two" }) });
+    expect(response.status).toBe(200);
+    expect(handle.sessions()).toHaveLength(before + 1);
+    expect(await pair({ device: "x".repeat(65) })).toMatchObject({ status: 400 });
+  });
+
+  it("makes no code when no phone could reach this computer", async () => {
+    let addresses: string[] = [];
+    const server = await startRemoteServer({ serveDir: tmpdir(), reach: "network", tls: identity, addresses: () => addresses, invoke: async () => null, subscribe: () => () => {} });
+    try {
+      expect(() => server.pair(["read", "control"], "phone")).toThrow("not connected to a network");
+      addresses = ["192.0.2.10"];
+      expect(server.pair(["read", "control"], "phone")).toContain("host=192.0.2.10");
+    } finally { await server.stop(); }
+  });
+
+  it("stops without waiting for a device that went silent", async () => {
+    const server = await startRemoteServer({ serveDir: tmpdir(), reach: "loopback", tls: identity, farewellMs: 100, invoke: async () => null, subscribe: () => () => {} });
+    const code = new URL(server.pair(["read"], "phone")), port = Number(code.searchParams.get("port"));
+    const paired = await tlsFetch(port, "/pair", { token: code.searchParams.get("token") });
+    const { socket } = await connect(port, paired.json.token);
+    // Its network is gone: nothing it is sent is read, so nothing is answered.
+    (socket as unknown as { _socket: import("node:net").Socket })._socket.pause();
+    const started = Date.now();
+    await server.stop();
+    expect(Date.now() - started).toBeLessThan(3_000);
+    socket.terminate();
+  });
+});
+
 describe("TLS identity", () => {
   it("is created once and reused", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "capsule-tls-"));
