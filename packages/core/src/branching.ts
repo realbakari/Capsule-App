@@ -54,6 +54,10 @@ export interface BranchingHost {
 }
 
 const REPLAY_LIMIT = 48_000;
+/** When the whole thread does not fit: the most of its newest message, of its first request and of any other. */
+const NEWEST_LIMIT = 24_000;
+const OPENING_LIMIT = 4_000;
+const MESSAGE_LIMIT = 8_000;
 
 /** A plan for one restore, before anything changes. */
 interface RestorePlan {
@@ -80,31 +84,65 @@ export function carryOverFor(session: Session, replayTranscript: boolean): Sessi
   return Object.keys(carry).length ? carry : undefined;
 }
 
+export interface CarriedHistory {
+  text: string;
+  /** How many messages it holds, of how many there were, and how many of those only in part. */
+  carried: number;
+  total: number;
+  shortened: number;
+}
+
+/** A message's start and end: a pasted log keeps what it is and how it ended. */
+function shorten(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  const half = Math.floor((limit - 60) / 2);
+  return `${text.slice(0, half)}\n[… ${(text.length - half * 2).toLocaleString("en-US")} characters left out …]\n${text.slice(-half)}`;
+}
+
 /**
- * The thread so far, for an agent session that starts without it. Newest
- * messages are kept when it is long: the last turns matter most to whatever
- * the user asks next.
+ * The thread so far, for an agent session that starts without it. When it is
+ * long, the first request stays, because it says what the work is for, and
+ * then as many of the newest messages as fit. A very long message is
+ * shortened, so that one pasted log does not cost everything before it.
  */
-export function transcriptContext(messages: ChatMessage[]): string {
-  const lines = messages.flatMap((message) => {
+export function transcriptContext(messages: ChatMessage[]): CarriedHistory {
+  const all = messages.flatMap((message) => {
     const files = message.attachments?.length ? `[Attached: ${message.attachments.map((file) => `${file.name} (${file.path})`).join(", ")}]` : "";
     const text = [message.content.trim(), files].filter(Boolean).join("\n");
-    return text ? [{ who: message.role === "user" ? (message.kind === "steer" ? "User (steering)" : "User") : "Assistant", text }] : [];
+    const who = message.role !== "user" ? "Assistant" : message.kind === "steer" ? "User (steering)" : "User";
+    return text ? [{ line: `${who}: ${text}`, asked: message.role === "user" }] : [];
   });
-  const kept: string[] = [];
-  let room = REPLAY_LIMIT;
-  let cut = false;
-  for (const { who, text } of lines.reverse()) {
-    const line = `${who}: ${text}`;
-    if (line.length + 2 <= room) { kept.unshift(line); room -= line.length + 2; continue; }
-    cut = true;
-    // The newest message is always there, if only its end.
-    if (!kept.length) kept.push(`${who}: …${text.slice(-(REPLAY_LIMIT - 32))}`);
-    break;
+  let kept = all.map(({ line }) => line);
+  let carried = all.length;
+  let shortened = 0;
+  if (kept.reduce((size, line) => size + line.length + 2, 0) > REPLAY_LIMIT) {
+    const cut = (line: string, limit: number) => { const short = shorten(line, limit); return { short, less: short !== line ? 1 : 0 }; };
+    const first = all.findIndex(({ asked }) => asked);
+    const opening = first < 0 ? undefined : cut(all[first]!.line, first === all.length - 1 ? NEWEST_LIMIT : OPENING_LIMIT);
+    // The 100 are for the line that says how many are missing.
+    let room = REPLAY_LIMIT - 100 - (opening ? opening.short.length + 2 : 0);
+    const lines = new Map<number, string>(opening ? [[first, opening.short]] : []);
+    shortened = opening?.less ?? 0;
+    for (let index = all.length - 1; index >= 0; index -= 1) {
+      if (index === first) continue;
+      const { short, less } = cut(all[index]!.line, index === all.length - 1 ? NEWEST_LIMIT : MESSAGE_LIMIT);
+      if (short.length + 2 > room) break;
+      lines.set(index, short); room -= short.length + 2; shortened += less;
+    }
+    carried = lines.size;
+    const missing = all.length - carried;
+    kept = [...lines].sort(([a], [b]) => a - b).map(([, line]) => line);
+    if (missing) kept.splice(opening ? 1 : 0, 0, `[… ${missing} message${missing === 1 ? "" : "s"} left out for length …]`);
   }
-  const body = kept.join("\n\n");
-  const note = cut ? "Earlier messages were left out for length.\n\n" : "";
-  return `<conversation-so-far>\nThis is a fresh agent session for a conversation that already has history. The messages below are that history, for context; the request follows after.\n\n${note}${body}\n</conversation-so-far>\n\n`;
+  return {
+    text: `<conversation-so-far>\nThis is a fresh agent session for a conversation that already has history. The messages below are that history, for context; the request follows after.\n\n${kept.join("\n\n")}\n</conversation-so-far>\n\n`,
+    carried, total: all.length, shortened,
+  };
+}
+
+/** For the activity: "3 messages", or "12 of 40 messages, 1 shortened". */
+export function carriedCount({ carried, total, shortened }: CarriedHistory): string {
+  return `${carried < total ? `${carried} of ${total}` : total} message${total === 1 ? "" : "s"}${shortened ? `, ${shortened} shortened` : ""}`;
 }
 
 /** A sent context file keeps only its label, so its chip's preview is read again from the file. */

@@ -30,6 +30,10 @@ export type DirectAgentSession = Pick<DirectAcpSession,
     clearGoal?: () => Promise<void>;
     /** Put a message into the turn under way. Rejects when that turn cannot take it, and is absent where the agent never can. */
     steer?: (text: string) => Promise<void>;
+    /** Ask about every action again, in the middle of a turn too. Absent where that waits for the next turn. */
+    tighten?: () => Promise<void>;
+    /** Offered servers the agent left out for its own of the same name. */
+    readonly unusedServers?: readonly string[];
     readonly reportedSubscriptionUsage?: ProviderSubscriptionUsage;
     /** Tasks the agent still runs between turns, where it reports them. */
     readonly backgroundTasks?: number;
@@ -50,6 +54,8 @@ export type DirectActivity =
   | { type: "goal"; sessionKey: string; goal: Parameters<DirectAcpEvents["goal"]>[0] }
   /** Messages sent into a turn that was stopped before the agent read them. */
   | { type: "unread"; sessionKey: string; texts: readonly string[] }
+  /** Messages sent into the running turn that the agent has not read yet. */
+  | { type: "steers"; sessionKey: string; unread: readonly string[] }
   | { type: "notice"; sessionKey: string; notice: Parameters<DirectAcpEvents["notice"]>[0] }
   | { type: "compaction"; sessionKey: string; compaction: Parameters<DirectAcpEvents["compaction"]>[0] };
 
@@ -112,6 +118,12 @@ export function directLaunchSignature(harnessId: string): string | undefined {
   const command = preset?.nativeCommand ?? preset?.directCommand ?? preset?.acpxCommand;
   return command ? JSON.stringify(command) : undefined;
 }
+
+/**
+ * Text cut at a length can end in half an emoji. An agent that reads strictly
+ * drops the whole message for it and never answers, so the half goes.
+ */
+const wellFormed = (text: string) => text.replace(/\p{Surrogate}/gu, "\uFFFD");
 
 export class DirectAcpHost {
   constructor(
@@ -469,7 +481,7 @@ export class DirectAcpHost {
     if (session.busy) throw new Error("This agent already has an active turn. Stop it or wait before sending again.");
     if (goal && !session.clearGoal) throw new Error("This agent doesn't keep goals.");
     try {
-      return await session.prompt(prompt, goal);
+      return await session.prompt(typeof prompt === "string" ? wellFormed(prompt) : prompt.map((block) => block.type === "text" ? { ...block, text: wellFormed(block.text) } : block), goal && { objective: wellFormed(goal.objective) });
     } finally {
       this.emitter.emit("acp-reply", { sessionKey, done: true });
     }
@@ -484,7 +496,7 @@ export class DirectAcpHost {
   async steerAcp(sessionKey: string, instruction: string): Promise<void> {
     const session = this.sessions.get(sessionKey);
     if (!session?.running || !session.steer) throw new Error("This agent cannot take a message during its turn. Stop the turn or wait, then send a follow-up.");
-    await session.steer(instruction);
+    await session.steer(wellFormed(instruction));
   }
 
   async cancelAcp(sessionKey: string, _runId?: string): Promise<void> {
@@ -578,6 +590,19 @@ export class DirectAcpHost {
     await session.setConfig(configId, value);
   }
 
+  /** Whether this name, in a request from the agent, means the server it was offered rather than one of its own. */
+  usesOfferedServer(sessionKey: string, name: string): boolean {
+    return !this.sessions.get(sessionKey)?.unusedServers?.includes(name);
+  }
+
+  /** Have an agent that judges its own actions ask about each one again, now. False when it can change only between turns. */
+  async tighten(sessionKey: string): Promise<boolean> {
+    const session = this.sessions.get(sessionKey);
+    if (!session?.tighten) return false;
+    await session.tighten();
+    return true;
+  }
+
   /** Calls an agent started and has not finished. One still open after the turn is running in the background. */
   private trackCall(key: string, tool: Parameters<DirectAcpEvents["tool"]>[0]): void {
     if (!tool.toolCallId) return;
@@ -603,6 +628,7 @@ export class DirectAcpHost {
     session.on("compaction", (compaction) => this.emitter.emit("activity", { type: "compaction", sessionKey: key, compaction }));
     session.on("notice", (notice) => this.emitter.emit("activity", { type: "notice", sessionKey: key, notice }));
     session.on("unread", ({ texts }) => this.emitter.emit("activity", { type: "unread", sessionKey: key, texts }));
+    session.on("steers", ({ unread }) => this.emitter.emit("activity", { type: "steers", sessionKey: key, unread }));
     session.on("wake", (wake) => {
       const over = () => { if (this.wakes.get(key) === ended) this.wakes.delete(key); };
       const ended: Promise<void> = wake.finished.then(over, over);

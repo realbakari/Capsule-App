@@ -23,6 +23,7 @@ it("sends bounded image, PDF and text bytes instead of claiming paths are attach
       { type: "resource", resource: { blob: attachments[1]!.content.toString("base64") } },
       { type: "resource", resource: { text: "const café = 1;\n" } },
     ]);
+    expect((await prepareDirectPrompt("/review", inputs, report, undefined, "Earlier")).slice(0, 2)).toEqual([{ type: "text", text: "Earlier" }, { type: "text", text: "/review" }]);
     await expect(prepareDirectPrompt("Inspect", inputs, { configOptions: [] })).rejects.toThrow("native image");
     await writeFile(inputs[0]!.path, Buffer.alloc(2 * 1024 * 1024 + 1));
     await expect(prepareDirectPrompt("Inspect", inputs, report)).rejects.toThrow("image.png is too large");

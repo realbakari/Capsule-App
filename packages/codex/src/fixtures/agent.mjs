@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { createInterface } from "node:readline";
 import process from "node:process";
 import { setTimeout } from "node:timers";
@@ -5,6 +7,7 @@ const scenario = process.argv[2] ?? "normal";
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\n");
 const reply = (id, result) => send({ id, result });
 let initialized = false;
+let experimental = false;
 let threadId = "native-thread";
 let turnId;
 let counter = 0;
@@ -38,6 +41,8 @@ const respond = () => {
   notify("thread/tokenUsage/updated", { tokenUsage: { total: { totalTokens: 100 }, last: { inputTokens: 8, outputTokens: 12, totalTokens: 20, cachedInputTokens: 3 }, modelContextWindow: 1000 } });
   finish();
 };
+/** Commands left running, by process id. One from an earlier turn is not this turn's to stop. */
+const terminals = new Map();
 const spawnChild = (parent = threadId, child = "child-thread", nickname = "Euler") => send({ method: "thread/started", params: { thread: { id: child, parentThreadId: parent, agentNickname: nickname, agentRole: "explorer" } } });
 const elicitation = { method: "mcpServer/elicitation/request", serverName: "tracker", mode: "form" };
 const childSays = (method, params) => send({ method, params: { threadId: "child-thread", turnId: "child-turn", ...params } });
@@ -100,6 +105,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   const message = JSON.parse(line);
   const { id, method, params = {} } = message;
   if (method === "initialize") {
+    experimental = params.capabilities?.experimentalApi === true;
     if (scenario === "hang") return;
     if (scenario === "malformed") { process.stdout.write("not json\n"); return; }
     reply(id, { userAgent: "fixture" });
@@ -113,6 +119,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     if (scenario === "discovery") throw new Error("Model discovery must not create a thread");
     if (params.sandbox !== "read-only" || params.approvalPolicy !== "untrusted" || params.approvalsReviewer !== "user") throw new Error("Unsafe policy");
     if (method === "thread/resume" && params.threadId !== "native-thread") { send({ id, error: { code: -32000, message: "Session not found" } }); return; }
+    if (method === "thread/resume" && existsSync(path.join(params.cwd, "held-elsewhere"))) { send({ id, error: { code: -32600, message: "thread native-thread already has an active writer" } }); return; }
     if (method === "thread/resume" && archived) { send({ id, error: { code: -32000, message: "session native-thread is archived; run codex unarchive" } }); return; }
     if (scenario === "wrong-id") threadId = "different-thread";
     startedWith = params.config;
@@ -126,6 +133,16 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   } else if (method === "config/read") {
     if (scenario !== "own-servers") { send({ id, error: { code: -32601, message: "Method not found" } }); return; }
     reply(id, { config: { mcp_servers: { tracker: { command: "tracker-mcp" }, docs: { command: "docs-mcp" } } } });
+  } else if (method === "thread/backgroundTerminals/list" && scenario.startsWith("commands")) {
+    if (!experimental) { send({ id, error: { code: -32600, message: "thread/backgroundTerminals/list requires experimentalApi capability" } }); return; }
+    const rows = [...terminals].filter(([, row]) => row.threadId === params.threadId).map(([processId, row]) => ({ processId, itemId: processId, cwd: "/fixture", command: row.command }));
+    const from = Number(params.cursor ?? 0);
+    reply(id, { data: rows.slice(from, from + 1), nextCursor: from + 1 < rows.length ? String(from + 1) : null });
+  } else if (method === "thread/backgroundTerminals/terminate" && scenario.startsWith("commands")) {
+    if (scenario !== "commands-stuck") terminals.delete(params.processId);
+    reply(id, { terminated: scenario !== "commands-stuck" });
+  } else if (method?.startsWith("thread/backgroundTerminals/")) {
+    send({ id, error: { code: -32600, message: `Invalid request: unknown variant \`${method}\`` } });
   } else if (method === "thread/unarchive") {
     if (!archived || params.threadId !== "native-thread") throw new Error("Unexpected unarchive");
     if (scenario === "archived-denied") { send({ id, error: { code: -32000, message: "Unarchive denied" } }); return; }
@@ -158,6 +175,12 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     if (scenario === "exit") { process.exit(1); return; }
     if (scenario === "fail") { finish("failed", "Model unavailable for this account"); return; }
     if (scenario.startsWith("steer")) { notify("item/agentMessage/delta", { itemId: "first", delta: "Without te" }); return; }
+    if (scenario.startsWith("commands")) {
+      terminals.set(`p${counter}`, { threadId, command: `/bin/zsh -lc 'pnpm dev --port ${counter}'` });
+      if (counter === 1 && scenario === "commands") { spawnChild(); childSays("item/started", { item: { type: "commandExecution", id: "watch", command: "pnpm watch", status: "inProgress" } }); childSays("turn/completed", { turn: { id: "child-turn", status: "completed" } }); terminals.set("c1", { threadId: "child-thread", command: "pnpm watch" }); }
+      if (scenario === "commands-end") setTimeout(() => terminals.clear(), 300);
+      if (counter === 2) return;
+    }
     if (["wait", "slow-interrupt", "missing-interrupt"].includes(scenario)) return;
     if (scenario === "image" && !params.input.some((block) => block.type === "image" && block.url === "data:image/png;base64,aW1hZ2U=")) throw new Error("Missing image");
     if (scenario === "question") {

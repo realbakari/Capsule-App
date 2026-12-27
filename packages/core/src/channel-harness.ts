@@ -89,7 +89,7 @@ export class ChannelHarness {
         title: `Channel · ${content.replace(/\s+/g, " ").slice(0, 60)}`, permissionProfile: "strict", workspaceMode: "local" });
       job.sessionId = session.id;
       this.connected(entry.revision);
-      const { run } = await this.workspace.sendMessage({ sessionId: session.id, agentId: job.harnessId, mode: "code", content });
+      const { run } = await this.workspace.sendMessage({ sessionId: session.id, agentId: job.harnessId, mode: "code", content, outside: true });
       job.runId = run.id;
     } catch (error) {
       job.status = "failed";

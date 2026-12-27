@@ -9,13 +9,13 @@ import { localTimings, TextBudget, OUTPUT_LIMIT_ERROR, foldText, searchSessionTi
 import type { FollowUpOp, FollowUps } from "@capsule/shared";
 import type { ApplyResult, WorktreeApplyStatus } from "@capsule/shared";
 import { applyUndoRef, applyWorktreeChanges, checkoutBlocker, deleteApplyRecords, latestApplyRecord, readWorktreeChangeCount, undoWorktreeApply } from "@capsule/filesystem";
-import { FollowUpService } from "./follow-up-service.js";
+import { FollowUpService, INTERRUPTED_HOLD } from "./follow-up-service.js";
 import { BoardService } from "./board-service.js";
 import { BestOfNService } from "./best-of-n.js";
 import type { GroupComparison, StartBestOfNInput, StartBestOfNResult, ThreadGroup } from "@capsule/shared";
 import type { BoardCardOp, CreateBoardCardInput, ThreadOrigin } from "@capsule/shared";
 import { AgentTasks, type AgentTaskResult } from "./agent-tasks.js";
-import { Branching, carryOverFor, transcriptContext } from "./branching.js";
+import { Branching, carryOverFor, carriedCount, transcriptContext } from "./branching.js";
 import { HistoryImport } from "./history-import.js";
 import { recentSessionSightings, repositoryRoot, suggestProjects, SUGGESTION_WINDOW_DAYS } from "./project-suggestions.js";
 import { Handoff } from "./handoff.js";
@@ -39,6 +39,8 @@ interface WorktreeStart {
   baseRef?: GitRefName;
   branch?: string;
   upstream?: string;
+  /** The branch is already here and only behind the base, so it is moved on rather than made. */
+  reuse?: boolean;
 }
 
 /** How long opening the workspace waits for a Gateway to answer. */
@@ -58,6 +60,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { prepareDirectPrompt, type ShrinkPicture } from "./direct-prompt.js";
 import { droppedSettings } from "./dropped-settings.js";
+import { ownReviewChange } from "./own-review.js";
 import { carryTurnMode, type HeldMode } from "./turn-mode.js";
 import { isTurnMode, modeModelFor, planPrompt, type TurnMode } from "@capsule/shared";
 import { cliLoginArgv, type AgentSignInMethod, type AgentSignInOptions } from "@capsule/shared";
@@ -71,7 +74,7 @@ import { AutomationScheduler, type AutomationEntry } from "./automations.js";
 import { StatusLineRunner } from "./status-line.js";
 import { PluginManager, type PluginSource } from "./plugins.js";
 import { automationFromDraft, automationKey, automationMessage, parseStatusLineFacts, statusLineKey, statusLineStdin, type AutomationCreateInput, type AutomationKeyInput, type AutomationUpdateInput, type AutomationView } from "@capsule/shared";
-import { AcpRpcError, AgentBusyError, AgentTimeoutError, type AcpMcpServer, type DirectSpawnInput } from "@capsule/acp";
+import { AcpRpcError, AgentBusyError, AgentElsewhereError, AgentTimeoutError, type AcpMcpServer, type DirectSpawnInput } from "@capsule/acp";
 import type { ProfileEntry } from "@capsule/config";
 import {
   expandMcpSecrets,
@@ -143,8 +146,8 @@ import {
   listWorktreeBases as listGitWorktreeBases,
   rebaseFreshWorktree,
   fetchPullRequest,
-  forkPushNote,
-  trackForkBranch,
+  trackPullRequest,
+  canReuseBranch,
   availableBranchName,
   checkoutPullRequestLocally,
   createBranch as createGitBranch,
@@ -349,7 +352,7 @@ import { verifyContract } from "@capsule/verification";
 import { ConfigService, createTrustStore, migrateDatabaseSettings, SAFE_MODE_WRITE_ERROR } from "@capsule/config";
 import { commitWithSecrets, type SecretChange } from "./settings-secrets.js";
 import { LongCommandWatch } from "./long-commands.js";
-import { approvalPreset, directApprovalDecision } from "@capsule/shared";
+import { approvalPreset, directApprovalDecision, OWN_REVIEW, stricterPermission } from "@capsule/shared";
 import { createRelayCredentialStore } from "./relay-credentials.js";
 import {
   CAPSULE_KEYCHAIN_SERVICE,
@@ -428,6 +431,12 @@ interface PreparingTurn {
 /** A snapshot that ran out of time is taken once more after the turn, when nobody is waiting on it but the next turn. */
 const SNAPSHOT_RETRY_TIMEOUT_MS = 2 * 60_000;
 
+interface PrWatch { timer: ReturnType<typeof setInterval>; busy: boolean; projectId: string; cwd: string; ownerSessionId?: string; /** Where a fix is asked for: the owner, or a chat opened for it. */ fixSessionId?: string }
+/** `fixed` is the failure last acted on, `fixes` how many in a row were asked for, `merge` what auto-merge last did. */
+interface PrHistory { projectId: string; fixed?: string; fixes: number; merge?: string }
+const PR_FIX_LIMIT = 3;
+const prWatchKey = (projectId: string, cwd: string) => `${projectId}:${cwd}`;
+
 export class CapsuleEngine {
   readonly sharedChannels: SharedRelayClient;
   readonly channelHarness: ChannelHarness;
@@ -472,6 +481,8 @@ export class CapsuleEngine {
   }
 
   private appMcpOffer: DirectMcpOffer = [];
+  /** Capsule's own servers each conversation was given. A project may give one of its servers the same name. */
+  private readonly ownServers = new Map<string, ReadonlySet<string>>();
 
   /*
    * One offer per spawn: Capsule's own servers, then the settings files'
@@ -485,6 +496,7 @@ export class CapsuleEngine {
     const root = project?.workingDirectory;
     const profile = session?.profileId && project ? this.findProfile(project, session.profileId)?.profile : undefined;
     const taken = new Set(app.servers.map((server) => server.name));
+    if (input.threadId) this.ownServers.set(input.threadId, taken);
     const configured = offeredMcpServers(this.config.extended(root).mcpServers, this.mcpContext(root, profile?.mcp)).filter((server) => !taken.has(server.name));
     return { servers: [...app.servers, ...configured], dispose: app.dispose };
   }
@@ -745,12 +757,12 @@ export class CapsuleEngine {
   private readonly unsavedEnds = new Map<string, Run>();
   private acpUnsub?: () => void;
   private inactiveTimer?: ReturnType<typeof setInterval>;
-  private prWatchers = new Map<string, { timer: ReturnType<typeof setInterval>; busy: boolean; cwd: string; ownerSessionId?: string }>();
-  private prFixFingerprints = new Map<string, string>();
-  /** What auto-merge last did per project, so each outcome is logged once and a merge asked for once. */
-  private readonly prMergeOutcomes = new Map<string, string>();
-  private prWatchSessions = new Map<string, string>();
-  private pausedPrWatches = new Set<string>();
+  /** One per checkout, by `prWatchKey`: threads in worktrees of one project each have a pull request of their own. */
+  private readonly prWatches = new Map<string, PrWatch>();
+  /** What was already done about each pull request, by address, so stopping and starting a watch repeats none of it. */
+  private readonly prHistory = new Map<string, PrHistory>();
+  /** Checkouts whose watch the person stopped. */
+  private readonly pausedPrWatches = new Set<string>();
   private actionProcesses = new Map<string, ManagedCommand>();
   private actionRuns = new Map<string, ProjectActionRun>();
   private checkpointPending = new Map<string, Promise<void>>();
@@ -1695,7 +1707,8 @@ export class CapsuleEngine {
           const notLost = error instanceof AgentTimeoutError || error instanceof AgentBusyError
             // Native sessions still say it in their own words.
             || /timed out|(?:did not|didn.t) answer|already (?:active|in use|open|running)|active (?:in|elsewhere)|in use by/iu.test(resumeFailure);
-          if (notLost && !this.resumeRetries.has(session.id)) {
+          // One held by another window is still there however often it is tried, so it is never given up.
+          if (error instanceof AgentElsewhereError || (notLost && !this.resumeRetries.has(session.id))) {
             this.resumeRetries.add(session.id);
             throw new Error(`${resumeFailure.replace(/\.$/u, "")}. Your saved agent session is kept; send again to retry it.`);
           }
@@ -2048,7 +2061,7 @@ export class CapsuleEngine {
 
   private async removeProject(project: Project): Promise<void> {
     const { id } = project;
-    this.stopPrWatch(id);
+    for (const [key, watch] of this.prWatches) if (watch.projectId === id) this.stopPrWatch(key);
     for (const run of this.listProjectActionRuns(id)) {
       if (run.status === "running") this.stopProjectAction(id, run.actionId, run.sessionId);
     }
@@ -2066,9 +2079,8 @@ export class CapsuleEngine {
     if (failures.length) throw new Error(`The project was not deleted. ${failures.join(" ")}`);
     await Promise.all([...new Set(sessions.map((session) => this.cwdFor(session, project)))]
       .map((cwd) => cwd ? this.checkpointPending.get(cwd) : undefined));
-    this.prFixFingerprints.delete(id);
-    this.prMergeOutcomes.delete(id);
-    this.pausedPrWatches.delete(id);
+    for (const [url, done] of this.prHistory) if (done.projectId === id) this.prHistory.delete(url);
+    for (const key of this.pausedPrWatches) if (key.startsWith(`${id}:`)) this.pausedPrWatches.delete(key);
     this.projectIcons.clear();
     for (const session of this.repos.listSessions(id)) {
       this.followUps.forget(session.id);
@@ -2106,11 +2118,11 @@ export class CapsuleEngine {
       // Nothing is left to watch on a merged or closed one, and the watch's own refresh would bring us back here.
       if (status.pullRequest?.state === "OPEN" && watching) {
         this.schedulePrWatch(projectId, sessionId);
-      } else if (status.pullRequestKnown && !status.pullRequest && this.prWatchSessions.get(projectId) === sessionId) {
+      } else if (cwd && status.pullRequestKnown && !status.pullRequest) {
         // Only a reading that landed says there is no pull request. An
         // overlapping read reports "unknown", and stopping on it restarted the
         // watch moments later.
-        this.stopPrWatch(projectId);
+        this.stopPrWatch(prWatchKey(projectId, cwd));
       }
       return status;
 
@@ -2274,13 +2286,13 @@ export class CapsuleEngine {
   async gitScopedDiff(projectId: string, scope: import("@capsule/shared").GitDiffScope, relative?: string, sessionId?: string, options: import("@capsule/shared").GitDiffOptions = {}): Promise<import("@capsule/shared").ScopedDiff> {
     const cwd = this.workingDirectoryFor(this.requireProject(projectId), sessionId);
     if (!cwd || !(await readGitStatus(cwd)).isRepo) return { patch: "" };
-    return readScopedDiff(cwd, scope, relative, options);
+    return readScopedDiff(cwd, scope, relative, { ...options, from: this.startedFrom(sessionId) });
   }
 
   async gitReviewTargets(projectId: string, sessionId?: string, base?: string): Promise<import("@capsule/shared").ReviewTargets> {
     const cwd = this.workingDirectoryFor(this.requireProject(projectId), sessionId);
     if (!cwd || !(await readGitStatus(cwd)).isRepo) return { bases: { local: [], remote: [] }, commits: [] };
-    return readReviewTargets(cwd, base);
+    return readReviewTargets(cwd, base, this.startedFrom(sessionId));
   }
 
   async gitCheckHunks(projectId: string, applies: readonly import("@capsule/shared").HunkApply[], sessionId?: string): Promise<boolean[]> {
@@ -2909,7 +2921,7 @@ export class CapsuleEngine {
     session.state = "archived";
     session.updatedAt = nowIso();
     this.repos.updateSession(session);
-    if (this.prWatchers.get(session.projectId)?.ownerSessionId === id) this.stopPrWatch(session.projectId);
+    for (const [key, watch] of this.prWatches) if (watch.ownerSessionId === id) this.stopPrWatch(key);
     void this.closeArchivedAgent(id);
     void this.sideChats.endFor(id);
     return session;
@@ -2951,10 +2963,7 @@ export class CapsuleEngine {
   async deleteSession(id: string): Promise<SessionDeletion> {
     const session = this.requireSession(id);
     const project = this.requireProject(session.projectId);
-    if (this.prWatchSessions.get(project.id) === id || this.prWatchers.get(project.id)?.ownerSessionId === id) {
-      this.pausedPrWatches.add(project.id);
-      this.stopPrWatch(project.id);
-    }
+    this.pausePrWatches(id);
     for (const run of this.listProjectActionRuns(project.id, id)) {
       if (run.status === "running") this.stopProjectAction(project.id, run.actionId, id);
     }
@@ -2970,6 +2979,7 @@ export class CapsuleEngine {
     this.replies.forget(id);
     const files = this.attachmentFiles.usedBy([id]);
     this.repos.deleteSession(id);
+    this.ownServers.delete(id);
     this.board.forget(id);
     this.teams.forget(id);
     this.setupWaits.forget(id);
@@ -3147,7 +3157,6 @@ export class CapsuleEngine {
     if (input.target === "local") await this.assertCheckoutFree(project.workingDirectory, "check this out");
     const fetched = await fetchPullRequest(project.workingDirectory, input.number, head, input.url);
     if (!fetched.ok) throw new Error(fetched.detail);
-    const { fork } = fetched;
     const prefixed = applyBranchPrefix(this.branchPrefixFor(project), `pr-${input.number}`);
     const title = `#${input.number} ${input.title}`.trim().slice(0, 120);
     const base = { projectId: project.id, title, mode: "code" as const, permissionProfile: this.outsidePermission(project) };
@@ -3157,22 +3166,24 @@ export class CapsuleEngine {
       const branch = fetched.upstream && head ? head : prefixed;
       const checkout = await checkoutPullRequestLocally(project.workingDirectory, fetched, branch);
       if (!checkout.ok) throw new Error(checkout.detail);
-      if (fork?.url) await trackForkBranch(project.workingDirectory, checkout.branch ?? branch, { url: fork.url, branch: fork.branch, commit: fetched.commit });
-      detail = `${checkout.detail}${forkPushNote(fork)}`;
+      detail = `${checkout.detail}${await trackPullRequest(project.workingDirectory, checkout.branch ?? branch, fetched, head)}`;
       session = await this.createSession({ ...base, workspaceMode: "local" });
     } else {
-      // The head branch's own name, when it is free, so a push updates the
-      // pull request; a fork's head, or a name already in use, gets its own.
-      const own = fetched.upstream && head && (await availableBranchName(project.workingDirectory, head)) === head;
+      // The head branch itself, when it is free or only behind; a fork's
+      // head, or a branch with work of its own or in use, gets another name.
+      const free = Boolean(fetched.upstream && head) && (await availableBranchName(project.workingDirectory, head!)) === head;
+      const reuse = Boolean(fetched.upstream && head) && !free && await canReuseBranch(project.workingDirectory, head!, fetched.commit);
+      const own = (free || reuse) && head;
       const branch = own ? head : await availableBranchName(project.workingDirectory, prefixed);
       session = await this.createSession({ ...base, workspaceMode: "worktree" }, undefined, {
         baseRef: fetched.ref,
         branch,
         ...(own ? { upstream: fetched.upstream } : {}),
+        ...(reuse ? { reuse } : {}),
       });
       if (session.workspaceMode !== "worktree") throw new Error("Could not create a worktree for this pull request.");
-      if (fork?.url) await trackForkBranch(project.workingDirectory, branch, { url: fork.url, branch: fork.branch, commit: fetched.commit });
-      detail = `Checked out #${input.number} into ${branch}${own ? `, tracking ${fetched.upstream}` : ""}.${forkPushNote(fork)}`;
+      const pushes = await trackPullRequest(project.workingDirectory, branch, fetched, head);
+      detail = `Checked out #${input.number} into ${branch}${own ? `, tracking ${fetched.upstream}` : ""}.${pushes}`;
     }
     this.events.emit("state", { command: "sessions-updated" });
     return { session, draft: pullRequestDraft(input), detail };
@@ -3238,7 +3249,7 @@ export class CapsuleEngine {
 
   async setPermissionProfile(sessionId: string, profile: HarnessPermissionProfile): Promise<Session> {
     const session = this.requireSession(sessionId);
-    // Direct mode carries the preset in Capsule: each permission request is answered from it, so nothing is sent.
+    // A direct agent's next request is answered from the new preset. One that judges its own actions is put right by `carryOwnReview`.
     if (!this.usingMock && session.openclawSessionKey && isLiveHarnessState(session.harnessState) && !isDirectSessionKey(session.openclawSessionKey)) {
       await this.openclaw.ensureAcpxPermissionMode(acpxPermissionMode(profile)).catch(() => undefined);
       await this.acpHost(session.openclawSessionKey).setAcpOption(
@@ -3247,7 +3258,41 @@ export class CapsuleEngine {
         profile,
       );
     }
-    return this.patchSession(session, { permissionProfile: profile });
+    const saved = this.patchSession(session, { permissionProfile: profile });
+    await this.tightenOwnReview(saved);
+    return saved;
+  }
+
+  /** An agent may be working, or have work in the background, so one that must ask again is told now rather than at the next message. */
+  private async tightenOwnReview(session: Session): Promise<void> {
+    if (this.usingMock || !session.harnessId || !isDirectSessionKey(session.openclawSessionKey) || !this.direct.capabilities(session.openclawSessionKey!)) return;
+    const value = this.ownReviewChange(session);
+    if (!value || value !== OWN_REVIEW[session.harnessId]?.asks) return;
+    const now = await this.direct.tighten(session.openclawSessionKey!).catch((error: unknown) => { this.log(`Could not change a working agent's permissions: ${String(error)}`); return false; });
+    const working = now ? undefined : this.repos.listActiveRuns().find((run) => run.sessionId === session.id);
+    if (working) this.recordNotice(working.id, { text: "This reply finishes with the permissions it started with. Your change applies from the next message." });
+  }
+
+  private ownReviewChange(session: Session): string | undefined {
+    const project = this.repos.getProject(session.projectId);
+    return ownReviewChange({
+      profile: session.permissionProfile ?? this.settings.defaultPermission, harnessId: session.harnessId,
+      options: this.direct.capabilities(session.openclawSessionKey!)?.configOptions,
+      chosen: session.directSession?.configuration?.permissions, config: this.config.extended(project?.workingDirectory),
+    });
+  }
+
+  /** Under Auto an agent that can judge its own actions does, unless a rule or hook has to see each one. */
+  private async carryOwnReview(session: Session, run: Run): Promise<void> {
+    if (this.usingMock || !isDirectSessionKey(session.openclawSessionKey)) return;
+    const value = this.ownReviewChange(session);
+    if (!value) return;
+    try { await this.direct.setConfig(session.openclawSessionKey!, "permissions", value); }
+    catch (error) {
+      // Left judging alone, it would do under Ask what the person wants to be asked about.
+      if (approvalPreset(session.permissionProfile ?? this.settings.defaultPermission).id !== "default") throw error;
+      this.appendEvent(run.id, "lifecycle", `The agent's own review is not available, so Capsule answers its requests: ${error instanceof Error ? error.message : String(error)}`, { step: "route", streamKind: "lifecycle" });
+    }
   }
 
   listMessages(sessionId: string): ChatMessage[] {
@@ -3423,7 +3468,10 @@ export class CapsuleEngine {
     if (firstTurn && call?.entry.command.profile) {
       try {
         commandProfile = this.requireProfile(project, call.entry.command.profile);
-        session = this.applyProfile(session, commandProfile);
+        /* Only the person here, using what they wrote or trust, may give a conversation more freedom by naming a command. */
+        const root = project.workingDirectory;
+        const others = input.outside || session.origin?.kind === "task" || (call.entry.scope === "project" && !!root && !this.config.isTrusted(root));
+        session = this.applyProfile(session, commandProfile, others ? (session.permissionProfile as HarnessPermissionProfile | undefined) ?? this.outsidePermission(project) : undefined);
       } catch (error) {
         commandProblems.push(`/${call.entry.command.name} names a profile that could not apply: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -3649,7 +3697,17 @@ export class CapsuleEngine {
 
     // Read once the agent is ready: a session that could not resume asks for the transcript too.
     const carry = this.requireSession(session.id).carryOver;
-    const replay = carry?.replayTranscript
+    /*
+     * An agent's own command cannot follow the earlier conversation in one
+     * text. Claude takes that as a piece of its own, in front. For any other
+     * agent, and for a command that only tidies the conversation, it waits for
+     * the next message; after a clear there is nothing left to carry.
+     */
+    const direct = !this.usingMock && isDirectSessionKey(session.openclawSessionKey);
+    const commanded = !this.usingMock && !goal && agentCommand(input.content);
+    const clears = commanded && /^\/(?:clear|reset|new)(?:\s|$)/u.test(input.content.trim());
+    const waits = commanded && !clears && (!direct || harnessId !== "claude" || /^\/compact(?:\s|$)/u.test(input.content.trim()));
+    const replay = carry?.replayTranscript && !waits
       ? this.repos.listMessages(session.id).filter((message) => message.runId !== run.id && message.createdAt > (carry.replayAfter ?? "")) : undefined;
     const dropped = this.settingNotices.get(session.id);
     if (dropped) {
@@ -3659,7 +3717,7 @@ export class CapsuleEngine {
     const resumeFailure = this.resumeFallbacks.get(session.id);
     if (resumeFailure) {
       this.resumeFallbacks.delete(session.id);
-      this.appendEvent(run.id, "lifecycle", `The saved agent session couldn't be resumed (${resumeFailure.replace(/\.$/, "")}). Started a new agent session${replay?.length ? "; the earlier conversation was passed along" : ""}.`, {
+      this.appendEvent(run.id, "lifecycle", `The saved agent session couldn't be resumed (${resumeFailure.replace(/\.$/, "")}). Started a new agent session${replay?.length && !clears ? "; the earlier conversation was passed along" : ""}.`, {
         step: "harness", streamKind: "lifecycle", resumeFailed: true,
       });
     }
@@ -3672,21 +3730,23 @@ export class CapsuleEngine {
        * reads scenario tokens out of a prompt, so it is told about the
        * history rather than handed it.
        */
-      if (!this.usingMock && replay.length) carriedHistory = transcriptContext(replay);
-      if (replay.length) this.appendEvent(run.id, "lifecycle", `Carried the earlier conversation to the fresh agent session (${replay.length} message${replay.length === 1 ? "" : "s"}).`, { step: "harness", streamKind: "lifecycle" });
+      const history = transcriptContext(replay);
+      if (!this.usingMock && !clears && replay.length) carriedHistory = history.text;
+      if (replay.length && !clears) this.appendEvent(run.id, "lifecycle", `Carried the earlier conversation to the fresh agent session (${carriedCount(history)}).`, { step: "harness", streamKind: "lifecycle" });
     }
-    if (brief) {
+    if (brief && !waits && !clears) {
       // A handoff: the summary of the thread this one continues goes with its first prompt, once.
       if (!this.usingMock) carriedHistory = handoffContext(brief) + carriedHistory;
       this.appendEvent(run.id, "lifecycle", "Carried the handoff summary to the agent.", { step: "harness", streamKind: "lifecycle" });
     }
-    if (isSideChat(session)) {
+    if (isSideChat(session) && !waits && !clears) {
       const beside = this.sideChats.context(this.requireSession(session.id), run.id);
       if (beside) {
         if (!this.usingMock) carriedHistory = beside + carriedHistory;
         this.appendEvent(run.id, "lifecycle", "Shared the main conversation's latest activity with the side chat.", { step: "harness", streamKind: "lifecycle" });
       }
     }
+    await this.carryOwnReview(this.requireSession(session.id), run);
     const carried = await carryTurnMode(turnMode, {
       route: this.usingMock ? "mock" : isDirectSessionKey(session.openclawSessionKey) ? "direct" : "gateway",
       harnessId,
@@ -3728,7 +3788,7 @@ export class CapsuleEngine {
      */
     const spendCarryOver = () => {
       const current = this.repos.getSession(session.id);
-      if (!current?.carryOver || !replay && !brief) return;
+      if (waits || !current?.carryOver || !replay && !brief) return;
       const { replayTranscript, replayAfter, brief: summary, ...rest } = current.carryOver;
       const left = { ...rest, ...(replayTranscript && !replay ? { replayTranscript, ...(replayAfter ? { replayAfter } : {}) } : {}), ...(summary && !brief ? { brief: summary } : {}) };
       this.patchSession(current, { carryOver: Object.keys(left).length ? left : undefined });
@@ -3740,6 +3800,8 @@ export class CapsuleEngine {
       skillInstruction = `\n\n[Active Skill: ${activeSkill.name}]${folder}\n${activeSkill.content}`;
     }
 
+    // A review is held in plan mode so it changes nothing. Asked for a plan as well, the agent plans the review and stops.
+    const asksForPlan = carried.instruction && session.origin?.kind !== "review";
     const runtimeMessage: AgentMessage = {
       ...input,
       // Carried per turn so a session spawned before the profile changed still
@@ -3747,7 +3809,7 @@ export class CapsuleEngine {
       ...(session.permissionProfile
         ? { permissionProfile: session.permissionProfile as HarnessPermissionProfile }
         : {}),
-      content: goal && (goalAlone || this.usingMock) ? `/goal ${goal.objective}` : (carried.instruction ? planPrompt : (text: string) => text)(carriedHistory + applyAgentInstructionHints(runtimePrompt + skillInstruction, settings)),
+      content: goal && (goalAlone || this.usingMock) ? `/goal ${goal.objective}` : (asksForPlan ? planPrompt : (text: string) => text)((commanded ? "" : carriedHistory) + applyAgentInstructionHints(runtimePrompt + skillInstruction, settings)),
       attachments,
       turnMode,
       sessionId: this.usingMock ? session.id : (session.openclawSessionKey ?? session.id),
@@ -3767,7 +3829,7 @@ export class CapsuleEngine {
     else {
       const key = session.openclawSessionKey!;
       turn.handedOver = true;
-      void prepareDirectPrompt(runtimeMessage.content, attachments, this.direct.capabilities(key), this.options.shrinkPicture)
+      void prepareDirectPrompt(runtimeMessage.content, attachments, this.direct.capabilities(key), this.options.shrinkPicture, commanded ? carriedHistory : "")
         .then(async (blocks) => {
           // Until then Stop ends this turn alone, not the agent's own.
           await this.direct.whenIdle(key);
@@ -3777,7 +3839,7 @@ export class CapsuleEngine {
             if (currentRun) this.settlePrepared(currentRun);
             throw new Error("The turn stopped before it was sent.");
           }
-          return this.direct.send(key, attachments.length ? blocks : runtimeMessage.content, goal);
+          return this.direct.send(key, blocks.length > 1 ? blocks : runtimeMessage.content, goal);
         })
         .then((result) => {
           // The turn went through; a note that could not be saved does not make it a failure.
@@ -3914,10 +3976,7 @@ export class CapsuleEngine {
   async stopRun(runId: string): Promise<Run> {
     const run = this.requireRun(runId);
     const session = this.requireSession(run.sessionId);
-    if (this.prWatchSessions.get(session.projectId) === session.id || this.prWatchers.get(session.projectId)?.ownerSessionId === session.id) {
-      this.pausedPrWatches.add(session.projectId);
-      this.stopPrWatch(session.projectId);
-    }
+    this.pausePrWatches(session.id);
     if (run.completedAt) return run;
     let unreachable = false;
     if (this.startingHarnessRuns.has(run.id)) {
@@ -4124,6 +4183,8 @@ export class CapsuleEngine {
     approvalId: string,
     decision: "approved_once" | "approved_session" | "denied",
   ): Promise<void> {
+    // It arrives from windows and paired devices. An answer nobody defined must not count as a yes.
+    if (!["approved_once", "approved_session", "denied"].includes(decision)) throw new Error("That is not an answer to this request. Allow it or deny it.");
     const approvals = this.repos.listApprovals("pending");
     const approval = approvals.find((item) => item.id === approvalId);
     if (!approval) throw new Error("That request is no longer waiting. The agent may have moved on.");
@@ -4960,6 +5021,7 @@ export class CapsuleEngine {
       }
       if (payload.type === "wake") { this.recordWake(session, payload.wake); return; }
       if (payload.type === "unread") { if (session) this.returnUnread(session.id, payload.texts); return; }
+      if (payload.type === "steers") { if (session) this.keepUnread(session.id, payload.unread); return; }
       const run = session && this.speakingRun(session.id);
       if (!run && session && payload.type === "notice" && !payload.notice.waiting) {
         // Something left going after a reply was declined or changed: that reply's turn says so.
@@ -5108,6 +5170,30 @@ export class CapsuleEngine {
   /** Sent into a turn that was stopped before the agent read them: back to the queue, and out of the conversation they never reached. */
   private returnUnread(sessionId: string, texts: readonly string[]): void {
     this.followUps.returnUnread(sessionId, texts);
+    this.removeSteers(sessionId, texts);
+  }
+
+  /** What the running turn has not read is saved as it changes, because the agent's own copy goes with the agent. */
+  private keepUnread(sessionId: string, unread: readonly string[]): void {
+    const key = UNREAD_STEERS + sessionId;
+    if (unread.length) this.repos.setSetting(key, JSON.stringify(unread));
+    else if (this.repos.getSetting(key) !== undefined) this.repos.deleteSetting(key);
+  }
+
+  /** Capsule quit before the agent read these, so they go back in the queue as they do after a stop. */
+  private recoverUnread(sessionId: string): void {
+    try {
+      const saved: unknown = JSON.parse(this.repos.getSetting(UNREAD_STEERS + sessionId) ?? "[]");
+      const texts = Array.isArray(saved) ? saved.filter((text): text is string => typeof text === "string" && Boolean(text.trim())) : [];
+      if (!texts.length) return;
+      this.followUps.returnUnread(sessionId, texts, INTERRUPTED_HOLD);
+      this.removeSteers(sessionId, texts);
+    } catch (error) {
+      this.log(`Could not queue what the agent had not read; it is still in the conversation: ${String(error)}`);
+    }
+  }
+
+  private removeSteers(sessionId: string, texts: readonly string[]): void {
     const sent = this.repos.listMessages(sessionId).filter((message) => message.kind === "steer").reverse();
     const removed = texts.flatMap((text) => {
       const at = sent.findIndex((message) => message.content === text);
@@ -5173,8 +5259,10 @@ export class CapsuleEngine {
     const profile = (this.repos.getSession(session.id) ?? session).permissionProfile ?? this.settings.defaultPermission;
     const project = this.repos.getProject(session.projectId);
     const workspace = project ? this.workingDirectoryFor(project, session.id) : undefined;
-    const { kind, locations = [], command, url, insists } = request.details ?? {};
-    const ask = { kind, locations, command, url, insists, planning: run.turnMode === "plan" };
+    const { kind, locations = [], command, url, insists, subject } = request.details ?? {};
+    const mcp = subject?.mcp;
+    const ownTool = mcp && this.ownServers.get(session.id)?.has(mcp.server) && this.direct.usesOfferedServer(session.openclawSessionKey ?? "", mcp.server) ? `${mcp.server}/${mcp.tool}` : undefined;
+    const ask = { kind, locations, command, url, insists, planning: run.turnMode === "plan", ownTool };
     if (request.canApproveOnce === false || directApprovalDecision(profile, ask, workspace) !== "allow") return false;
     this.appendEvent(run.id, "approval.auto", `Allowed under ${approvalPreset(profile).label}: ${request.title}`, {
       preset: approvalPreset(profile).id, kind, locations, ...(command ? { command } : {}),
@@ -5399,7 +5487,7 @@ export class CapsuleEngine {
     if (!content) return;
     const active = replyRun();
     if (isDirectSessionKey(payload.sessionKey) && !active) return;
-    this.replies.record({ sessionId: session.id, runId: active?.id, content, timestamp });
+    this.replies.record({ sessionId: session.id, runId: active?.id, content, timestamp, repeats: isDirectSessionKey(payload.sessionKey) });
     // Prose may describe a failed command while the agent is still fixing it.
     // Only runtime outcomes end a turn. Control-command failures are handled
     // by the Gateway adapter at the request that issued the command.
@@ -5799,10 +5887,12 @@ export class CapsuleEngine {
       run.completedAt = nowIso();
       this.repos.updateRun(run);
       this.followUps.interrupted(run);
+      this.recoverUnread(run.sessionId);
       // The folder as the quit left it is the nearest record of what the turn did.
       if (owner) this.captureTurnCheckpoint(run, owner);
     }
     this.replies.dropPartials();
+    for (const key of this.repos.listSettingKeys(UNREAD_STEERS)) this.repos.deleteSetting(key);
     // Neither route can deliver a decision to a request from the previous
     // process. Clear orphaned approvals as well as those on interrupted runs.
     for (const approval of this.repos.listApprovals("pending")) {
@@ -5963,6 +6053,8 @@ export class CapsuleEngine {
     this.stopUnwantedPrWatches();
     if (!isDeepStrictEqual(previous, next)) this.events.emit("state", { command: "settings-updated" });
     this.events.emit("state", { command: "config-updated" });
+    // A new rule or hook has to see what a working agent does from here on.
+    if (!this.usingMock) for (const session of this.repos.listSessions()) void this.tightenOwnReview(session);
   }
 
   /** Settings for work in a project: its own files layered over the user's. */
@@ -6019,65 +6111,66 @@ export class CapsuleEngine {
   }
 
   private stopUnwantedPrWatches(): void {
-    for (const id of new Set([...this.prWatchers.keys(), ...this.pausedPrWatches])) {
-      const project = this.repos.getProject(id);
-      if (project && pullRequestWatchEnabled(this.projectPolicy(project))) continue;
-      this.stopPrWatch(id);
-      this.pausedPrWatches.delete(id);
-    }
+    const unwanted = (projectId: string) => {
+      const project = this.repos.getProject(projectId);
+      return !project || !pullRequestWatchEnabled(this.projectPolicy(project));
+    };
+    for (const [key, watch] of this.prWatches) if (unwanted(watch.projectId)) this.stopPrWatch(key);
+    for (const key of this.pausedPrWatches) if (unwanted(key.slice(0, key.indexOf(":")))) this.pausedPrWatches.delete(key);
   }
 
   private schedulePrWatch(projectId: string, sessionId?: string, restart = false): void {
-    if (restart) { this.stopPrWatch(projectId); this.pausedPrWatches.delete(projectId); }
-    if (this.pausedPrWatches.has(projectId)) return;
-    if (!pullRequestWatchEnabled(this.projectPolicy(this.requireProject(projectId)))) {
-      this.stopPrWatch(projectId);
+    const project = this.requireProject(projectId);
+    const cwd = this.workingDirectoryFor(project, sessionId);
+    if (!cwd) return;
+    const key = prWatchKey(projectId, cwd);
+    if (restart) { this.stopPrWatch(key); this.pausedPrWatches.delete(key); }
+    if (this.pausedPrWatches.has(key)) return;
+    if (!pullRequestWatchEnabled(this.projectPolicy(project))) {
+      this.stopPrWatch(key);
       return;
     }
-    if (this.prWatchers.has(projectId)) return;
-    const cwd = this.workingDirectoryFor(this.requireProject(projectId), sessionId);
-    if (!cwd) return;
-    if (sessionId) this.prWatchSessions.set(projectId, sessionId);
+    if (this.prWatches.has(key)) return;
     const timer = setInterval(() => {
-      void this.tickPrWatch(projectId);
+      void this.tickPrWatch(key);
     }, 45_000);
-    this.prWatchers.set(projectId, { timer, busy: false, cwd, ownerSessionId: sessionId });
-    void this.tickPrWatch(projectId);
+    this.prWatches.set(key, { timer, busy: false, projectId, cwd, ...(sessionId ? { ownerSessionId: sessionId, fixSessionId: sessionId } : {}) });
+    void this.tickPrWatch(key);
   }
 
-  private stopPrWatch(projectId: string): void {
-    const watch = this.prWatchers.get(projectId);
-    if (watch) clearInterval(watch.timer);
-    this.prWatchers.delete(projectId);
-    this.prWatchSessions.delete(projectId);
-    // The fingerprint names a PR and its failing checks, so it stays valid
-    // across a stop and restart; clearing it re-sent the same fix prompt.
+  private stopPrWatch(key: string): void {
+    clearInterval(this.prWatches.get(key)?.timer);
+    this.prWatches.delete(key);
+  }
+
+  /** The person stopped this thread, or deleted it: nothing may start it again for its pull request. */
+  private pausePrWatches(sessionId: string): void {
+    for (const [key, watch] of this.prWatches) {
+      if (watch.ownerSessionId !== sessionId && watch.fixSessionId !== sessionId) continue;
+      this.pausedPrWatches.add(key);
+      this.stopPrWatch(key);
+    }
   }
 
   private stopAllPrWatch(): void {
-    for (const id of [...this.prWatchers.keys()]) this.stopPrWatch(id);
+    for (const key of this.prWatches.keys()) this.stopPrWatch(key);
   }
 
-  private async tickPrWatch(projectId: string): Promise<void> {
-    const watch = this.prWatchers.get(projectId);
+  private async tickPrWatch(key: string): Promise<void> {
+    const watch = this.prWatches.get(key);
     if (!watch || watch.busy) return;
-    if (this.stopped) {
-      this.stopPrWatch(projectId);
+    // A worktree can be removed while its pull request is open.
+    if (this.stopped || !this.repos.getProject(watch.projectId)?.workingDirectory || !existsSync(watch.cwd)) {
+      this.stopPrWatch(key);
       return;
     }
     if (this.updateReserved) return;
     watch.busy = true;
-    const current = () => !this.stopped && !this.updateReserved && this.prWatchers.get(projectId) === watch;
-    const project = this.repos.getProject(projectId);
-    if (!project?.workingDirectory) {
-      this.stopPrWatch(projectId);
-      return;
-    }
+    const current = () => !this.stopped && !this.updateReserved && this.prWatches.get(key) === watch;
     let release: (() => void) | undefined;
     try {
-      const cwd = watch.cwd;
-      release = this.folderActivity.enter(cwd);
-      await this.refreshWatchedPr(projectId, cwd, current, watch.ownerSessionId);
+      release = this.folderActivity.enter(watch.cwd);
+      await this.refreshWatchedPr(key, watch, current);
     }
     catch (error) { this.log(`Pull request watch failed: ${String(error)}`); }
     finally { watch.busy = false; release?.(); }
@@ -6097,7 +6190,8 @@ export class CapsuleEngine {
     this.events.emit("state", { command: "sessions-updated" });
   }
 
-  private async refreshWatchedPr(projectId: string, cwd: string, current: () => boolean, ownerSessionId?: string): Promise<void> {
+  private async refreshWatchedPr(key: string, watch: PrWatch, current: () => boolean): Promise<void> {
+    const { projectId, cwd, ownerSessionId } = watch;
     /*
      * Read what is known and let the refresh happen behind it. Asking GitHub
      * from here blocked the main process for about a second every forty-five,
@@ -6113,19 +6207,29 @@ export class CapsuleEngine {
     const policy = this.projectPolicy(project);
     if (!pullRequest || pullRequest.state === "MERGED" || pullRequest.state === "CLOSED") {
       this.events.emit("state", { command: "git-updated" });
-      const owner = this.prWatchers.get(projectId)?.ownerSessionId ?? this.prWatchSessions.get(projectId);
+      const owner = ownerSessionId ?? watch.fixSessionId;
       if (pullRequest?.state === "MERGED" && owner) this.settleMerged(project, owner);
-      this.stopPrWatch(projectId);
+      this.stopPrWatch(key);
       return;
     }
+    const done = this.prHistory.get(pullRequest.url) ?? { projectId, fixes: 0 };
+    this.prHistory.set(pullRequest.url, done);
+    // Checks that pass end the row of attempts.
+    if (pullRequest.checks === "success") { done.fixes = 0; delete done.fixed; }
     if (policy.prWatchAndFix && pullRequest.checks === "failure") {
-      const fingerprint = `${pullRequest.number}:${pullRequest.checksSummary ?? "failed"}`;
-      if (this.prFixFingerprints.get(projectId) !== fingerprint) {
-        const sent = await this.requestPrFix(projectId, cwd, pullRequest.url, pullRequest.number, pullRequest.checksSummary, current);
-        if (sent && current()) this.prFixFingerprints.set(projectId, fingerprint);
+      // The same check failing on a newer commit is a fix that did not work, not one already asked for.
+      const failure = pullRequest.headCommit ?? pullRequest.checksSummary ?? "failed";
+      if (done.fixed !== failure) {
+        if (done.fixes >= PR_FIX_LIMIT) {
+          done.fixed = failure;
+          this.sayFixesStopped(watch, pullRequest.number);
+        } else if (await this.requestPrFix(watch, pullRequest.url, pullRequest.number, pullRequest.checksSummary, current)) {
+          done.fixed = failure;
+          done.fixes += 1;
+        }
       }
     }
-    if (current() && policy.prAutoMerge) await this.autoMerge(projectId, cwd, policy, pullRequest);
+    if (current() && policy.prAutoMerge) await this.autoMerge(cwd, policy, pullRequest, done);
     this.events.emit("state", { command: "git-updated" });
   }
 
@@ -6135,18 +6239,17 @@ export class CapsuleEngine {
    * apart from a repository without any. Such a repository's pull requests
    * are the person's to merge, and the log says so.
    */
-  private async autoMerge(projectId: string, cwd: string, policy: CapsuleSettings, pullRequest: GitPullRequest): Promise<void> {
+  private async autoMerge(cwd: string, policy: CapsuleSettings, pullRequest: GitPullRequest, done: PrHistory): Promise<void> {
     if (pullRequest.checks === "failure" || pullRequest.checks === "pending") return;
     const note = (outcome: string, detail: string) => {
-      const next = `${pullRequest.number}:${outcome}`;
-      if (this.prMergeOutcomes.get(projectId) !== next) this.log(detail);
-      this.prMergeOutcomes.set(projectId, next);
+      if (done.merge !== outcome) this.log(detail);
+      done.merge = outcome;
     };
     if (pullRequest.checks !== "success") {
       note("no-checks", `Pull request #${pullRequest.number} was not merged automatically: it reports no checks. Capsule merges it once checks pass; if this repository has none, merge it yourself.`);
       return;
     }
-    if (this.prMergeOutcomes.get(projectId) === `${pullRequest.number}:merged`) return;
+    if (done.merge === "merged") return;
     // --auto: where a review is still required, GitHub waits for it instead of refusing.
     const result = await mergeGithubPullRequest(cwd, policy.prMergeMethod, true, pullRequest.url, pullRequest.headCommit);
     note(result.ok ? "merged" : `refused:${result.detail}`, result.ok ? result.detail : `Pull request #${pullRequest.number} was not merged automatically: ${result.detail}`);
@@ -6159,19 +6262,28 @@ export class CapsuleEngine {
     catch (error) { this.log(`Could not settle the merged thread: ${String(error)}`); }
   }
 
+  /** An agent that keeps pushing fixes that fail would go on using the person's allowance unseen. */
+  private sayFixesStopped(watch: PrWatch, number: number): void {
+    const text = `The checks on pull request #${number} still fail after ${PR_FIX_LIMIT} tries, so Capsule stopped asking for a fix. It starts again once they have passed.`;
+    this.log(text);
+    const last = watch.fixSessionId ? this.repos.listRuns(watch.fixSessionId).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] : undefined;
+    if (last) this.recordNotice(last.id, { text });
+  }
+
   private async requestPrFix(
-    projectId: string,
-    cwd: string,
+    watch: PrWatch,
     url: string,
     number: number,
     summary: string | undefined,
     current: () => boolean,
   ): Promise<boolean> {
+    const { projectId, cwd } = watch;
     const project = this.requireProject(projectId);
-    let sessionId = this.prWatchSessions.get(projectId);
+    let sessionId = watch.fixSessionId;
     // Nobody looks at an archived thread, so no agent is put to work in one.
     if (sessionId && this.repos.getSession(sessionId)?.state === "archived") return false;
-    if (!sessionId || this.projectPolicy(project).prReviewDelivery === "new-chat") {
+    // One chat for the pull request, not one for every attempt.
+    if (!sessionId || (sessionId === watch.ownerSessionId && this.projectPolicy(project).prReviewDelivery === "new-chat")) {
       const owner = sessionId ? this.repos.getSession(sessionId) : undefined;
       const session = await this.createSession({
         projectId,
@@ -6183,7 +6295,7 @@ export class CapsuleEngine {
       });
       sessionId = session.id;
       if (!current() || !this.projectPolicy(project).prWatchAndFix) return false;
-      this.prWatchSessions.set(projectId, sessionId);
+      watch.fixSessionId = sessionId;
     }
     const busy = this.repos.listRuns(sessionId).some((run) =>
       ["running", "waiting", "approval_required"].includes(run.status),
@@ -6647,14 +6759,14 @@ export class CapsuleEngine {
     return undefined;
   }
 
-  /** A profile's agent, mode, permission and model on a conversation that has not started yet. */
-  private applyProfile(session: Session, profile: AgentProfile): Session {
+  /** A profile's agent, mode, permission and model on a conversation that has not started yet. `limit` is the most freedom it may give. */
+  private applyProfile(session: Session, profile: AgentProfile, limit?: HarnessPermissionProfile): Session {
     const current = this.requireSession(session.id);
     current.profileId = profile.id;
     if (profile.agent) current.agentId = profile.agent;
     const mode = profileMode(profile);
     if (mode) current.mode = mode;
-    if (profile.permission) current.permissionProfile = profile.permission;
+    if (profile.permission) current.permissionProfile = limit ? stricterPermission(limit, profile.permission) : profile.permission;
     if (profile.model && isHarnessId(current.agentId)) current.modelOverride = profile.model;
     current.updatedAt = nowIso();
     this.repos.updateSession(current);
@@ -6787,6 +6899,7 @@ export class CapsuleEngine {
     const options = {
       ...(baseRef ? { baseRef } : {}),
       ...(start.upstream ? { upstream: start.upstream } : {}),
+      ...(start.reuse ? { reuse: true } : {}),
     };
     let result = await createWorktree(project.workingDirectory, destination, branch, options);
     // A second thread for the same issue: same name, so it gets the thread's suffix.
@@ -6998,10 +7111,8 @@ export class CapsuleEngine {
 
 import { compactRunEvent, type RunEventCursor } from "@capsule/shared";
 
-function stricterPermission(one: HarnessPermissionProfile, other: HarnessPermissionProfile): HarnessPermissionProfile {
-  const freedom = ["strict", "default", "approve-all"];
-  return freedom.indexOf(one) < freedom.indexOf(other) ? one : other;
-}
+/** One row per thread, keyed like the other per-thread settings so a temporary thread's stays in memory. */
+const UNREAD_STEERS = "unread-steers:";
 
 /** A coding agent always runs in code mode; a profile's other mode is applied through the agent's own controls. */
 function profileMode(profile: AgentProfile | undefined): AgentMode | undefined {

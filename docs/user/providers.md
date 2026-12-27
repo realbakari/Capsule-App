@@ -75,7 +75,7 @@ How often an agent asks depends on the permissions you choose at the end of the 
 
 **Attachments.** Claude Code takes text files, PDFs, and PNG, JPEG, GIF and WebP images. Codex takes text files and images, but not PDFs. Capsule refuses anything else and sends nothing.
 
-**Permissions.** Codex starts in a read-only sandbox. If you switch it to its own auto mode, it edits project files and runs sandboxed commands without asking, even when Capsule is set to **Ask**.
+**Permissions.** Under **Ask**, Codex works in a read-only sandbox. Under **Auto**, it works freely in a sandbox around the project folder, with no network, and asks to go beyond it.
 
 **Tool servers.** If a server in Capsule has the same name as one in Codex's own configuration but connects differently, Codex uses its own. Rename one to use both.
 
@@ -102,10 +102,13 @@ Select it in **Settings → Agents** and choose **Check this agent**. The list s
 - **It says to connect the Gateway.** That agent runs only through a Gateway, or **Where agents run** is set to one.
 - **It reports an unsupported version, model or method.** Update the agent.
 - **It reports an account problem.** Fix it with the agent's own tool. Capsule passes on the error and cannot change your account.
+- **It says the conversation is open somewhere else.** Quit Codex in the other window or terminal, then send again. Capsule keeps the session and does not start another.
 - **A model or setting is gone.** The agent no longer offers it. The turn names what was dropped.
 - **It started a new session.** The agent could not reopen the saved one, so Capsule started another and passed the conversation along. Your history in Capsule is unchanged.
 
 An agent can continue on its own, for example when a background task ends. Capsule shows that as a separate turn, and **Stop** ends it.
+
+What an agent leaves running after its reply, such as a development server, is named above the composer. **Stop** there ends it.
 
 If saving settings fails, Capsule keeps the previous ones. If it says that it could not restore a saved credential, enter that credential again.
 

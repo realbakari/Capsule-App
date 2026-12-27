@@ -82,6 +82,8 @@ export interface DirectAcpEvents {
   notice: (payload: { text: string; waiting?: boolean }) => void;
   /** Messages sent into a turn that was stopped before the agent read them. They were withdrawn, never run. */
   unread: (payload: { texts: readonly string[] }) => void;
+  /** The messages sent into this turn that the agent has not read, each time that changes. Empty once the turn is over. */
+  steers: (payload: { unread: readonly string[] }) => void;
   /** How the agent's goal stands now. Only agents that keep one emit it. */
   goal: (payload: ReportedGoal) => void;
   /** The process ended. */

@@ -23,6 +23,9 @@ it("discovers installed models without sending a prompt, saving a session, runni
   try {
     await f.session.discover();
     expect(f.session.models.availableModels.map((row) => row.modelId)).toEqual(["one", "two"]);
+    // Nothing is chosen yet, but what it will start with is known.
+    expect(f.session.models).toMatchObject({ currentModelId: undefined, startingModelId: "one" });
+    expect(f.session.reportedCapabilities.configOptions.find((row) => row.id === "effort")?.choices.map((choice) => choice.value)).toEqual(["low", "high"]);
     expect(f.session.sessionId).toBeUndefined();
     expect(f.wire()).toContain("--no-session-persistence");
     expect(f.wire()).toContain("disableAllHooks");
@@ -79,6 +82,30 @@ it("reports the context window held after each turn, not the turn's summed reque
     expect(usage).toHaveBeenLastCalledWith(expect.objectContaining({ context: { source: "agent", used: 1235, size: 200000 } }));
     await f.session.prompt("Second");
     expect(f.session.reportedContext).toEqual({ source: "agent", used: 2235, size: 200000 });
+  } finally { await f.cleanup(); }
+});
+
+it("takes an effort for the model it starts with, before any model is chosen", async () => {
+  const f = setup("default-model");
+  try {
+    await f.session.start();
+    await f.session.setConfig("effort", "high");
+    expect(f.session.reportedCapabilities.configOptions.find((row) => row.id === "effort")).toMatchObject({ currentValue: "high" });
+    await f.session.prompt("Report configuration");
+    expect(JSON.parse(f.output.join(""))).toMatchObject({ effort: "high" });
+    // Claude does not repeat it when a turn begins. That is not a change.
+    expect(f.session.reportedCapabilities.configOptions.find((row) => row.id === "effort")).toMatchObject({ currentValue: "high" });
+  } finally { await f.cleanup(); }
+});
+
+it("names the model behind Claude's default", async () => {
+  const f = setup("default-model");
+  try {
+    await f.session.start();
+    expect(f.session.models.availableModels.map((row) => row.name)).toEqual(["Big (default)", "Big", "Small"]);
+    expect(f.session.models.startingModelId).toBe("default");
+    await f.session.setConfig("model", "small");
+    expect(f.session.models).toMatchObject({ currentModelId: "small", startingModelId: undefined });
   } finally { await f.cleanup(); }
 });
 
@@ -432,7 +459,9 @@ it.each([["steer-stop", true], ["steer-stuck", false]] as const)("hands back wha
   const f = setup(scenario);
   try {
     const unread: string[] = [];
+    const waiting: string[][] = [];
     f.session.on("unread", ({ texts }) => unread.push(...texts));
+    f.session.on("steers", (event) => waiting.push([...event.unread]));
     await f.session.start();
     const turn = f.session.prompt("Work");
     await vi.waitFor(() => expect(f.wire()).toContain('"content":"Work"'));
@@ -441,6 +470,8 @@ it.each([["steer-stop", true], ["steer-stuck", false]] as const)("hands back wha
     await f.session.cancel();
     expect(await turn).toEqual({ stopReason: "cancelled" });
     expect(unread).toEqual(["Also the tests"]);
+    // Said while it waits, so a restart can hand it back too, and withdrawn once the turn is over.
+    expect(waiting).toEqual([["Also the tests"], []]);
     expect(f.wire()).toContain('"cancel_queued":true');
     // Claude that would still run it is closed, so it never does.
     expect(f.session.running).toBe(running);
@@ -596,5 +627,86 @@ it("reports the account's limits as Claude sends them", async () => {
     await f.session.prompt("Work");
     expect(f.session.reportedSubscriptionUsage).toMatchObject({ providerId: "claude", window: { usedPercent: 100, windowDurationMins: 300, resetsAtMs: 1893495600000 } });
     expect(changed).toHaveBeenCalledOnce();
+  } finally { await f.cleanup(); }
+});
+
+it("asks about every action again in the middle of a turn, and says what its own review blocked", async () => {
+  const f = setup("approval");
+  try {
+    await f.session.start();
+    await f.session.setConfig("permissions", "auto");
+    let answer!: () => void;
+    f.session.on("permission", (item) => { answer = () => item.allow(); });
+    const turn = f.session.prompt("Work");
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    await expect(f.session.setConfig("permissions", "default")).rejects.toThrow("Wait");
+    await f.session.tighten();
+    answer(); await turn;
+    expect(f.session.reportedCapabilities.configOptions.find((row) => row.id === "permissions")?.currentValue).toBe("default");
+    expect(JSON.parse(f.output.join(""))).toMatchObject({ permissions: "default" });
+  } finally { await f.cleanup(); }
+  const g = setup("blocked");
+  try {
+    const notices: string[] = [];
+    g.session.on("notice", (item) => notices.push(item.text));
+    await g.session.start(); await g.session.prompt("Work");
+    expect(notices).toEqual(["Claude's own review blocked Bash: It sends a file to a site you did not name."]);
+  } finally { await g.cleanup(); }
+});
+
+it("puts a push to the person while Claude reviews its own actions, and leaves its own mode alone otherwise", async () => {
+  const f = setup("push");
+  try {
+    const asked: Array<string | undefined> = [];
+    f.session.on("permission", (item) => { asked.push(item.details?.reason); expect(item.details?.insists).toBe(true); item.allow(); });
+    await f.session.start();
+    await f.session.prompt("Work");
+    expect(asked).toEqual([]);
+    await f.session.setConfig("permissions", "auto");
+    await f.session.prompt("Work");
+    expect(asked).toEqual(["It pushes commits to a remote."]);
+  } finally { await f.cleanup(); }
+});
+
+it("gives Claude's own reason when the account has no access, instead of asking to sign in again", async () => {
+  const f = setup("no-access");
+  try {
+    await f.session.start();
+    const failure = await f.session.prompt("Hello").catch((error: unknown) => error as Error);
+    expect(failure).toMatchObject({ name: "Error", message: expect.stringContaining("Contact your administrator") });
+  } finally { await f.cleanup(); }
+});
+
+it("still names a step and its exit code after hundreds of others in the turn", async () => {
+  const f = setup("many-steps");
+  try {
+    const tools: Array<Parameters<DirectAcpEvents["tool"]>[0]> = []; f.session.on("tool", (tool) => tools.push(tool));
+    await f.session.start(); await f.session.prompt("Hello");
+    expect(tools.at(-1)).toMatchObject({ toolCallId: "b299", title: "Bash", status: "failed", details: { exitCode: 3 } });
+  } finally { await f.cleanup(); }
+});
+
+it("keeps the plan Claude makes one task at a time, across turns, and starts a new one after it is done", async () => {
+  const f = setup("tasks");
+  try {
+    const plans: string[][] = []; f.session.on("plan", ({ entries }) => plans.push(entries.map((entry) => `${entry.content}: ${entry.status}`)));
+    await f.session.start(); await f.session.prompt("Hello");
+    expect(plans.at(-1)).toEqual(["Read the code: completed", "Change it: pending"]);
+    expect(plans).toHaveLength(3);
+    await f.session.prompt("Go on");
+    expect(f.wire()).toContain('"planTools":"1"');
+    expect(plans.slice(3)).toEqual([["Read the code: completed", "Change it: completed"], ["Ship it: pending"]]);
+  } finally { await f.cleanup(); }
+});
+
+it("gives Claude a command last, after the files and history that come with it, and leaves other messages as they are", async () => {
+  const f = setup();
+  try {
+    await f.session.start();
+    const image = { type: "image" as const, mimeType: "image/png", data: "aW1hZ2U=" };
+    await f.session.prompt([{ type: "text", text: "Earlier" }, { type: "text", text: "/review this" }, image]);
+    await f.session.prompt([{ type: "text", text: "/usr/bin is empty" }, image]);
+    const sent = f.wire().split("\n").filter((line) => line.includes('"type":"user"')).map((line) => (JSON.parse(line) as { message: { content: Array<{ type: string; text?: string }> } }).message.content.map((block) => block.text ?? block.type));
+    expect(sent).toEqual([["Earlier", "image", "/review this"], ["/usr/bin is empty", "image"]]);
   } finally { await f.cleanup(); }
 });

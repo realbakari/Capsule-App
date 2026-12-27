@@ -43,6 +43,7 @@ export interface FollowUpHost {
 }
 
 const PREFIX = "followups:";
+export const INTERRUPTED_HOLD = "Paused because Capsule quit during a turn.";
 /*
  * The prompt being sent, between leaving the queue and its turn being on
  * record. Quitting in between used to lose it. The record is removed in the
@@ -142,12 +143,12 @@ export class FollowUpService {
     return state.queue.length > 0 || state.resume !== undefined;
   }
 
-  /** The person stopped the turn before the agent read these. They wait at the front, as the rest of the queue does after a stop. */
-  returnUnread(sessionId: string, texts: readonly string[]): void {
+  /** The turn was stopped, or Capsule quit, before the agent read these. They wait at the front, as the rest of the queue does after a stop. */
+  returnUnread(sessionId: string, texts: readonly string[], held = "Paused after the turn was stopped."): void {
     const before = this.get(sessionId);
     const added = texts.reduce((state, content) => applyFollowUpOp(state, { type: "add", prompt: { content, attachments: [] } }, new Date(this.now)), before);
     const fresh = added.queue.slice(before.queue.length);
-    this.save(sessionId, { ...added, queue: [...fresh, ...before.queue], held: "Paused after the turn was stopped." });
+    this.save(sessionId, { ...added, queue: [...fresh, ...before.queue], held });
   }
 
   /** What stood in the way may be gone: look again now rather than at the next retry. */
@@ -158,7 +159,7 @@ export class FollowUpService {
   /** Capsule quit during this turn. What was queued behind it waits, as after any turn that did not finish. */
   interrupted(run: Run): void {
     this.ended.add(run.id);
-    this.hold(run.sessionId, "Paused because Capsule quit during a turn.");
+    this.hold(run.sessionId, INTERRUPTED_HOLD);
   }
 
   /** The interrupted turn again, ahead of what was queued behind it. */
@@ -287,7 +288,7 @@ export class FollowUpService {
       this.host.write(SENDING + sessionId, JSON.stringify(next));
       this.save(sessionId, { ...state, queue: rest, blocked: undefined });
       taken = true;
-      await this.host.send(sessionId, { content: next.content, attachments: next.attachments, ...(next.skillId ? { skillId: next.skillId } : {}) }, () => {
+      await this.host.send(sessionId, { content: next.content, attachments: next.attachments, ...(next.skillId ? { skillId: next.skillId } : {}), ...(next.outside ? { outside: true as const } : {}) }, () => {
         recorded = true;
         this.clearSending(sessionId);
       });

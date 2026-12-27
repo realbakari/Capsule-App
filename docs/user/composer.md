@@ -38,7 +38,7 @@ may do before it asks you. It is there before and after the first message. Press
 | Mode | What happens |
 | --- | --- |
 | **Ask** | Every edit and command asks first. |
-| **Auto** | Reads, edits and everyday commands inside the conversation's folder go ahead, such as tests, builds and local Git work. So does reading a public web page at a plain address. Installing, pushing, sending data, anything outside the folder and any command Capsule does not recognize ask first. |
+| **Auto** | The agent works on its own and asks before anything risky. |
 | **Full** | Nothing asks. |
 
 The choice belongs to the conversation. The starting one is **Permissions** in
@@ -46,11 +46,24 @@ The choice belongs to the conversation. The starting one is **Permissions** in
 
 What a mode can enforce depends on where the agent runs:
 
-- **On this computer**, Capsule answers the agent's permission requests from
-  your choice, and a change applies to the next request. The agent's own mode
-  decides what it asks about. In its own auto mode, Codex edits workspace files
-  and runs sandboxed commands without asking, even under Ask. To be asked about
-  every edit, set its **Agent mode** to read-only.
+- **On this computer**, Auto depends on the agent:
+  - **Claude Code** reviews each action itself. It goes ahead with routine work,
+    asks you when it is unsure, and refuses what it finds dangerous. A line in
+    the reply says what it refused and why. Some models cannot review their own
+    actions, and then Capsule decides as it does for other agents. Some commands
+    always ask: deleting outside the folder, pushing or publishing, discarding
+    uncommitted work, and anything run as administrator.
+  - **Codex** works in a sandbox around the conversation's folder, with no
+    network. Inside it, Codex edits, deletes and runs commands freely. It asks to
+    go beyond it.
+  - **Other agents** send Capsule their requests. Reads, edits and everyday
+    commands inside the folder go ahead, such as tests, builds and local Git
+    work. Installing, pushing, deleting, anything outside the folder and any
+    command Capsule does not recognize ask first.
+- Changing from Auto to Ask applies at once for Claude Code. Codex finishes the
+  reply it is on first, and a line in the reply says so.
+- If you have rules that deny or ask, or a hook that checks requests, Claude Code
+  and Codex ask Capsule about every action, so that your rules see each one.
 - **Through the Gateway**, the agent cannot show a prompt. Ask refuses tools
   that need approval, and Auto lets every command run as well as edits.
 
@@ -82,6 +95,10 @@ A card turns red when the request deletes files, runs as administrator, discards
 Git work, sends work out or writes outside the project. Capsule recognizes
 common cases, not all of them, so read every card.
 
+Press a number to pick a choice, then **Enter**. This works while the message box
+is empty. In a message you have started, a number is ordinary text. To answer in
+words that begin with a number, use the field on the card.
+
 You can attach up to eight files to an answer, except to a secret question or
 one that takes only its own choices. The agent may read those files without
 asking again.
@@ -97,6 +114,9 @@ asking again.
 - **Wait for the turn to end** queues the message.
 
 `⌥Enter` does the opposite of your setting for one message.
+
+If you stop the turn or Capsule quits before the agent reads a message you sent
+into it, the message goes back to the front of the queue.
 
 The queue holds up to twenty messages and survives a restart. You can edit,
 move, remove or **Steer** each one. If a turn stops, fails or reaches a usage
@@ -129,10 +149,14 @@ you. It stops after three limits in a row.
 
 ## Attach local files
 
-Use the paperclip, paste, or drop files on the conversation. Type `@` to find a
-file in the conversation's folder. With nothing typed, the list shows files with
-uncommitted changes. A message takes up to eight attachments and can have no
-text.
+Use the paperclip, paste, or drop files on the conversation. You can also drop
+them on a conversation in the sidebar, which opens it. Nothing is sent until you
+send it. A message takes up to eight attachments and can have no text.
+
+To name a file in your sentence, type `@` and pick one from the conversation's
+folder. With nothing typed, the list shows files with uncommitted changes. The
+agent reads the file itself, so the message can still join a running turn. A
+picture is also attached.
 
 - A file can be up to 50 MB. An agent on this computer takes about 2 MB per file
   and 3 MB per message. Larger pictures are sent as smaller copies, and HEIC

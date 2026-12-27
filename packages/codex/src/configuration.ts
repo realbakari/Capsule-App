@@ -19,16 +19,19 @@ export function readModelSettings(value: unknown): ModelSettings {
   return { efforts, defaultEffort: typeof row.defaultReasoningEffort === "string" && efforts.some((choice) => choice.value === row.defaultReasoningEffort) ? row.defaultReasoningEffort : undefined };
 }
 
-export type NativePermissions = "supervised" | "full-access";
+export type NativePermissions = "supervised" | "auto" | "full-access";
 export function permissionOption(value: NativePermissions): AcpConfigOption {
   return { id: "permissions", category: "permissions", name: "Permissions", currentValue: value,
     description: "Applies to the next turn in this conversation.", choices: [
       { value: "supervised", name: "Supervised", description: "Read-only sandbox. Ask before actions that need approval." },
+      { value: "auto", name: "Auto", description: "Work freely in a sandbox around the folder. Ask to go beyond it." },
       { value: "full-access", name: "Full access", description: "Allow commands, network access and file changes without approval prompts." },
     ] };
 }
 
 export function turnPermissions(value: NativePermissions) {
+  // The person answers a request to leave the sandbox, not Codex's own reviewer, which refuses without asking them.
+  if (value === "auto") return { approvalPolicy: "on-request", approvalsReviewer: "user", sandboxPolicy: { type: "workspaceWrite", networkAccess: false } };
   return value === "full-access"
     ? { approvalPolicy: "never", approvalsReviewer: "user", sandboxPolicy: { type: "dangerFullAccess" } }
     : { approvalPolicy: "untrusted", approvalsReviewer: "user", sandboxPolicy: { type: "readOnly", networkAccess: false } };

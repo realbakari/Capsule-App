@@ -8,7 +8,9 @@ const PARTIAL = "partial-reply:";
 const RETRY_MS = 1_000;
 const RETRY_LIMIT_MS = 30_000;
 
-interface Reply { sessionId: string; runId?: string; content: string; timestamp: number }
+interface Reply { sessionId: string; runId?: string; content: string; timestamp: number;
+  /** Each arrival is a message of its own, even one that repeats an earlier one. */
+  repeats?: boolean }
 
 export interface ReplyRecorderHost {
   repos: CapsuleRepositories;
@@ -118,16 +120,16 @@ export class ReplyRecorder {
     this.retryMs = Math.min(this.retryMs * 2, RETRY_LIMIT_MS);
   }
 
-  private save({ sessionId, runId, content, timestamp }: Reply): void {
+  private save({ sessionId, runId, content, timestamp, repeats }: Reply): void {
     const { repos, results } = this.host;
     const run = runId ? repos.getRun(runId) : undefined;
     // The thread was deleted while its reply waited.
     if (runId ? !run : !repos.getSession(sessionId)) return;
     /*
-     * The same reply reaches here twice — streamed, then as a snapshot — and
-     * only the first should become a message.
+     * The Gateway's replies reach here twice, streamed and then as a snapshot,
+     * and a recovered one may already be saved. Only the first becomes a message.
      */
-    if (repos.hasRecordedReply(sessionId, content, runId)) { this.forget(sessionId); return; }
+    if (!repeats && repos.hasRecordedReply(sessionId, content, runId)) { this.forget(sessionId); return; }
     /*
      * The reply belongs to the turn that asked for it: without the link the run
      * finished with no result, and the contract's check that it produced output

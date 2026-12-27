@@ -1150,6 +1150,8 @@ export interface AgentMessage {
    * (re)apply it to a session that was created before the profile changed.
    */
   permissionProfile?: HarnessPermissionProfile;
+  /** Written somewhere other than this computer, such as a paired device or a channel: a command in it may tighten the conversation's permission, never loosen it. */
+  outside?: true;
   /** Set by the engine for the runtime: a plan turn on the demo runtime replies with a plan. */
   turnMode?: import("./plan-mode.js").TurnMode;
 }

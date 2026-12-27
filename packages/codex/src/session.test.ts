@@ -1,14 +1,15 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, it, vi } from "vitest";
-import { AgentTimeoutError, type DirectAcpEvents } from "@capsule/acp";
+import { AgentElsewhereError, AgentTimeoutError, type DirectAcpEvents } from "@capsule/acp";
 import { DirectCodexSession } from "./session.js";
 
 const fixture = fileURLToPath(new URL("./fixtures/agent.mjs", import.meta.url));
 const sessions: DirectCodexSession[] = [];
-function create(scenario = "normal", model?: string) {
-  const session = new DirectCodexSession({ command: process.execPath, args: [fixture, scenario], cwd: process.cwd(), model, goalStepMs: 200,
+function create(scenario = "normal", model?: string, cwd = process.cwd()) {
+  const session = new DirectCodexSession({ command: process.execPath, args: [fixture, scenario], cwd, model, goalStepMs: 200, commandLookMs: 100,
     timeoutMs: ["hang", "missing-interrupt"].includes(scenario) ? 1000 : 3000, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } });
   sessions.push(session); return session;
 }
@@ -42,6 +43,10 @@ it("carries model, effort and reversible permissions to actual turn requests", a
   await session.setConfig("permissions", "supervised");
   await session.prompt("Continue");
   expect(JSON.parse(output[1]!)).toEqual({ model: "model-two", effort: "low", approvalPolicy: "untrusted", sandboxPolicy: { type: "readOnly", networkAccess: false } });
+  // Auto keeps the network closed and the person, not Codex's reviewer, answering for anything past the folder.
+  await session.setConfig("permissions", "auto");
+  await session.prompt("Go on");
+  expect(JSON.parse(output[2]!)).toEqual({ model: "model-two", effort: "low", approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite", networkAccess: false } });
 });
 
 it("does not change permissions or effort during an active turn", async () => {
@@ -414,10 +419,14 @@ it("hands back a message Codex had not read when its turn was stopped", async ()
   for (const [scenario, expected] of [["steer-unread", [["Also the tests"]]], ["steer-read", []]] as const) {
     const session = create(scenario); await session.start();
     const unread: Array<readonly string[]> = []; session.on("unread", ({ texts }) => unread.push(texts));
+    let waiting: readonly string[] | undefined; session.on("steers", (event) => { waiting = event.unread; });
     const turn = session.prompt("Work");
     await session.steer("Also the tests");
+    if (scenario === "steer-unread") expect(waiting).toEqual(["Also the tests"]);
+    else await vi.waitFor(() => expect(waiting ?? []).toEqual([]));
     await session.cancel(); await turn;
     expect(unread).toEqual(expected);
+    expect(waiting ?? []).toEqual([]);
   }
 });
 
@@ -519,4 +528,44 @@ it("shows each subagent's step on a row of its own, and its end after the reply"
     { toolCallId: "agent:child-thread", title: "Subagent", kind: "other", status: "in_progress", delegation: { role: "Euler", step: "rg TODO" } },
   ]);
   await vi.waitFor(() => expect(tools.at(-1)).toMatchObject({ toolCallId: "agent:child-thread", status: "completed" }));
+});
+
+it("names the commands left running after a reply, stops only a stopped turn's own, and then the rest", async () => {
+  const session = create("commands"); const changed = vi.fn();
+  await session.start(); session.on("configuration", changed);
+  await session.prompt("Start the server");
+  await vi.waitFor(() => expect(session.backgroundNames).toEqual(["pnpm dev --port 1", "pnpm watch"]));
+  expect(changed).toHaveBeenCalled();
+  const second = session.prompt("Start another");
+  await session.cancel();
+  expect(await second).toEqual({ stopReason: "cancelled" });
+  expect(session.backgroundNames).toEqual(["pnpm dev --port 1", "pnpm watch"]);
+  await session.cancel();
+  expect([session.backgroundTasks, session.running]).toEqual([0, true]);
+});
+
+it("says when a command left running would not stop", async () => {
+  const session = create("commands-stuck");
+  await session.start(); await session.prompt("Start the server");
+  await vi.waitFor(() => expect(session.backgroundTasks).toBe(1));
+  await expect(session.cancel()).rejects.toThrow("couldn't stop a command");
+  expect(session.running).toBe(true);
+});
+
+it("notices a command that ends by itself, and expects none of a Codex that cannot say", async () => {
+  const session = create("commands-end");
+  await session.start(); await session.prompt("Build");
+  await vi.waitFor(() => expect(session.backgroundTasks).toBe(1));
+  await vi.waitFor(() => expect(session.backgroundTasks).toBe(0), { timeout: 2000 });
+  const older = create();
+  await older.start(); await older.prompt("Build"); await older.cancel();
+  expect([older.backgroundTasks, older.running]).toEqual([0, true]);
+});
+
+it("says a saved conversation is open somewhere else instead of losing it", async () => {
+  const cwd = mkdtempSync(path.join(tmpdir(), "capsule-codex-held-"));
+  try {
+    writeFileSync(path.join(cwd, "held-elsewhere"), "");
+    await expect(create("normal", undefined, cwd).start("native-thread")).rejects.toBeInstanceOf(AgentElsewhereError);
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
 });

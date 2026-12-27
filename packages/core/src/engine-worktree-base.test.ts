@@ -62,6 +62,15 @@ it("starts worktree threads from the project's base and from a pull request", { 
     expect(started.draft).toContain(pr.url);
     expect(git(clone, "branch", "--show-current")).toBe("main");
 
+    // Review measures a worktree from the branch it was started from.
+    engine.updateProject(project.id, { defaultWorktreeBaseRef: "origin/release" });
+    const release = await engine.createSession({ projectId: project.id, title: "More release work", workspaceMode: "worktree" });
+    commitFile(release.workingDirectory!, "mine.txt", "mine\n");
+    expect(await engine.gitReviewTargets(project.id, release.id)).toMatchObject({ base: "origin/release", commits: [{ subject: "mine.txt" }] });
+    expect(await engine.gitScopedDiff(project.id, "branch", undefined, release.id)).toMatchObject({ base: "origin/release", patch: expect.not.stringContaining("RELEASE.md") });
+    expect((await engine.gitReviewTargets(project.id, release.id, "origin/main")).base).toBe("origin/main");
+    engine.updateProject(project.id, { defaultWorktreeBaseRef: "origin/main" });
+
     const again = await engine.startPullRequestThread({ ...pr, target: "worktree" });
     expect(again.session.worktreeBranch).toBe("capsule/pr-1-2");
 
@@ -82,6 +91,53 @@ it("starts worktree threads from the project's base and from a pull request", { 
     expect(await permission("strict", "approve-all")).toBe("strict");
 
     await expect(engine.startPullRequestThread({ ...pr, number: 404, target: "worktree" })).rejects.toThrow(/#404/);
+  } finally {
+    await engine.stop();
+  }
+});
+
+it("pushes to the pull request when its branch is already here", { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "capsule-pr-branch-"));
+  const origin = path.join(dir, "origin.git");
+  const clone = path.join(dir, "clone");
+  git(dir, "init", "--bare", "-b", "main", origin);
+  git(dir, "clone", "-q", origin, clone);
+  git(clone, "config", "user.email", "fixture@example.test");
+  git(clone, "config", "user.name", "Capsule Test");
+  git(clone, "switch", "-qc", "main");
+  commitFile(clone, "README.md", "base\n");
+  git(clone, "push", "-q", "-u", "origin", "main");
+  for (const [name, number] of [["behind", 1], ["ahead", 2], ["held", 3]] as const) {
+    git(clone, "switch", "-qc", name, "main");
+    commitFile(clone, `${name}.txt`, "one\n");
+    const first = git(clone, "rev-parse", "HEAD");
+    commitFile(clone, `${name}-2.txt`, "two\n");
+    git(clone, "push", "-q", "origin", name, `HEAD:refs/pull/${number}/head`);
+    if (name === "behind") git(clone, "reset", "-q", "--hard", first);
+    if (name === "ahead") commitFile(clone, "own.txt", "own\n");
+  }
+  const engine = new CapsuleEngine({ databasePath: path.join(dir, "capsule.sqlite"), userDataDir: dir, autoConnect: false });
+  await engine.start();
+  try {
+    const project = engine.createProject({ name: "Fixture", workingDirectory: clone });
+    const work = async (number: number, headRefName: string) => {
+      const started = await engine.startPullRequestThread({ projectId: project.id, number, title: headRefName, url: `https://example.test/acme/app/pull/${number}`, headRefName, target: "worktree" });
+      commitFile(started.session.workingDirectory!, `fix-${number}.txt`, "fix\n");
+      const pushed = await engine.gitPush(project.id, started.session.id);
+      return { ...started, pushed, reached: git(origin, "log", "-1", "--format=%s", headRefName) };
+    };
+    // Only behind the pull request: the branch itself is used, brought up to date.
+    const behind = await work(1, "behind");
+    expect([behind.session.worktreeBranch, behind.reached]).toEqual(["behind", "fix-1.txt"]);
+    // It holds work of its own, which stays as it is; a second branch pushes to the same place.
+    const own = git(clone, "rev-parse", "ahead");
+    const ahead = await work(2, "ahead");
+    expect([ahead.session.worktreeBranch, ahead.reached, git(clone, "rev-parse", "ahead")]).toEqual(["capsule/pr-2", "fix-2.txt", own]);
+    expect(ahead.detail).toContain("Pushing updates the pull request");
+    // Checked out in the project folder, where Git lets no second worktree have it.
+    const held = await work(3, "held");
+    expect([held.session.worktreeBranch, held.reached]).toEqual(["capsule/pr-3", "fix-3.txt"]);
+    expect(git(origin, "branch", "--list", "capsule/*")).toBe("");
   } finally {
     await engine.stop();
   }

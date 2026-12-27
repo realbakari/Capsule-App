@@ -103,7 +103,7 @@ it("keeps watching through an unknown reading and never re-sends the same fix af
     const send = vi.spyOn(fixture.engine, "sendMessage");
     await fixture.engine.gitCreatePullRequest(fixture.project.id, { sessionId: fixture.session.id });
     await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
-    const watching = () => (fixture.engine as unknown as { prWatchers: Map<string, unknown> }).prWatchers.has(fixture.project.id);
+    const watching = () => (fixture.engine as unknown as { prWatches: Map<string, unknown> }).prWatches.size > 0;
 
     // An overlapping read: not known yet, so not "no pull request".
     remote.enrich.mockReturnValue({ pullRequest: undefined, pullRequestKnown: false });
@@ -152,7 +152,7 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 50));
 it("auto-merges once checks pass, and never while none are reported", async () => {
   const fixture = await setup();
   const logs = vi.spyOn(fixture.engine as unknown as { log(message: string): void }, "log");
-  const tick = () => (fixture.engine as unknown as { tickPrWatch(id: string): Promise<void> }).tickPrWatch(fixture.project.id);
+  const tick = () => (fixture.engine as unknown as { tickPrWatch(id: string): Promise<void> }).tickPrWatch(`${fixture.project.id}:${fixture.session.workingDirectory ?? fixture.project.workingDirectory}`);
   remote.merge.mockResolvedValue({ ok: true, detail: "Merged." });
   try {
     await fixture.engine.updateSettings({ prAutoMerge: true });
@@ -181,7 +181,7 @@ it("does not watch, refresh or settle again for a pull request that is already m
     refreshes.mockClear();
     remote.enrich.mockReturnValue({ pullRequest: { ...openPr, state: "MERGED" }, pullRequestKnown: true });
     remote.poll.mockResolvedValue({ known: true, value: { ...openPr, state: "MERGED" } });
-    await (fixture.engine as unknown as { tickPrWatch(id: string): Promise<void> }).tickPrWatch(fixture.project.id);
+    await (fixture.engine as unknown as { tickPrWatch(id: string): Promise<void> }).tickPrWatch(`${fixture.project.id}:${fixture.session.workingDirectory ?? fixture.project.workingDirectory}`);
     const read = () => fixture.engine.repos.getSession(fixture.session.id);
     expect(read()?.settledAt).toBeTruthy();
     fixture.engine.triageSession(fixture.session.id, { kind: "unsettle" });
@@ -233,5 +233,49 @@ it("switches a new conversation to a worktree, back, and to a worktree again", a
     const second = await fixture.engine.setSessionWorkspaceMode(fixture.session.id, "worktree");
     expect(second.worktreeBranch).toContain(first.worktreeBranch!);
     expect(existsSync(second.workingDirectory!)).toBe(true);
+  } finally { await fixture.dispose(); }
+});
+
+it("watches each worktree's pull request, and stopping one thread leaves the other's watched", async () => {
+  const fixture = await setup(true);
+  const { engine, project, session } = fixture;
+  try {
+    const other = await engine.createSession({ projectId: project.id, workspaceMode: "worktree" });
+    const pr = (cwd: string, more = {}) => ({ ...openPr, ...(cwd === other.workingDirectory ? { number: 2, url: "https://github.com/example/repo/pull/2" } : {}), ...more });
+    remote.poll.mockImplementation(async (cwd: string) => ({ known: true, value: pr(cwd, { checks: "pending" }) }));
+    const { run } = await engine.sendMessage({ sessionId: session.id, content: "Hello", mode: "chat" });
+    await vi.waitFor(() => expect(engine.getRun(run.id)?.completedAt).toBeTruthy(), { timeout: 5000 });
+    for (const thread of [session, other]) await engine.gitCreatePullRequest(project.id, { sessionId: thread.id });
+    expect(new Set(remote.poll.mock.calls.map(([cwd]) => cwd))).toEqual(new Set([session.workingDirectory, other.workingDirectory]));
+    await engine.stopRun(run.id);
+    const send = vi.spyOn(engine, "sendMessage");
+    remote.poll.mockImplementation(async (cwd: string) => ({ known: true, value: pr(cwd, { checks: "failure", checksSummary: "test" }) }));
+    for (const thread of [session, other]) await (engine as unknown as { tickPrWatch(id: string): Promise<void> }).tickPrWatch(`${project.id}:${thread.workingDirectory}`);
+    expect(send.mock.calls.map(([input]) => input.sessionId)).toEqual([other.id]);
+    expect(send.mock.calls[0]![0].content).toContain("#2");
+  } finally { await fixture.dispose(); }
+});
+
+it("asks again when a check still fails on a newer commit, stops after three tries and says so, and starts over once checks pass", async () => {
+  const fixture = await setup();
+  const { engine, project, session } = fixture;
+  try {
+    let head = "a";
+    const reading = (checks: string) => remote.poll.mockResolvedValue({ known: true, value: { ...openPr, checks, checksSummary: "test", headCommit: head } });
+    const tick = async () => {
+      await vi.waitFor(() => expect(engine.listRuns(session.id).every((run) => run.completedAt)).toBe(true), { timeout: 5000 });
+      await (engine as unknown as { tickPrWatch(id: string): Promise<void> }).tickPrWatch(`${project.id}:${session.workingDirectory ?? project.workingDirectory}`);
+    };
+    const send = vi.spyOn(engine, "sendMessage");
+    reading("pending");
+    await engine.gitCreatePullRequest(project.id, { sessionId: session.id });
+    await settled();
+    for (const commit of ["a", "a", "b", "c", "d", "e"]) { head = commit; reading("failure"); await tick(); }
+    expect(send).toHaveBeenCalledTimes(3);
+    const notices = () => engine.listRuns(session.id).flatMap((run) => engine.listRunEvents(run.id)).filter((event) => event.type === "notice").map((event) => event.message);
+    expect(notices().filter((text) => text.includes("still fail after 3 tries")).length).toBeGreaterThan(0);
+    head = "f"; reading("success"); await tick();
+    head = "g"; reading("failure"); await tick();
+    expect(send).toHaveBeenCalledTimes(4);
   } finally { await fixture.dispose(); }
 });

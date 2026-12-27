@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import path from "node:path";
-import { AgentBusyError, MAX_FRAME_BYTES, withDeadline, type AcpMcpServer, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
+import { AgentBusyError, AgentElsewhereError, MAX_FRAME_BYTES, withDeadline, type AcpMcpServer, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
 import { mcpElicitationRefusal, readMcpElicitation, readRequestQuestions, requestAnswerPayload, subagentTitle, type AgentQuestionAnswers, type ReportedGoal } from "@capsule/shared";
 import type { AcpModelCatalog, AgentCapabilityReport, ApprovalToolDetails, AgentPromptBlock, ProviderSubscriptionUsage, ReportedContextUsage } from "@capsule/shared";
 import { readCodexSubscriptionUsage, readReportedTurnUsage, readRequestReason, readPlanEntries, permissionSubject, unwrapShell, type PermissionSubject } from "@capsule/shared";
+import { BackgroundCommands } from "./background-commands.js";
 import { CodexRequestError, CodexTransport, object } from "./transport.js";
 import { GOALS_UNSUPPORTED, goalsUnsupported, readGoal } from "./goal.js";
 import { nativeToolDetails } from "./tool-details.js";
@@ -40,8 +41,10 @@ type Turn = { id?: string; resolve(value: { stopReason?: string }): void; reject
   /** The reply being written. A message read meanwhile ends it without a word, and the next has another id. */
   speaking?: string;
   /** Stopped or failed, so a message it had not read never will be. */
-  cutShort?: boolean };
-type Child = { name?: string; /** What it was asked to do. */ task?: string; /** The turn it is in. Codex leaves it going when the reply ends. */ turnId?: string; step?: string; status?: "in_progress" | "completed" | "failed" };
+  cutShort?: boolean;
+  /** Commands earlier turns had left running when this one began. */
+  running: Promise<ReadonlySet<string>> };
+type Child = { name?: string; /** What it was asked to do. */ task?: string; /** The turn it is in. Codex leaves it going when the reply ends. */ turnId?: string; step?: string; ranCommand?: boolean; status?: "in_progress" | "completed" | "failed" };
 /** A turn that lasts as long as its goal: Codex ends a step and starts the next one itself, moments later. */
 type GoalTurn = {
   /** The goal is set but not active yet, so a step that ends now is not the end. */
@@ -115,19 +118,24 @@ export class DirectCodexSession implements DirectAgentSession {
   private quieting = false;
   private unasked?: string;
   private subscriptionUsage?: ProviderSubscriptionUsage;
+  private readonly commands: BackgroundCommands;
   /** What the next turn says about how the conversation was opened. */
   private readonly unsaid: string[] = [];
 
-  constructor(private readonly options: DirectAcpOptions & { model?: string; goalStepMs?: number }) {
+  constructor(private readonly options: DirectAcpOptions & { model?: string; goalStepMs?: number; commandLookMs?: number }) {
     this.selectedModel = options.model;
     this.transport = new CodexTransport(options, (message) => this.receive(message), (error, code) => {
       this.finish(error); this.emitter.emit("exit", { code, stderr: this.closing ? "" : error.message });
     });
+    this.commands = new BackgroundCommands(this.transport, () => [...(this.threadId ? [this.threadId] : []), ...[...this.children].filter(([, child]) => child.ranCommand).map(([threadId]) => threadId)],
+      () => this.emitter.emit("configuration"), options.commandLookMs);
   }
 
   on<K extends keyof DirectAcpEvents>(event: K, handler: DirectAcpEvents[K]): () => void {
     this.emitter.on(event, handler); return () => { this.emitter.off(event, handler); };
   }
+  /** Servers Capsule offered whose names already belong to the person's own, which Codex uses instead. */
+  unusedServers: readonly string[] = [];
   get busy() { return Boolean(this.turn); }
   get running() { return this.transport.running; }
   get sessionId() { return this.threadId; }
@@ -151,7 +159,9 @@ export class DirectCodexSession implements DirectAgentSession {
   async discover(): Promise<void> {
     this.transport.start();
     try {
-      await this.transport.request("initialize", { clientInfo: { name: "capsule", title: "Capsule", version: "0.1.0" } });
+      await this.transport.request("initialize", { clientInfo: { name: "capsule", title: "Capsule", version: "0.1.0" },
+        // Listing and ending the commands it left running is offered only to a client that says this.
+        capabilities: { experimentalApi: true } });
       this.transport.send({ method: "initialized", params: {} });
       const models: AcpModelCatalog["availableModels"] = [];
       let cursor: string | undefined;
@@ -198,6 +208,9 @@ export class DirectCodexSession implements DirectAgentSession {
       let response: unknown;
       try { response = await open(); }
       catch (error) {
+        if (resumeSessionId && error instanceof CodexRequestError && /\bactive writer\b/iu.test(error.message)) {
+          throw new AgentElsewhereError("This conversation is open in Codex somewhere else. Quit Codex there", { cause: error });
+        }
         if (!resumeSessionId || !(error instanceof CodexRequestError)
           || !/\bsession \S+ is archived\b|\bcodex unarchive\b/i.test(error.message)) throw error;
         // Only an explicit archived-session rejection permits this one retry.
@@ -234,7 +247,7 @@ export class DirectCodexSession implements DirectAgentSession {
       if (!settings?.efforts.some((choice) => choice.value === this.effort)) this.effort = settings?.defaultEffort;
     } else if (configId === "reasoning_effort" && typeof value === "string" && this.selectedModel && this.modelSettings.get(this.selectedModel)?.efforts.some((choice) => choice.value === value)) {
       this.effort = value;
-    } else if (configId === "permissions" && (value === "supervised" || value === "full-access")) {
+    } else if (configId === "permissions" && (value === "supervised" || value === "auto" || value === "full-access")) {
       this.permissions = value;
     } else if (configId === "mode" && (value === "default" || value === "plan")) {
       this.mode = value;
@@ -278,6 +291,7 @@ export class DirectCodexSession implements DirectAgentSession {
       throw error;
     });
     const clashes = clashingServers(servers, object(object(read).config).mcp_servers);
+    this.unusedServers = clashes;
     for (const name of clashes) this.unsaid.push(`Codex already has its own MCP server named ${name}, set up differently, so it uses that one. Rename one of them to use both.`);
     return servers.filter((server) => !clashes.includes(server.name));
   }
@@ -357,7 +371,7 @@ export class DirectCodexSession implements DirectAgentSession {
     return new Promise((resolve, reject) => {
       let settle!: () => void;
       const finished = new Promise<void>((resolve) => { settle = resolve; });
-      const turn: Turn = { resolve, reject, cancelling: false, starting: Promise.resolve(), finished, settle, early: [], earlyBytes: 0, unread: new Map(), read: new Set(), ...(goal ? { goal: { activating: true, between: false } } : {}) };
+      const turn: Turn = { resolve, reject, cancelling: false, starting: Promise.resolve(), running: this.commands.known(), finished, settle, early: [], earlyBytes: 0, unread: new Map(), read: new Set(), ...(goal ? { goal: { activating: true, between: false } } : {}) };
       this.turn = turn;
       for (const text of this.unsaid.splice(0)) this.emitter.emit("notice", { text });
       const start = () => this.transport.request("turn/start", { threadId: this.threadId, input: blocks,
@@ -389,21 +403,30 @@ export class DirectCodexSession implements DirectAgentSession {
     await this.transport.request("turn/steer", { threadId: this.threadId, expectedTurnId: turn.id, clientUserMessageId: messageId, input: [{ type: "text", text, text_elements: [] }] });
     if (turn.read.has(messageId)) return;
     if (turn.cutShort) throw new Error("The turn ended before Codex read this message.");
-    if (this.turn === turn) turn.unread.set(messageId, text);
+    if (this.turn !== turn) return;
+    turn.unread.set(messageId, text);
+    this.reportSteers(turn);
+  }
+
+  /** Which messages still wait, so that a restart during this turn can hand them back. */
+  private reportSteers(turn: Turn): void {
+    this.emitter.emit("steers", { unread: [...turn.unread.values()] });
   }
 
   /** Subagents that said they began and have not said they ended. */
   private get working(): Array<[string, Child]> { return this.running ? [...this.children].filter(([, child]) => child.turnId) : []; }
-  get backgroundTasks() { return this.working.length; }
-  get backgroundNames(): readonly string[] { return this.working.map(([, child]) => child.name ?? "Subagent"); }
+  get backgroundTasks() { return this.backgroundNames.length; }
+  get backgroundNames(): readonly string[] { return [...this.working.map(([, child]) => child.name ?? "Subagent"), ...this.commands.names]; }
 
   async cancel(): Promise<void> {
     const turn = this.turn;
-    if (!turn) { await this.stopChildren(); return; }
+    // One that would not stop is no reason to leave the other going.
+    if (!turn) { const [children, commands] = await Promise.allSettled([this.stopChildren(), this.commands.stop()]); for (const end of [children, commands]) if (end.status === "rejected") throw end.reason; return; }
     if (turn.cancelling) return;
     await this.stopTurn(turn);
     // One that would not stop is still named as running, with a Stop of its own.
     await this.stopChildren().catch(() => undefined);
+    if (this.running) await this.commands.stop(await turn.running).catch(() => undefined);
   }
 
   /** Stopping the reply leaves its subagents going, so each is told. */
@@ -434,7 +457,7 @@ export class DirectCodexSession implements DirectAgentSession {
     } catch (error) { await this.close(); throw error; }
   }
 
-  close(): Promise<void> { this.closing = true; return this.transport.close(); }
+  close(): Promise<void> { this.closing = true; this.commands.close(); return this.transport.close(); }
 
   private finish(error?: Error, stopReason = "end_turn"): void {
     const turn = this.turn; this.turn = undefined;
@@ -442,11 +465,13 @@ export class DirectCodexSession implements DirectAgentSession {
     this.approvals.clear(); this.streamed.clear(); this.filePreviews.clear(); this.fileChanges.clear();
     if (!turn) return;
     clearTimeout(turn.goal?.timer);
+    if (this.running) void this.commands.read();
     // However this turn ended, no step may follow it unseen.
     if (this.goal?.status === "active" && this.running) void this.pauseGoal().catch(() => undefined);
     // A turn that ended well read what it was sent, whether or not this Codex says so.
     turn.cutShort = Boolean(error) || stopReason === "cancelled";
     if (turn.cutShort && turn.unread.size) this.emitter.emit("unread", { texts: [...turn.unread.values()] });
+    if (turn.unread.size) this.emitter.emit("steers", { unread: [] });
     turn.settle();
     if (error) turn.reject(error);
     else turn.resolve({ stopReason });
@@ -504,7 +529,10 @@ export class DirectCodexSession implements DirectAgentSession {
       }
       return;
     }
-    if (!this.turn) return;
+    if (!this.turn) {
+      if (method === "item/completed" && object(params.item).type === "commandExecution") void this.commands.read();
+      return;
+    }
     const turnId = id(params.turnId) ?? id(object(params.turn).id);
     if (turnId && this.turn.id && turnId !== this.turn.id) return;
     if (method === "item/agentMessage/delta" || method === "item/reasoning/summaryTextDelta" || method === "item/reasoning/textDelta") {
@@ -614,6 +642,7 @@ export class DirectCodexSession implements DirectAgentSession {
     }
     else if (method === "item/started") {
       const item = object(params.item);
+      if (item.type === "commandExecution") child.ranCommand = true;
       const step = (text(item.command) ?? text(item.query) ?? text(item.tool) ?? (item.type === "fileChange" ? "Edit files" : undefined))?.split("\n")[0]!.slice(0, 160);
       if (!step || step === child.step) return;
       child.step = step; this.showChild(threadId, child, "in_progress", { step });
@@ -627,10 +656,14 @@ export class DirectCodexSession implements DirectAgentSession {
 
   private noteRead(turn: Turn, item: Record<string, unknown>): void {
     const sent = id(item.clientId);
-    if (sent) { turn.unread.delete(sent); turn.read.add(sent); return; }
+    if (sent) {
+      turn.read.add(sent);
+      if (turn.unread.delete(sent)) this.reportSteers(turn);
+      return;
+    }
     const said = (Array.isArray(item.content) ? item.content : []).map((block) => text(object(block).text) ?? "").join("");
     const match = [...turn.unread].find(([, unread]) => unread === said)?.[0];
-    if (match) turn.unread.delete(match);
+    if (match && turn.unread.delete(match)) this.reportSteers(turn);
   }
 
   private serverRequest(requestId: string | number, method: string | undefined, params: Record<string, unknown>): void {

@@ -136,7 +136,12 @@ export class AgentTimeoutError extends Error {
 
 /** The saved session is open somewhere else right now. It is not lost either. */
 export class AgentBusyError extends Error {
-  override readonly name = "AgentBusyError";
+  override readonly name: string = "AgentBusyError";
+}
+
+/** The saved session is held by another window or terminal. However often it is tried, it is still there, so it is never replaced. */
+export class AgentElsewhereError extends AgentBusyError {
+  override readonly name = "AgentElsewhereError";
 }
 
 const BUSY = /already (?:active|in use|open|running)|active (?:in|elsewhere)|in use by/iu;

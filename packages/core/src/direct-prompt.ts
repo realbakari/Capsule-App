@@ -17,11 +17,12 @@ async function readNamed(attachment: MessageAttachment, limit: number): Promise<
 /**
  * Materialize only explicitly attached files, without persisting binary prompt
  * data. A picture over what is left is sent smaller; its file stays as it was.
+ * `context` goes in front as a piece of its own, for a text that must start the way it does.
  */
-export async function prepareDirectPrompt(text: string, attachments: readonly MessageAttachment[], capabilities?: AgentCapabilityReport, shrink?: ShrinkPicture): Promise<AgentPromptBlock[]> {
+export async function prepareDirectPrompt(text: string, attachments: readonly MessageAttachment[], capabilities?: AgentCapabilityReport, shrink?: ShrinkPicture, context = ""): Promise<AgentPromptBlock[]> {
   const blocks: AgentPromptBlock[] = Array.from({ length: attachments.length });
   const pictures: Array<{ attachment: MessageAttachment; index: number; size: number }> = [];
-  let retained = Buffer.byteLength(text);
+  let retained = Buffer.byteLength(context) + Buffer.byteLength(text);
   const room = () => Math.max(0, DIRECT_TOTAL_BYTES - retained);
   for (const [index, attachment] of attachments.entries()) {
     const mimeType = attachment.mimeType ?? "application/octet-stream";
@@ -55,5 +56,5 @@ export async function prepareDirectPrompt(text: string, attachments: readonly Me
     retained += bytes.length;
     blocks[index] = { type: "image", mimeType: smaller?.mimeType ?? attachment.mimeType!, data: bytes.toString("base64") };
   }
-  return [{ type: "text", text }, ...blocks];
+  return [...(context ? [{ type: "text" as const, text: context }] : []), { type: "text", text }, ...blocks];
 }

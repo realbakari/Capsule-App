@@ -348,3 +348,41 @@ it("shows a message sent into the turn, and queues it again when the turn stops 
   expect(f.engine.getFollowUps(f.thread.id)).toMatchObject({ queue: [{ content: "And the docs" }], held: expect.stringContaining("stopped") });
   f.resolve({ stopReason: "cancelled" }); await f.sending;
 });
+
+it("puts a message the agent never read back in the queue after a restart, and leaves one it read", async () => {
+  const f = await fixture();
+  const host = f.internal.direct as unknown as { sessions: Map<string, DirectAcpSession & { steer?: (text: string) => Promise<void> }> };
+  const session = host.sessions.get(f.thread.openclawSessionKey!)!;
+  f.internal.repos.updateSession({ ...f.engine.listSessions().find((item) => item.id === f.thread.id)!, harnessId: "grok", harnessState: "running" });
+  vi.spyOn(session, "running", "get").mockReturnValue(true);
+  const waiting: string[] = [];
+  const report = () => (session as unknown as { emitter: { emit(name: string, payload: unknown): void } }).emitter.emit("steers", { unread: [...waiting] });
+  session.steer = async (text) => { waiting.push(text); report(); };
+  await f.engine.steerHarness(f.thread.id, "Also the tests");
+  await f.engine.steerHarness(f.thread.id, "Leave the migrations alone");
+  waiting.shift(); report();
+  const reopen = async (name: string) => {
+    const copy = path.join(f.directory, `${name}.sqlite`);
+    (f.engine as unknown as { db: { sqlite: { exec(sql: string): void } } }).db.sqlite.exec(`VACUUM INTO '${copy}'`);
+    const engine = new CapsuleEngine({ databasePath: copy, userDataDir: path.join(f.directory, name), autoConnect: false });
+    await engine.start();
+    const state = { said: engine.listMessages(f.thread.id).map((message) => message.content), ...engine.getFollowUps(f.thread.id) };
+    await engine.stop();
+    return state;
+  };
+  expect(await reopen("mid-turn")).toMatchObject({ said: ["Also the tests"], queue: [{ content: "Leave the migrations alone" }], held: expect.stringContaining("quit") });
+  // Once the turn has read everything there is nothing to give back.
+  waiting.shift(); report();
+  expect(await reopen("all-read")).toMatchObject({ said: ["Also the tests", "Leave the migrations alone"], queue: [] });
+  f.resolve({ stopReason: "end_turn" }); await f.sending;
+});
+
+it("keeps a message that says the same as an earlier one in its turn", async () => {
+  const f = await fixture();
+  f.text("All tests pass.");
+  f.update("tool_call", { toolCallId: "edit", title: "Edit a file" });
+  f.text("All tests pass.");
+  f.resolve({ stopReason: "end_turn" });
+  await f.sending;
+  expect(f.messages()).toEqual(["All tests pass.", "All tests pass."]);
+});

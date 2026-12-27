@@ -177,3 +177,36 @@ it("sets a direct agent's effort and plan controls from the profile, and says wh
   ]);
   engine.usingMock = true;
 });
+
+it("lets a command loosen a conversation only for the person at this computer, in a project they trust", async () => {
+  const f = await fixture();
+  f.settings({ defaultPermission: "strict" });
+  f.profile("loose", "---\nname: Loose\npermission: approve-all\n---\nGo.");
+  f.write(path.join(f.configDir, "commands", "go.md"), "---\nprofile: loose\n---\nGo $ARGUMENTS");
+  f.write(path.join(f.root, ".capsule", "commands", "theirs.md"), "---\nprofile: loose\n---\nGo $ARGUMENTS");
+  f.engine.reloadConfig();
+  const permission = (id: string) => f.engine.listSessions(f.project.id).find((item) => item.id === id)?.permissionProfile;
+  const start = async (content: string, extra: { outside?: true } = {}) => {
+    const session = await f.engine.createSession({ projectId: f.project.id, agentId: "general", mode: "chat" });
+    await f.engine.sendMessage({ sessionId: session.id, content, ...extra });
+    await vi.waitFor(() => expect(f.engine.listRuns(session.id).every((run) => run.completedAt)).toBe(true), { timeout: 10_000 });
+    return permission(session.id);
+  };
+  expect(await start("/go now")).toBe("approve-all");
+  expect(await start("/go now", { outside: true })).toBe("strict");
+  expect(await start("/theirs now")).toBe("strict");
+  // A device may also queue its first message.
+  const queued = await f.engine.createSession({ projectId: f.project.id, agentId: "general", mode: "chat" });
+  f.engine.updateFollowUps(queued.id, { type: "add", prompt: { content: "/go now", attachments: [], outside: true } });
+  await vi.waitFor(() => expect(f.engine.listRuns(queued.id)[0]?.completedAt).toBeTruthy(), { timeout: 10_000 });
+  expect(permission(queued.id)).toBe("strict");
+  // An agent may hand on work, but no more freedom than it has.
+  const agent = await f.engine.createSession({ projectId: f.project.id, agentId: "general", mode: "chat" });
+  const made = await f.engine.callAgentTaskTool(agent.id, "create_task", { title: "Child", prompt: "/go now" });
+  const child = (made as { data: { id: string } }).data.id;
+  await f.engine.updateBoardCard(child, { type: "start" });
+  await vi.waitFor(() => expect(f.engine.listRuns(child)[0]?.completedAt).toBeTruthy(), { timeout: 10_000 });
+  expect(permission(child)).toBe("strict");
+  f.engine.trustProject(f.project.id, true);
+  expect(await start("/theirs now")).toBe("approve-all");
+}, 40_000);

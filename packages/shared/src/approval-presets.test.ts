@@ -40,13 +40,13 @@ describe("approval presets", () => {
 
   it("enforces direct presets for Claude Code and names its matching modes", () => {
     expect(approvalCarrier("strict", { route: "direct", harnessId: "claude" })).toMatchObject({ carry: "enforced", agentMode: "default" });
-    expect(approvalCarrier("default", { route: "direct", harnessId: "claude" })).toMatchObject({ carry: "enforced", agentMode: "acceptEdits" });
+    expect(approvalCarrier("default", { route: "direct", harnessId: "claude" })).toMatchObject({ carry: "enforced", agentMode: "auto" });
     expect(approvalCarrier("approve-all", { route: "direct", harnessId: "claude" })).toMatchObject({ carry: "enforced", agentMode: "bypassPermissions" });
   });
 
-  it("approximates Ask and Auto for Codex, whose own auto mode acts without asking", () => {
-    expect(approvalCarrier("strict", { route: "direct", harnessId: "codex" })).toMatchObject({ carry: "approximated", agentMode: "read-only" });
-    expect(approvalCarrier("default", { route: "direct", harnessId: "codex" }).detail).toMatch(/sandboxed commands/);
+  it("enforces every preset for Codex, which works inside a sandbox under Auto", () => {
+    expect(approvalCarrier("strict", { route: "direct", harnessId: "codex" })).toMatchObject({ carry: "enforced", agentMode: "supervised" });
+    expect(approvalCarrier("default", { route: "direct", harnessId: "codex" })).toMatchObject({ carry: "enforced", agentMode: "auto", detail: expect.stringMatching(/sandbox around the folder/) });
     expect(approvalCarrier("approve-all", { route: "direct", harnessId: "codex" })).toMatchObject({ carry: "enforced", agentMode: "full-access" });
   });
 
@@ -59,7 +59,7 @@ describe("approval presets", () => {
   it("does not claim the demo runtime carries a preset", () => {
     expect(approvalCarrier("approve-all", { route: "mock" }).carry).toBe("not-carried");
     expect(approvalOptionDetail("approve-all", { route: "mock" })).toMatch(/^Nothing asks\..*Not carried here:/);
-    expect(approvalOptionDetail("strict", { route: "direct", harnessId: "codex" })).toMatch(/^Every edit and command asks first\. In its own auto mode Codex/);
+    expect(approvalOptionDetail("strict", { route: "direct", harnessId: "grok" })).toMatch(/^Every edit and command asks first\. The agent's own mode decides/);
   });
 
   it("keeps an enforced row to the summary, without the agent's mode id", () => {
@@ -109,6 +109,13 @@ describe("direct approval decisions", () => {
     expect(decide({ planning: true })).toBe("ask");
     expect(decide({ insists: true })).toBe("ask");
     expect(decide({ kind: "read", planning: true })).toBe("allow");
+  });
+
+  it("uses Capsule's own board and notes without asking, and no other server's tools", () => {
+    const tool = (profile: string, ownTool: string, more = {}) => directApprovalDecision(profile, { kind: "other", locations: [], ownTool, ...more }, root);
+    for (const read of ["capsule-team/list_team", "capsule-team/read_messages", "capsule-notes/read_notes"]) expect([tool("default", read), tool("strict", read)]).toEqual(["allow", "allow"]);
+    for (const write of ["capsule-team/post_message", "capsule-notes/remember"]) expect([tool("default", write, { planning: true }), tool("strict", write)]).toEqual(["allow", "ask"]);
+    expect([tool("default", "tracker/read_notes"), tool("default", "capsule-browser/open"), tool("default", "capsule-team/other"), tool("default", "capsule-team/list_team", { insists: true })]).toEqual(["ask", "ask", "ask", "ask"]);
   });
 
   it("asks under Auto for an edit that names no file, or with no workspace", () => {

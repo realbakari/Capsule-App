@@ -62,8 +62,10 @@ command cannot reuse it.
   history first.
 - **When a restore fails, the engine starts a fresh session and hands it the
   conversation** (`carryOver.replayTranscript`, in `<conversation-so-far>`). The
-  run says so. Two causes keep the saved session instead: a sign-in, and the
-  first timeout or busy answer, which fails the turn and asks for another try.
+  run says so. Three causes keep the saved session instead: a sign-in, the first
+  timeout or busy answer, and `AgentElsewhereError`, a session another client
+  holds. Each fails the turn and asks for another try. The last is never given
+  up, however often it is tried.
 - `replayTranscript` and `brief` last until a turn carries them.
 - Closing a conversation's agent keeps its identity, so the next send resumes.
   Archiving closes the agent only when nothing would be cut off: no turn,
@@ -100,7 +102,9 @@ command cannot reuse it.
 
 Direct Claude and Codex accept a message during a turn (`steer`). Other direct
 agents do not. A message the agent had not read when the turn ended is reported
-as `unread`, and the engine moves it back to the queue.
+as `unread`, and the engine moves it back to the queue. `steers` lists what is
+still unread each time that changes. The engine saves it per conversation, so a
+quit or a crash during the turn returns those messages at the next start.
 
 ### Notices
 
@@ -136,6 +140,26 @@ its place. An attached skill travels as prompt text on both routes.
   there.
 - A compaction that does not report its size hides the context meter, because the
   old reading would be wrong.
+- **A command is read only at the start of the last text in a message.** A
+  message that starts with one is therefore sent last, after its files and any
+  carried history. `/compact` leaves carried history for the next message, and
+  `/clear` drops it. No other agent is known to read a command this way, so for
+  them history waits too.
+- `TaskCreate` and `TaskUpdate` change the plan one task at a time, and
+  `ClaudePlan` keeps the whole of it. A new task's number is in its result.
+  Newer models get these tools only when `CLAUDE_CODE_ENABLE_TODO_TOOLS` is set,
+  so Capsule sets it unless the person has.
+- Claude names its model only once a turn has begun. Until then the catalog's
+  `startingModelId` says what it will start with, and `currentModelId` stays empty
+  because nobody chose it. The `default` row takes the name of the model it
+  stands for, such as "Opus (default)". Effort is offered for that model too.
+  A turn's `init` that leaves `effort` out says nothing about it, so the choice
+  stays.
+- An `authentication_failed` with status 403 is an account without access, not
+  one that is signed out. The turn fails with Claude's own words.
+- **A progress update can arrive as a `thinking` block**, and nothing tells it
+  apart from reasoning. Those stay in the work log and are never shown as the
+  reply.
 - MCP elicitations become questions or approvals. A request to open a page, or
   one that cannot be read, is declined with a notice.
 
@@ -154,6 +178,11 @@ its place. An attached skill travels as prompt text on both routes.
   failure takes that path.
 - Subagents can outlive the reply, and Stop interrupts each. An approval a child
   asks for after the reply is declined.
+- **Interrupting a turn does not end the commands it started.**
+  `BackgroundCommands` reads them from `thread/backgroundTerminals/list`, which
+  needs the `experimentalApi` capability, and ends them with `terminate`. Stop
+  during a turn ends that turn's commands. Stop between turns ends them all. An
+  older Codex refuses the call and is treated as having none.
 - Context use comes from the latest snapshot, not from cumulative tokens.
 
 ### Muse
@@ -403,21 +432,46 @@ request.
 | Route or agent | Ask | Auto | Full |
 | --- | --- | --- | --- |
 | Direct, Claude Code | Enforced | Enforced | Enforced |
-| Direct, Codex | Approximated: its own auto mode edits workspace files without asking | Approximated: its auto mode also runs sandboxed commands | Enforced |
+| Direct, Codex | Enforced: read-only sandbox | Enforced: workspace sandbox, no network | Enforced |
 | Direct, other agents | Approximated: the agent decides what it asks | Approximated | Enforced |
 | Gateway | Approximated: acpx `deny-all` refuses and does not ask | Approximated: acpx `approve-all`, because its middle mode fails the turn at the first write | Enforced |
 | Mock | Not carried | Not carried | Not carried |
 
-- **Auto allows reads and edits inside the workspace, plain web pages and
-  everyday commands.** Deleting always asks. So does anything outside the folder,
-  a protected path, or a change asked for during a plan turn.
+- **Under Auto, Claude Code and Codex judge their own actions.** `OWN_REVIEW`
+  names each agent's `permissions` value for it, and `own-review.ts` decides
+  before each turn whether to use it. Claude Code runs in its own auto mode, where
+  the model supports it. Codex gets `on-request` in a workspace sandbox, with the
+  person as the reviewer: its automatic reviewer refuses without asking anyone.
+- **`drasticCommand` is a floor under Claude's review.** A `PreToolUse` callback
+  makes Claude ask before a command no checkpoint can undo, because its review
+  allows what the person's own words seem to request. The list is not complete and
+  need not be: what it misses is still reviewed. Codex needs none, because its
+  sandbox stops these. `/tmp` counts as inside for both.
+- **Actions an agent allows itself never reach Capsule.** So a deny or ask rule,
+  or a `PermissionRequest` hook, turns the review off for that conversation.
+- Tightening does not wait for the next turn. `tightenOwnReview` runs when the
+  preset changes and when the configuration does. Codex takes its policy per turn,
+  so there a notice says the change applies from the next message.
+- A `permissions` value the person picked in Agent settings, or one from the
+  agent's own settings file, is left alone. The review is never saved as a choice.
+- `directApprovalDecision` answers what is left, and everything from other agents.
+  It allows reads and edits inside the workspace, plain web pages and everyday
+  commands. Deleting always asks. So does anything outside the folder, a protected
+  path, or a change asked for during a plan turn.
+- It also allows the team board and project notes (`capsule-team`,
+  `capsule-notes`), which change nothing outside Capsule. Reading them goes ahead
+  under Ask too. Only a server Capsule gave that conversation counts, because a
+  project can name one of its own the same.
+- `resolveApproval` refuses an answer it does not know, so a wrong word never
+  counts as a yes.
 - `isEverydayCommand` lists what is known to be safe and asks about the rest, so
   a gap costs a question and never a silent run. `xargs` counts only straight
   after a command that prints names of files it found, because the paths it is
   given are never seen.
 - Rules and hooks answer before the preset.
-- **Direct mode never switches the agent's own mode to match a preset.** Plan
-  mode owns that option, and a second writer would fight it.
+- **Direct mode never switches the agent's own `mode` to match a preset.** Plan
+  mode owns that option, and a second writer would fight it. The review uses the
+  separate `permissions` option.
 - On the Gateway a change sends `/acp permissions` and writes the acpx setting,
   which is global.
 - Under Auto and Full, `LongCommandWatch` reports a direct command that passes
@@ -644,8 +698,10 @@ suggest a note.
 **Second opinion** (`packages/core/src/second-opinion.ts`). The reviewer is a
 session with `permissionProfile: "strict"` and `turnMode: "plan"` in the same
 folder. Its prompt holds what the person asked and the scope of the change, and
-leaves out the author's explanation, so the review is of the change. Its last
-reply goes back as a follow-up. It is temporary when the conversation it reads is.
+leaves out the author's explanation, so the review is of the change. Plan mode is
+there to stop it changing files, so its prompt leaves out the instruction to write
+a plan: with it, Codex planned the review and stopped. Its last reply goes back as
+a follow-up. It is temporary when the conversation it reads is.
 
 ## Checking a change
 

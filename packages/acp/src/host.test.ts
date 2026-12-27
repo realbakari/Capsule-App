@@ -438,3 +438,16 @@ it("counts a turn, an unfinished call and background tasks as work, and nothing 
   void host.cancelAcp("key");
   expect(host.working("key")).toBe(false);
 });
+
+it("never sends an agent half an emoji, which a strict one drops together with the message", async () => {
+  stubSession();
+  vi.spyOn(DirectAcpSession.prototype, "busy", "get").mockReturnValue(false);
+  const prompt = vi.spyOn(DirectAcpSession.prototype, "prompt").mockResolvedValue({});
+  const host = new DirectAcpHost();
+  const { sessionKey } = await host.spawnAcpSession({ harnessId: "grok", cwd: path.resolve(".") });
+  const cut = "Done \u{1F680}\u{1F680}".slice(0, -1);
+  await host.send(sessionKey, cut);
+  await host.send(sessionKey, [{ type: "text", text: cut }, { type: "image", mimeType: "image/png", data: "aW1n" }]);
+  expect(prompt.mock.calls.map(([input]) => input)).toEqual(["Done \u{1F680}\uFFFD", [{ type: "text", text: "Done \u{1F680}\uFFFD" }, { type: "image", mimeType: "image/png", data: "aW1n" }]]);
+  await host.closeAll();
+});
