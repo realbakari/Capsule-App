@@ -168,6 +168,8 @@ async function leavesAPageWithUnsavedChanges(url: string) {
   const guest = await attached;
   const until = async (done: () => boolean, what: string | (() => string)) => { const end = Date.now() + 5_000; while (!done()) { assert(Date.now() < end, typeof what === "string" ? what : what()); await new Promise((resolve) => setTimeout(resolve, 20)); } };
   await until(() => guest.getTitle() === "Editor" && !guest.isLoading(), "the page with changes did not open");
+  // The answer arrives while the page is still being told to stay, and Chromium drops what is asked of it in that instant.
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 200));
   const seen = { asked: 0, stayed: 0, leave: false };
   askBeforeLeaving(guest, { ask: () => { seen.asked++; return seen.leave; }, stayed: () => { seen.stayed++; } });
   // Chromium only asks for a page the person has used.
@@ -175,13 +177,14 @@ async function leavesAPageWithUnsavedChanges(url: string) {
   void guest.loadURL(`${url}other`).catch(() => undefined);
   await until(() => seen.stayed === 1, "nobody asked before the page went");
   assert.equal(guest.getTitle(), "Editor", "the page went although the answer was to stay");
+  await settled();
   guest.reload();
   await until(() => seen.stayed === 2, "Reload did not ask");
+  await settled();
   // An agent is told, and the person is not asked on its behalf.
   const agent = await callBrowserTool({ contents: () => guest }, "browser_navigate", { url: `${url}other` });
   assert(!agent.ok && /changes that would be lost/.test(agent.detail) && seen.asked === 2, `the agent heard “${agent.detail}”`);
-  // The agent hears while the page is still being told to stay.
-  await new Promise((resolve) => setTimeout(resolve, 200));
+  await settled();
   seen.leave = true;
   void guest.loadURL(`${url}other`).catch(() => undefined);
   await until(() => seen.asked === 3 && guest.getURL() === `${url}other`, () => `the page did not go although the answer was to leave: ${JSON.stringify(seen)}`);
