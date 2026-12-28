@@ -10,7 +10,7 @@ export function BackgroundWork({ readOnly }: { readOnly: boolean }) {
   const label = backgroundLabel(tasks);
   if (!session || !label || activeRun?.sessionId === session.id) return null;
   return (
-    <div className="turn-status" role="status">
+    <div className="turn-status turn-status-background" role="status">
       <span className="turn-status-step">
         <span className="turn-status-pulse" aria-hidden />
         <span className="turn-status-state" title={tasks.join("\n")}>{label}</span>

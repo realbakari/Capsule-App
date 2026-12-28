@@ -50,6 +50,50 @@ async function showsAReplyAsItIsWritten() {
   } finally { app.close(); }
 }
 
+/** A note's button stands beside it, the plan is in the conversation once, and a command's row says what it did. */
+async function keepsWorkReadable() {
+  const base = running();
+  const event = (id: string, values: Record<string, unknown>) => ({ id, runId: "run-a", sessionId: "a", timestamp: new Date(Date.UTC(2026, 0, 1, 0, 2, 5)).toISOString(), type: "tool.completed", message: "", data: values });
+  const command = "/bin/zsh -lc 'd=/private/tmp/work; export CACHE=\"$d/cache\"; pnpm bench'";
+  const app = await openApp({ ...base, messages: [...base.messages, fixtureMessage("note", "a", "assistant", "I will measure it first.", "run-a"),
+    { ...fixtureMessage("next", "a", "assistant", "Now I know what to fix.", "run-a"), createdAt: new Date(Date.UTC(2026, 0, 1, 0, 2, 8)).toISOString() }],
+    events: [event("plan", { streamKind: "plan", entries: [{ content: "Measure it", status: "in_progress" }, { content: "Fix it", status: "pending" }] }),
+      event("step", { streamKind: "tool", toolCallId: "step", title: command, kind: "execute", status: "completed", rawInput: { command } })] });
+  try {
+    await app.open("a");
+    const title = await until(() => app.host.querySelector(".activity-step-title"), "the command's row");
+    assert(title.textContent === "pnpm bench", `the row says “${title.textContent}”`);
+    assert(app.host.querySelectorAll(".turn-plan").length === 1 && app.host.querySelector(".conversation .turn-plan [aria-current=step]")?.textContent?.includes("Measure it"), "the plan is not in the conversation once, at its current step");
+    const note = app.host.querySelector<HTMLElement>('[data-message-id="note"]')!;
+    const button = note.querySelector<HTMLElement>('[aria-label="Turn actions"]')!.getBoundingClientRect(), text = note.getBoundingClientRect(), list = app.host.querySelector<HTMLElement>(".conversation")!;
+    assert(button.left >= text.right - 0.5 && button.top >= text.top - 0.5 && button.bottom <= text.bottom + 4, "a note's button lies over the conversation");
+    assert(list.scrollWidth === list.clientWidth, "a note's button makes the conversation scroll sideways");
+    const row = title.closest(".inline-activity")!.getBoundingClientRect(), next = app.host.querySelector('[data-message-id="next"]')!.getBoundingClientRect();
+    const above = row.top - text.bottom, below = next.top - row.bottom;
+    assert(above >= 10 && Math.abs(above - below) < 0.5, `the work between two notes has ${above}px above it and ${below}px below`);
+    assert(!note.querySelector("time"), "a note between steps still carries the row of an answer");
+    note.querySelector<HTMLElement>('[aria-label="Turn actions"]')!.click();
+    await until(() => Array.from(document.querySelectorAll("[role=menuitem]")).some((item) => item.textContent?.includes("Copy message")), "a note cannot be copied");
+  } finally { app.close(); }
+}
+
+/** Words with nowhere to break stay in their own row, column or cell. */
+async function keepsLongWordsInPlace() {
+  const base = running(), long = `packages/${"deep/".repeat(40)}file.tsx`;
+  const event = (id: string, type: string, data: Record<string, unknown>) => ({ id, runId: "run-a", sessionId: "a", timestamp: new Date(Date.UTC(2026, 0, 1, 0, 2, 5)).toISOString(), type, message: "", data });
+  const app = await openApp({ ...base, messages: [...base.messages, fixtureMessage("table", "a", "assistant", `| File | Why |\n|---|---|\n| \`${long}\` | It leaked |`, "run-a")],
+    events: [event("plan", "plan", { streamKind: "plan", entries: [{ content: `Change ${long}`, status: "in_progress" }] }),
+      event("agent", "tool", { toolCallId: "agent", title: "Subagent", status: "in_progress", delegation: { role: "reviewer", title: "review", step: `/bin/zsh -lc "cat ${long}"` } })] });
+  try {
+    await app.open("a");
+    const agent = await until(() => app.host.querySelector<HTMLElement>(".turn-status-agents button"), "the subagent's row"), list = app.host.querySelector<HTMLElement>(".conversation")!;
+    assert(agent.textContent?.includes("cat packages/") && !agent.textContent.includes("zsh"), `the subagent's row says “${agent.textContent}”`);
+    assert(list.scrollWidth === list.clientWidth, `the conversation scrolls ${list.scrollWidth - list.clientWidth}px sideways`);
+    const [file, why] = Array.from(app.host.querySelectorAll<HTMLElement>(".md-table td"));
+    assert(file!.querySelector("code")!.getBoundingClientRect().right <= why!.getBoundingClientRect().left + 0.5, "a long name in a table prints over the next column");
+  } finally { app.close(); }
+}
+
 async function typingReadsNoMessageAgain() {
   const app = await openApp({ ...running(), messages: [...running().messages, ...Array.from({ length: 6 }, (_, index) => fixtureMessage(`long-${index}`, "b", "assistant", `Paragraph ${index} with \`code\` and **words**.`, "run-b"))] });
   try {
@@ -221,6 +265,8 @@ window.runControlRegressions = async () => {
   const failures: string[] = [];
   await each([
     ["A reply while it is written", showsAReplyAsItIsWritten],
+    ["Notes, plan and commands", keepsWorkReadable],
+    ["Long words", keepsLongWordsInPlace],
     ["Typing", typingReadsNoMessageAgain],
     ["Sending while a file is added", sendsWhenTheFileIsReady],
     ["Settings left halfway", keepsASettingLeftHalfway],

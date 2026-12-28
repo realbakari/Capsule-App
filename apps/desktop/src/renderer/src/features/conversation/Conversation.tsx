@@ -84,6 +84,7 @@ import { ConversationBackdrop } from "../appearance/ConversationBackdrop";
  */
 const MessageRow = memo(function MessageRow({
   message,
+  aside,
   isNew,
   onOpenAttachment,
   onContinue,
@@ -94,6 +95,8 @@ const MessageRow = memo(function MessageRow({
   loadText,
 }: {
   message: ChatMessage;
+  /** A note on the way to the answer. Work follows it closely, so its menu stands in the margin and never over that work. */
+  aside?: boolean;
   isNew: boolean;
   onOpenAttachment: (path: string) => void;
   /** Start a fresh conversation with this prompt as the draft. */
@@ -132,13 +135,14 @@ const MessageRow = memo(function MessageRow({
   /* Teammates wrote this turn, so it must not read as the person's own words. */
   const board = message.role === "user" && shown.startsWith(TEAM_WAKE_OPEN) ? shown.slice(TEAM_WAKE_OPEN.length).trim() : undefined;
   const reply = message.role === "assistant" && message.content ? {
+    copy: aside ? () => void Promise.resolve(withText(copyText, "Couldn’t copy the message.")).catch(() => onNotice("Couldn’t copy the message.")) : undefined,
     quote: onQuote ? () => void withText(onQuote, "Couldn’t quote the reply. Try again.") : undefined,
     copyPlain: () => void Promise.resolve(withText((text) => copyText(plainText(text)), "Couldn’t copy the reply.")).catch(() => onNotice("Couldn’t copy the reply.")),
     read: canReadAloud() ? () => { if (reading) { stopReading(); return; } void withText((text) => { const problem = readAloud(message.id, text); if (problem) onNotice(problem); }, "Couldn’t load the reply to read it. Try again."); } : undefined,
     reading,
   } : undefined;
   return (
-    <div className={`msg ${message.role}${isNew ? " motion-enter-conversation" : ""}`} data-message-id={message.id}>
+    <div className={`msg ${message.role}${aside ? " aside" : ""}${isNew ? " motion-enter-conversation" : ""}`} data-message-id={message.id}>
       <h2 className="sr-only">
         {message.role === "user" ? (message.kind === "steer" ? "You, steering" : board !== undefined ? "Team board" : "You") : "Agent"}
       </h2>
@@ -155,15 +159,15 @@ const MessageRow = memo(function MessageRow({
           the content leads and the chrome reads as a caption. */}
       <div className="who">
         {message.kind === "steer" && <span className="tag">Steer</span>}
-        <time className="when" dateTime={message.createdAt} title={formatFullStamp(message.createdAt)}>{formatStamp(message.createdAt)}</time>
+        {!aside && <time className="when" dateTime={message.createdAt} title={formatFullStamp(message.createdAt)}>{formatStamp(message.createdAt)}</time>}
         <span className="msg-actions">
-          <CopyButton text={shown} load={cut ? () => loadText(message.id) : undefined} />
+          {!aside && <CopyButton text={shown} load={cut ? () => loadText(message.id) : undefined} />}
           {message.role === "user" && message.kind !== "steer" && onRewind && !message.id.startsWith("local-") ? (
             <button type="button" className="icon-btn" title="Edit from here" aria-label="Edit from here" onClick={() => onRewind(message)}>
               <HistoryIcon size={13} />
             </button>
           ) : null}
-          {message.kind !== "steer" && <TurnMenu reply={reply}
+          {message.kind !== "steer" && <TurnMenu reply={reply} title={aside ? `Turn actions · ${formatStamp(message.createdAt)}` : undefined}
             onAction={message.runId && onTurnAction && !message.id.startsWith("local-") ? (action) => onTurnAction(message, action) : undefined}
             onContinue={message.role === "user" && message.content && onContinue ? () => void withText(onContinue, "Couldn’t load this message. Try again.") : undefined} />}
         </span>
@@ -427,11 +431,11 @@ export function Conversation() {
   }, [turns, runs, activeRun, turnEvents.byRun, session?.id, project?.id, reasoning]);
   const earlierSteps = (turnId: string) => { const run = transcripts.get(turnId)?.run; return run && turnEvents.earlier(run); };
   const unreadSteps = (turnId: string) => { const run = transcripts.get(turnId)?.run; return run && turnEvents.unread(run, latestRun?.id); };
+  const planTasks = useMemo(() => activeRun ? tasksFromRunEvents(workspaceEvents.filter((event) => event.runId === activeRun.id)) : [], [activeRun?.id, workspaceEvents]);
   const activeTurnId = activeRun && [...transcripts].find(([, transcript]) => transcript.run.id === activeRun.id)?.[0];
 
   /*
    * Where each turn starts in the flat message list, so a row can tell whether
-  const planTasks = useMemo(() => activeRun ? tasksFromRunEvents(workspaceEvents.filter((event) => event.runId === activeRun.id)) : [], [activeRun?.id, workspaceEvents]);
    * it arrived after the thread was opened.
    */
   const messageOffsets = useMemo(() => {
@@ -700,12 +704,12 @@ export function Conversation() {
   const turnStatus = activeRun && showClock && <TurnStatusLine
     run={activeRun} agentName={harnessDisplayName(harnesses, session?.harnessId, activeTurnId ? "the agent" : agents.find((item) => item.id === agentId)?.name ?? "the agent")}
     tool={currentTool} onOpenFile={openTurnFile} activity={liveActivity} lastEventAt={lastEventAt} helpers={helpers} waiting={waiting} stopping={stoppingRunIds?.includes(activeRun.id)} />;
+  /* Above the live line while the turn works. Once it ends, the plan stays under its prompt. */
+  const livePlan = activeRun && planTasks.length > 0 && <TurnPlan tasks={planTasks} runId={activeRun.id} live />;
   const resend = (run: Run, label: string) => run.prompt && !readOnlyViewer ? <> <button type="button" className="chip" onClick={() => retryPrompt(run.prompt, run.id)}>{label}</button></> : null;
 
   return (
     <section className={`main page-content${!historyPending && !historyError && visibleMessageCount === 0 ? " conversation-empty" : ""}`} onKeyDown={pageFromComposer}>
-  /* Above the live line while the turn works. Once it ends, the plan stays under its prompt. */
-  const livePlan = activeRun && planTasks.length > 0 && <TurnPlan tasks={planTasks} runId={activeRun.id} live />;
       <ConversationBackdrop />
       <ThreadAnnouncer activity={announced} />
       {shownNotice && (
@@ -803,7 +807,7 @@ export function Conversation() {
                       const run = transcripts.get(turn.id)?.run;
                       return run?.status === "completed" && <TurnVerification run={run} />;
                     })()}>
-                    {(message) => <MessageRow message={message}
+                    {(message, aside) => <MessageRow message={message} aside={aside}
                       isNew={!seenMessages.current.ids.has(message.id) && replyProgress.get(message.sessionId)?.finishedBy !== message.id}
                       onOpenAttachment={openAttachment} onContinue={continueInNewConversation}
                       onQuote={readOnlyViewer ? undefined : quoteReply} onNotice={setNotice} loadText={loadText}

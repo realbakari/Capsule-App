@@ -406,6 +406,12 @@ Everything an agent writes is untrusted.
 - **A reply is shown while it is written.** Main sends `capsule:reply` with the text
   so far, the renderer keeps it outside React state (`reply-progress.ts`), and only
   the last Markdown block is drawn again. The stored message replaces it.
+- **Nothing that appears on hover lies over the transcript.** An answer and a prompt keep
+  a row of their own for the time and buttons. A note on the way to the answer has work
+  right under it, so it has one button, in the page margin.
+- **Words and the work between them keep one distance**, `--turn-gap`, the same above a
+  row as below it. Steps with nothing said between them, and the steps of an opened
+  group, sit closer, so they read as one list.
 - **A command's row starts at what the command does** (`commandTitle`). The shell wrapper
   and a leading `cd`, `export` or `set` are left out, and a command substitution never is.
   The opened row has the whole command, and an approval never uses this title.

@@ -29,7 +29,8 @@ interface Props {
   onOpenFile?: (path: string, root?: string) => void;
   /** The message find has selected; the fold opens when that message is inside it. */
   reveal?: string;
-  children: (message: ChatMessage) => ReactNode;
+  /** `aside` is a note the agent wrote on the way, not its answer. */
+  children: (message: ChatMessage, aside: boolean) => ReactNode;
 }
 
 function workLabel(run: Run | undefined, elapsed: number): string {
@@ -57,13 +58,13 @@ export function TurnTranscript({ rows, run, stopping, current, partial, unread, 
   // Read and found empty: the row the person opened stays, and says so.
   const [asked, setAsked] = useState(false);
   if (wanted && !asked) setAsked(true);
+  const settled = !run || ENDED_RUN_STATUSES.has(run.status);
+  const finalIndex = rows.reduce((last, row, index) => row.kind === "message" && row.message.role === "assistant" ? index : last, -1);
   const renderRow = (row: TranscriptRow) => <Fragment key={row.id}>{row.kind === "message"
-    ? children(row.message)
+    ? children(row.message, row.message.role === "assistant" && (!settled || row !== rows[finalIndex]))
     : row.kind === "note" ? <WorkNoteRow note={row.note} rowKey={`${run?.id ?? ""}:${row.id}`} />
       : run && <InlineActivity tools={row.tools} run={run} stopping={stopping} current={current}
         onOpenFile={onOpenFile ? (path) => onOpenFile(path, run.workingDirectory) : undefined} />}</Fragment>;
-  const settled = !run || ENDED_RUN_STATUSES.has(run.status);
-  const finalIndex = rows.reduce((last, row, index) => row.kind === "message" && row.message.role === "assistant" ? index : last, -1);
   const promptEnd = rows[0]?.kind === "message" && rows[0].message.role === "user" ? 1 : 0;
   // A turn that was stopped, or ended without a reply, folds what it did as well. A failure keeps its log in view.
   const unanswered = finalIndex < 0 && (run?.status === "cancelled" || run?.status === "completed") && rows.slice(promptEnd).every((row) => row.kind !== "message");

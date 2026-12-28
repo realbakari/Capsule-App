@@ -48,7 +48,8 @@ export function readFileRef(value: string): FileRef | undefined {
 
 export function InlineCode({ value, onOpen, onMenu }: { value: string; onOpen?: (path: string) => void; onMenu?: (path: string, point: { x: number; y: number }) => void }) {
   const ref = readFileRef(value);
-  if (!ref) return <code>{value}</code>;
+  // Too long for a table's column on one line, where it would print over the next.
+  if (!ref) return <code className={value.length > 40 ? "code-long" : undefined}>{value}</code>;
   // The line travels with the path, so the preview opens where the reply pointed.
   const target = ref.line ? `${ref.path}:${ref.line}` : ref.path;
   const kind = fileKind(ref.name);
