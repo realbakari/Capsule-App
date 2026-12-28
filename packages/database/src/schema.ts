@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { cleanReply } from "@capsule/shared";
 import { MESSAGE_SEARCH_SCHEMA } from "./message-search.js";
 
 export interface Migration {
@@ -616,5 +617,19 @@ export const MIGRATIONS: Migration[] = [
     version: 149,
     sql: "",
     run: (db) => addColumnIfMissing(db, "runs", "pictures", "TEXT"),
+  },
+  {
+    // Codes an agent wrote for its own app were saved in its replies.
+    version: 150,
+    sql: "",
+    run: (db) => {
+      for (const [table, column, where] of [["messages", "content", "role = 'assistant' AND"], ["runs", "result", ""]] as const) {
+        const save = db.prepare(`UPDATE ${table} SET ${column} = ? WHERE id = ?`);
+        for (const row of db.prepare(`SELECT id, ${column} AS text FROM ${table} WHERE ${where} (instr(${column}, char(57856)) > 0 OR ${column} LIKE '%::%{%')`).all() as { id: string; text: string }[]) {
+          const clean = cleanReply(row.text).trim();
+          if (clean !== row.text.trim()) save.run(clean, row.id);
+        }
+      }
+    },
   },
 ];

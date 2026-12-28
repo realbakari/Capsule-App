@@ -1,5 +1,5 @@
 import type { CapsuleRepositories } from "@capsule/database";
-import { createId, nowIso, OUTPUT_LIMIT_ERROR, type ChatMessage, type Run, type TextBudget } from "@capsule/shared";
+import { cleanReply, createId, nowIso, OUTPUT_LIMIT_ERROR, type ChatMessage, type Run, type TextBudget } from "@capsule/shared";
 import { ResultWriter } from "./result-writer.js";
 import { isStorageError } from "./storage-errors.js";
 
@@ -52,7 +52,7 @@ export class ReplyRecorder {
   take(sessionKey: string): string {
     const text = this.host.buffers.text(`acp:${sessionKey}`);
     this.partials.discard(sessionKey);
-    return text;
+    return cleanReply(text);
   }
 
   record(reply: Reply): void {
@@ -98,7 +98,9 @@ export class ReplyRecorder {
     try { partial = JSON.parse(this.host.repos.getSetting(PARTIAL + run.sessionId) ?? "{}") as typeof partial; }
     catch { return undefined; }
     if (partial.runId !== run.id || typeof partial.text !== "string" || !partial.text.trim()) return undefined;
-    this.record({ sessionId: run.sessionId, runId: run.id, content: partial.text.trim(), timestamp: typeof partial.at === "number" ? partial.at : Date.now() });
+    const content = cleanReply(partial.text).trim();
+    if (!content) return undefined;
+    this.record({ sessionId: run.sessionId, runId: run.id, content, timestamp: typeof partial.at === "number" ? partial.at : Date.now() });
     this.host.results.discard(run.id);
     return this.host.repos.getRun(run.id)?.result;
   }

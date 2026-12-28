@@ -381,6 +381,24 @@ describe("profiles from builds that numbered migrations differently", () => {
     expect(() => new CapsuleDatabase(file).close()).not.toThrow();
   });
 
+  it("takes codes meant for an agent's own app out of replies already saved, and nothing else", () => {
+    const file = path.join(mkdtempSync(path.join(tmpdir(), "capsule-db-codes-")), "capsule.sqlite");
+    seed(file, (version) => version < 149);
+    const code = "\ue200genui\ue202{\"list_automations\":{}}\ue201"; const at = "2026-12-28T00:00:00.000Z";
+    const raw = new Database(file);
+    raw.function("capsule_search_text", (text) => String(text));
+    const message = raw.prepare("INSERT INTO messages (id, session_id, role, content, created_at) VALUES (?, 'old', ?, ?, ?)");
+    message.run("coded", "assistant", `Enabled.\n\n${code}`, at); message.run("plain", "assistant", "Kept  as it is \n", at); message.run("asked", "user", `Why ${code}?`, at);
+    raw.prepare("INSERT INTO runs (id, session_id, project_id, agent_id, status, prompt, result, created_at, updated_at) VALUES ('run', 'old', 'p', 'a', 'completed', 'x', ?, ?, ?)").run(`Enabled.\n\n${code}`, at, at);
+    raw.close();
+    const db = new CapsuleDatabase(file); const repos = new CapsuleRepositories(db);
+    const [coded, plain, asked] = repos.listMessages("old").map((item) => item.content);
+    expect(coded).toMatch(/^Enabled\.\n\n> \*\*Automations\*\*/u);
+    expect([plain, asked]).toEqual(["Kept  as it is \n", `Why ${code}?`]);
+    expect(repos.getRun("run")?.result).toBe(coded);
+    db.close();
+  });
+
   it("upgrades a profile that ran every workflow and parity migration", () => {
     const file = path.join(mkdtempSync(path.join(tmpdir(), "capsule-db-flow-")), "capsule.sqlite");
     seed(file, (version) => version < 140);

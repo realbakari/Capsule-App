@@ -1,4 +1,4 @@
-import { TextBudget } from "@capsule/shared";
+import { cleanReply, TextBudget } from "@capsule/shared";
 
 const SAVE_STEP_BYTES = 64 * 1024;
 const SAVE_INTERVAL_MS = 1000;
@@ -72,7 +72,7 @@ export class ResultWriter {
   finish(id: string): string | undefined {
     const key = `${this.prefix}${id}`;
     const present = this.buffers.sizeOf(key) > 0;
-    const result = this.buffers.text(key);
+    const result = cleanReply(this.buffers.text(key));
     // Saved first: a write that fails leaves the text here for the next try.
     if (present) this.save(id, result);
     this.discard(id);

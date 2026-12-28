@@ -47,12 +47,14 @@ export interface ToolObservation {
 
 /** Tools whose own name reads as code. */
 const PLAIN_TITLE: Record<string, string> = { WebSearch: "Search", WebFetch: "Fetch", NotebookEdit: "Edit", MultiEdit: "Edit", fileChange: "Edit", Grep: "Search for", Glob: "Find", TodoWrite: "Update the plan",
-  TaskCreate: "Add to the plan:", TaskUpdate: "Update the plan", TaskList: "Read the plan", TaskGet: "Read the plan", Skill: "Use skill" };
+  TaskCreate: "Add to the plan:", TaskUpdate: "Update the plan", TaskList: "Read the plan", TaskGet: "Read the plan", Skill: "Use skill",
+  subAgentActivity: "Subagent", "automations.peek": "Read the automations", "automations.create": "Set up an automation", "automations.update": "Change an automation" };
 
 /** What a step is doing, and what it did. One that failed or was refused keeps the plain word: it did not happen. */
 const TENSES: Record<string, [doing: string, done: string]> = {
   Read: ["Reading", "Read"], Edit: ["Editing", "Edited"], Write: ["Writing", "Wrote"], Search: ["Searching", "Searched"],
   "Search for": ["Searching for", "Searched for"], Find: ["Looking for", "Looked for"], Fetch: ["Fetching", "Fetched"], "Update the plan": ["Updating the plan", "Updated the plan"], "Add to the plan:": ["Adding to the plan:", "Added to the plan:"], "Read the plan": ["Reading the plan", "Read the plan"], "Use skill": ["Using skill", "Used skill"],
+  "Read the automations": ["Reading the automations", "Read the automations"], "Set up an automation": ["Setting up an automation", "Set up an automation"], "Change an automation": ["Changing an automation", "Changed an automation"],
 };
 
 /** Titles that only name the tool that ran a command. */
@@ -77,10 +79,10 @@ export function toolLabel({ title, details, status, delegation, command }: Pick<
   const server = /^mcp__(.+?)__(.+)$/u.exec(title);
   if (server) return `${server[1]!.replace(/_/gu, " ")}: ${server[2]!.replace(/[_-]+/gu, " ")}`;
   // Any longer title already says what it is about.
-  if (!/^[\w-]+$/u.test(title)) return title;
+  if (!/^[\w-]+$/u.test(title) && !Object.hasOwn(PLAIN_TITLE, title)) return title;
   const files = new Set(details?.changes?.map((change) => change.path) ?? details?.locations).size;
   const subject = given ?? (files > 1 ? `${files} files` : (details?.changes?.[0]?.path ?? details?.locations?.[0])?.split(/[\\/]/u).filter(Boolean).at(-1));
-  const plain = PLAIN_TITLE[title] ?? title;
+  const plain = Object.hasOwn(PLAIN_TITLE, title) ? PLAIN_TITLE[title]! : title;
   const tense = TENSES[plain];
   const name = (status === "running" ? tense?.[0] : status === "completed" ? tense?.[1] : undefined) ?? plain;
   return subject ? `${name} ${subject}` : name;

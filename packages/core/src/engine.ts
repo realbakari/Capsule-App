@@ -5,7 +5,7 @@ import { checkRun } from "./run-verification.js";
 import { FolderActivity, foldersOverlap } from "./folder-activity.js";
 import { directAttachmentProblem, mcpDelivery, notesForAgent, TEAM_WAKE_OPEN, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type ToolStatus, type VerificationResult } from "@capsule/shared";
 import { ACTIVE_RUN_STATUSES, ENDED_RUN_STATUSES, requestedTool, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
-import { localTimings, TextBudget, OUTPUT_LIMIT_ERROR, foldText, searchSessionTitles, searchTerms } from "@capsule/shared";
+import { cleanReply, localTimings, TextBudget, OUTPUT_LIMIT_ERROR, foldText, searchSessionTitles, searchTerms } from "@capsule/shared";
 import type { FollowUpOp, FollowUps } from "@capsule/shared";
 import type { ApplyResult, WorktreeApplyStatus } from "@capsule/shared";
 import { applyUndoRef, applyWorktreeChanges, checkoutBlocker, deleteApplyRecords, latestApplyRecord, readWorktreeChangeCount, undoWorktreeApply } from "@capsule/filesystem";
@@ -860,7 +860,7 @@ export class CapsuleEngine {
       log: (message) => this.log(message),
     });
     this.replyProgress = new ReplyProgressFeed({
-      text: (sessionKey) => this.replyBuffers.text(`acp:${sessionKey}`),
+      text: (sessionKey) => cleanReply(this.replyBuffers.text(`acp:${sessionKey}`), { live: true }),
       target: (sessionKey) => { const session = this.sessionForKey(sessionKey); const run = session && this.speakingRun(session.id); return run && { sessionId: session.id, runId: run.id }; },
       emit: (progress) => this.events.emit("reply", progress),
     });

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { nativeToolDetails } from "./tool-details.js";
+import { itemTitle, nativeToolDetails, toolTitle } from "./tool-details.js";
 
 it("keeps command input and bounded, literal output", () => {
   expect(nativeToolDetails({ type: "commandExecution", command: "printf '<div>'", aggregatedOutput: "\u001b[31m<div>" }))
@@ -24,4 +24,19 @@ it("shows file changes and textual tool results without dumping image payloads",
   expect(nativeToolDetails({ type: "mcpToolCall", result: { content: [] }, error: { message: "Connection refused" } })).toEqual({ output: "Connection refused" });
   expect(nativeToolDetails({ type: "mcpToolCall", result: { content: Array.from({ length: 40 }, () => ({ type: "text", text: "one" })) } }))
     .toEqual({ output: Array.from({ length: 32 }, () => "one").join("\n"), truncated: true });
+});
+
+it("names a step for a person, whatever Codex calls it", () => {
+  expect(toolTitle({ server: "codex_apps", tool: "mail.search_messages" })).toBe("mail: search messages");
+  expect(toolTitle({ server: "files", tool: "read.me" })).toBe("read.me");
+  expect(toolTitle({ type: "webSearch" })).toBeUndefined();
+  expect(itemTitle({ type: "enteredReviewMode" })).toBe("Entered review mode");
+  // The window has its own word for this one.
+  expect(itemTitle({ type: "fileChange" })).toBeUndefined();
+});
+
+it("says what a hosted service did instead of its stock answer", () => {
+  const result = { content: [{ type: "text", text: "Action completed." }], structuredContent: { structuredContent: { message: "Automation created." } } };
+  expect(nativeToolDetails({ type: "mcpToolCall", result })).toEqual({ output: "Automation created." });
+  expect(nativeToolDetails({ type: "mcpToolCall", result: { ...result, structuredContent: null } })).toEqual({ output: "Action completed." });
 });

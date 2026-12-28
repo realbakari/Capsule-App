@@ -602,6 +602,14 @@ it("names a subagent's row after what it was asked, and shows no row for the cal
   expect(tools).toEqual([{ toolCallId: "agent:child-thread", title: "Subagent", kind: "other", status: "in_progress", delegation: { role: "Subagent", title: "Look around" } }]);
 });
 
+it("shows a subagent once, by its name, and no row for Codex's own note about it", async () => {
+  const session = create("helper-activity"); const titles: unknown[] = [];
+  session.on("tool", (tool) => titles.push(tool.delegation?.title ?? tool.delegation?.role ?? tool.title));
+  await session.start(); await session.prompt("Look into it");
+  expect(titles).not.toContain("subAgentActivity");
+  expect(titles).toHaveLength(1);
+});
+
 it("shows each subagent's step on a row of its own, and its end after the reply", async () => {
   const session = create("helpers");
   const tools: Array<Parameters<DirectAcpEvents["tool"]>[0]> = []; const output: string[] = [];
@@ -653,4 +661,23 @@ it("says a saved conversation is open somewhere else instead of losing it", asyn
     writeFileSync(path.join(cwd, "held-elsewhere"), "");
     await expect(create("normal", undefined, cwd).start("native-thread")).rejects.toBeInstanceOf(AgentElsewhereError);
   } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+
+it("puts the automations Codex set up into the reply, in place of the code its own app draws", async () => {
+  const said = async (scenario: string) => {
+    const session = create(scenario); const texts: string[] = []; const outputs: unknown[] = [];
+    session.on("text", ({ text }) => texts.push(text)); session.on("tool", (tool) => { if (tool.status === "completed") outputs.push(tool.details?.output); });
+    await session.start(); await session.prompt("Work");
+    for (const text of texts) expect(text).not.toMatch(/[\ue200-\ue202]|genui|Automation_/u);
+    return { reply: texts.join(""), outputs };
+  };
+  const made = await said("automation");
+  expect(made.reply).toMatch(/^It is set up\.\n\n> \*\*Benchmark watch\*\*\n>\n> Runs every hour\. Next run: [^\n]+\n>\n> Managed by Codex, not Capsule\.[^\n]+\n\nThat is all\.$/u);
+  expect(made.reply).not.toContain("Private brief");
+  expect(made.outputs).toEqual(["Automation created."]);
+  const listed = await said("automation-list");
+  expect(listed.reply).toContain("**Morning news report**");
+  // The list is as it stands after the change that followed it.
+  expect(listed.reply).toMatch(/\*\*Weekly tidy up\*\*\n>\n> Paused\./u);
+  expect((await said("automation-unknown")).reply).toMatch(/It is set up\.[^]*did not send its details[^]*That is all\./u);
 });

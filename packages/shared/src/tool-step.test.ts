@@ -54,3 +54,10 @@ it("names a command by what it does, not by the shell and setup every command st
   expect(toolLabel(read({ title: "/bin/zsh -lc 'set -e", kind: "execute", rawInput: { command: "set -e\ncd /tmp/a\npnpm test" } }))).toBe("pnpm test");
   expect(toolLabel(read({ title: "Run the tests", kind: "execute", rawInput: { command: "pnpm test" } }))).toBe("Run the tests");
 });
+
+it("says what was done to an automation, and never a program's name for a step", () => {
+  expect(toolLabel({ title: "automations.create", status: "running" })).toBe("Setting up an automation");
+  expect(toolLabel({ title: "automations.update", status: "completed" })).toBe("Changed an automation");
+  expect(toolLabel({ title: "subAgentActivity", status: "completed" })).toBe("Subagent");
+  expect(toolLabel({ title: "constructor", status: "completed" })).toBe("constructor");
+});

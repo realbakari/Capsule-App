@@ -4,11 +4,11 @@ import path from "node:path";
 import { AgentBusyError, AgentElsewhereError, MAX_FRAME_BYTES, withDeadline, type AcpMcpServer, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
 import { mcpElicitationRefusal, readMcpElicitation, readRequestQuestions, requestAnswerPayload, subagentTitle, type AgentQuestionAnswers, type ReportedGoal, sanitizeDisplayText } from "@capsule/shared";
 import type { AcpModelCatalog, AgentCapabilityReport, ApprovalToolDetails, AgentPromptBlock, ProviderSubscriptionUsage, ReportedContextUsage, AgentCommand } from "@capsule/shared";
-import { readCodexSubscriptionUsage, readReportedTurnUsage, readRequestReason, readPlanEntries, permissionSubject, unwrapShell, type PermissionSubject } from "@capsule/shared";
+import { readCodexSubscriptionUsage, readReportedTurnUsage, readRequestReason, readPlanEntries, permissionSubject, unwrapShell, holdMarker, replaceMarkers, ReportedAutomations, type PermissionSubject } from "@capsule/shared";
 import { BackgroundCommands } from "./background-commands.js";
 import { CodexRequestError, CodexTransport, object } from "./transport.js";
 import { GOALS_UNSUPPORTED, goalsUnsupported, readGoal } from "./goal.js";
-import { itemTitle, nativePictures, nativeToolDetails } from "./tool-details.js";
+import { itemTitle, nativePictures, nativeToolDetails, toolTitle } from "./tool-details.js";
 import { clashingServers, codexMcpConfig } from "./mcp.js";
 import { modeOption, permissionOption, PLAN_TURN_PERMISSIONS, readModelSettings, speedOption, STANDARD_SPEED, turnPermissions, type CodexTurnMode, type ModelSettings, type NativePermissions } from "./configuration.js";
 
@@ -109,6 +109,9 @@ export class DirectCodexSession implements DirectAgentSession {
   /** Threads this conversation's agent started, directly or through another. */
   private children = new Map<string, Child>();
   private streamed = new Set<string>();
+  /** The start of a code for Codex's own app, until the rest arrives. */
+  private heldText = "";
+  private readonly automations = new ReportedAutomations("Codex");
   private filePreviews = new Map<string, string>();
   private fileChanges = new Map<string, FileChanges>();
   private selectedModel?: string;
@@ -581,7 +584,8 @@ export class DirectCodexSession implements DirectAgentSession {
         this.leaveReply(this.turn, itemId);
         this.turn.speaking = itemId;
       }
-      this.emitter.emit("text", { text: params.delta, thought: method !== "item/agentMessage/delta" });
+      if (method === "item/agentMessage/delta") this.say(params.delta);
+      else this.emitter.emit("text", { text: params.delta, thought: true });
     } else if (method === "item/started" || method === "item/completed") {
       const item = object(params.item); const itemId = id(item.id); const completed = method === "item/completed";
       if (item.type === "fileChange" && itemId) {
@@ -593,17 +597,19 @@ export class DirectCodexSession implements DirectAgentSession {
         this.filePreviews.set(itemId, JSON.stringify(item.changes ?? []).slice(0, 8001));
         this.fileChanges.set(itemId, readFileChanges(item.changes));
       }
+      if (item.type === "mcpToolCall" && completed) this.automations.note(item.tool, item.result);
       if (item.type === "agentMessage" && completed) {
         this.leaveReply(this.turn, itemId);
         this.turn.speaking = undefined;
-        if (itemId && !this.streamed.has(itemId) && typeof item.text === "string") this.emitter.emit("text", { text: item.text, thought: false });
+        if (itemId && !this.streamed.has(itemId) && typeof item.text === "string") this.say(item.text);
+        this.heldText = "";
         this.emitter.emit("message-end");
       } else if (item.type === "userMessage") this.noteRead(this.turn, item);
       else if (item.type === "contextCompaction") { if (completed) this.emitter.emit("compaction", { trigger: this.turn.compacts ? "manual" : "auto" }); }
       // The subagents it opened, waits for and closes have rows of their own.
-      else if (item.type === "collabAgentToolCall" && item.status !== "failed") return;
+      else if (item.type === "subAgentActivity" || (item.type === "collabAgentToolCall" && item.status !== "failed")) return;
       else if (typeof item.type === "string" && !["reasoning", "agentMessage"].includes(item.type)) {
-        this.emitter.emit("tool", { toolCallId: itemId, kind: item.type === "commandExecution" ? "execute" : item.type === "fileChange" ? "edit" : item.type === "webSearch" ? "search" : "other", title: (text(item.command) ?? text(item.tool) ?? itemTitle(item) ?? item.type).slice(0, 512),
+        this.emitter.emit("tool", { toolCallId: itemId, kind: item.type === "commandExecution" ? "execute" : item.type === "fileChange" ? "edit" : item.type === "webSearch" ? "search" : "other", title: (text(item.command) ?? toolTitle(item) ?? itemTitle(item) ?? item.type).slice(0, 512),
           status: completed ? (item.status === "failed" || item.status === "declined" || (item.type === "imageGeneration" && item.failure)
             || (typeof item.exitCode === "number" && item.exitCode !== 0) ? "failed" : "completed") : "in_progress",
           details: nativeToolDetails(item), ...(completed ? nativePictures(item) : {}) });
@@ -635,6 +641,14 @@ export class DirectCodexSession implements DirectAgentSession {
       } else if (turn.status === "completed") this.finish();
       else this.finish(new Error("The agent returned an unknown completion status."));
     }
+  }
+
+  /** Text of the reply. A code Codex writes for its own app is put into words once all of it has arrived. */
+  private say(delta: string): void {
+    const { ready, held } = holdMarker(this.heldText + delta);
+    this.heldText = held;
+    const text = replaceMarkers(ready, this.automations.show);
+    if (text) this.emitter.emit("text", { text, thought: false });
   }
 
   /** A thread Codex opened. Only one that this conversation, or a subagent of it, started is this conversation's. */
@@ -708,6 +722,7 @@ export class DirectCodexSession implements DirectAgentSession {
 
   /** Another reply begins while one was still being written: written again after a lost connection, or cut off by a message. */
   private leaveReply(turn: Turn, next: string | undefined): void {
+    if (next !== turn.speaking) this.heldText = "";
     if (turn.speaking !== undefined && next !== turn.speaking) this.emitter.emit(turn.retrying ? "text-withdrawn" : "message-end");
     turn.retrying = false;
   }

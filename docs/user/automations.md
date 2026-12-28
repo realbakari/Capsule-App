@@ -4,6 +4,12 @@ An automation sends a prompt or a command on a schedule. Each run starts a new c
 
 **Capsule must be open.** It does not replay runs that were due while it was closed or your computer was asleep.
 
+## Automations an agent set up itself
+
+Some agents have automations of their own. Codex does. If you ask Codex to check something every hour, Codex keeps and runs that automation, not Capsule. It is not listed in **Settings → Automations**, and Capsule cannot pause or remove it.
+
+Its name, schedule and next run appear in the agent's reply. To see it again, change it or stop it, ask the agent.
+
 ## Create one
 
 1. In **Settings → Automations**, choose **New automation**.

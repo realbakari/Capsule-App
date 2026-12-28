@@ -266,6 +266,25 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       send({ id: approvalId, method: scenario === "file-approval" ? "item/fileChange/requestApproval" : "item/commandExecution/requestApproval", params: { threadId, turnId, itemId: "command", command: "pwd", reason: "Inspect the working folder", availableDecisions: ["accept", "decline", "cancel"] } });
       return;
     }
+    if (scenario === "helper-activity") {
+      for (const method of ["item/started", "item/completed"]) notify(method, { item: { type: "subAgentActivity", id: "activity", agentThreadId: "child-thread", agentPath: "/root/look_around" } });
+      finish(); return;
+    }
+    if (scenario.startsWith("automation")) {
+      const automation = (title, more) => ({ id: `Automation_${title.length}`, title, prompt: "Private brief", schedule: "BEGIN:VEVENT\nDTSTART:20270104T090000Z\nRRULE:FREQ=HOURLY\nEND:VEVENT", is_enabled: true, next_run_time: "2027-01-04T09:00:00Z", ...more });
+      const call = (tool, args, result) => notify("item/completed", { item: { type: "mcpToolCall", id: `call-${++counter}`, server: "codex_apps", tool: `automations.${tool}`, arguments: args, status: "completed", result: { content: [{ type: "text", text: "Action completed." }], structuredContent: { meta: null, content: [], structuredContent: result, isError: false } } } });
+      const marker = (payload) => `\ue200genui\ue202${JSON.stringify(payload)}\ue201`;
+      const say = (text) => { for (const part of text.match(/[^]{1,7}/gu)) notify("item/agentMessage/delta", { itemId: "answer", delta: part }); notify("item/completed", { item: { id: "answer", type: "agentMessage", text } }); };
+      if (scenario === "automation-list") {
+        call("peek", {}, { message: "Found 2 automations.", automations: [automation("Morning news report"), automation("Weekly tidy up")] });
+        call("update", {}, { success: true, message: "Automation updated.", automation: automation("Weekly tidy up", { is_enabled: false }) });
+        say(`Here they are.\n\n${marker({ list_automations: {} })}`);
+      } else {
+        if (scenario !== "automation-unknown") call("create", {}, { success: true, message: "Automation created.", automation: automation("Benchmark watch") });
+        say(`It is set up.\n\n${marker({ display_automation: { automation_id: "Automation_15" } })}\n\nThat is all.`);
+      }
+      finish(); return;
+    }
     if (scenario === "own-servers") { notify("item/agentMessage/delta", { itemId: "answer", delta: JSON.stringify(Object.keys(startedWith)) }); finish(); return; }
     BESIDE[scenario]?.();
     if (scenario === "helpers-ask-late") setTimeout(() => send({ id: 900, method: "item/commandExecution/requestApproval", params: { threadId: "child-thread", turnId: "child-turn", itemId: "late", command: "ls" } }), 60);

@@ -1,4 +1,4 @@
-import { changeBetween, changeFromPatch, formatResetTime, readToolActivityDetails, returnedPictures, type ReturnedPictures, type ToolActivityDetails } from "@capsule/shared";
+import { changeBetween, changeFromPatch, formatResetTime, readToolActivityDetails, returnedPictures, structuredResult, type ReturnedPictures, type ToolActivityDetails } from "@capsule/shared";
 import { object } from "./transport.js";
 
 /** Keep displayable operation facts; never stringify binary or opaque provider output. */
@@ -24,7 +24,10 @@ export function nativeToolDetails(item: Record<string, unknown>): ToolActivityDe
   if (item.type === "mcpToolCall") {
     const result = object(item.result);
     const error = object(item.error);
-    const content = Array.isArray(result.content) ? result.content : undefined;
+    const given = Array.isArray(result.content) ? result.content : undefined;
+    // Codex's own services say only that something was done; what was done is in the data beside it.
+    const { message } = structuredResult(result);
+    const content = given?.length === 1 && object(given[0]).text === "Action completed." && typeof message === "string" && message.trim() ? [{ type: "text", text: message }] : given;
     return readToolActivityDetails({
       content: typeof error.message === "string" ? undefined : content?.slice(0, 32).map((content) => ({ type: "content", content })),
       rawOutput: typeof error.message === "string" ? error.message : undefined,
@@ -47,7 +50,19 @@ function pictureFailure({ type, message, resetsAt }: Record<string, unknown>): s
 /** What Codex's own steps are called, where it names them only by their type: the names other agents' tools have for the same thing. */
 export function itemTitle(item: Record<string, unknown>): string | undefined {
   if (item.type === "webSearch") return typeof object(item.action).url === "string" ? "WebFetch" : "WebSearch";
-  return item.type === "imageGeneration" ? "Generate image" : item.type === "imageView" ? "Read" : undefined;
+  if (item.type === "imageGeneration") return "Generate image";
+  if (item.type === "imageView") return "Read";
+  if (typeof item.type !== "string" || item.type === "fileChange") return undefined;
+  // A step this build does not know: "enteredReviewMode" is a name for programs.
+  const words = item.type.replace(/([a-z])([A-Z])/gu, "$1 $2").toLowerCase();
+  return `${words[0]?.toUpperCase() ?? ""}${words.slice(1)}`;
+}
+
+/** The tool that was called. Codex's hosted services name theirs "service.action". */
+export function toolTitle({ tool, server }: Record<string, unknown>): string | undefined {
+  if (typeof tool !== "string") return undefined;
+  const hosted = server === "codex_apps" ? /^(\w+)\.(\w+)$/u.exec(tool) : undefined;
+  return !hosted || hosted[1] === "automations" ? tool : `${hosted[1]!.replace(/_/gu, " ")}: ${hosted[2]!.replace(/_/gu, " ")}`;
 }
 
 /** What was searched for, or the page that was opened and the words looked for in it. Codex may know only once it has finished. */

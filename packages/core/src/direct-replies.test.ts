@@ -324,6 +324,24 @@ it("ends a turn it cannot save, says why, and records the real ending once it ca
   } finally { vi.useRealTimers(); }
 });
 
+it("adds no empty message when all that was said before Capsule stopped was a code", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const f = await fixture();
+  f.text("\ue200genui\ue202{\"list_auto");
+  await vi.advanceTimersByTimeAsync(1000);
+  vi.useRealTimers();
+  const copy = path.join(f.directory, "after-crash.sqlite");
+  (f.engine as unknown as { db: { sqlite: { exec(sql: string): void } } }).db.sqlite.exec(`VACUUM INTO '${copy}'`);
+  const reopened = new CapsuleEngine({ databasePath: copy, userDataDir: path.join(f.directory, "second"), autoConnect: false });
+  await reopened.start();
+  try {
+    expect(reopened.listMessages(f.thread.id).map((message) => message.content)).toEqual([]);
+    expect(reopened.getRun(f.run.id)).toMatchObject({ status: "cancelled" });
+  } finally { await reopened.stop(); }
+  f.resolve({ stopReason: "end_turn" });
+  await f.sending;
+});
+
 it("keeps what a direct agent had said when Capsule stops without warning, exactly once", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const f = await fixture();
@@ -405,4 +423,17 @@ it("keeps a message that says the same as an earlier one in its turn", async () 
   f.resolve({ stopReason: "end_turn" });
   await f.sending;
   expect(f.messages()).toEqual(["All tests pass.", "All tests pass."]);
+});
+
+it("never shows or saves a code meant for the agent's own app", async () => {
+  const f = await fixture();
+  const progress: ReplyProgress[] = [];
+  f.engine.events.on("reply", (event: ReplyProgress) => progress.push(event));
+  f.text("Rain is likely.\ue200cite\ue202turn0sea");
+  await vi.waitFor(() => expect(progress.at(-1)?.text).toBe("Rain is likely."));
+  f.text("rch1\ue201 Take a coat.\n::browser-complete{title=\"Opened the forecast\"}");
+  f.resolve({ stopReason: "end_turn" });
+  await f.sending;
+  await vi.waitFor(() => expect(f.messages()).toEqual(["Rain is likely. Take a coat.\nOpened the forecast"]));
+  expect(f.engine.getRun(f.run.id)?.result ?? "").not.toMatch(/[\ue200-\ue202]|::/u);
 });

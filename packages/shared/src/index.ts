@@ -105,6 +105,7 @@ export * from "./automations.js";
 export * from "./status-line.js";
 export * from "./plugin.js";
 export * from "./chart-spec.js";
+export * from "./reply-codes.js";
 export * from "./visual-replies.js";
 export * from "./project-memory.js";
 export * from "./teams.js";

@@ -202,6 +202,13 @@ its place. An attached skill travels as prompt text on both routes.
 - `hook/completed` warnings become notices, as does the reason a hook stopped a
   turn.
 - Context use comes from the latest snapshot, not from cumulative tokens.
+- **Codex writes codes in its replies for its own app to draw:** private-use
+  markers around a name and a payload, and `::name{…}` lines. `reply-codes.ts` in
+  shared puts them into words. The session holds a marker until all of it has
+  arrived. `ReportedAutomations` fills in an automation from the `automations.*`
+  tool results, because the marker carries only its id. `ReplyRecorder`,
+  `ResultWriter`, the progress feed and the import clean every other route.
+  Migration 150 cleaned the replies already saved.
 
 ### Muse
 
