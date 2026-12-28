@@ -51,14 +51,13 @@ function Updates() {
     <article className="site-release">
       <aside><span className="site-release-version">{RELEASE}</span><time dateTime={RELEASE_DATE}>December 28, 2026</time></aside>
       <div>
-        <h2>The agent’s plan, in the conversation</h2>
+        <h2>Switch agents in the same conversation</h2>
         <ul>
-          <li>An agent’s list of steps shows where the work is, with the current step marked.</li>
-          <li>Commands are named by what they do. Open one to see all of it.</li>
-          <li>Spacing is even, and buttons no longer cover the text over a backdrop.</li>
-          <li>Long names stay in their row or table column, and narrow windows keep every button in reach.</li>
-          <li>Closing a session during a late report now says it was cut off, instead of finished.</li>
-          <li>New in 0.22: agents that ask less, replies as they are written, clearer Details and Review, and PDFs, sound and video in the panel.</li>
+          <li>Between turns, pick another agent beside Send. It gets the conversation so far, shortened if it is long, and your permission setting stays.</li>
+          <li>Codex replies no longer show raw codes. Replies you already have are cleaned the first time you open this version.</li>
+          <li>Conversations from newer Codex versions can be imported.</li>
+          <li>A reply that starts with a bold line no longer has a gap above it.</li>
+          <li>New in 0.22: the agent’s plan in the conversation, agents that ask less, clearer Details and Review, and PDFs, sound and video in the panel.</li>
           <li>Updating from 0.21.0 or older changes the way your workspace is stored. Older versions cannot open it afterwards.</li>
         </ul>
         <p className="site-fine">Your projects, conversations, and settings carry over when you update. The macOS app is signed and notarized. The Windows preview is unsigned.</p>
