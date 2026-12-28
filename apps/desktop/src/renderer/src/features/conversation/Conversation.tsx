@@ -66,6 +66,7 @@ import { VirtualTurns } from "./VirtualTurns";
 import { CopyButton } from "./CopyButton";
 import { toolLabel, toolObservationState, turnTranscript, waitingNotice, type ToolObservation } from "../../lib/turn-timeline";
 import { TurnTranscript } from "./TurnTranscript";
+import { TurnPlan } from "./TurnPlan";
 import { TurnPictures } from "./TurnPictures";
 import { useBranching } from "./branching/use-branching";
 import { TurnMenu, type TurnAction } from "./branching/TurnMenu";
@@ -430,6 +431,7 @@ export function Conversation() {
 
   /*
    * Where each turn starts in the flat message list, so a row can tell whether
+  const planTasks = useMemo(() => activeRun ? tasksFromRunEvents(workspaceEvents.filter((event) => event.runId === activeRun.id)) : [], [activeRun?.id, workspaceEvents]);
    * it arrived after the thread was opened.
    */
   const messageOffsets = useMemo(() => {
@@ -702,6 +704,8 @@ export function Conversation() {
 
   return (
     <section className={`main page-content${!historyPending && !historyError && visibleMessageCount === 0 ? " conversation-empty" : ""}`} onKeyDown={pageFromComposer}>
+  /* Above the live line while the turn works. Once it ends, the plan stays under its prompt. */
+  const livePlan = activeRun && planTasks.length > 0 && <TurnPlan tasks={planTasks} runId={activeRun.id} live />;
       <ConversationBackdrop />
       <ThreadAnnouncer activity={announced} />
       {shownNotice && (
@@ -808,7 +812,7 @@ export function Conversation() {
                       onTurnAction={canBranch && !activeRun ? turnAction : undefined} />}
                   </TurnTranscript>
                     {turn.id === activeTurnId && !hasNewerMessages && <LiveReply sessionId={session?.id} runId={activeRun?.id} shown={messageOffsets} />}
-                    {turn.id === activeTurnId && turnStatus}
+                    {turn.id === activeTurnId && <>{livePlan}{turnStatus}</>}
                     {(turnOutcomes.get(turn.id) ?? []).map((run) => {
                       const answered = turn.messages.some((message) => message.role === "assistant");
                       /* What a turn did folds under its own "Worked for" row. */
@@ -839,7 +843,7 @@ export function Conversation() {
           {activeRun && !activeTurnId && !hasNewerMessages && <LiveReply sessionId={session?.id} runId={activeRun.id} shown={messageOffsets} />}
           {activeRun && (showLog || (showClock && !activeTurnId)) && (
             <div className="msg active-run-msg">
-              {!activeTurnId && turnStatus}
+              {!activeTurnId && <>{livePlan}{turnStatus}</>}
               {showLog && <RunSummary
                 key={activeRun.id}
                 label={inlineTools ? [touchedFiles.length ? `${touchedFiles.length} ${touchedFiles.length === 1 ? "file" : "files"} changed so far` : "", logSteps.length ? `${logSteps.length} ${logSteps.length === 1 ? "problem" : "problems"}` : ""].filter(Boolean).join(", ") : `${events.some((event) => event.data?.earlierEvents) ? "Recent activity · " : ""}${summariseWork(steps).label}`}

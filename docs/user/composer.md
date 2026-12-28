@@ -286,6 +286,15 @@ one in the browser panel.
 
 A finished turn is not a checked one. See [Checking a turn](verification.md).
 
+## Follow the agent's plan
+
+When an agent writes itself a list of steps, it shows in the conversation while
+the agent works, with the current step marked. Click **Plan** to close it to one
+line. After the turn it stays under your message. Not every agent makes one.
+
+To copy, quote or listen to a note the agent wrote along the way, point at it
+and choose **⋯** in the margin.
+
 ## See what subagents did
 
 Choose **Subagents** in the command palette, or in the panel's title menu. The

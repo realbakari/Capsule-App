@@ -57,7 +57,6 @@ import { continueList } from "../../lib/list-continuation";
 import { typesIntoComposer } from "../../lib/type-to-composer";
 import { filesInFolder, folderReference, relativeFolder } from "../../lib/changed-in-folder";
 import { pictureFileAsPng } from "../../lib/picture-export";
-import { ComposerTasks } from "./ComposerTasks";
 import { GoalRow } from "../goal/GoalRow";
 import { QueuedPrompts } from "./QueuedPrompts";
 import { earlierPrompts, recallablePrompts } from "../../lib/prompt-queue";
@@ -69,7 +68,6 @@ import { COMMAND_SOURCE_LABELS, commandDetail, commandInDraft } from "../../lib/
 import { INSERT_COMMAND_EVENT, KEY_COMMAND_EVENT, isMac, shortcutLabel, keysText } from "../../lib/keybindings";
 import { rankGrouped } from "../../lib/composer-rank";
 import { isNarrow } from "../../lib/narrow";
-import { tasksFromRunEvents } from "@capsule/shared";
 import { goalCommand, goalUnavailable, initPrompt, mentionSources, rememberCommand, sideChatCommand, parseBangCommand, templateCommand, templateVariables, type PromptTemplate } from "@capsule/shared";
 import { CONTEXT_ICONS, ContextChip, ContextPicker, PendingChip, TemplateForm, useContextResolver, type ContextPickerKind } from "./ComposerContext";
 import { NoteSuggestion } from "../memory/ProjectMemory";
@@ -865,8 +863,6 @@ export function Composer({
   /* A queued message open for editing is text for the agent, whatever it starts with. */
   const bang = workspace.queuedEdit ? undefined : parseBangCommand(draft);
   /* The list of the turn that is running. Once it ends, its own plan card keeps the list. */
-  const taskEvents = useMemo(() => activeRun ? (events ?? []).filter((event) => event.runId === activeRun.id) : [], [events, activeRun?.id]);
-  const tasks = useMemo(() => tasksFromRunEvents(taskEvents), [taskEvents]);
   const planReady = !activeRun && Boolean(latestPlanRun(runs, session?.id));
   const modelChoices = models?.availableModels.map((model) => model.modelId) ?? [];
   const chooseModel = (id: string) => harnessLive ? void setHarnessOption("model", id) : workspace.setDraftHarnessConfig({ model: id, options: {} });
@@ -1089,7 +1085,7 @@ export function Composer({
   }, [readOnlyViewer]);
 
   return (
-    <div ref={composerRef} data-keymap-context="composer" className={`composer composer-dock composer-overlay-corner-masks${busy ? " composer-dock--with-activity" : ""}${resting ? " composer--resting" : ""}`}>
+    <div ref={composerRef} data-keymap-context="composer" className={`composer composer-dock${busy ? " composer-dock--with-activity" : ""}${resting ? " composer--resting" : ""}`}>
       <NoteSuggestion key={session?.id} />
       {session?.goal ? <GoalRow sessionId={session.id} goal={session.goal} working={Boolean(activeRun)}
         {...(readOnlyViewer ? {} : {
@@ -1097,7 +1093,6 @@ export function Composer({
           onEdit: () => window.dispatchEvent(new CustomEvent(INSERT_COMMAND_EVENT, { detail: { text: `/goal ${session.goal!.objective}` } })),
           onClear: () => void clearGoal(),
         })} /> : null}
-      <ComposerTasks tasks={tasks} running={Boolean(activeRun)} />
       <div
         className={`composer-glass${dropping ? " dropping" : ""}${resting ? " composer-glass--resting" : ""}`}
         onDragOver={dragOver}

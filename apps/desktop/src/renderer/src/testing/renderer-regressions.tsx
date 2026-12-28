@@ -79,7 +79,7 @@ import { runDiscoveryRegressions } from "./discovery-regressions";
 import { settle, until } from "./control-harness";
 import { AgentControl } from "../features/harness/AgentControl";
 import { Composer } from "../features/conversation/Composer";
-import { ComposerTasks } from "../features/conversation/ComposerTasks";
+import { TurnPlan } from "../features/conversation/TurnPlan";
 import { TurnTranscript } from "../features/conversation/TurnTranscript";
 import { Sidebar } from "../features/shell/Sidebar";
 import { ProviderQuota } from "../features/library/ProviderQuota";
@@ -654,15 +654,18 @@ window.runRendererRegressions = async (part) => {
     assert(document.querySelector(".file-diff-body")!.textContent?.includes("new target"), "Same-path diff blocks share their collapse state");
   }
   const plan = [{ id: "task", content: "An unfinished task", status: "inProgress" as const }];
-  root.render(<ComposerTasks tasks={plan} running />);
-  await until(() => document.querySelector(".composer-tasks-toggle"));
-  assert(!document.querySelector(".composer-tasks-list") && document.querySelector(".composer-tasks-current")?.textContent === "An unfinished task", "The task list opened by itself, or its closed line does not name the current step");
-  document.querySelector<HTMLButtonElement>(".composer-tasks-toggle")!.click();
-  await until(() => document.querySelector(".composer-tasks-list")?.textContent?.includes("Running"));
-  root.render(<ComposerTasks tasks={plan} running={false} />);
-  await until(() => document.querySelector(".composer-tasks-list")?.textContent?.includes("Incomplete"));
-  assert(!document.querySelector(".composer-tasks-list")!.textContent?.includes("now"), "A finished turn still claims its task is running now");
-  // A settled turn keeps its plan under the prompt; a running one leaves it to the composer.
+  root.render(<TurnPlan tasks={plan} runId="live" live />);
+  const planHead = () => document.querySelector<HTMLButtonElement>(".turn-plan-head");
+  await until(() => document.querySelector(".turn-plan-item .plan-mark.is-live"));
+  planHead()!.click();
+  await until(() => !document.querySelector(".turn-plan-list"));
+  assert(document.querySelector(".turn-plan-now")?.textContent === "An unfinished task", "A closed plan does not name the step under way");
+  root.render(<TurnPlan tasks={plan} runId="live" />);
+  await until(() => planHead()?.getAttribute("aria-expanded") === "false");
+  planHead()!.click();
+  await until(() => document.querySelector(".turn-plan-list")?.textContent?.includes("stopped before it finished"));
+  assert(!document.querySelector(".plan-mark.is-live"), "A finished turn still claims its step is under way");
+  // A settled turn keeps its plan under the prompt; a running one shows it over the live line.
   const turnPlan = [{ id: "a", content: "Read the file", status: "completed" as const }, { id: "b", content: "Change it", status: "pending" as const }];
   const planRows = [{ kind: "message" as const, id: "p", message: { id: "p", sessionId: "s", role: "user" as const, content: "Do it", createdAt: "2026-11-16T00:00:00Z" } }];
   const planRun = { id: "r", sessionId: "s", projectId: "p", prompt: "Do it", createdAt: "2026-11-16T00:00:00Z", updatedAt: "2026-11-16T00:00:01Z" };

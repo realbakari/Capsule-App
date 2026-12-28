@@ -85,7 +85,7 @@ export function TurnTranscript({ rows, run, stopping, current, partial, unread, 
     ? <p className="faint" role={earlierSteps.state === "error" ? "alert" : undefined}>{earlierSteps.state === "error" ? `Couldn’t load the earlier steps. ${earlierSteps.detail ?? ""} ` : "Showing the latest steps. "}
       <button type="button" className="chip" disabled={earlierSteps.state === "loading"} onClick={earlierSteps.load}>{earlierSteps.state === "loading" ? "Loading earlier steps…" : earlierSteps.state === "error" ? "Retry" : "Show earlier steps"}</button></p>
     : <p className="faint">Showing recent activity.{run?.status === "failed" || run?.status === "blocked" ? " Turn details below have the rest." : ""}</p>);
-  const planCard = settled && plan?.length ? <TurnPlan tasks={plan} /> : null;
+  const planCard = settled && plan?.length ? <TurnPlan tasks={plan} runId={run?.id} /> : null;
   const foldable = Boolean(run) && (finalIndex >= 0 || unanswered) && (Boolean(unread) || asked);
   if (!settled || (work.length === 0 && !foldable)) return <>{earlier}{rows.slice(0, promptEnd).map(renderRow)}{planCard}{rows.slice(promptEnd).map(renderRow)}</>;
   const prompt = rows[0]?.kind === "message" ? rows[0].message : undefined;

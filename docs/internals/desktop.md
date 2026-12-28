@@ -409,6 +409,9 @@ Everything an agent writes is untrusted.
 - **A command's row starts at what the command does** (`commandTitle`). The shell wrapper
   and a leading `cd`, `export` or `set` are left out, and a command substitution never is.
   The opened row has the whole command, and an approval never uses this title.
+- **The plan is in the conversation**, over the live line while the turn works and under
+  its prompt afterwards. A plan over eight steps shows the part being worked on, and one
+  that was carried out starts closed. The composer does not repeat it.
 - **Show earlier steps** loads the activity of a long turn a page at a time. Until all
   of it is here, a count says "at least".
 - Code in a reply is highlighted up to 20,000 characters and in the file view up to
