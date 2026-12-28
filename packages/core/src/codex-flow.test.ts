@@ -99,7 +99,6 @@ it("runs the next turn on the model chosen for a conversation, before its agent 
   const other = await engine.createSession({ projectId: project.id, title: "Switched", mode: "code", agentId: "claude" });
   await engine.setSessionModel(other.id, "model-two", "codex");
   expect(await ask(other.id, "Hello")).toBe("Hello model-two");
-  await expect(engine.setSessionModel(other.id, "opus", "claude")).rejects.toThrow("new conversation");
   // A live agent says no to a model it does not have, and the choice stays as it was.
   await expect(engine.setSessionModel(session.id, "no-such-model")).rejects.toThrow();
   await engine.stop();

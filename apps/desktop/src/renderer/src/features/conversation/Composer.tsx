@@ -290,11 +290,13 @@ export function Composer({
     window.addEventListener(INSERT_COMMAND_EVENT, insert);
     return () => window.removeEventListener(INSERT_COMMAND_EVENT, insert);
   }, [projectId, session?.id, setDraft]);
-  const harnessLive = Boolean(session?.harnessId && session.harnessState && session.harnessState !== "closed");
-  const liveHarnessSessionId = harnessLive ? session?.id : undefined;
+  const agentConnected = Boolean(session?.harnessId && session.harnessState && session.harnessState !== "closed");
+  /* Until the next message goes, a conversation switched to another agent is still connected to the last one. Its models and settings are not the new one's. */
+  const harnessLive = agentConnected && session?.harnessId === agentId;
+  const liveHarnessSessionId = agentConnected ? session?.id : undefined;
   const cachedStatus = liveHarnessSessionId ? harnessStatuses[liveHarnessSessionId] : undefined;
   const harnessStatus = cachedStatus?.session.openclawSessionKey === session?.openclawSessionKey ? cachedStatus : undefined;
-  const compactCommand = harnessStatus?.parsed?.availableCommands?.find((command) => /^(compact|context-compact)$/i.test(command.name))?.name;
+  const compactCommand = !harnessLive ? undefined : harnessStatus?.parsed?.availableCommands?.find((command) => /^(compact|context-compact)$/i.test(command.name))?.name;
   const lastMovedAt = messages.length ? Date.parse(messages[messages.length - 1]!.createdAt) : Number.NaN;
   const idleMinutes = Number.isNaN(lastMovedAt) ? undefined : (Date.now() - lastMovedAt) / 60_000;
   /*
@@ -318,18 +320,18 @@ export function Composer({
   const mayChooseModel = api.isDesktop === true || api.remoteMode === "control";
   const discovery = useHarnessDiscovery(api, projectId, agentId, draftConfiguration.model,
     !harnessLive && capabilities.route === "direct" && Boolean(capabilityHarness) && capabilityHarness?.readiness !== "missing_cli" && mayChooseModel, session?.id);
-  const controls = harnessLive ? agentControls(session?.harnessId === agentId ? session : undefined, harnessStatus)
+  const controls = harnessLive ? agentControls(session, harnessStatus)
     : reportedAgentControls(discovery.result?.reported?.configOptions);
   /* The Plan chip owns the plan choice; the mode picker keeps whatever else the agent offers. */
   const modeControl = withoutPlanChoice(controls.mode);
-  const planOptions = harnessLive ? session?.harnessId === agentId ? harnessStatus?.parsed?.reported?.configOptions : undefined : discovery.result?.reported?.configOptions;
+  const planOptions = harnessLive ? harnessStatus?.parsed?.reported?.configOptions : discovery.result?.reported?.configOptions;
   const planRoute: PlanRoute = workspace.status?.kind === "mock" ? "mock" : capabilities.route === "direct" ? "direct" : "gateway";
   const planSupport = planModeSupport({ harnessId: capabilityHarness?.id, harnessName: capabilityHarness?.name ?? agents.find((item) => item.id === agentId)?.name,
     route: planRoute, options: planOptions, reported: Boolean(planOptions) });
   const gatewayUnavailable = ready && !connected && capabilities.route !== "direct" && workspace.status?.kind !== "mock";
-  const models = harnessLive ? session?.harnessId === agentId ? harnessStatus?.parsed?.models : undefined : discovery.result?.models;
+  const models = harnessLive ? harnessStatus?.parsed?.models : discovery.result?.models;
   const currentModel =
-    harnessLive ? session?.harnessId === agentId ? models?.currentModelId ?? harnessStatus?.parsed?.model ?? session.modelOverride ?? "" : ""
+    harnessLive ? models?.currentModelId ?? harnessStatus?.parsed?.model ?? session?.modelOverride ?? ""
       : draftConfiguration.model ?? models?.currentModelId ?? "";
 
   /* When something last used an Escape to close itself, by the event clock. */
@@ -345,14 +347,14 @@ export function Composer({
   const viewing = readOnlyViewer && Boolean(api.remoteMode);
   const toggleTurnMode = () => void setTurnMode(turnMode === "plan" ? "act" : "plan");
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
-  const liveHarnessId = harnessLive ? session?.harnessId : undefined;
+  const liveHarnessId = agentConnected ? session?.harnessId : undefined;
   /* Undefined until the agent list has arrived: a tile for "Agent" is a mark
      for a name nobody picked. */
   const selectedAgentName = agents.find((item) => item.id === agentId)?.name;
   const switchNotice = agentSwitchNotice({
-    fromName: liveHarnessId ? harnessDisplayName(harnesses, liveHarnessId) : undefined,
+    from: messages.length > 0 ? session?.harnessId : undefined,
+    to: agentId,
     toName: selectedAgentName,
-    live: harnessLive,
   });
   const folderPath = session?.workingDirectory || project?.workingDirectory;
   const folder = folderBasename(folderPath);
@@ -909,7 +911,7 @@ export function Composer({
       onPick={(value) => workspace.setDraftHarnessConfig({ ...draftConfiguration, options: { ...draftConfiguration.options, [option.id]: value } })} />;
   }
   const approvalChoice: ApprovalChoice | undefined = approvalRoute
-    ? { current: approval.id, route: approvalRoute, harnessId: session?.harnessId ?? capabilityHarness?.id, unavailableReason: approvalUnavailable, onPick: changeApproval } : undefined;
+    ? { current: approval.id, route: approvalRoute, harnessId: capabilityHarness?.id ?? session?.harnessId, unavailableReason: approvalUnavailable, onPick: changeApproval } : undefined;
   const agentPermissionSettings = agentModeOption || agentPermissionsOption ? <>
     {agentModeOption && <div className="permissions-agent"><p>Agent mode</p>{settingRows(agentModeOption, "Agent mode")}</div>}
     {agentPermissionsOption && <div className="permissions-agent"><p>Agent permissions</p>{settingRows(agentPermissionsOption, "Agent permissions")}</div>}
@@ -1538,7 +1540,7 @@ export function Composer({
             )}
           </div>
         </div>
-        {switchNotice && !sendBlockReason && (
+        {switchNotice && !sendBlockReason && !busy && !activeRun && (
           <p className="composer-switch-note" role="status">
             {switchNotice}
           </p>

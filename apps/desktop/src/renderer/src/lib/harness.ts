@@ -52,18 +52,7 @@ export function harnessReadinessLabel(readiness: HarnessStatus["readiness"]): st
   }
 }
 
-/**
- * What sending will do when the thread is live on one agent and another is
- * picked. Switching closes the running session, which is worth saying before
- * it happens rather than after.
- */
-export function agentSwitchNotice(input: {
-  fromName?: string;
-  toName?: string;
-  live: boolean;
-}): string | undefined {
-  if (!input.live || !input.fromName || !input.toName || input.fromName === input.toName) {
-    return undefined;
-  }
-  return `Sending closes ${input.fromName} in this conversation and starts ${input.toName}.`;
+/** What sending will do once another agent is picked for a conversation that has begun. Worth saying before it happens rather than after. */
+export function agentSwitchNotice({ from, to, toName }: { from?: string; to: string; toName?: string }): string | undefined {
+  return from && toName && from !== to ? `Your next message goes to ${toName}, along with this conversation so far.` : undefined;
 }

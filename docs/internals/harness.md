@@ -335,6 +335,15 @@ have no documented local format and cannot be imported.
 - An import always uses the project checkout, because a resumed session must run
   in the folder it was recorded in.
 
+### Another agent in the same conversation
+
+The thread, its folder and its permission stay. `leaveOtherAgent` closes the
+connected agent once the new one has passed `harnessStartRefusal`, and
+`spawnHarness` sets `carryOver.replayTranscript`, so the next prompt carries the
+transcript. It refuses during a turn. If the new agent fails to start, the saved
+`directSession` is still the first agent's, and choosing that agent resumes it.
+`setSessionModel` takes the same path for a paired device.
+
 ### Handoff per route
 
 `handoffSummary` builds the summary locally from prompts and final replies, the

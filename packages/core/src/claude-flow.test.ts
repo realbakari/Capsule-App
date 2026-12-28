@@ -2,6 +2,9 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import path from "node:path";
 import { expect, it, vi } from "vitest";
 import { DirectClaudeSession } from "@capsule/claude";
+import { DirectCodexSession } from "@capsule/codex";
+import * as harness from "@capsule/harness";
+import { PRESET_HARNESSES } from "@capsule/shared";
 import { agentDirectory, engineIn, useScriptedAgent } from "./test-fixture.js";
 
 it.each(["normal", "approval"])("carries %s native Claude turns and configured settings through a database reopen", async (scenario) => {
@@ -278,6 +281,44 @@ it("takes the conversation and the standing instructions to another agent picked
   // Back again: the first agent has missed everything since.
   const back = await turn("What did I miss?", "codex");
   expect(back.events.some((event) => event.message.startsWith("Carried the earlier"))).toBe(true);
+});
+
+it.each(["the window", "a paired device"])("switches agents from %s while the first is still connected, closing it and keeping the conversation", async (from) => {
+  const directory = agentDirectory("capsule-live-switch-");
+  for (const id of ["claude", "codex"] as const) useScriptedAgent(id, "normal");
+  const engine = engineIn(directory, { autoConnect: true });
+  await engine.start();
+  const project = engine.createProject({ name: "Switch fixture", workingDirectory: directory });
+  const { session } = await engine.spawnHarness({ projectId: project.id, harnessId: "codex" });
+  const thread = () => engine.listSessions().find((item) => item.id === session.id)!;
+  const turn = async (content: string, agentId: string) => {
+    const { run } = await engine.sendMessage({ sessionId: session.id, content, agentId, mode: "chat" });
+    await vi.waitFor(() => expect(engine.getRun(run.id)?.status).toBe("completed"));
+    return engine.listRunEvents(run.id).map((event) => event.message);
+  };
+  await turn("Remember the word marmalade", "codex");
+  const closed = vi.spyOn(DirectCodexSession.prototype, "close");
+  const model = (await engine.discoverHarness(project.id, "claude", undefined, session.id)).models!.availableModels.at(-1)!.modelId;
+  if (from === "the window") await engine.spawnHarness({ projectId: project.id, sessionId: session.id, harnessId: "claude", model });
+  else await engine.setSessionModel(session.id, model, "claude");
+  expect(closed).toHaveBeenCalled();
+  expect(thread()).toMatchObject({ harnessId: "claude", modelOverride: model });
+  expect(await turn("Which word?", "claude")).toEqual(expect.arrayContaining([expect.stringMatching(/^Carried the earlier conversation/u)]));
+  expect(thread().openclawSessionKey).toMatch(/^direct:claude:/u);
+  const [folder] = readdirSync(path.join(directory, "cli-state", "projects"));
+  expect(readFileSync(path.join(directory, "cli-state", "projects", folder!, `${thread().directSession!.sessionId}.jsonl`), "utf8")).toContain("marmalade");
+  // One that is not installed leaves the connected agent where it is.
+  const lookup = vi.mocked(harness.whichBinary).mockReturnValue(undefined);
+  await expect(engine.spawnHarness({ projectId: project.id, sessionId: session.id, harnessId: "codex" })).rejects.toThrow();
+  await expect(engine.setSessionModel(session.id, "model-two", "codex")).rejects.toThrow();
+  expect(thread()).toMatchObject({ harnessId: "claude", harnessState: "waiting" });
+  // One that is there but fails to start: the first agent picks up where it was.
+  lookup.mockReturnValue(process.execPath);
+  PRESET_HARNESSES.find((item) => item.id === "codex")!.nativeCommand!.args = ["--no-such-option"];
+  await expect(engine.spawnHarness({ projectId: project.id, sessionId: session.id, harnessId: "codex" })).rejects.toThrow();
+  const native = thread().directSession!.sessionId;
+  expect((await turn("Still there?", "claude")).some((message) => /^Carried the earlier/u.test(message))).toBe(false);
+  expect(thread().directSession!.sessionId).toBe(native);
 });
 
 it("keeps the saved Claude session when it is slow to reopen, and resumes the same one on the next send", async () => {

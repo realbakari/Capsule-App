@@ -1607,7 +1607,25 @@ export class CapsuleEngine {
     return this.repos.getSessionByKey(sessionKey);
   }
 
-  async spawnHarness(input: SpawnHarnessInput): Promise<HarnessControlResult> {
+  /*
+   * Switching the agent on a live thread used to reuse whatever session was
+   * already running: the prompt went to the old harness while the thread
+   * relabelled itself as the new one, so the picker said Codex and Claude
+   * answered. Close the old session before starting the new agent's.
+   */
+  private async leaveOtherAgent(sessionId: string, harnessId: HarnessId, admittingRunId?: string): Promise<void> {
+    const current = this.requireSession(sessionId);
+    if (!current.harnessId || current.harnessId === harnessId || !isLiveHarnessState(current.harnessState)) return;
+    // Only the turn that asked for the switch may be under way.
+    if (!admittingRunId && (this.admittingSessions.has(sessionId) || this.repos.findReplyRun(sessionId))) throw new Error("The agent can change once this turn finishes.");
+    // Keep the old identity if shutdown fails: it may still own a process.
+    if (this.usingMock || (current.openclawSessionKey && (!isDirectSessionKey(current.openclawSessionKey) || this.direct.isRunning(current.openclawSessionKey)))) await this.closeHarnessSession(sessionId, admittingRunId);
+    // The key names the session we just closed. Leaving it behind would
+    // point the new agent's turn at a dead session if the spawn failed.
+    this.patchSession(current, { openclawSessionKey: undefined, harnessState: "closed" });
+  }
+
+  async spawnHarness(input: SpawnHarnessInput, admittingRunId?: string): Promise<HarnessControlResult> {
     this.assertWorkAllowed();
     const { projectId, harnessId } = input;
     const project = await this.dedicateHarness(projectId, harnessId);
@@ -1634,10 +1652,13 @@ export class CapsuleEngine {
         }
       }
     }
-    const existing = input.sessionId ? this.requireSession(input.sessionId) : undefined;
-    if (existing && existing.projectId !== project.id) {
+    if (prior && prior.projectId !== project.id) {
       throw new Error("Harness session must belong to the selected project.");
     }
+    if (input.sessionId) await this.leaveOtherAgent(input.sessionId, harnessId, admittingRunId);
+    const existing = input.sessionId ? this.requireSession(input.sessionId) : undefined;
+    // Stopped while the other agent was closing.
+    if (existing && admittingRunId && this.repos.getRun(admittingRunId)?.completedAt) return { session: existing, detail: "The turn was stopped." };
     const title = existing?.title ?? `${preset.name} · ${project.name}`;
     const session = existing
       ?? createSessionRecord(
@@ -2921,9 +2942,13 @@ export class CapsuleEngine {
     if (!isHarnessId(agentId)) throw new Error("This conversation's agent doesn't offer a choice of model.");
     if (this.admittingSessions.has(id) || this.repos.findReplyRun(id)) throw new Error("The model can change once this turn finishes.");
     if (session.harnessId && isLiveHarnessState(session.harnessState)) {
-      if (agentId !== session.harnessId) throw new Error("Start a new conversation to use another agent.");
-      await this.setHarnessOption({ sessionId: id, key: "model", value });
-      return this.requireSession(id);
+      if (agentId === session.harnessId) {
+        await this.setHarnessOption({ sessionId: id, key: "model", value });
+        return this.requireSession(id);
+      }
+      const refusal = this.usingMock ? undefined : this.harnessStartRefusal(session, agentId, this.harnessRoute(session, agentId) === "direct");
+      if (refusal) throw new Error(refusal);
+      await this.leaveOtherAgent(id, agentId);
     }
     const saved = session.directSession?.harnessId === agentId ? session.directSession : undefined;
     // A saved agent session starts again with the settings it had, so the choice goes there too.
@@ -6970,24 +6995,6 @@ export class CapsuleEngine {
       }
       return current;
     }
-    /*
-     * Switching the agent on a live thread used to reuse whatever session was
-     * already running: the prompt went to the old harness while the thread
-     * relabelled itself as the new one, so the picker said Codex and Claude
-     * answered. Close the old session before starting the new agent's.
-     */
-    if (live && current.harnessId && current.harnessId !== harnessId) {
-      // Keep the old identity if shutdown fails: it may still own a process.
-      await this.closeHarnessSession(current.id, admittingRunId);
-      // The key names the session we just closed. Leaving it behind would
-      // point the new agent's turn at a dead session if the spawn failed.
-      const closed = this.requireSession(session.id);
-      closed.openclawSessionKey = undefined;
-      closed.harnessState = "closed";
-      closed.updatedAt = nowIso();
-      this.repos.updateSession(closed);
-    }
-    if (admittingRunId && this.repos.getRun(admittingRunId)?.completedAt) return this.requireSession(current.id);
     const result = await this.spawnHarness({
       projectId: current.projectId,
       harnessId,
@@ -6996,7 +7003,7 @@ export class CapsuleEngine {
       mode: current.acpMode ?? "persistent",
       permissionProfile: HARNESS_PERMISSION_PROFILES.find((item) => item === current.permissionProfile),
       model: (current.harnessId ?? current.agentId) === harnessId ? current.modelOverride : undefined,
-    });
+    }, admittingRunId);
     return this.requireSession(result.session.id);
   }
 

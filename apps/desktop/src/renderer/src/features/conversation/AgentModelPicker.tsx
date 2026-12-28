@@ -77,7 +77,6 @@ export function AgentModelPicker(props: {
   function close() { reset(); anchor.current?.querySelector<HTMLButtonElement>("button")?.focus(); }
   function pick(modelId: string) { props.onModel(modelId); close(); }
   function railTitle(item: { id: string; name: string }) {
-    if (props.liveHarnessId && props.liveHarnessId !== item.id) return `${item.name}: Start a new conversation to switch agents.`;
     const status = props.harnesses.find((candidate) => candidate.id === item.id);
     const reason = status && agentReadinessReason(status);
     return reason ? `${item.name}: Unavailable. ${status.detail || reason}` : item.name;
@@ -154,7 +153,7 @@ export function AgentModelPicker(props: {
             onClick={() => { setChoosingHarness(false); setFavoritesOnly((value) => !value); }}><StarIcon size={18} /></button>
           <span className="agent-model-rail-rule" aria-hidden="true" /></>}
           {rail.map((item) => <button type="button" key={item.id} aria-label={item.name} title={railTitle(item)} aria-pressed={item.id === props.agentId && !favoritesOnly && !choosingHarness}
-            disabled={props.disabled || Boolean(props.liveHarnessId && props.liveHarnessId !== item.id)}
+            disabled={props.disabled}
             onClick={() => { props.onAgent(item.id); setChoosingHarness(false); setFavoritesOnly(false); setQuery(""); setShowLegacy(false); }}><AgentGlyph id={item.id} name={item.name} size={18} /></button>)}
           <button type="button" aria-label="All agents" title="All agents" aria-pressed={choosingHarness} onClick={() => { setChoosingHarness((value) => !value); setQuery(""); }}>…</button>
         </nav>
@@ -173,11 +172,11 @@ export function AgentModelPicker(props: {
                 </button>)}
             </>}
             <p className="agent-model-heading">Agents</p>
-            {props.liveHarnessId && <small className="agent-model-note">Start a new conversation to switch agents.</small>}
+            {props.liveHarnessId && <small className="agent-model-note">Another agent gets this conversation so far with your next message.</small>}
             {agents.filter((item) => matchesEveryWord(item.name, needle)).map((item) => {
               const status = props.harnesses.find((candidate) => candidate.id === item.id);
               return <button type="button" className="agent-harness-choice" data-harness-choice key={item.id}
-                disabled={props.disabled || Boolean(props.liveHarnessId && props.liveHarnessId !== item.id)}
+                disabled={props.disabled}
                 onClick={() => { props.onAgent(item.id); setChoosingHarness(false); setFavoritesOnly(false); setQuery(""); }}>
                 <AgentGlyph id={item.id} name={item.name} /><span>{item.name}<small>{status?.readiness === "missing_cli" ? "Setup required" : status?.readiness === "needs_login" ? "Sign-in required" : status?.binaryPath ? "Installed" : status?.detail ?? ""}</small></span>
               </button>;

@@ -214,8 +214,14 @@ window.runRendererRegressions = async (part) => {
   document.querySelector<HTMLButtonElement>('[aria-label="Favorite Example model"]')!.click();
   await until(() => document.querySelector('[aria-label="Unfavorite Example model"]'));
   const agentRow = document.querySelector<HTMLButtonElement>('.agent-model-picker [aria-label="Codex"]')!;
+  root.render(<AgentModelPicker {...pickerProps} disabled disabledReason="Wait for this turn" availability={{ state: "available", detail: "Reported by the live session" }} />);
+  await until(() => agentRow.disabled, "The agent can be changed in the middle of its turn");
   agentRow.click();
-  assert(agentRow.disabled && selectedAgent === "", "Picker replaced a running agent's identity");
+  assert(selectedAgent === "", "Picker replaced a running agent's identity");
+  renderAvailablePicker();
+  await until(() => !agentRow.disabled, "A conversation cannot go to another agent between turns");
+  agentRow.click();
+  assert(selectedAgent === "codex", "Picking another agent for a conversation did nothing");
   root.render(<AgentModelPicker {...pickerProps} models={undefined} currentModel="" availability={{ state: "unavailable", detail: "Direct mode cannot change live models." }} />);
   await until(() => pickerTrigger.textContent?.includes("Claude Code"));
   assert(document.querySelector('.agent-model-picker')?.textContent?.includes("Direct mode cannot change live models"), "Unavailable model has no explanation");

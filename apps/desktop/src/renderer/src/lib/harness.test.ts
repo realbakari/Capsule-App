@@ -18,15 +18,15 @@ describe("harnessReadinessLabel", () => {
 });
 
 describe("agentSwitchNotice", () => {
-  it("says the running session closes before the new agent starts", () => {
-    expect(agentSwitchNotice({ fromName: "Claude Code", toName: "Codex", live: true })).toBe(
-      "Sending closes Claude Code in this conversation and starts Codex.",
+  it("says who gets the next message, and that the conversation goes with it", () => {
+    expect(agentSwitchNotice({ from: "claude", to: "codex", toName: "Codex" })).toBe(
+      "Your next message goes to Codex, along with this conversation so far.",
     );
   });
 
-  it("stays quiet when nothing is running or nothing changes", () => {
-    expect(agentSwitchNotice({ fromName: "Codex", toName: "Codex", live: true })).toBeUndefined();
-    expect(agentSwitchNotice({ fromName: "Claude Code", toName: "Codex", live: false })).toBeUndefined();
+  it("stays quiet when nothing has been said or nothing changes", () => {
+    expect(agentSwitchNotice({ from: "codex", to: "codex", toName: "Codex" })).toBeUndefined();
+    expect(agentSwitchNotice({ from: undefined, to: "codex", toName: "Codex" })).toBeUndefined();
   });
 });
 

@@ -1976,7 +1976,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         }
       } else if (draftHarnessConfig.model || Object.keys(draftHarnessConfig.options).length) {
         await api.spawnHarness({ projectId: currentProjectId, sessionId: currentSessionId, harnessId: agentId,
-          model: draftHarnessConfig.model, permissionProfile: draftApproval ?? projectSettings?.defaultPermission ?? settings?.defaultPermission });
+          model: draftHarnessConfig.model, permissionProfile: (sessionId ? session?.permissionProfile as HarnessPermissionProfile | undefined : draftApproval) ?? projectSettings?.defaultPermission ?? settings?.defaultPermission });
         if (draftHarnessConfig.model) await api.setHarnessOption({ sessionId: currentSessionId, key: "model", value: draftHarnessConfig.model });
         for (const [id, value] of Object.entries(draftHarnessConfig.options)) await api.setHarnessConfig(currentSessionId, id, value);
         // A conversation this send opened keeps going if the person looks elsewhere.
