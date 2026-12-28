@@ -907,9 +907,10 @@ describe("what an agent says after its turn", () => {
         const text = message.params.prompt[0].text;
         asked = message.id;
         if (text === "wait") return;
+        if (text === "report, slow to go") process.on("SIGTERM", () => setTimeout(() => process.exit(0), 400));
         say("Started.");
         send({ id: message.id, result: { stopReason: "end_turn" } });
-        if (text === "report") setTimeout(() => { say("The build "); setTimeout(() => say("passed."), 40); }, 20);
+        if (text.startsWith("report")) setTimeout(() => { say("The build "); setTimeout(() => say("passed."), 40); }, 20);
         if (text === "ask") setTimeout(() => send({ id: 99, method: "session/request_permission", params: { sessionId: "s", toolCall: { title: "Push" }, options: [{ optionId: "a", name: "Allow", kind: "allow_once" }] } }), 20);
       }
       if (message.id === 99) say(message.result.outcome.optionId ?? message.result.outcome.outcome);
@@ -973,9 +974,10 @@ describe("what an agent says after its turn", () => {
     } finally { await session.close(); }
   });
 
-  it("fails such a turn when the agent goes", async () => {
+  // An agent that takes longer to go than the quiet that ends such a turn has not finished it.
+  it.each(["report", "report, slow to go"])("fails such a turn when the agent goes (%s)", async (text) => {
     const { session, wakes } = await open();
-    await session.prompt("report");
+    await session.prompt(text);
     await vi.waitFor(() => expect(wakes).toHaveLength(1));
     const failed = expect(wakes[0]).rejects.toThrow();
     await session.close();

@@ -476,6 +476,8 @@ export class DirectAcpSession {
     this.configurationNotice = undefined;
     this.cancelPermissions();
     this.closed = true;
+    // The quiet while it goes is not the end of its report: the exit ends that.
+    clearTimeout(this.wake?.timer);
     const child = this.child;
     if (!child) return;
     child.stdin.end();
@@ -697,7 +699,7 @@ export class DirectAcpSession {
     const { wake } = this;
     if (!wake) return;
     clearTimeout(wake.timer);
-    if (this.permissions.size) return;
+    if (this.closed || this.permissions.size) return;
     const quiet = this.options.quietMs ?? QUIET_MS;
     wake.timer = setTimeout(() => wake.finish("end_turn"), wake.tools.size ? Math.max(quiet, QUIET_IN_TOOL_MS) : quiet);
     wake.timer.unref();

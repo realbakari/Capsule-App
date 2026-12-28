@@ -16,7 +16,8 @@ afterEach(async () => {
 
 export function temp(prefix: string): string {
   const dir = mkdtempSync(path.join(tmpdir(), prefix));
-  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  // Windows can hold a file for a moment after its process has let go.
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   return dir;
 }
 
