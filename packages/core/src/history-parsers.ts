@@ -1,7 +1,7 @@
 import { readdir, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { maybeRecord, type ImportAgentId } from "@capsule/shared";
+import { cleanReply, maybeRecord, onlyDirectives, replaceMarkers, ReportedAutomations, type ImportAgentId } from "@capsule/shared";
 import { historyLines } from "./history-lines.js";
 import { ARCHIVED_SESSIONS, codexFiles } from "./usage/reader.js";
 
@@ -76,7 +76,7 @@ function textBlocks(content: unknown, kinds: readonly string[]): string | undefi
 }
 
 /** Wrappers an agent writes into the user's side of the log that the user never typed. */
-const INJECTED = /^\s*<(?:command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat|system-reminder|task-notification|environment_context|user_instructions|user_shell_command|turn_aborted)\b/u;
+const INJECTED = /^\s*<(?:command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat|system-reminder|task-notification|environment_context|user_instructions|user_shell_command|turn_aborted)\b|^\s*# AGENTS\.md instructions\b/u;
 
 function typedPrompt(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
@@ -104,7 +104,8 @@ class TurnCollector {
   reply(value: string | undefined): void {
     const trimmed = value?.trim();
     const turn = this.turns.at(-1);
-    if (trimmed && turn && !this.brief) turn.reply = trimmed;
+    // A last word meant only for the agent's own app is not the answer.
+    if (trimmed && turn && !this.brief && !(turn.reply && onlyDirectives(trimmed))) turn.reply = cleanReply(trimmed).trim() || turn.reply;
   }
 }
 
@@ -194,6 +195,9 @@ export const codexHistory: HistorySource = {
   reader(file, brief = false) {
     const collected = new TurnCollector(brief);
     const items = new TurnCollector(brief);
+    const finished = new TurnCollector(brief);
+    const automations = new ReportedAutomations("Codex");
+    let own = false;
     let id = "";
     let cwd = "";
     let skipped = 0;
@@ -205,7 +209,10 @@ export const codexHistory: HistorySource = {
         const at = text(line.timestamp);
         collected.stamp(at);
         items.stamp(at);
+        finished.stamp(at);
         if (line.type === "session_meta") {
+          // Only the first: a subagent's log repeats the conversation it came from.
+          if (!id) own = !!maybeRecord(payload?.source)?.subagent;
           id ||= text(payload?.id) ?? "";
           cwd ||= text(payload?.cwd) ?? "";
         } else if (line.type === "turn_context") {
@@ -215,6 +222,15 @@ export const codexHistory: HistorySource = {
             const prompt = typedPrompt(text(payload.message));
             if (prompt) collected.prompt(prompt, at);
           } else if (payload?.type === "agent_message") collected.reply(text(payload.message));
+          else if (payload?.type === "item_completed" && (!id || !text(payload.thread_id) || payload.thread_id === id)) {
+            const item = maybeRecord(payload.item);
+            if (item?.type === "McpToolCall") automations.note(item.tool, item.result);
+            else if (item?.type === "AgentMessage") finished.reply(replaceMarkers(textBlocks(item.content, ["Text", "text"]) ?? "", automations.show));
+            else if (item?.type === "UserMessage") {
+              const prompt = typedPrompt(textBlocks(item.content, ["text", "Text"]));
+              if (prompt) finished.prompt(prompt, at);
+            }
+          }
         } else if (line.type === "response_item" && payload?.type === "message") {
           if (payload.role === "user") {
             const prompt = typedPrompt(textBlocks(payload.content, ["input_text"]));
@@ -223,8 +239,10 @@ export const codexHistory: HistorySource = {
         } else if (!line.type && !payload) skipped++;
       },
       result() {
-        /* Event messages are what the user typed and read; response items are the fallback for logs that predate them. */
-        const turns = collected.count ? collected : items;
+        /* Finished items, and event messages before them, are what the user typed and read; response items are the fallback for logs with neither. */
+        const turns = finished.count ? finished : collected.count ? collected : items;
+        // One Codex opened for itself, such as its approval reviewer, is not a conversation of the person's.
+        if (own) return undefined;
         if (!id || !cwd || turns.count === 0) return undefined;
         return { nativeSessionId: id, cwd, turns: turns.turns, turnCount: turns.count, lastActivity: turns.lastActivity, skipped, ...(file.split(path.sep).includes(ARCHIVED_SESSIONS) ? { archived: true as const } : {}) };
       },

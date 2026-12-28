@@ -85,6 +85,29 @@ describe("history parsers", () => {
     ]);
   });
 
+  it("reads a newer Codex rollout from its finished items, without what Codex added itself or its own app's codes", () => {
+    const item = (value: Record<string, unknown>, thread = "a") => JSON.stringify({ timestamp: "2026-12-01T08:00:00.000Z", type: "event_msg", payload: { type: "item_completed", thread_id: thread, item: value } });
+    const user = (text: string) => item({ type: "UserMessage", content: [{ type: "text", text }] });
+    const agent = (text: string, thread?: string) => item({ type: "AgentMessage", content: [{ type: "Text", text }] }, thread);
+    const injected = (text: string) => JSON.stringify({ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text }] } });
+    const lines = [
+      JSON.stringify({ type: "session_meta", payload: { id: "a", cwd: "/repo", source: "vscode" } }),
+      injected("# AGENTS.md instructions for /repo\n\nBe brief."), injected("Watch the scores"), user("Watch the scores"),
+      item({ type: "McpToolCall", tool: "automations.create", result: { structuredContent: { structuredContent: { automation: { id: "Automation_1", title: "Score watch", is_enabled: true, schedule: "RRULE:FREQ=DAILY" } } } } }),
+      agent("Set up.\n\n\ue200genui\ue202{\"display_automation\":{\"automation_id\":\"Automation_1\"}}\ue201"), agent("From a subagent", "b"),
+      user("Open the page"), agent("The page works."), agent("::browser-complete{title=\"Opened the page\"}"),
+      user("Again"), agent("::browser-complete{title=\"Opened it again\"}"),
+    ];
+    const turns = parse(codexHistory, lines, "rollout.jsonl")!.turns;
+    expect(turns.map((turn) => turn.prompt)).toEqual(["Watch the scores", "Open the page", "Again"]);
+    expect(turns[0]!.reply).toMatch(/^Set up\.\n\n> \*\*Score watch\*\*\n>\n> Runs every day\./u);
+    expect(turns.slice(1).map((turn) => turn.reply)).toEqual(["The page works.", "Opened it again"]);
+    // Without finished items, what Codex added is still not the person's.
+    expect(parse(codexHistory, lines.filter((line) => !line.includes("item_completed")), "rollout.jsonl")!.turns.map((turn) => turn.prompt)).toEqual(["Watch the scores"]);
+    // A session Codex opened for itself is not a conversation.
+    expect(parse(codexHistory, [lines[0]!.replace("\"vscode\"", "{\"subagent\":{\"other\":\"guardian\"}}"), ...lines.slice(1)], "rollout.jsonl")).toBeUndefined();
+  });
+
   it("returns nothing for a file with no prompts or no folder", () => {
     expect(parse(claudeHistory, ["not json", "{}"], "x.jsonl")).toBeUndefined();
     expect(parse(codexHistory, ['{"type":"session_meta","payload":{"id":"a"}}'], "x.jsonl")).toBeUndefined();

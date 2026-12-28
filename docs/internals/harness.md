@@ -329,6 +329,9 @@ have no documented local format and cannot be imported.
   path.
 - A direct import resumes the native session. A Gateway import carries the
   transcript, because the Gateway cannot reopen a session from this computer.
+- A newer Codex log has its messages only in `item_completed` events, which are
+  read first. A log whose first `session_meta` names a subagent source is one
+  Codex opened for itself, such as its approval reviewer, and is not listed.
 - An import always uses the project checkout, because a resumed session must run
   in the folder it was recorded in.
 
