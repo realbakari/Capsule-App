@@ -51,15 +51,15 @@ function Updates() {
     <article className="site-release">
       <aside><span className="site-release-version">{RELEASE}</span><time dateTime={RELEASE_DATE}>December 28, 2026</time></aside>
       <div>
-        <h2>Agents that ask less, and ask when it matters</h2>
+        <h2>The agent’s plan, in the conversation</h2>
         <ul>
-          <li>In Auto, Claude Code reviews its own actions and Codex works in a sandbox. Risky commands, such as pushing or deleting outside the folder, still ask.</li>
-          <li>Replies appear as they are written, and long conversations stay quick.</li>
-          <li>Details starts with what changed, and Review marks the words that changed.</li>
-          <li>PDFs, sound and video open in the panel, and agents’ pictures show in the reply.</li>
-          <li>Unread messages, late results and slow Git commands are no longer lost or cut off.</li>
-          <li>The way your workspace is stored changes. Capsule 0.21.0 and older cannot open it after the update.</li>
-          <li>New in 0.21: agent <a href="/docs/teams">teams</a>, <a href="/docs/memory">project notes</a> and second opinions.</li>
+          <li>An agent’s list of steps shows where the work is, with the current step marked.</li>
+          <li>Commands are named by what they do. Open one to see all of it.</li>
+          <li>Spacing is even, and buttons no longer cover the text over a backdrop.</li>
+          <li>Long names stay in their row or table column, and narrow windows keep every button in reach.</li>
+          <li>Closing a session during a late report now says it was cut off, instead of finished.</li>
+          <li>New in 0.22: agents that ask less, replies as they are written, clearer Details and Review, and PDFs, sound and video in the panel.</li>
+          <li>Updating from 0.21.0 or older changes the way your workspace is stored. Older versions cannot open it afterwards.</li>
         </ul>
         <p className="site-fine">Your projects, conversations, and settings carry over when you update. The macOS app is signed and notarized. The Windows preview is unsigned.</p>
         <div className="site-release-links"><a className="site-text-link" href={RELEASE_URL}>Full release notes and checksums<Arrow external /></a><a className="site-text-link" href="/docs/updating">Updating Capsule<Arrow /></a></div>
