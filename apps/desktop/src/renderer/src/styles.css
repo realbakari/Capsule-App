@@ -3683,7 +3683,9 @@ select:focus,
 .body h5.md-h { font-size: 1.14em; }
 /* A bold-only line stays a heading for navigation but reads at body size. */
 .body h4.md-h.md-h-bold { margin: 0.85rem 0 0.35rem; font-size: 1em; font-weight: 600; }
-.body > .md-h:first-child { margin-top: 0; }
+.body > .md-h:first-child,
+.body > .md-h-bold.md-h:first-child,
+.body .md-quote > .md-h-bold.md-h:first-child { margin-top: 0; }
 .body .md-list { margin: 0.65rem 0; padding-inline-start: 1.25rem; }
 .body .md-list .md-list { margin: 0.25em 0; }
 .md-list > li { margin: 0; padding-inline-start: 0.15em; }
