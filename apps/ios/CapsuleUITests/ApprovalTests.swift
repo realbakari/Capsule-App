@@ -216,8 +216,11 @@ nonisolated final class ApprovalTests: XCTestCase {
     /// The app keeps a draft on purpose, so one from an earlier run can still be in the box.
     @MainActor private func empty(_ box: XCUIElement) {
         guard let left = box.value as? String, !left.isEmpty, left != box.placeholderValue else { return }
-        box.typeKey("a", modifierFlags: .command)
-        box.typeText(XCUIKeyboardKey.delete.rawValue)
+        // Select All needs a hardware keyboard the simulator may not have, so put the cursor at the end and delete back.
+        box.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.9)).tap()
+        box.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: left.count))
+        let now = box.value as? String ?? ""
+        XCTAssertTrue(now.isEmpty || now == box.placeholderValue, "An earlier draft is still in the box: \(now)")
     }
 
     @MainActor func testChangeAQueuedMessage() {
