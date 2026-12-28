@@ -141,6 +141,26 @@ struct TranscriptTests {
         #expect(ToolStep.unwrapShell(raw) == expected)
     }
 
+    @Test(arguments: [
+        (#"/bin/zsh -lc 'd=/tmp/a; export CACHE="$d/cache" PATH="$PWD/bin:$PATH"; pnpm bench'"#, "pnpm bench"),
+        // Cut short by a limit, so the closing quote never arrives.
+        ("/bin/zsh -lc 'd=/tmp/a; pnpm bench --files 64 --na", "pnpm bench --files 64 --na"),
+        ("set -euo pipefail\n\ncd src\nmake all\nmake check", "make all"),
+        // This runs something, so it is the command.
+        ("dir=$(mktemp -d); ls $dir", "dir=$(mktemp -d); ls $dir"),
+        ("cd /tmp/a", "cd /tmp/a"),
+    ])
+    func commandRowsStartAtWhatTheyDo(_ raw: String, _ expected: String) {
+        #expect(ToolStep.commandTitle(raw) == expected)
+    }
+
+    @Test func aTitleCutAtItsFirstLineIsReadFromTheWholeCommand() {
+        let event = RunEvent(id: "1", runId: "r", sessionId: nil, timestamp: "1", type: "tool", message: "",
+                             data: .object(["toolCallId": .string("a"), "kind": .string("execute"), "title": .string("/bin/zsh -lc 'set -e"),
+                                            "details": .object(["input": .string("set -e\ncd /tmp/a\nmake check")])]))
+        #expect(ToolStep.fold([event]).first?.command == "make check")
+    }
+
     @Test func stepsCarryInputAndOutput() {
         let direct = RunEvent(id: "1", runId: "r", sessionId: nil, timestamp: "1", type: "tool", message: "",
                               data: .object(["toolCallId": .string("a"), "kind": .string("execute"), "title": .string("ls"),

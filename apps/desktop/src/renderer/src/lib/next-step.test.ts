@@ -36,6 +36,11 @@ describe("turnFacts", () => {
   it("does not call a search that found nothing a failure", () => {
     expect(turnFacts({ tasks: [], tools: [tool({ command: true, title: "rg oldName", details: { exitCode: 1 } })] }).lastCommand).toBeUndefined();
   });
+  it("reads a command out of the shell it ran in", () => {
+    const ran = (command: string) => turnFacts({ tasks: [], tools: [tool({ command: true, title: command, details: { input: command, exitCode: 1 } })] }).lastCommand;
+    expect(ran("/bin/zsh -lc 'rg oldName src'")).toBeUndefined();
+    expect(ran("/bin/zsh -lc 'pnpm build'")).toEqual({ command: "pnpm build", failed: true });
+  });
 });
 
 it("reads a question past code and emphasis", () => {

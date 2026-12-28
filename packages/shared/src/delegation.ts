@@ -1,9 +1,12 @@
+import { commandTitle } from "./command-title.js";
 import type { Run, RunEvent } from "./types.js";
 import { sanitizeUntrusted } from "./untrusted.js";
 import { record } from "./values.js";
 
 export interface DelegationDetails { role?: string; title?: string; model?: string; totalTokens?: number; background?: boolean; /** What it is doing now. */ step?: string; /** Why it failed. */ error?: string; /** The agent said it ended, where a finished call may only have launched it. */ finished?: boolean }
 const firstLine = (value: unknown) => typeof value === "string" ? value.split("\n").find((line) => line.trim()) : undefined;
+/** What a subagent is doing. A command is named by what it does, before the limit can cut that part off. */
+const stepLabel = (value: unknown) => typeof value === "string" ? label(commandTitle(value.slice(0, 4096))) : undefined;
 const label = (value: unknown) => typeof value === "string" ? sanitizeUntrusted(value, { maxChars: 160, singleLine: true }).trim() || undefined : undefined;
 
 /** Only structured delegation inputs count. Tool titles and assistant prose are not evidence. */
@@ -35,7 +38,7 @@ export function mergeDelegation(previous: DelegationDetails | undefined, value: 
   const details = record(value);
   const role = label(details.role);
   if (!previous && !role) return undefined;
-  const title = label(details.title), model = label(details.model), step = label(details.step), error = label(firstLine(details.error));
+  const title = label(details.title), model = label(details.model), step = stepLabel(details.step), error = label(firstLine(details.error));
   return {
     ...previous,
     ...(role ? { role } : {}), ...(title ? { title } : {}), ...(model ? { model } : {}), ...(step ? { step } : {}), ...(error ? { error } : {}),
@@ -71,7 +74,7 @@ export function delegatedTasks(run: Run, events: RunEvent[]): DelegatedTask[] {
     if (!id) continue;
     const details = record(tool.delegation);
     const parsed = Object.keys(details).length ? readDelegationDetails({ rawInput: { subagent_type: details.role, description: details.title, model: details.model, run_in_background: details.background }, rawOutput: { usage: { total_tokens: details.totalTokens } } }) : readDelegationDetails(tool);
-    const step = label(details.step);
+    const step = stepLabel(details.step);
     const previous = tasks.get(id);
     if (!previous && (!parsed?.role || tasks.size >= 100)) continue;
     const begins = !previous && !step && tool.status !== "completed" && tool.status !== "failed";
@@ -93,7 +96,7 @@ export function delegatedTasks(run: Run, events: RunEvent[]): DelegatedTask[] {
       if (error) task.error = error;
     }
     if (task.status === "running" || task.status === "pending") delete task.finished;
-    task.activity = task.step ?? label(tool.title) ?? task.activity;
+    task.activity = task.step ?? stepLabel(tool.title) ?? task.activity;
     if (typeof details.background === "boolean") task.background = details.background;
     if (task.step && task.step !== previous?.step) task.steps = [...previous?.steps ?? [], task.step].slice(-STEP_LIMIT);
     tasks.set(id, task);

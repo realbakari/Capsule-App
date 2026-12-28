@@ -119,14 +119,50 @@ nonisolated struct ToolStep: Identifiable, Equatable {
 
     /// The command itself. A step titled only by its tool ("Bash") is named by the command it ran.
     var command: String {
-        let named = Self.unwrapShell(title)
+        let named = Self.commandTitle(fullTitle)
         let toolOnly = ["bash", "shell", "terminal", "execute", "run", "command"].contains(named.lowercased())
         // "WebSearch" is named by what it looked for, as "Bash" is by what it ran.
         let lookup = (kind == "search" || kind == "fetch") && !named.contains(" ")
         guard toolOnly || lookup, let input, let line = input.split(whereSeparator: \.isNewline).first.map(String.init),
               !line.trimmingCharacters(in: .whitespaces).isEmpty else { return named }
-        let command = Self.unwrapShell(line)
+        let command = toolOnly ? Self.commandTitle(input) : line
         return command.count > 80 ? String(command.prefix(79)) + "…" : command
+    }
+
+    /// A title is cut to one short line, so the command it was cut from says more.
+    private var fullTitle: String {
+        guard kind == "execute", title.contains(" "), let input,
+              case let whole = input.split(whereSeparator: \.isWhitespace).joined(separator: " "),
+              // The title may still be in the shell that the command itself was taken out of.
+              case let cut = Self.insideShell(title), whole.hasPrefix(title) || (!cut.isEmpty && whole.hasPrefix(cut)) else { return title }
+        return input
+    }
+
+    /// One quoted run or character of a shell word. A command substitution is
+    /// not one: it runs something, so a line that starts with it is kept.
+    private static let shellWord = #"(?:"(?:\\[\s\S]|[^"\\$`]|\$(?!\())*"|'[^']*'|\\[\s\S]|\$(?!\()|[^\s;&|<>()"'\\$`])"#
+    private static let setup: String = {
+        let assignment = #"[A-Za-z_]\w*="# + shellWord + "*"
+        return #"^(?:cd\s+"# + shellWord + #"+|(?:export\s+)?"# + assignment + #"(?:\s+"# + assignment
+            + #")*|set\s+[-+]\w+(?:\s+\w+)?)\s*(?:&&|;|\n)\s*(?=\S)"#
+    }()
+
+    /// What a command's row says: what it does, without the shell, folder and
+    /// variables every command of a turn starts with. For reading only.
+    static func commandTitle(_ text: String) -> String {
+        var script = insideShell(text)
+        while let range = script.range(of: setup, options: .regularExpression), !range.isEmpty { script.removeSubrange(range) }
+        return script.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? text
+    }
+
+    private static func insideShell(_ text: String) -> String {
+        var script = unwrapShell(text).trimmingCharacters(in: .whitespacesAndNewlines)
+        // A title cut short has lost the quote that closes the script.
+        if script != text.trimmingCharacters(in: .whitespacesAndNewlines), let quote = script.first, quote == "'" || quote == "\"",
+           !script.dropFirst().contains(quote) {
+            script.removeFirst()
+        }
+        return script
     }
 
     /// The command without the shell that wraps it: `/bin/zsh -lc "git status"` → `git status`.

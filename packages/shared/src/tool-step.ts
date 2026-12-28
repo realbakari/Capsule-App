@@ -1,3 +1,4 @@
+import { commandTitle, insideShell } from "./command-title.js";
 import { mergeDelegation, type DelegationDetails } from "./delegation.js";
 import { readToolActivityDetails, type ToolActivityDetails } from "./tool-activity.js";
 import { toolKindFrom, type ToolKind } from "./tool-run-summary.js";
@@ -58,15 +59,21 @@ const TENSES: Record<string, [doing: string, done: string]> = {
 const SHELL_TITLE = /^(?:bash|powershell|shell|terminal|execute|exec|run|command)$/iu;
 
 /** What a row says: what the agent said it was for, else the command itself, or the tool with the file, page or words it was given. */
-export function toolLabel({ title, details, status, delegation }: Pick<ToolObservation, "title" | "details" | "delegation"> & { status?: ToolObservation["status"] }): string {
+export function toolLabel({ title, details, status, delegation, command }: Pick<ToolObservation, "title" | "details" | "delegation"> & { status?: ToolObservation["status"]; command?: boolean }): string {
   if (delegation) {
     const name = delegation.title ?? delegation.role ?? title;
     return status === "failed" && delegation.error ? `${name}: ${delegation.error}` : name;
   }
   if (details?.purpose) return details.purpose;
   const given = details?.input?.split("\n").find((line) => line.trim())?.trim();
-  // Where it ran is the same for every step of a turn, so the row starts at what it did.
-  if (SHELL_TITLE.test(title)) return given?.replace(/^cd\s+(?:"[^"]*"|'[^']*'|\S+?)\s*(?:&&|;)\s*(?=\S)/u, "") ?? title;
+  const input = details?.input?.trim();
+  if (SHELL_TITLE.test(title)) return input ? commandTitle(input) : title;
+  // A title is cut to one short line, so the command it was cut from says more.
+  if (command && /\s/u.test(title)) {
+    // The title may still be in the shell that the command itself was taken out of.
+    const whole = input?.replace(/`+/gu, "").replace(/\s+/gu, " ") ?? "", cut = insideShell(title).trim();
+    return commandTitle(input && (whole.startsWith(title) || (cut && whole.startsWith(cut))) ? input : title);
+  }
   const server = /^mcp__(.+?)__(.+)$/u.exec(title);
   if (server) return `${server[1]!.replace(/_/gu, " ")}: ${server[2]!.replace(/[_-]+/gu, " ")}`;
   // Any longer title already says what it is about.

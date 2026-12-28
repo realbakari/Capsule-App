@@ -23,6 +23,11 @@ describe("delegation telemetry", () => {
     expect(delegatedTasks(run, [event({ data: start })])[0]).toMatchObject({ status: "running" });
     expect(delegatedTasks(run, [event({ delegationTool: direct, status: "error" })])[0]).toMatchObject({ status: "running" });
   });
+  it("names a command a subagent runs by what it does", () => {
+    const step = `/bin/zsh -lc 'cd /tmp/work && export CACHE="/tmp/${"c".repeat(150)}" && pnpm test streams'`;
+    const [task] = delegatedTasks(run, [event(start), event({ toolCallId: "task", status: "in_progress", delegation: { role: "reviewer", step } }), event({ toolCallId: "task", status: "in_progress", delegation: { role: "reviewer", step: "Reading the notes" } })]);
+    expect(task).toMatchObject({ steps: ["pnpm test streams", "Reading the notes"], activity: "Reading the notes" });
+  });
   it("does not turn parent completion into child completion or infer token totals", () => {
     expect(delegatedTasks({ ...run, status: "completed" }, [event(start)])[0]?.status).toBe("running");
     expect(readDelegationDetails({ rawInput: { subagent_type: "worker" }, rawOutput: { usage: { total_tokens: -1 } } })?.totalTokens).toBeUndefined();

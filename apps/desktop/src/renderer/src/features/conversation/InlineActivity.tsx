@@ -2,7 +2,7 @@ import { useOpened } from "../../lib/opened";
 import { TurnPictures } from "./TurnPictures";
 import { displayPrefs } from "../../lib/display-prefs";
 import { useMemo, type ComponentType, type SVGProps } from "react";
-import { changedLines, ENDED_RUN_STATUSES, parseUnifiedDiff, summarizeToolRun, type DiffFile, type Run, type ToolFileChange } from "@capsule/shared";
+import { changedLines, ENDED_RUN_STATUSES, parseUnifiedDiff, summarizeToolRun, unwrapShell, type DiffFile, type Run, type ToolFileChange } from "@capsule/shared";
 import { toolKindOrder, toolLabel, toolObservationState, type ToolKind, type ToolObservation } from "../../lib/turn-timeline";
 import {
   ChevronRightIcon,
@@ -143,7 +143,7 @@ export function ToolBody({ tool, runId, root, onOpenFile }: { tool: ToolObservat
     {details.truncated && <p className="muted">This step changed more files than are listed here.</p>}
   </div>;
   return <div className="activity-step-body">
-    {details?.input && <ToolText label={tool.command ? "Command" : "Input"} text={details.input} language={tool.command ? "shell" : undefined} />}
+    {details?.input && <ToolText label={tool.command ? "Command" : "Input"} text={tool.command ? unwrapShell(details.input) : details.input} language={tool.command ? "shell" : undefined} />}
     {details?.output && <ToolText label="Output" text={details.output} tail={details.outputTail} omitted={details.omittedLines} />}
     {runId && details?.pictures?.length ? <TurnPictures runId={runId} pictures={details.pictures} /> : null}
     {details?.missedPictures ? <p className="muted">{details.missedPictures === 1 ? "A picture this step returned could not be kept." : `${details.missedPictures} pictures this step returned could not be kept.`}</p> : null}

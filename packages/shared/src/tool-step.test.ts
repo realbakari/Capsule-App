@@ -39,3 +39,18 @@ it("says what the agent did to its plan, and which skill it used", () => {
   expect(step("TaskUpdate", { taskId: "1" }).kind).toBe("todo");
   expect(toolLabel(step("Skill", { skill: "verify" }))).toBe("Used skill verify");
 });
+
+it("names a command by what it does, not by the shell and setup every command starts with", () => {
+  const wrapped = (script: string) => `/bin/zsh -lc 'd=/private/tmp/work.Tq0arPRA; export WORK_CACHE="$d/cache" PATH="$PWD/bin:$PATH"; ${script}'`;
+  const labels = ["pnpm bench --files 64 --name streams-stay-open", "pnpm test --filter streams"].map((script) => {
+    const step = read({ title: wrapped(script), kind: "execute", status: "completed", rawInput: wrapped(script) });
+    // The title was cut before the part that differs.
+    expect(step.title).toHaveLength(120);
+    return toolLabel(step);
+  });
+  expect(labels).toEqual(["pnpm bench --files 64 --name streams-stay-open", "pnpm test --filter streams"]);
+  expect(toolLabel(read({ title: "Bash", kind: "execute", rawInput: { command: "cd /tmp/a && pnpm test" } }))).toBe("pnpm test");
+  // Cut at its first line, over a command kept without its shell.
+  expect(toolLabel(read({ title: "/bin/zsh -lc 'set -e", kind: "execute", rawInput: { command: "set -e\ncd /tmp/a\npnpm test" } }))).toBe("pnpm test");
+  expect(toolLabel(read({ title: "Run the tests", kind: "execute", rawInput: { command: "pnpm test" } }))).toBe("Run the tests");
+});

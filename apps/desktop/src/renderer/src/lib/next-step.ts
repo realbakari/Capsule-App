@@ -4,7 +4,7 @@
  * request is made, and nothing is sent until the person sends it. When the
  * record gives no clear next step, there is no suggestion.
  */
-import type { RunTask } from "@capsule/shared";
+import { unwrapShell, type RunTask } from "@capsule/shared";
 import type { ToolObservation } from "./turn-timeline";
 
 export interface TurnFacts {
@@ -29,7 +29,8 @@ export function turnFacts({ reply, tools: observed, tasks }: { reply?: string; t
   const failed = (tool: ToolObservation) => tool.status === "failed" || Boolean(tool.details?.exitCode);
   const commands = tools.filter((tool) => tool.command).map((tool) => {
     const input = tool.details?.input?.trim();
-    return { command: (input && !input.includes("\n") && !input.startsWith("{") ? input : tool.title).replace(/^(?:run|ran)\s+/i, "").replace(/`/g, ""), failed: failed(tool) };
+    const raw = (input && !input.includes("\n") && !input.startsWith("{") ? input : tool.title).replace(/^(?:run|ran)\s+/i, "").replace(/`/g, "");
+    return { command: unwrapShell(raw), failed: failed(tool) };
   }).filter((item) => !LOOKING.test(item.command));
   const check = commands.findLast((item) => isCheckCommand(item.command));
   const last = commands.at(-1);
