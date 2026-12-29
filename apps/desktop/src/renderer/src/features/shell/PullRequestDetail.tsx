@@ -3,7 +3,7 @@ import { addressReviewPrompt, fixChecksPrompt } from "../../lib/pull-request-pro
 import { useViewedFiles } from "../review/useViewedFiles";
 import { displayPrefs } from "../../lib/display-prefs";
 import { useKeptState } from "../../lib/kept-state";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   diffPlace,
   mergeLayersThrough,
@@ -134,6 +134,7 @@ export function GitPullRequestDetail({
   error,
   onRefresh,
   onLoadCommitDiff,
+  onCommitShown,
   onBack,
   onOpenBrowser,
   onSteerAgent,
@@ -153,6 +154,8 @@ export function GitPullRequestDetail({
   error?: string;
   onRefresh: () => void;
   onLoadCommitDiff: (oid: string) => Promise<string>;
+  /** Told which commit is being read, or "" for all of them, before it is painted. */
+  onCommitShown?: (oid: string) => void;
   onBack: () => void;
   onOpenBrowser: () => void;
   onSteerAgent?: (prompt: string) => void;
@@ -185,6 +188,7 @@ export function GitPullRequestDetail({
   // Marks are keyed by each file's diff, so a new push to a file clears its mark by itself.
   const viewed = useViewedFiles(`pr:${summary.url}`);
   useEffect(() => () => { commitRequest.current += 1; }, []);
+  useLayoutEffect(() => { onCommitShown?.(selectedCommit); }, [onCommitShown, selectedCommit]);
 
   async function selectCommit(oid: string) {
     const request = ++commitRequest.current;

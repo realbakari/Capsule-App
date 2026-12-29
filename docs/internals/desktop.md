@@ -110,6 +110,8 @@ Colours, type, corners, control heights, layers and motion all come from
   The transcript fades out under it instead.
 - All popovers and menus share one rule at the top of `styles.css`, and a
   regression checks it across themes.
+- Review keeps its scroll per scope, turn, pull request and commit (`reviewPlace`).
+  One not seen before opens at the top.
 - `menu-search.ts` decides what a branch menu's search finds. Every branch menu uses
   it, because Enter on no match creates a branch.
 - `hunk-place.ts` words a hunk's heading (**Lines 20–22**, then the function Git

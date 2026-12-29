@@ -147,6 +147,13 @@ export type ReviewSelection =
   | { kind: "commit"; oid?: string }
   | { kind: "turn"; runId?: string };
 
+/** Names what Review shows, so each comparison and each commit of a pull request keeps its own place. */
+export function reviewPlace(thread: string, selection: ReviewSelection, pullRequest?: { url: string; commit: string }): string {
+  if (pullRequest) return JSON.stringify([thread, pullRequest.url, pullRequest.commit]);
+  const { kind, ...which } = selection;
+  return JSON.stringify([thread, kind, ...Object.values(which)]);
+}
+
 export interface ReviewCommits {
   commits: readonly ReviewCommit[];
   loading: boolean;

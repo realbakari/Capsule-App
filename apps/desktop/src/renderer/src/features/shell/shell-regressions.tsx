@@ -12,6 +12,7 @@ import { ContextChip } from "../conversation/ComposerContext";
 import { Conversation } from "../conversation/Conversation";
 import { TurnOutcome } from "../conversation/TurnOutcome";
 import { FileTreePane } from "./FileTree";
+import { Inspector } from "./Inspector";
 import { ProjectPullRequests } from "./ProjectPullRequests";
 import { SearchDialog } from "./SearchDialog";
 import { ShortcutsSheet } from "./ShortcutsSheet";
@@ -323,6 +324,46 @@ const checks: Record<string, Body> = {
     assert(lost.textContent?.includes("folder missing") && lost.title.includes("/work/gone") && !lost.disabled, `A branch whose folder is gone says “${lost.textContent}”`);
     lost.click(); await settle();
     assert(did.at(-1) === "switch lost", "Choosing it did not lead to what to do about it");
+  },
+  "Review keeps its place for each scope, pull request and commit": async (scope, render) => {
+    const patch = (name: string, lines: number) => `diff --git a/${name} b/${name}\nnew file mode 100644\n--- /dev/null\n+++ b/${name}\n@@ -0,0 +1,${lines} @@\n${Array.from({ length: lines }, (_, index) => `+line ${index}`).join("\n")}\n`;
+    const pull = { number: 7, title: "Faster search", url: "https://github.com/example/repo/pull/7", isDraft: false, state: "OPEN" };
+    const commits = ["a", "b"].map((letter) => ({ oid: letter.repeat(40), title: `Commit ${letter}`, authors: [] }));
+    const detail = { ...pull, body: "", checkRuns: [], additions: 1, deletions: 0, changedFiles: 1, labels: [], reviewers: [], activity: [], commits, files: [], diff: patch("whole.txt", 200) };
+    const project = { id: "p", name: "Site", workingDirectory: "/work/site" };
+    scope.style.cssText = "display:flex;width:900px;height:420px";
+    await render(<ToastProvider><Inspector /></ToastProvider>, {
+      project, projectId: "p", projects: [project], session: { id: "s", projectId: "p" }, sessions: [], files: [], steps: [], artifacts: [], keyBindings: [], fileRevision: 0,
+      git: { isRepo: true, available: true, branch: "main", branches: ["main"], files: [], dirty: false }, inspectorTab: "changes", inspectorOpen: true, setInspectorTab: () => {}, setInspectorOpen: () => {},
+      gitFetch: async () => {}, reloadGit: async () => {}, gitFailure: () => undefined, clearRequestedFile: () => {}, setDraft: () => {},
+    }, {
+      listFiles: async () => [], listLocalServers: async () => [], listRunPage: async () => ({ runs: [], hasMore: false }), listPullRequests: async () => ({ items: [pull] }), getPullRequest: async () => detail,
+      getCommitDiff: async (_project: string, oid: string) => patch(`${oid[0]}.txt`, 200), gitReviewTargets: async () => ({ bases: { local: [], remote: [] }, commits: [] }),
+      gitScopedDiff: async (_project: string, kind: string) => ({ patch: patch(`${kind}.txt`, 200) }), listProjectActionRuns: async () => [],
+    });
+    const pane = () => scope.querySelector<HTMLElement>('[data-keymap-context="review"]')!;
+    const shows = (name: string) => until(() => pane()?.textContent?.includes(name) && pane().scrollHeight > pane().clientHeight + 500, `Review does not show ${name}`);
+    const leaveAt = async (top: number) => { pane().scrollTop = top; await settle(); };
+    const at = (top: number, where: string) => assert(Math.abs(pane().scrollTop - top) < 2, `${where} opened at ${pane().scrollTop}, not ${top}`);
+    const scopeSelect = () => pane().querySelector<HTMLSelectElement>(".review-scope-select select")!;
+    await shows("uncommitted.txt"); await leaveAt(400);
+    fill(scopeSelect(), "branch"); await shows("branch.txt"); await settle();
+    at(0, "Branch changes"); await leaveAt(150);
+    fill(scopeSelect(), "uncommitted"); await shows("uncommitted.txt"); await settle();
+    at(400, "Uncommitted changes");
+    fill(scopeSelect(), "branch"); await shows("branch.txt"); await settle();
+    at(150, "Branch changes again");
+
+    (await until(() => pane().querySelector<HTMLButtonElement>(".panel-pr-row"), "No pull request listed")).click();
+    (await until(() => document.getElementById("pr-tab-code"), "No Code tab")).click();
+    await shows("whole.txt"); await leaveAt(300);
+    const commit = () => pane().querySelector<HTMLSelectElement>(".pr-commit-select")!;
+    fill(commit(), commits[0]!.oid); await shows("a.txt"); await settle();
+    at(0, "A commit"); await leaveAt(220);
+    fill(commit(), ""); await shows("whole.txt"); await settle();
+    at(300, "All commits");
+    fill(commit(), commits[0]!.oid); await shows("a.txt"); await settle();
+    at(220, "The commit again");
   },
 };
 

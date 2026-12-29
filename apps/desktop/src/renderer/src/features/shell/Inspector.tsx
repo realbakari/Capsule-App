@@ -64,6 +64,7 @@ import {
   reviewSelection,
   setReviewBase,
   useReviewChoices,
+  reviewPlace,
   useReviewScope,
 } from "../../lib/review-scope";
 import {
@@ -151,12 +152,6 @@ export function Inspector() {
       return PANEL_DEFAULT_WIDTH;
     }
   });
-  /*
-   * The inspector shows one tool at a time, so leaving a pane unmounts it.
-   * Scoped by thread: a Review position belongs to the pull request being
-   * read, and restoring it into a different thread is worse than the top.
-   */
-  const reviewScroll = useRememberedScroll<HTMLDivElement>(`review:${session?.id ?? ""}`);
   const [isMaximized, setIsMaximized] = useState(false);
   /*
    * Maximising changes the panel's width by a lot, and the width transition
@@ -276,6 +271,13 @@ export function Inspector() {
   const reviewTargets = useReviewTargets(projectId, session?.id, reviewBase(projectId), Boolean(git?.isRepo));
   const diffScope = reviewSelection(reviewKind, reviewThread, reviewTurnList.turns, reviewTurnList.loading, projectId, reviewTargets);
   const diffTurn = diffScope.kind === "turn" ? reviewTurnList.turns.find((turn) => turn.runId === diffScope.runId) : undefined;
+  /*
+   * The inspector shows one tool at a time, so leaving a pane unmounts it.
+   * A place belongs to one conversation and to what it was reading there:
+   * restoring it into another diff is worse than the top.
+   */
+  const [pullRequestCommit, setPullRequestCommit] = useState("");
+  const reviewScroll = useRememberedScroll<HTMLDivElement>(`review:${reviewPlace(reviewThread, diffScope, selectedPullRequest && { url: selectedPullRequest.url, commit: pullRequestCommit })}`);
   /* "Commit…" elsewhere means the working tree, so it leaves a pull request or a past turn that Review was showing. */
   const showWorkingTree = useRef(() => {});
   showWorkingTree.current = () => {
@@ -1125,6 +1127,7 @@ export function Inspector() {
                 loading={pullRequestDetailLoading}
                 error={pullRequestDetailError}
                 onRefresh={() => openPullRequest(selectedPullRequest, true)}
+                onCommitShown={setPullRequestCommit}
                 onLoadCommitDiff={async (oid) => {
                   if (!projectId) throw new Error("Select a project first.");
                   return await api.getCommitDiff(projectId, oid, session?.id) as string;
