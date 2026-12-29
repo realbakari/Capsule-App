@@ -393,7 +393,7 @@ struct TurnEndingTests {
 @Suite("Files in a message")
 @MainActor
 struct FilesInMessagesTests {
-    @Test(arguments: [("look at @src", "src"), ("@a", "a"), ("(@src/App.sw", "src/App.sw"), ("two\n@x", "x")])
+    @Test(arguments: [("look at @src", "src"), ("@a", "a"), ("(@src/App.sw", "src/App.sw"), ("two\n@x", "x"), ("\u{201C}@Read", "Read"), ("\u{2018}@Read", "Read")])
     func aNameAfterAnAtIsLookedFor(_ text: String, _ query: String) { #expect(FileMention.query(in: text) == query) }
 
     @Test(arguments: ["me@example.com", "look at @src then", "@", "nothing here"])

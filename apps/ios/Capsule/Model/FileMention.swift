@@ -4,7 +4,7 @@ import Foundation
 nonisolated enum FileMention {
     /// What to look for, or nil when no name is being typed. An address like me@example.com isn't one.
     static func query(in text: String) -> String? {
-        guard let match = text.firstMatch(of: #/(?:^|[\s\p{Ps}"'`])@(\S+)$/#) else { return nil }
+        guard let match = text.firstMatch(of: #/(?:^|[\s\p{Ps}\p{Pi}"'`])@(\S+)$/#) else { return nil }
         return String(match.1)
     }
 
