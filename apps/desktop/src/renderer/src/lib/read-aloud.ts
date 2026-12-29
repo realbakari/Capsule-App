@@ -6,6 +6,8 @@ import { spokenParts } from "./spoken-text";
  * run on this device are used: a reply is never sent anywhere to be spoken.
  */
 let reading: string | undefined;
+/** Counts what was asked for and given up on, so a reply that arrives late knows whether it is still wanted. */
+let asked = 0;
 const listeners = new Set<() => void>();
 const set = (id: string | undefined) => { reading = id; for (const listener of listeners) listener(); };
 
@@ -21,7 +23,14 @@ export function canReadAloud(): boolean {
   return Boolean(synth());
 }
 
+/** Asks for a reply that still has to be fetched. The answer says whether it is still wanted: not after leaving, dictating or asking for another. */
+export function askToRead(): () => boolean {
+  const mine = asked += 1;
+  return () => mine === asked;
+}
+
 export function stopReading(): void {
+  asked += 1;
   if (reading === undefined) return;
   set(undefined);
   synth()?.cancel();

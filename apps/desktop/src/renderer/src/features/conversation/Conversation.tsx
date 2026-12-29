@@ -10,7 +10,7 @@ import { useMarkThreadViewed } from "../../lib/thread-triage";
 import { insertIntoComposer, QuoteSelection, useWrittenCopy } from "./QuoteSelection";
 import { quoteMarkdown } from "../../lib/quote";
 import { plainText } from "../../lib/spoken-text";
-import { canReadAloud, readAloud, stopReading, useReading } from "../../lib/read-aloud";
+import { askToRead, canReadAloud, readAloud, stopReading, useReading } from "../../lib/read-aloud";
 import { dayBreaks, dayLabel } from "../../lib/day-dividers";
 import { delegatedTasks, type DelegatedTask } from "@capsule/shared";
 import { quietMinutes, workingAgents } from "../../lib/live-status";
@@ -138,7 +138,7 @@ const MessageRow = memo(function MessageRow({
     copy: aside ? () => void Promise.resolve(withText(copyText, "Couldn’t copy the message.")).catch(() => onNotice("Couldn’t copy the message.")) : undefined,
     quote: onQuote ? () => void withText(onQuote, "Couldn’t quote the reply. Try again.") : undefined,
     copyPlain: () => void Promise.resolve(withText((text) => copyText(plainText(text)), "Couldn’t copy the reply.")).catch(() => onNotice("Couldn’t copy the reply.")),
-    read: canReadAloud() ? () => { if (reading) { stopReading(); return; } void withText((text) => { const problem = readAloud(message.id, text); if (problem) onNotice(problem); }, "Couldn’t load the reply to read it. Try again."); } : undefined,
+    read: canReadAloud() ? () => { if (reading) { stopReading(); return; } const wanted = askToRead(); void withText((text) => { const problem = wanted() ? readAloud(message.id, text) : undefined; if (problem) onNotice(problem); }, "Couldn’t load the reply to read it. Try again."); } : undefined,
     reading,
   } : undefined;
   return (

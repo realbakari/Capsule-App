@@ -312,6 +312,36 @@ async function showsTheTerminalOverThePanel() {
   } finally { app.close(); }
 }
 
+/** A long reply is fetched before it is read out. Leaving, or asking for something else, gives up on it. */
+async function readsOnlyWhereItWasAsked() {
+  const spoken: string[] = [];
+  let arrive: Array<(text: string) => void> = [];
+  const voice = { name: "Here", lang: "en-US", localService: true, default: true, voiceURI: "here" };
+  const synth = Object.getOwnPropertyDescriptor(window, "speechSynthesis"), line = window.SpeechSynthesisUtterance;
+  Object.defineProperty(window, "speechSynthesis", { configurable: true, value: { getVoices: () => [voice], cancel: () => {}, speak: (item: { text: string }) => spoken.push(item.text) } });
+  window.SpeechSynthesisUtterance = class { constructor(readonly text: string) {} } as unknown as typeof SpeechSynthesisUtterance;
+  const app = await openApp({ ...running(), messages: [fixtureMessage("ask", "b", "user", "Explain", "run-b"), { ...fixtureMessage("long", "b", "assistant", "The start", "run-b"), contentTruncated: true }] },
+    { messageText: () => new Promise<string>((resolve) => { arrive.push(resolve); }) });
+  const ask = async () => {
+    await app.open("b");
+    const reply = await until(() => app.host.querySelector<HTMLElement>('[data-message-id="long"]'), "the reply");
+    reply.querySelector<HTMLButtonElement>('.msg-actions [aria-haspopup="menu"]')!.click(); await settle();
+    const item = await until(() => Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((node) => /Read aloud/.test(node.textContent!)), "no Read aloud");
+    item.click(); await until(() => arrive.length, "the rest was not fetched");
+  };
+  const deliver = async () => { for (const done of arrive) done("The start and the rest."); arrive = []; await settle(); };
+  try {
+    await ask(); await deliver();
+    assert(spoken.length === 1, `it read ${spoken.length} times`);
+    await app.open("a"); await ask(); await app.open("a"); await deliver();
+    assert(spoken.length === 1, "it started to read in another conversation");
+  } finally {
+    app.close();
+    if (synth) Object.defineProperty(window, "speechSynthesis", synth); else delete (window as unknown as Record<string, unknown>).speechSynthesis;
+    window.SpeechSynthesisUtterance = line;
+  }
+}
+
 window.runControlRegressions = async () => {
   const failures: string[] = [];
   await each([
@@ -324,6 +354,7 @@ window.runControlRegressions = async () => {
     ["Copying part of a reply", copiesWhatWasWritten],
     ["Earlier steps of a long turn", opensEarlierSteps],
     ["The terminal and the panel", showsTheTerminalOverThePanel],
+    ["Reading aloud", readsOnlyWhereItWasAsked],
   ], failures);
   if (failures.length) throw new Error(`App: ${failures.join(" | ")}`);
   return "App regressions passed";
