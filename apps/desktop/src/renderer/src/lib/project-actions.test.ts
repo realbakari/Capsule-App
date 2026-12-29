@@ -42,6 +42,23 @@ describe("last project action", () => {
     (await fresh()).rememberLastAction("p1", "test");
     expect((await fresh()).primaryAction("p1", actions)?.id).toBe("test");
   });
+  it("keeps what another tab chose while this one was open", async () => {
+    const store = new Map<string, string>();
+    stubStorage(store);
+    const first = await fresh(), second = await fresh();
+    expect(first.primaryAction("p1", actions)?.id).toBe("dev");
+    second.rememberLastAction("p2", "test");
+    first.rememberLastAction("p1", "test");
+    expect(JSON.parse(store.get("capsule.lastProjectAction.v1")!)).toEqual({ p1: "test", p2: "test" });
+    expect(first.primaryAction("p2", actions)?.id).toBe("test");
+  });
+  it("keeps every choice made in this window when none can be saved", async () => {
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => { throw new Error("full"); } });
+    const { primaryAction, rememberLastAction } = await fresh();
+    rememberLastAction("p1", "test");
+    rememberLastAction("p2", "test");
+    expect(primaryAction("p1", actions)?.id).toBe("test");
+  });
   it("still remembers for this window when storage is unavailable", async () => {
     stubStorage(new Map(), true);
     const { primaryAction, rememberLastAction } = await fresh();

@@ -1,30 +1,23 @@
 import { useSyncExternalStore } from "react";
 import type { ProjectAction } from "@capsule/shared";
-import { readStoredMap } from "./stored-map";
+import { StoredMap } from "./stored-map";
 
 /*
  * The action each project last ran, offered as the one-click button. A view
  * preference on this device: it lives in local storage and never reaches the
  * engine or the project file.
  */
-const STORAGE_KEY = "capsule.lastProjectAction.v1";
+const lastActions = new StoredMap("capsule.lastProjectAction.v1", (action): action is string => typeof action === "string");
 const listeners = new Set<() => void>();
-let cache: Record<string, string> | undefined;
-
-function load(): Record<string, string> {
-  return cache ??= readStoredMap(STORAGE_KEY, (action): action is string => typeof action === "string");
-}
 
 export function rememberLastAction(projectId: string, actionId: string): void {
-  if (load()[projectId] === actionId) return;
-  cache = { ...load(), [projectId]: actionId };
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(cache)); } catch { /* Keep the in-memory choice. */ }
+  lastActions.set(projectId, actionId);
   for (const listener of listeners) listener();
 }
 
 /** The last action run here while it still exists, else the first one. */
 export function primaryAction(projectId: string | undefined, actions: readonly ProjectAction[]): ProjectAction | undefined {
-  const last = projectId ? load()[projectId] : undefined;
+  const last = lastActions.get(projectId);
   return actions.find((action) => action.id === last) ?? actions[0];
 }
 
@@ -34,6 +27,6 @@ function subscribe(listener: () => void): () => void {
 }
 
 export function usePrimaryAction(projectId: string | undefined, actions: readonly ProjectAction[]): ProjectAction | undefined {
-  useSyncExternalStore(subscribe, () => (projectId ? load()[projectId] : undefined));
+  useSyncExternalStore(subscribe, () => lastActions.get(projectId));
   return primaryAction(projectId, actions);
 }
