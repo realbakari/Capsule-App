@@ -96,7 +96,7 @@ export function ProcessMonitor() {
         </div>
       )}
 
-      {error && <p className="settings-keybind-error">Could not read metrics: {error}</p>}
+      {error && <p className="settings-keybind-error" role="alert">Could not read metrics: {error}</p>}
       {!sample && !error && <p className="muted">Sampling…</p>}
 
       {sample && appTotals && agentTotals && (

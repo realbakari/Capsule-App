@@ -56,10 +56,14 @@ describe("automation arguments", () => {
     for (const bad of [{ template: "triage", scope: "user" }, { draft: { ...draft, prompt: 3 }, scope: "user" }, { draft: { ...draft, workspace: "local" }, scope: "user" }, { draft, scope: "local" }, { draft, scope: "project", projectId: "proj_1" }]) {
       expect(detailOf(() => automationCreateInput(bad, CHANNEL, 0))).toMatch(CHANNEL);
     }
-    expect(automationUpdateInput({ key: "proj_1:triage", projectId: "proj_1", draft, enabled: false }, CHANNEL, 0))
-      .toEqual({ key: "proj_1:triage", projectId: "proj_1", draft: { name: "Triage", schedule: draft.schedule, prompt: "Go.", workspace: "worktree" } });
-    expect(detailOf(() => automationUpdateInput({ key: "../triage", draft }, CHANNEL, 0))).toMatch(CHANNEL);
-    expect(detailOf(() => automationUpdateInput({ key: "user:triage" }, CHANNEL, 0))).toMatch(CHANNEL);
+  });
+
+  it("takes only the fields an edit names", () => {
+    expect(automationUpdateInput({ key: "proj_1:triage", projectId: "proj_1", change: { name: "Triage", worktree: false, extra: true }, enabled: false }, CHANNEL, 0))
+      .toEqual({ key: "proj_1:triage", projectId: "proj_1", change: { name: "Triage", worktree: false } });
+    for (const bad of [{ key: "../triage", change: { name: "Triage" } }, { key: "user:triage" }, { key: "user:triage", change: {} }, { key: "user:triage", change: { prompt: 3 } }, { key: "user:triage", change: { worktree: "yes" } }]) {
+      expect(detailOf(() => automationUpdateInput(bad, CHANNEL, 0))).toMatch(CHANNEL);
+    }
   });
 });
 

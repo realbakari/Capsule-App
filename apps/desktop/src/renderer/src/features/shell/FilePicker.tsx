@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { fuzzyScore, type FileEntry } from "@capsule/shared";
 import { searchProjectFiles } from "../../lib/bridge";
 import { formatUserError } from "../../lib/errors";
+import { fileReference } from "../../lib/terminal-links";
 import { useWorkspace } from "../../lib/workspace";
 import { FileIcon } from "./icons";
 import { matchIndices } from "./ContentSearch";
@@ -45,10 +46,14 @@ export function FilePicker() {
   return <SearchDialog key={JSON.stringify([projectId, root])} title="Search files" placeholder="Search files in this checkout…" query={query} selectLabel="Open" alternateLabel={canWrite ? "Mention" : undefined}
     onQueryChange={setQuery} status={projectId && root && !currentResult ? "Searching this checkout…" : undefined}
     error={currentResult?.error} onRetry={() => setRetry((value) => value + 1)} empty={empty}
-    items={files.map((file) => ({
-      id: file.path, label: file.name, detail: file.path, group: "Current checkout", icon: <FileIcon size={16} />,
-      matches: matchIndices(file.name, query).length ? matchIndices(file.name, query) : fuzzyScore(query, file.name)?.positions,
-      onSelect: () => openFile(file.path, root),
-      ...(canWrite ? { onAlternate: () => { setView("chat"); mentionFile(file.path); } } : {}),
-    }))} onClose={() => { setFilePicker(false); setQuery(""); }} />;
+    items={files.map((file) => {
+      const named = file.line ? query.trim().replace(/(?::\d+){1,2}$/u, "") : query;
+      const marked = matchIndices(file.name, named);
+      return {
+        id: file.path, label: file.name, detail: file.line ? `${file.path}:${file.line}` : file.path, group: "Current checkout", icon: <FileIcon size={16} />,
+        matches: marked.length ? marked : fuzzyScore(named, file.name)?.positions,
+        onSelect: () => openFile(fileReference({ kind: "file", root: root ?? "", path: file.path, line: file.line }), root),
+        ...(canWrite ? { onAlternate: () => { setView("chat"); mentionFile(file.path); } } : {}),
+      };
+    })} onClose={() => { setFilePicker(false); setQuery(""); }} />;
 }

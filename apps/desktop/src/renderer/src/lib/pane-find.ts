@@ -51,6 +51,32 @@ export function findRanges(host: Element, query: string): Range[] {
   });
 }
 
+/** Whether a match is above what `view` shows (-1), on it (0) or below it (1). */
+function placeOf(range: Range, view: DOMRect): -1 | 0 | 1 {
+  const against = (box: DOMRect) => box.bottom <= view.top ? -1 : box.top >= view.bottom ? 1 : 0;
+  // A part of a long file that is not drawn has a guessed height, and its lines measure outside it. Its own box is where it is.
+  const part = range.startContainer.parentElement?.closest(".code-chunk");
+  return (part && against(part.getBoundingClientRect())) || against(range.getBoundingClientRect());
+}
+
+/**
+ * Where a find that was just typed begins: the match it is on while that is on
+ * screen, so typing on does not climb the page, or else the first match at or
+ * below the top of what `scroller` shows. Past the last one it is the first.
+ */
+export function nearestRange(ranges: readonly Range[], scroller: Element, current?: Range): number {
+  const view = scroller.getBoundingClientRect();
+  const held = current?.startContainer.isConnected && placeOf(current, view) === 0 ? current : undefined;
+  const reached = (range: Range) => held ? range.compareBoundaryPoints(Range.START_TO_START, held) >= 0 : placeOf(range, view) >= 0;
+  // Matches run down the page, and measuring each of thousands would lay out text that is not drawn yet.
+  let low = 0, high = ranges.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (reached(ranges[middle]!)) high = middle; else low = middle + 1;
+  }
+  return low < ranges.length ? low : 0;
+}
+
 /* The DOM lib this app builds with leaves out the registry's map methods. */
 export interface HighlightRegistry { set(name: string, highlight: Highlight): unknown; delete(name: string): unknown }
 export function highlightRegistry(): HighlightRegistry | undefined {

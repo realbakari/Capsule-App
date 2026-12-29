@@ -4,6 +4,8 @@ import { spawn as spawnPty } from "node-pty";
 import { spawnCommand, stopChild } from "@capsule/process";
 import { commandShell, interactiveShellArgs, windowsPowerShell } from "./shell.js";
 
+export { windowsPowerShell };
+
 export interface ExecResult {
   stdout: string;
   stderr: string;

@@ -1,6 +1,6 @@
 import { type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { DEFAULT_CAPSULE_SETTINGS, type FileEntry, type Run, type RunEvent, type Simulator, type SimulatorAction, type SimulatorFrame } from "@capsule/shared";
+import { DEFAULT_CAPSULE_SETTINGS, type FileEntry, type HarnessStatus, type Run, type RunEvent, type Simulator, type SimulatorAction, type SimulatorFrame } from "@capsule/shared";
 import { effectiveKeymap } from "../../lib/keybindings";
 import { ToastProvider } from "../../lib/toasts";
 import { OPEN_BRANCH_MENU_EVENT } from "../../lib/git-palette";
@@ -11,6 +11,9 @@ import { assert, button, click, each, fill, press, settle, until, workspace } fr
 import { ContextChip } from "../conversation/ComposerContext";
 import { Conversation } from "../conversation/Conversation";
 import { TurnOutcome } from "../conversation/TurnOutcome";
+import { SignInDialog } from "../harness/SignInDialog";
+import { ProcessMonitor } from "../settings/ProcessMonitor";
+import { ShareSettings } from "../share/ShareSettings";
 import { FileTreePane } from "./FileTree";
 import { Inspector } from "./Inspector";
 import { ProjectPullRequests } from "./ProjectPullRequests";
@@ -18,6 +21,7 @@ import { SearchDialog } from "./SearchDialog";
 import { ShortcutsSheet } from "./ShortcutsSheet";
 import { Sidebar } from "./Sidebar";
 import { SimulatorPane } from "./SimulatorPane";
+import { SimulatorTools } from "./SimulatorTools";
 import { SurfaceBar } from "./SurfaceBar";
 
 type Values = Record<string, unknown>;
@@ -124,6 +128,22 @@ const checks: Record<string, Body> = {
     control.click();
     await until(() => control.classList.contains("has-count"), "No count");
     assert(control.title === "1 open pull request" && control.getAttribute("aria-label") === "1 open pull request in Site", `It says ${control.title} and ${control.getAttribute("aria-label")}`);
+  },
+  "a read that failed is announced": async (scope, render) => {
+    const fails = async () => { throw new Error("Nothing answered"); };
+    const alert = () => document.querySelector('[role="alert"]')?.textContent ?? "";
+    const announced = async (what: string) => { await until(() => alert().includes("Nothing answered"), `${what} does not announce its error`); await render(null); };
+    await render(<ProjectPullRequests projectId="failing" projectName="Site" />, {}, { listPullRequests: fails });
+    scope.querySelector<HTMLButtonElement>(".project-pulls")!.click();
+    await announced("The pull request list");
+    await render(<SimulatorTools udid="a" apps={[]} touchReady agentAccess={false} onDetach={() => {}} act={async () => undefined} onClose={() => {}} />, {}, { readSimulatorSettings: fails });
+    await announced("Simulator tools");
+    await render(<ShareSettings reachable />, {}, { remoteStatus: fails, listShareLinks: fails, threadPresence: async () => [] });
+    await announced("Share links");
+    await render(<ProcessMonitor />, {}, { processMetrics: fails, processHistory: fails, hostState: fails });
+    await announced("The process monitor");
+    await render(<SignInDialog harness={{ id: "sample", name: "Sample", runtimeRoute: "direct" } as unknown as HarnessStatus} onClose={() => {}} />, { refresh: async () => {} }, { agentSignInOptions: async () => ({ methods: [], error: "Nothing answered" }) });
+    await announced("Agent sign-in");
   },
   "keys on the mark-up toolbar and the attach card stay off the device": async (scope, render) => {
     const pane = await simulator(scope, render);

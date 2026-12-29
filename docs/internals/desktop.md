@@ -288,9 +288,17 @@ group by recent, project, status or tag.
   starts short again. A pattern runs in its own context with a 250 ms limit per
   file (`search.ts`), since it runs on the main process's thread.
 - **Go to file opens on Return, and ⌘Return or ⌘click mentions.** Names match by
-  substring first. Letters in order, such as `fpv`, rank below every real match.
+  substring first. Letters in order, such as `fpv`, rank below every real match. The
+  numbers in `app.ts:3:14` are read as a place only when no file is named that way.
+  Menus that mention a file leave those out, so the line someone typed stays.
 - **Find** (`⌘F`) goes to the pane that has focus (`usePaneFind`). It uses the CSS
   Highlight API, because rewriting the DOM would break React and selection.
+- Find in a file begins at the top of what is on screen, or at a draft's cursor. While
+  its match is in view, typing on stays at that match.
+- A long file is drawn 200 lines at a time, and a part not drawn yet has a guessed
+  height. Its lines measure outside it, so its own box says where it is. A jump to a
+  line or match (`centerInFile`) repeats until the parts around it have their real
+  height, and gives way when the reader scrolls.
 - Find covers only messages that are loaded, and says so. `thread-find.ts` walks
   the same tokens as `MarkdownBody`, and a parity test holds them together.
 - Review searches the parsed diff, because most of it is not on the page.
@@ -719,6 +727,11 @@ its label.
   random address on `capsule-media://` for one file, checks the path again on each request
   and answers ranges, which seeking needs. A PDF opens in its own page and partition with
   no preload, no permissions and no navigation. Paired devices get neither.
+- **A previewed Markdown file reads its own paths** (`document-links.ts`): beside the
+  document, or from the project for a leading slash. Images go through `previewFile`, only
+  from inside the folder. A link opens as a full path, so it is never swapped for a file of
+  the same name elsewhere, and one outside the conversation's folders is refused with a
+  notice. Inline code is not a link there.
 - `CodeLines` keeps line numbers out of the text, so selections, copies and offsets match
   the file.
 - **Follow agent** is off by default and pauses for the turn when the person navigates. It
@@ -817,6 +830,12 @@ action that runs when a worktree is made gets `CAPSULE_PROJECT_DIR` and
 **Open in** (`main/open-in.ts`) asks macOS which apps can open a file. There is no
 list of app names to maintain. It is hidden on paired devices.
 
+**Copy file** (`main/file-clipboard.ts`) puts a file on the clipboard after the same check
+as Open in, that it is inside the conversation's folders. macOS takes a `public.file-url`.
+On Windows, Electron cannot write the system's own list of copied files, so Windows
+PowerShell does, with the path in its environment and never in the command. `copyFile` is a
+write channel, and paired devices are not offered it.
+
 ## Settings
 
 `SETTINGS_TABS` in `SettingsView.tsx` owns the order.
@@ -831,7 +850,8 @@ list of app names to maintain. It is hidden on paired devices.
 - **Rarely used controls sit behind Advanced.** Governance stays out of the default
   view.
 - `revealSetting` opens the fold that holds a setting, so search and links can reach
-  it. A new setting needs an entry in the settings search.
+  it. A new setting needs an entry in the settings search, with the heading over its
+  row. A row found by its heading ranks below one found by its name.
 - **Saves are serialized, in one SQLite transaction.** A Keychain write is undone when
   the transaction fails. If that also fails, the person is asked to enter it again.
 - A text setting saves when its field is left. A shortcut that changes the page leaves the

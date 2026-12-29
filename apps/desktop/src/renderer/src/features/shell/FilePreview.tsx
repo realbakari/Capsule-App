@@ -1,15 +1,17 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { lineRange, mediaMimeFromFilename, type FilePreview, type SharedSelection } from "@capsule/shared";
-import { lineSpan, rangeForLine } from "../../lib/line-target";
+import { centerInFile, lineSpan, rangeForLine } from "../../lib/line-target";
 import { showNativeContextMenu } from "../../lib/bridge";
 import { findSummary } from "../../lib/browser-find";
-import { findOffsets, findRanges, paintMatches, usePaneFind } from "../../lib/pane-find";
+import { findOffsets, findRanges, nearestRange, paintMatches, usePaneFind } from "../../lib/pane-find";
 import { registerSelectionReader, selectionContext, touchSelectionSurface } from "../../lib/selection-share";
 import { keptOffset } from "../../lib/kept-offset";
 import { useKeptScroll } from "../../lib/kept-scroll";
 import { FindBar } from "./FindBar";
 import { PencilIcon, ExternalLinkIcon } from "./icons";
 import { MarkdownBody } from "../conversation/MarkdownBody";
+import type { LoadImage } from "../conversation/MarkdownImage";
+import { documentFile, documentTarget } from "../../lib/document-links";
 import { useWorkspace } from "../../lib/workspace";
 
 export function FilePreviewView({
@@ -54,12 +56,12 @@ export function FilePreviewView({
   openIn?: ReactNode;
 }) {
   const canEdit = doc.kind === "text" && !doc.truncated && Boolean(doc.revision);
-  const { api, attachContext } = useWorkspace();
+  const { api, projectId, openFile, attachContext } = useWorkspace();
   // A paired device has no file here to stream, so it keeps the sentence.
   const shown = doc.kind === "binary" && Boolean(doc.revision && mediaMimeFromFilename(doc.path)) && api.isDesktop !== false;
   const code = useRef<HTMLElement>(null);
   const article = useRef<HTMLElement>(null);
-  const markdown = doc.kind === "text" && !doc.truncated && /\.(md|markdown)$/i.test(doc.path);
+  const markdown = doc.kind === "text" && !doc.truncated && /\.(mdx?|markdown)$/i.test(doc.path);
   // A new line request always lands in source, including a second jump in the same document.
   const [view, setView] = useState<{ path: string; line: typeof line; rendered: boolean }>();
   const rendered = markdown && !editing && (view?.path === doc.path && view.line === line ? view.rendered : !line);
@@ -72,6 +74,22 @@ export function FilePreviewView({
   const source = useRef<HTMLPreElement>(null);
   /* Counts the times a long file's text was replaced by its coloured text, which find's marks pointed into. */
   const [coloured, setColoured] = useState(0);
+  /* A new loader for each document and version of it, so an image that changed is read again. */
+  const loadImage = useMemo<LoadImage | undefined>(() => markdown && projectId && root ? async (path) => {
+    const file = documentFile(path, doc.path, root);
+    if (!file) throw new Error("It is outside this project folder.");
+    const image = await api.previewFile(projectId, file, root);
+    if (image.kind !== "image" || !image.dataUrl) throw new Error(image.detail ?? "Not an image Capsule can show.");
+    return image.dataUrl;
+  } : undefined, [api, projectId, root, markdown, doc.path, doc.revision]);
+  /* The workspace makes this anew on every update; a long document must not be read again for that. */
+  const open = useRef(openFile);
+  open.current = openFile;
+  /* The link goes with the page it is on, so the keyboard's place moves to the preview. */
+  const openLinked = useMemo(() => root ? (path: string) => {
+    pane.current?.focus({ preventScroll: true });
+    open.current(documentTarget(path, doc.path, root), root);
+  } : undefined, [root, doc.path]);
   const [finding, closeFind] = usePaneFind(pane, doc.kind === "text");
   const [query, setQuery] = useState("");
   const [step, setStep] = useState({ at: 0, count: 0 });
@@ -83,15 +101,32 @@ export function FilePreviewView({
   useKeptScroll(rendered ? article : source, `${folder}\n${doc.path}\n${rendered ? "page" : "source"}`, Boolean(line), doc.kind === "text" && !writing && text !== "");
   const resume = useRef<number | undefined>(undefined);
   const goToMatch = (next: number) => setStep(({ count }) => ({ at: next, count: count + 1 }));
+  const found = useRef<Range | undefined>(undefined);
+  /* Stops the scroll to a match or a line that is still settling, once another begins or the file closes. */
+  const centering = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => centering.current?.(), []);
+  /* The draft's cursor, read while its field is still there: a find in a draft begins at it. */
+  const draftCursor = useRef(0);
+  if (writing || area.current) draftCursor.current = area.current?.selectionStart ?? 0;
+  const startFind = (next: string) => {
+    setQuery(next);
+    const host = article.current ?? code.current;
+    if (!host?.parentElement) { goToMatch(0); return; }
+    if (editing && !found.current) goToMatch(Math.max(0, findOffsets(text, next).findIndex((offset) => offset >= draftCursor.current)));
+    else goToMatch(nearestRange(findRanges(host, next), article.current ?? host.parentElement, found.current));
+  };
   useEffect(() => {
     const host = article.current ?? code.current;
-    if (!finding || !host) return;
+    if (!finding || !host) { found.current = undefined; return; }
     const ranges = findRanges(host, query);
     setMatches(ranges.length);
     const current = ranges[Math.min(step.at, ranges.length - 1)];
+    found.current = current ?? found.current;
     if (shownStep.current !== step.count) {
       shownStep.current = step.count;
-      current?.startContainer.parentElement?.scrollIntoView({ block: "center" });
+      centering.current?.();
+      const place = current?.startContainer.parentElement, page = article.current ?? host.parentElement;
+      if (place && page) centering.current = centerInFile(place, page);
     }
     return paintMatches(ranges, current);
   }, [finding, query, step, text, rendered, doc.path, coloured]);
@@ -151,7 +186,11 @@ export function FilePreviewView({
     // The band from the previous request is still drawn for one commit; wait for this one's.
     if (!band || !line || band.for !== line || scrolledFor.current === line) return;
     scrolledFor.current = line;
-    bandRef.current?.scrollIntoView({ block: "center" });
+    centering.current?.();
+    // To the line itself: the band was measured while the part around it still had a guessed height.
+    const target = code.current?.querySelector("[data-target]") ?? bandRef.current;
+    const page = code.current?.parentElement;
+    if (target && page) centering.current = centerInFile(target, page);
   }, [band, line]);
 
   function readSelection(): SharedSelection | undefined {
@@ -252,7 +291,7 @@ export function FilePreviewView({
         ) : null}
       </div>
       {finding ? <FindBar label="Find in this file" asked={finding} query={query} summary={findSummary({ activeMatchOrdinal: at + 1, matches }, query)}
-        onQuery={(next) => { setQuery(next); goToMatch(0); }} onStep={(delta) => goToMatch(matches ? (at + delta + matches) % matches : 0)} onClose={endFind} /> : null}
+        onQuery={startFind} onStep={(delta) => goToMatch(matches ? (at + delta + matches) % matches : 0)} onClose={endFind} /> : null}
       {doc.detail && doc.kind === "text" ? <div className="faint file-editor-note">{doc.detail}</div> : null}
       {line && doc.kind === "text" && !lineSpan(text, line.line) ? (
         <div className="faint file-editor-note">
@@ -296,7 +335,7 @@ export function FilePreviewView({
         </div>
       ) : rendered ? (
         <article key={`${folder}\n${doc.path}`} className="file-markdown" ref={article} onContextMenu={(event) => void selectionMenu(event)}>
-          <MarkdownBody content={text} />
+          <MarkdownBody content={text} loadImage={loadImage} onOpenFile={openLinked} plainCode />
         </article>
       ) : doc.kind === "text" && !writing ? (
         <pre key={`${folder}\n${doc.path}`} ref={source} className="mono file-preview-code" onContextMenu={(event) => void selectionMenu(event)}>

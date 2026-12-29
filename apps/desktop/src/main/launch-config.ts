@@ -29,7 +29,9 @@ export function configDirFor(options: {
   userData: string;
   ownProfile: boolean;
 }): string {
-  if (options.env.CAPSULE_CONFIG_DIR) return path.resolve(options.env.CAPSULE_CONFIG_DIR);
+  const chosen = options.env.CAPSULE_CONFIG_DIR;
+  // Only a shell expands `~`; a launcher or an env file passes it as typed.
+  if (chosen) return chosen === "~" || chosen.startsWith("~/") || chosen.startsWith(`~${path.sep}`) ? path.join(options.home, chosen.slice(1)) : path.resolve(chosen);
   if (options.ownProfile) return path.join(options.userData, "capsule-home");
   return path.join(options.home, ".capsule");
 }

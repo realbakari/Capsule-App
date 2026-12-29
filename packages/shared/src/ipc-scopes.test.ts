@@ -109,6 +109,7 @@ describe("ipc scopes", () => {
       "openInApp",
       "addOpenInApp",
       "revealInFolder",
+      "copyFile",
       "getDictationStatus",
       "startDictation",
       "finishDictation",

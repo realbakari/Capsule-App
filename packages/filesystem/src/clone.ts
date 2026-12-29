@@ -21,7 +21,7 @@ export interface CloneOptions {
 }
 
 export function repositoryNameFromUrl(url: string): string {
-  const trimmed = url.trim().replace(/[/?#]+$/, "");
+  const trimmed = url.trim().replace(/[/?#]+$/, "").replace(/\/+\.git$/i, "");
   const tail = trimmed.split(/[/:]/).filter(Boolean).pop() ?? "repository";
   const withoutGit = tail.replace(/\.git$/i, "");
   return withoutGit.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "repository";

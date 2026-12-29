@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Run } from "@capsule/shared";
 import {
   changeStatus,
@@ -124,4 +124,23 @@ it("gives each comparison, and each commit of a pull request, a place of its own
   expect(new Set(places).size).toBe(places.length);
   // What Review was showing before does not matter while a pull request is open.
   expect(reviewPlace("t", { kind: "staged" }, { url: "u", commit: "" })).toBe(pull("u"));
+});
+
+describe("choices saved for each project", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
+  const tab = async () => { vi.resetModules(); return import("./review-scope"); };
+
+  it("keeps what another tab chose or cleared while this one was open", async () => {
+    const store = new Map<string, string>([["capsule.reviewBase.v1", JSON.stringify({ old: "origin/next" })]]);
+    vi.stubGlobal("localStorage", { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => { store.set(key, value); } });
+    const first = await tab(), second = await tab();
+    expect([first.reviewScope("a"), first.reviewBase("old")]).toEqual(["uncommitted", "origin/next"]);
+    second.setReviewScope("b", "branch");
+    second.setReviewBase("b", "origin/main");
+    second.setReviewBase("old", undefined);
+    first.setReviewScope("a", "staged");
+    first.setReviewBase("a", "origin/dev");
+    expect(JSON.parse(store.get("capsule.reviewScope.v1")!)).toEqual({ a: "staged", b: "branch" });
+    expect(JSON.parse(store.get("capsule.reviewBase.v1")!)).toEqual({ a: "origin/dev", b: "origin/main" });
+  });
 });

@@ -131,9 +131,15 @@ export function scheduleChoice(schedule: string): ScheduleChoice | undefined {
   });
 }
 
+/** The fields an edit changed. One it leaves out stays as its file has it now. */
+export interface AutomationChange extends Partial<Pick<AutomationDraft, "name" | "schedule" | "prompt">> {
+  /** Whether each run gets its own worktree. */
+  worktree?: boolean;
+}
+
 /** What the form changes about an automation already in a settings file. Everything else in its entry is kept. */
 export interface AutomationUpdateInput extends AutomationKeyInput {
-  draft: AutomationDraft;
+  change: AutomationChange;
 }
 
 export interface AutomationEnabledInput {

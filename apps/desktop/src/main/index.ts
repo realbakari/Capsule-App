@@ -67,6 +67,7 @@ import { readContentSearch } from "./content-search-options";
 import { BrowserAccess } from "./browser-access";
 import { LEAVE_PAGE, askBeforeLeaving } from "./browser-leave";
 import { RunNotifications } from "./run-notifications";
+import { knownProject } from "../cli/worktree";
 import { folderArgument, installCommand, removeCommand, TerminalAccess } from "./terminal-command";
 import { DesktopNotices } from "./desktop-notices";
 import { observeBrowser } from "./browser-diagnostics";
@@ -154,6 +155,7 @@ import {
   MAX_THEME_FILE_BYTES,
   LOCAL_SOCKET_NAME,
   CLEAR_OUTPUT_AFTER_DAYS,
+  type Project,
 } from "@capsule/shared";
 import { readBoundedFile, readAgentProcesses } from "@capsule/filesystem";
 import { loadOrCreateTlsIdentity, phonePortFile, phoneSessionFile, startLocalAccess, startRemoteServer, type RemoteServerHandle } from "@capsule/remote";
@@ -1324,8 +1326,9 @@ const terminalAccess = new TerminalAccess({
       if (engineStarted) await engineStarted;
       if (channel === "addFolder") {
         const folder = folderArgument(args[0]);
-        const projects = await forwardToHandler("listProjects", []) as Array<{ workingDirectory?: string }>;
-        return projects.find((project) => project.workingDirectory === folder.workingDirectory) ?? forwardToHandler("createProject", [folder]);
+        const projects = await forwardToHandler("listProjects", []) as Project[];
+        const sessions = async () => await forwardToHandler("listSessions", []) as Session[];
+        return await knownProject(projects, sessions, folder.workingDirectory) ?? forwardToHandler("createProject", [folder]);
       }
       if (channel === "showInApp") {
         const sessionId = typeof args[0] === "string" ? args[0] : undefined;
@@ -2071,6 +2074,11 @@ function registerIpc(): void {
   // The same containment as Open in: only the conversation's folder or something inside the project's folders.
   handleArgs(IPC_CHANNELS.revealInFolder, [id, optStr, optStr], (projectId: string, sessionId?: string, target?: string) => {
     shell.showItemInFolder(requireEngine().resolveOpenTarget(projectId, sessionId, target));
+  });
+  handleArgs(IPC_CHANNELS.copyFile, [id, optStr, str], async (projectId: string, sessionId: string | undefined, target: string) => {
+    const location = requireEngine().resolveOpenTarget(projectId, sessionId, target);
+    const { copyFileToClipboard, runQuietly } = await import("./file-clipboard.js");
+    await copyFileToClipboard(location, { platform: process.platform, writeBuffer: (format, value) => clipboard.writeBuffer(format, value), run: runQuietly });
   });
   handle(IPC_CHANNELS.pickDirectory, async () => {
     const [folder] = await pickPaths({

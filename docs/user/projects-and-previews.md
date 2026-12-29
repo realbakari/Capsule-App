@@ -8,7 +8,11 @@ Choose **Add project** in the sidebar, then one of these:
 
 - **Local folder** adds a folder on this computer. `⌘O` does the same.
 - **Git URL** clones an HTTPS or SSH address.
-- **GitHub repository** clones by `owner/repo`.
+- **GitHub repository** clones by `owner/repo`. The address of any page in the
+  repository works too, such as a branch or a pull request.
+
+You can also paste a whole `git clone` or `gh repo clone` command, as long as it
+holds the address and nothing else.
 
 For a clone, pick the parent folder and choose **Clone and open**.
 
@@ -173,7 +177,8 @@ when Capsule quits. Up to four can run at once.
 ## Browse and edit files
 
 Open **Files** in the panel. Right-click a file or folder to open, mention or
-copy its path. Files that Git ignores are dimmed.
+copy its path. **Copy file** copies a file itself, to paste in Finder, File
+Explorer or an email. Files that Git ignores are dimmed.
 
 Edits save automatically. If the file changed on disk while you had unsaved
 text, Capsule asks you to reload or overwrite. If a save fails, the text stays
@@ -182,9 +187,12 @@ quit.
 
 - `⌘P` finds a file by name. Return opens it, and `⌘Return` mentions it in your
   message. A few letters in order are enough: `fpv` finds `FilePreview`.
+  Paste a line with the name, as in `src/app.ts:12`, to open the file there.
 - `⇧⌘F` searches inside files. It lists 60 matching lines, three per file, and
   you can show more. Match case, whole words or a regular expression with the
   buttons beside the search. Binary files and files over 400 KB are skipped.
+- Markdown files, `.mdx` included, open formatted, with a button for the source.
+  Images from the project show in place, and a link to another file opens it here.
 - PDFs, sound and video open in the panel on this computer. A paired device
   shows only their name and size.
 - A text file over 1 MB shows its first part and cannot be edited. Images over

@@ -25,13 +25,13 @@ class Page extends Screen {
   row(text: string): number { return this.whole.lines.findIndex((line) => line.includes(text)); }
 }
 
-function start(over: Record<string, (...args: never[]) => unknown> = {}, options: { session?: Session; columns?: number; rows?: number; gone?: Error } = { session }) {
+function start(over: Record<string, (...args: never[]) => unknown> = {}, options: { session?: Session; columns?: number; rows?: number; gone?: Error; place?: string } = { session }) {
   const calls: Array<[string, ...unknown[]]> = [];
   const replies: Record<string, (...args: never[]) => unknown> = { listSessions: () => [session], listMessages: () => [], listRuns: () => [], listApprovals: () => [], getFollowUps: () => ({ queue: [] }), gitStatus: () => ({ isRepo: true, branch: "main" }), ...over };
   const client = { version: "1", onEvent: () => {}, onClose: () => {}, call: async (channel: string, ...args: unknown[]) => { calls.push([channel, ...args]); return replies[channel]?.(...args as never[]); } } as unknown as Client;
   const page = new Page({ columns: options.columns ?? 90, rows: options.rows ?? 40 });
   const agent = { id: "claude", name: "Claude", ready: true };
-  const chat = new Chat({ client, project: { id: "p", name: "ledger" } as Project, folder: "/work/ledger", agents: [agent], agent, worktree: false, session: options.session }, page, palette("none"), { still: true, reconnect: async () => { if (options.gone) throw options.gone; return client; } });
+  const chat = new Chat({ client, project: { id: "p", name: "ledger" } as Project, folder: "/work/ledger", agents: [agent], agent, worktree: false, session: options.session, place: options.place }, page, palette("none"), { still: true, reconnect: async () => { if (options.gone) throw options.gone; return client; } });
   const keys = new KeyReader((key) => chat.key(key));
   const settle = (ms = 20) => vi.advanceTimersByTimeAsync(ms);
   const say = async (event: string, payload: unknown) => { client.onEvent(`capsule:event:${event}`, payload); await settle(); };
@@ -43,6 +43,23 @@ function start(over: Record<string, (...args: never[]) => unknown> = {}, options
 describe("a conversation in the terminal", () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });
+
+  it("says where it runs when that is not the folder it was started in", async () => {
+    const place = "This folder is a worktree of ledger. New conversations run in ~/work/ledger, not here";
+    for (const size of [{ columns: 90, rows: 40 }, { columns: 44, rows: 12 }]) {
+      const it_ = start({ listSessions: () => [] }, { ...size, place });
+      await it_.settle(20_000);
+      const lines = it_.page.whole.lines.map((line) => line.trim());
+      expect(lines.filter(Boolean).join(" ")).toContain(place);
+      expect(lines.length).toBeLessThanOrEqual(size.rows);
+      await it_.type("hello");
+      const { cursor } = it_.page.whole;
+      expect(it_.page.whole.lines[cursor!.row]).toContain("hello");
+    }
+    const continued = start({}, { session, place: "This conversation runs in ~/work/ledger, not here" });
+    await continued.settle();
+    expect(continued.page.text).toContain("This conversation runs in ~/work/ledger, not here");
+  });
 
   it("ignores keys that were being typed when a request appeared", async () => {
     const it_ = start();

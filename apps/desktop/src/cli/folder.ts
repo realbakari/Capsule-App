@@ -1,34 +1,15 @@
-import { realpathSync, statSync } from "node:fs";
-import { homedir } from "node:os";
+import { statSync } from "node:fs";
 import path from "node:path";
 import { ACTIVE_RUN_STATUSES, agentEnabled, harnessCanStart, type Agent, type AgentOverrides, type HarnessStatus, type Project, type RunStatus, type Session } from "@capsule/shared";
 import { CommandError } from "./client.js";
 
-const real = (folder: string) => { try { return realpathSync(folder); } catch { return path.resolve(folder); } };
 export const isFolder = (value: string) => { try { return statSync(value).isDirectory(); } catch { return false; } };
-
-/** The project a folder is in: the deepest one, so a project inside another wins. */
-export function projectFor(projects: readonly Project[], folder: string): Project | undefined {
-  const target = real(folder);
-  let best: { project: Project; length: number } | undefined;
-  for (const project of projects) {
-    for (const root of [project.workingDirectory, ...(project.extraFolders ?? [])]) {
-      if (!root) continue;
-      const base = real(root);
-      if (target !== base && !target.startsWith(base.endsWith(path.sep) ? base : base + path.sep)) continue;
-      if (!best || base.length > best.length) best = { project, length: base.length };
-    }
-  }
-  return best?.project;
-}
 
 export function chosenFolder(named: string | undefined): string {
   const folder = path.resolve(named ?? process.cwd());
   if (!isFolder(folder)) throw new CommandError(`There is no folder at ${folder}.`);
   return folder;
 }
-
-export const tilde = (folder: string) => { const home = homedir(); return folder === home ? "~" : folder.startsWith(home + path.sep) ? `~${folder.slice(home.length)}` : folder; };
 
 /** The short name a conversation goes by here: enough of its id to be the only one. */
 export const shortId = (id: string) => id.replace(/^[a-z]+_/iu, "").replaceAll("-", "").slice(0, 8);

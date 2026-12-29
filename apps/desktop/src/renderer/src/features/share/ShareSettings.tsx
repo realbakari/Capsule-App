@@ -39,7 +39,7 @@ export function ShareSettings({ reachable }: { reachable: boolean }) {
       </> : null}
 
       <div className="nav-label share-settings-label">Share links</div>
-      {error && <p className="settings-keybind-error">{error}</p>}
+      {error && <p className="settings-keybind-error" role="alert">{error}</p>}
       {links === undefined ? <p className="faint">Loading…</p> : links.length === 0 ? (
         <p className="faint">None yet. Share a conversation from its title menu.</p>
       ) : (

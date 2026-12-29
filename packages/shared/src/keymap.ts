@@ -117,14 +117,16 @@ const otherScript = (key: string) => /^[\p{L}\p{M}]+$/u.test(key) && !/[\p{Scrip
  * The key a chord names. Option changes the character on macOS (⌥O types
  * "ø"), so there the physical letter or digit is the key. Elsewhere Control
  * with Alt is AltGr, which types characters (ó, @, €) that must stay typing,
- * so the character is the key.
+ * so the character is the key. Option with Space types a no-break space, which
+ * would read as a gap between two chords in the file.
  *
  * A layout of another script, such as Cyrillic or Hebrew, types no Latin
  * letter to compare, so its letters go by the place they hold on the keyboard.
  */
 export function chordKey(event: Pick<ChordEvent, "key" | "code" | "altKey">, mac: boolean): string {
   const physical = (mac && event.altKey) || otherScript(event.key) ? /^(?:Key([A-Z])|Digit([0-9]))$/.exec(event.code ?? "") : null;
-  return (physical?.[1] ?? physical?.[2] ?? event.key).toLowerCase();
+  const key = mac && event.key === "\u00a0" ? " " : event.key;
+  return (physical?.[1] ?? physical?.[2] ?? key).toLowerCase();
 }
 
 /** `command:review`, `profile:fast`, `action:dev`, or a plain id. */

@@ -1,29 +1,23 @@
 import { useSyncExternalStore } from "react";
 import { isDiffScope, type DiffScope, type ReviewCommit, type Run } from "@capsule/shared";
 import { clip } from "./next-step";
-import { readStoredMap } from "./stored-map";
+import { StoredMap } from "./stored-map";
 
 /*
  * The Review scope each project last showed. It is a view preference on this
  * device, so it lives in local storage and never reaches the engine.
  */
-const STORAGE_KEY = "capsule.reviewScope.v1";
+const projectScopes = new StoredMap("capsule.reviewScope.v1", isDiffScope);
 const listeners = new Set<() => void>();
 /* Bumped by every choice below, so one subscription sees the project scope, the thread's turn and whitespace. */
 let version = 0;
-let cache: Record<string, DiffScope> | undefined;
-
-function load(): Record<string, DiffScope> {
-  return cache ??= readStoredMap(STORAGE_KEY, isDiffScope);
-}
 
 export function reviewScope(projectId: string | undefined): DiffScope {
-  return (projectId && load()[projectId]) || "uncommitted";
+  return projectScopes.get(projectId) ?? "uncommitted";
 }
 
 export function setReviewScope(projectId: string, scope: DiffScope): void {
-  cache = { ...load(), [projectId]: scope };
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(cache)); } catch { /* Keep the in-memory choice. */ }
+  projectScopes.set(projectId, scope);
   notify();
 }
 
@@ -31,21 +25,14 @@ export function setReviewScope(projectId: string, scope: DiffScope): void {
  * The ref Branch measures from, per project on this device. Absent, the
  * engine uses the default branch; a base that stops resolving falls back too.
  */
-const BASE_KEY = "capsule.reviewBase.v1";
-let bases: Record<string, string> | undefined;
-
-function loadBases(): Record<string, string> {
-  return bases ??= readStoredMap(BASE_KEY, (base): base is string => typeof base === "string" && base !== "");
-}
+const bases = new StoredMap("capsule.reviewBase.v1", (base): base is string => typeof base === "string" && base !== "");
 
 export function reviewBase(projectId: string | undefined): string | undefined {
-  return projectId ? loadBases()[projectId] : undefined;
+  return bases.get(projectId);
 }
 
 export function setReviewBase(projectId: string, base: string | undefined): void {
-  const { [projectId]: _previous, ...rest } = loadBases();
-  bases = base ? { ...rest, [projectId]: base } : rest;
-  try { localStorage.setItem(BASE_KEY, JSON.stringify(bases)); } catch { /* Keep the in-memory choice. */ }
+  bases.set(projectId, base || undefined);
   notify();
 }
 

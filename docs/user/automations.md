@@ -22,7 +22,7 @@ Its name, schedule and next run appear in the agent's reply. To see it again, ch
 
 - The switch pauses or resumes one. For a project's shared automation, this affects only you.
 - **Run now** starts it at once.
-- **Edit** changes it. Editing a shared one saves your own copy. **Remove** is inside **Edit**. You can pause a shared automation but not remove it here.
+- **Edit** changes it. Only what you change is saved, so an edit made to the settings file in the meantime stays. Editing a shared one saves your own copy. **Remove** is inside **Edit**. You can pause a shared automation but not remove it here.
 - **Missed while closed** counts the runs that did not happen. Choose **Run now** to run once, or **Dismiss**.
 
 If a run is still going when the next one is due, Capsule skips the next one.

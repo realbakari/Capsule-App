@@ -167,7 +167,28 @@ export async function runFeatureReviewRegressions(host: HTMLElement) {
     button(edited, "Save")!.click();
     await until(() => !container.querySelector(".automation-form"), "Save did not close the form");
     const updated = JSON.parse(calls.find((call) => call.startsWith("update:"))!.slice(7)) as AutomationUpdateInput;
-    assert(updated.key === "user:triage" && updated.draft.schedule === "RRULE:FREQ=DAILY;BYHOUR=10;BYMINUTE=0" && updated.draft.prompt === "/triage", `Edit wrote ${JSON.stringify(updated)}`);
+    assert(updated.key === "user:triage" && JSON.stringify(updated.change) === JSON.stringify({ schedule: "RRULE:FREQ=DAILY;BYHOUR=10;BYMINUTE=0" }), `Edit wrote ${JSON.stringify(updated)}`);
+
+    // Its file changes while the form is open: what the person left alone follows it, and Save sends only what they typed.
+    calls.length = 0;
+    container.querySelector<HTMLButtonElement>("[aria-label='Edit Triage']")!.click();
+    await settle();
+    edited = container.querySelector<HTMLFormElement>(".automation-form")!;
+    fill(edited.querySelector("textarea")!, "Triage and label");
+    const before = window.testWorkspace;
+    window.testWorkspace = { ...base, config: { safeMode: false, automations: [saved({ name: "Triage bugs", schedule: "RRULE:FREQ=DAILY;BYHOUR=11;BYMINUTE=0" })] } } as never;
+    root.render(<AutomationsSettings key="saved" />);
+    await settle();
+    edited = container.querySelector<HTMLFormElement>(".automation-form")!;
+    assert(edited.querySelector<HTMLInputElement>("input[type=text]")!.value === "Triage bugs" && edited.querySelector<HTMLInputElement>("input[type=time]")!.value === "11:00"
+      && edited.querySelector("textarea")!.value === "Triage and label", "An open form kept old values, or lost what was typed");
+    button(edited, "Save")!.click();
+    await until(() => !container.querySelector(".automation-form"), "Save did not close the form");
+    const typed = JSON.parse(calls.find((call) => call.startsWith("update:"))!.slice(7)) as AutomationUpdateInput;
+    assert(JSON.stringify(typed.change) === JSON.stringify({ prompt: "Triage and label" }), `Save undid a change made elsewhere: ${JSON.stringify(typed)}`);
+    window.testWorkspace = before;
+    root.render(<AutomationsSettings key="saved" />);
+    await settle();
     container.querySelector<HTMLButtonElement>("[aria-label='Edit Monthly']")!.click();
     await settle();
     edited = container.querySelector<HTMLFormElement>(".automation-form")!;

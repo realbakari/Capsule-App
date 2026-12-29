@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createChordMatcher, KEY_COMMANDS, keymapConflicts, parseChordSequence, parseKeybindingsFile, takenByMenu, type ChordSequence } from "@capsule/shared";
+import { createChordMatcher, formatChord, KEY_COMMANDS, keymapConflicts, parseChordSequence, parseKeybindingsFile, takenByMenu, type ChordSequence } from "@capsule/shared";
 import { actionLabel, chordFromEvent, chordSymbols, effectiveKeymap, fixedShortcuts, keysText, registryRows, sequenceLabel, sequenceStartsWith, shortcutLabel } from "./keybindings.js";
 
 const seq = (text: string): ChordSequence => {
@@ -83,6 +83,26 @@ describe("Option chords", () => {
     expect(matcher.feed({ ...press("µ", { code: "KeyM", meta: true, alt: true }), time: 0 })).toMatchObject({ kind: "match", action: "cycle-favorite-model" });
     expect(matcher.feed({ ...press("m", { code: "KeyM", meta: true, shift: true }), time: 10 })).toMatchObject({ kind: "match", action: "open-model" });
     expect(chordFromEvent(press("ø", { code: "KeyO", meta: true, alt: true }), true)).toEqual({ key: "o", meta: true, alt: true });
+  });
+});
+
+describe("Option+Space", () => {
+  // macOS types a no-break space for it.
+  const space = press("\u00a0", { code: "Space", alt: true });
+
+  it("is recorded, written, read and matched as a space", () => {
+    const chord = chordFromEvent(space, true)!;
+    expect(chord).toEqual({ key: " ", alt: true });
+    expect(formatChord(chord)).toBe("alt+space");
+    const { entries, problems } = parseKeybindingsFile([{ bindings: { [formatChord(chord)]: "toggle-sidebar" } }]);
+    expect(problems).toEqual([]);
+    const matcher = createChordMatcher(effectiveKeymap(entries), { mac: true });
+    expect(matcher.feed({ ...space, time: 0 })).toMatchObject({ kind: "match", action: "toggle-sidebar" });
+    expect(matcher.feed({ ...press(" ", { code: "Space" }), time: 10 })).toEqual({ kind: "none" });
+  });
+
+  it("stays typing elsewhere, where AltGr types it", () => {
+    expect(chordFromEvent({ ...space, ctrlKey: true }, false)?.key).toBe("\u00a0");
   });
 });
 

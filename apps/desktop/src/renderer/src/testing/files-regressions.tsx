@@ -187,6 +187,47 @@ async function runLongFileRegressions(host: HTMLElement, fixture: Record<string,
   host.style.height = ""; host.style.display = "";
 }
 
+/** A Markdown document in Files: its own images show, and its links open files here. */
+async function runDocumentRegressions(host: HTMLElement, fixture: Record<string, unknown>, remount: () => ReturnType<typeof createRoot>) {
+  const read: string[] = [];
+  const asked: { path: string; root?: string }[] = [];
+  const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+  const contents = "# Guide\n\n![Diagram](../images/flow.png)\n\n![Private](../../secret.png)\n\nRead [the setup](./setup.md#install), or [a source line](../src/app.ts:2). Run `src/app.ts`.\n";
+  host.style.width = "800px";
+  const workspace = () => ({ ...fixture, projectId: "files-fixture", clearRequestedFile: () => { window.testWorkspace.requestedFile = undefined; },
+    openFile: (path: string, root?: string) => {
+      asked.push({ path, root });
+      window.testWorkspace = { ...workspace(), requestedFile: { path, root, projectId: "files-fixture", sessionId: "files-thread" } };
+      view.render(<Inspector />);
+    },
+    api: { ...(fixture.api as object), previewFile: async (_project: string, name: string) => {
+      read.push(name);
+      if (name.endsWith(".png")) return { path: name, kind: "image", mime: "image/png", dataUrl: pixel, size: 70, truncated: false };
+      const text = name === "docs/guide.mdx" ? contents : "first line\nsecond line\n";
+      return { path: name, kind: "text", contents: text, revision: "fixture", size: text.length, truncated: false };
+    } } });
+  const view = remount();
+  window.testWorkspace = { ...workspace(), requestedFile: { path: "docs/guide.mdx", root: "/fixture/main", projectId: "files-fixture", sessionId: "files-thread" } };
+  view.render(<Inspector />);
+  const page = () => document.querySelector<HTMLElement>(".file-markdown");
+  await until(() => page()?.querySelector("h3"), "an .mdx file is not shown as Markdown");
+  await until(() => page()!.querySelector(".md-image img"), "a project image in a document is not shown");
+  await until(() => page()!.querySelector(".md-image-card.is-failed")?.textContent?.includes("outside"), "an image outside the folder does not say why it is missing");
+  assert(read.join() === "docs/guide.mdx,images/flow.png", `A document read ${read.join()}`);
+  assert(!page()!.querySelector("button code, code button"), "Inline code in a document became a link");
+  const link = (label: string) => Array.from(document.querySelectorAll<HTMLButtonElement>(".file-markdown .md-file-link")).find((item) => item.textContent === label);
+  link("a source line")!.click();
+  await until(() => document.querySelector('.code-line[data-line="2"]')?.hasAttribute("data-target"), "a link to a line does not show the line");
+  assert(asked[0]?.path === "/fixture/main/src/app.ts:2" && asked[0].root === "/fixture/main", `The link asked for ${JSON.stringify(asked[0])}`);
+  window.testWorkspace = { ...workspace(), requestedFile: { path: "docs/guide.mdx", root: "/fixture/main", projectId: "files-fixture", sessionId: "files-thread" } };
+  view.render(<Inspector />);
+  await until(() => link("the setup"));
+  link("the setup")!.focus();
+  link("the setup")!.click();
+  await until(() => read.at(-1) === "docs/setup.md" && page()?.textContent?.includes("second line"), "a link to another document does not open it");
+  assert(document.activeElement?.classList.contains("file-preview"), "Following a link lost the keyboard's place");
+}
+
 /** A sound, video or PDF is shown from an address main hands out; a paired device, which has none, says so. */
 async function runMediaRegressions(fixture: Record<string, unknown>, remount: () => ReturnType<typeof createRoot>) {
   const asked: string[] = [];
@@ -269,10 +310,12 @@ async function runRowMenuRegressions(host: HTMLElement, fixture: Record<string, 
   const revealed: unknown[][] = [];
   const openedIn: unknown[][] = [];
   const copied: string[] = [];
+  const copiedFiles: unknown[][] = [];
   const desktop = { ...(fixture.api as object), isDesktop: true, platform: "darwin",
     listFiles: async (_project: string, path?: string) => listings[path ?? ""] ?? [],
     revealInFolder: async (...args: unknown[]) => { revealed.push(args); },
     openInApp: async (...args: unknown[]) => { openedIn.push(args); },
+    copyFile: async (...args: unknown[]) => { copiedFiles.push(args); },
   };
   const workspace = (api: object) => ({ ...fixture, settings: {}, project: { id: "files-fixture", workingDirectory: "/fixture/main" },
     mentionFile: (path: string) => { mentioned.push(path); }, api });
@@ -304,13 +347,18 @@ async function runRowMenuRegressions(host: HTMLElement, fixture: Record<string, 
     assert(file.draggable && row("src")!.draggable, "Tree rows cannot be dragged");
     rightClick(file);
     await until(() => document.querySelector(".action-menu"));
-    assert(labels() === "Open · Mention in composer · Open with default app · Reveal in Finder · Copy path · Copy relative path", `File row menu: ${labels()}`);
+    assert(labels() === "Open · Mention in composer · Open with default app · Reveal in Finder · Copy file · Copy path · Copy relative path", `File row menu: ${labels()}`);
     assert(file.hasAttribute("data-menu-open"), "The row a menu is open for is not marked");
     choose("Reveal in Finder");
     await until(() => revealed.length === 1);
     assert(JSON.stringify(revealed[0]) === JSON.stringify(["files-fixture", "menu", "/fixture/main/package.json"]), `Reveal got ${JSON.stringify(revealed[0])}`);
     assert(!document.querySelector(".action-menu") && !file.hasAttribute("data-menu-open"), "Choosing an item left the menu or its mark behind");
 
+    rightClick(file);
+    await until(() => document.querySelector(".action-menu"));
+    choose("Copy file");
+    await until(() => copiedFiles.length === 1);
+    assert(JSON.stringify(copiedFiles[0]) === JSON.stringify(["files-fixture", "menu", "/fixture/main/package.json"]), `Copy file got ${JSON.stringify(copiedFiles[0])}`);
     rightClick(file);
     await until(() => document.querySelector(".action-menu"));
     choose("Copy path");
@@ -451,6 +499,7 @@ export async function runFilesRegressions(host: HTMLElement, base: Record<string
     await runLineRevealRegressions(host, fixture, () => { root.unmount(); root = createRoot(host); return root; });
     await runLongFileRegressions(host, fixture, () => { root.unmount(); root = createRoot(host); return root; });
     await runMediaRegressions(fixture, () => { root.unmount(); root = createRoot(host); return root; });
+    await runDocumentRegressions(host, fixture, () => { root.unmount(); root = createRoot(host); return root; });
     await runElsewhereRegressions(host, fixture, () => { root.unmount(); root = createRoot(host); return root; });
   } finally {
     root.unmount();

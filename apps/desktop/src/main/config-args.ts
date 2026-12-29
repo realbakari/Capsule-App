@@ -118,8 +118,22 @@ function automationDraft(value: unknown, channel: string, index: number): Automa
   return { name: draft.name as string, schedule: draft.schedule as string, prompt: draft.prompt as string, ...(draft.workspace ? { workspace: "worktree" as const } : {}) };
 }
 
-export const automationUpdateInput: ArgParser<AutomationUpdateInput> = (value, channel, index) =>
-  ({ ...automationKeyInput(value, channel, index), draft: automationDraft(record(value, channel, index).draft, channel, index) });
+export const automationUpdateInput: ArgParser<AutomationUpdateInput> = (value, channel, index) => {
+  const asked = record(record(value, channel, index).change, channel, index);
+  const change: AutomationUpdateInput["change"] = {};
+  for (const key of ["name", "schedule", "prompt"] as const) {
+    const text = asked[key];
+    if (text === undefined) continue;
+    if (typeof text !== "string" || text.length > 20_000) throw new IpcArgumentError(channel, index, `change.${key} must be a string`);
+    change[key] = text;
+  }
+  if (asked.worktree !== undefined) {
+    if (typeof asked.worktree !== "boolean") throw new IpcArgumentError(channel, index, "change.worktree must be true or false");
+    change.worktree = asked.worktree;
+  }
+  if (!Object.keys(change).length) throw new IpcArgumentError(channel, index, "change must name a field");
+  return { ...automationKeyInput(value, channel, index), change };
+};
 
 export const automationCreateInput: ArgParser<AutomationCreateInput> = (value, channel, index) => {
   const input = record(value, channel, index);

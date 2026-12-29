@@ -8,7 +8,7 @@ Your preferences are plain files that you can edit, version and share. The Setti
 | `<project>/.capsule/settings.json` | The team's settings for one project. Commit it. |
 | `<project>/.capsule/settings.local.json` | Your own settings for one project. Capsule keeps it out of Git. |
 
-A project's [`capsule.json`](project-file.md) also sets a default workspace. To keep your settings folder elsewhere, start Capsule with the `CAPSULE_CONFIG_DIR` environment variable set to that folder.
+A project's [`capsule.json`](project-file.md) also sets a default workspace. To keep your settings folder elsewhere, start Capsule with the `CAPSULE_CONFIG_DIR` environment variable set to that folder. It can start with `~` for your home folder.
 
 ## Format
 
