@@ -8,7 +8,8 @@ Choose **Add project** in the sidebar, then one of these:
 
 - **Local folder** adds a folder on this computer. `⌘O` does the same.
 - **Git URL** clones an HTTPS or SSH address.
-- **GitHub repository** clones by `owner/repo`.
+- **GitHub repository** clones by `owner/repo`. The address of any page in the
+  repository works too, such as a branch or a pull request.
 
 You can also paste a whole `git clone` or `gh repo clone` command, as long as it
 holds the address and nothing else.
