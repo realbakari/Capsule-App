@@ -436,7 +436,7 @@ Everything an agent writes is untrusted.
   Diagrams and formulas are drawn once, when their fence closes.
 - Inline math needs a `$` with no space after it, so prices and shell variables stay text.
 - Inline code becomes a file link only when it ends in a known file extension. Branch
-  names and `owner/repo` pairs stay code.
+  names and `owner/repo` pairs stay code. A double-click selects the whole snippet.
 - **Run in terminal types a command and never presses Return.** It is offered on
   the desktop for a shell block of one line and up to 1,000 characters
   (`terminalCommandFrom`).

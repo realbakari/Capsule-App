@@ -342,6 +342,21 @@ async function readsOnlyWhereItWasAsked() {
   }
 }
 
+/** Two clicks take a whole snippet, and a block says which file it is. */
+async function readsCodeAsAWhole() {
+  const app = await openApp({ ...running(), messages: [fixtureMessage("ask", "b", "user", "Show me", "run-b"),
+    fixtureMessage("code", "b", "assistant", 'Run `pnpm install --frozen-lockfile` first.\n\n```ts title="src/lib/app.ts"\nconst a = 1;\n```\n\n```sh\nls\n```', "run-b")] });
+  try {
+    await app.open("b");
+    const body = await until(() => app.host.querySelector<HTMLElement>('[data-message-id="code"] .body'), "the reply");
+    const code = Array.from(body.querySelectorAll("code")).find((node) => node.textContent!.startsWith("pnpm"))!;
+    const box = code.getBoundingClientRect();
+    document.getSelection()!.setBaseAndExtent(code.firstChild!, 5, code.firstChild!, 12);
+    code.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, detail: 2, clientX: box.left + 5, clientY: box.top + 5 }));
+    assert(document.getSelection()!.toString() === "pnpm install --frozen-lockfile", `it took “${document.getSelection()}”`);
+  } finally { app.close(); }
+}
+
 window.runControlRegressions = async () => {
   const failures: string[] = [];
   await each([
@@ -355,6 +370,7 @@ window.runControlRegressions = async () => {
     ["Earlier steps of a long turn", opensEarlierSteps],
     ["The terminal and the panel", showsTheTerminalOverThePanel],
     ["Reading aloud", readsOnlyWhereItWasAsked],
+    ["Code as a whole", readsCodeAsAWhole],
   ], failures);
   if (failures.length) throw new Error(`App: ${failures.join(" | ")}`);
   return "App regressions passed";
