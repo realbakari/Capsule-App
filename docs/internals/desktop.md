@@ -836,7 +836,8 @@ write channel, and paired devices are not offered it.
 - **Rarely used controls sit behind Advanced.** Governance stays out of the default
   view.
 - `revealSetting` opens the fold that holds a setting, so search and links can reach
-  it. A new setting needs an entry in the settings search.
+  it. A new setting needs an entry in the settings search, with the heading over its
+  row. A row found by its heading ranks below one found by its name.
 - **Saves are serialized, in one SQLite transaction.** A Keychain write is undone when
   the transaction fails. If that also fails, the person is asked to enter it again.
 - A text setting saves when its field is left. A shortcut that changes the page leaves the

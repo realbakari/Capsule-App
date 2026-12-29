@@ -342,7 +342,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
       /* Every row of Settings by name, opened at the row itself. */
       ...SETTINGS_SEARCH_ITEMS.map((item): Entry => ({
         id: `setting-${item.section}-${item.title}`, label: item.title, detail: `Settings › ${SETTINGS_SECTION_LABELS[item.section]}`, group: "Settings",
-        keywords: `settings ${SETTINGS_SECTION_LABELS[item.section]} ${item.keywords?.join(" ") ?? ""}`, searchOnly: true, icon: icon(SettingsIcon),
+        keywords: `settings ${SETTINGS_SECTION_LABELS[item.section]} ${item.heading ?? ""} ${item.keywords?.join(" ") ?? ""}`, searchOnly: true, icon: icon(SettingsIcon),
         run: () => { revealSetting(item.title); goTo(item.section)(); },
       })),
       /* A command takes arguments, so choosing one puts it in the message box rather than sending it. */

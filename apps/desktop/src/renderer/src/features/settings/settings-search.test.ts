@@ -145,6 +145,29 @@ describe("the catalog against the panels", () => {
     expect(missing.map((item) => `${item.section}: ${item.title}`)).toEqual([]);
   });
 
+  it("finds a heading's own rows by the heading", () => {
+    const labels = new Set(SETTINGS_SEARCH_ITEMS.map((item) => item.title));
+    const checked: string[] = [];
+    for (const part of panelSource.split(/(?=<h3>)/u).slice(1)) {
+      const heading = /^<h3>([^<{]+)<\/h3>/u.exec(part)?.[1]?.trim();
+      // The rows of a heading end with the component it is in.
+      const own = part.split(/\n(?:export )?function /u)[0]!;
+      const rows = [...own.matchAll(/<SettingRow\s+label="([^"]+)"/gu)].map((row) => row[1]!).filter((label) => labels.has(label));
+      if (!heading || !rows.length) continue;
+      checked.push(heading);
+      expect(searchSettings(heading).map((item) => item.title), heading).toEqual(expect.arrayContaining(rows));
+    }
+    expect(checked).toEqual(expect.arrayContaining(["Notifications", "Diffs", "Commits and branches", "Text and layout", "New conversations", "Pull requests", "System"]));
+    expect(searchSettings("commits").map((item) => item.title)).toEqual(expect.arrayContaining(["Branch prefix", "Force push with lease", "Commit instructions"]));
+    expect(searchSettings("new conversations").map((item) => item.title)).toContain("Where agents run");
+  });
+
+  it("puts a row named by the words before the rows under a heading that has them", () => {
+    const titles = searchSettings("notifications").map((item) => item.title);
+    expect(titles[0]).toBe("In-app notifications");
+    expect(titles).toEqual(expect.arrayContaining(["Notify me", "Dock badge"]));
+  });
+
   it("finds the words people actually type", () => {
     expect(searchSettings("model").map((item) => item.title)).toContain("Default agent");
     expect(searchSettings("terminal").map((item) => item.title)).toContain("Code font");
