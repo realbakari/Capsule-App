@@ -1249,6 +1249,8 @@ describe("follow-ups the engine keeps", () => {
       }
       expect(engine.listMessages(session.id).filter((message) => message.role === "user").map((message) => message.content)).toEqual(["Start [long]", "Then summarise it"]);
       expect(engine.getFollowUps(session.id).queue).toEqual([]);
+      // Waiting in line does not make a prompt someone typed an automatic one.
+      expect(engine.listMessages(session.id).some((message) => message.kind)).toBe(false);
     } finally {
       await engine.stop();
     }

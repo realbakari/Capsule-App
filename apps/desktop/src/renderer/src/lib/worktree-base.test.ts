@@ -44,4 +44,15 @@ describe("worktree base options", () => {
     expect(filterMenuOptions(rows, "local").map((row) => row.id)).toEqual(["feature", "main"]);
     expect(filterMenuOptions(rows, "  ")).toBe(rows);
   });
+
+  it("reads spaces, dashes, underscores and slashes alike", () => {
+    const branches = ["fix-login", "feature/fix_login", "fixture", "origin/fix-login-page"].map((name) => ({ label: name }));
+    const found = (query: string) => filterMenuOptions(branches, query).map((row) => row.label);
+    expect(found("fix login")).toEqual(["fix-login", "feature/fix_login", "origin/fix-login-page"]);
+    expect(found("Feature Fix")).toEqual(["feature/fix_login"]);
+    expect(found("fix-")).toEqual(found("fix"));
+    // Nothing but separators is looked for as it was typed.
+    expect(found("/")).toEqual(["feature/fix_login", "origin/fix-login-page"]);
+    expect(found("login fix")).toEqual([]);
+  });
 });

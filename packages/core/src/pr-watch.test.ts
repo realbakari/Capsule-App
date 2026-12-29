@@ -103,6 +103,8 @@ it("keeps watching through an unknown reading and never re-sends the same fix af
     const send = vi.spyOn(fixture.engine, "sendMessage");
     await fixture.engine.gitCreatePullRequest(fixture.project.id, { sessionId: fixture.session.id });
     await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+    // Nobody wrote it, so a later history does not take it for the person's last instruction.
+    await vi.waitFor(() => expect(fixture.engine.listMessages(fixture.session.id).find((message) => message.role === "user")?.kind).toBe("automatic"));
     const watching = () => (fixture.engine as unknown as { prWatches: Map<string, unknown> }).prWatches.size > 0;
 
     // An overlapping read: not known yet, so not "no pull request".
@@ -277,5 +279,8 @@ it("asks again when a check still fails on a newer commit, stops after three tri
     head = "f"; reading("success"); await tick();
     head = "g"; reading("failure"); await tick();
     expect(send).toHaveBeenCalledTimes(4);
+    // The same commit's checks ran again and failed again: another try, and still only three in a row.
+    for (let round = 0; round < 4; round += 1) { reading("pending"); await tick(); reading("failure"); await tick(); await tick(); }
+    expect(send).toHaveBeenCalledTimes(6);
   } finally { await fixture.dispose(); }
-});
+}, 20_000);

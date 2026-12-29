@@ -3,7 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import { checkRun } from "./run-verification.js";
 import { FolderActivity, foldersOverlap } from "./folder-activity.js";
-import { directAttachmentProblem, mcpDelivery, notesForAgent, TEAM_WAKE_OPEN, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type ToolStatus, type VerificationResult } from "@capsule/shared";
+import { directAttachmentProblem, mcpDelivery, notesForAgent, TEAM_WAKE_OPEN, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type ToolStatus, type VerificationResult, withoutApostrophes } from "@capsule/shared";
 import { ACTIVE_RUN_STATUSES, ENDED_RUN_STATUSES, requestedTool, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
 import { cleanReply, localTimings, TextBudget, OUTPUT_LIMIT_ERROR, foldText, searchSessionTitles, searchTerms } from "@capsule/shared";
 import type { FollowUpOp, FollowUps } from "@capsule/shared";
@@ -610,6 +610,7 @@ export class CapsuleEngine {
     emit: (sessionId, followUps) => this.events.emit("state", { command: "follow-ups-updated", sessionId, followUps }),
     autoResume: () => this.settings.autoResumeOnLimit === true,
     recentRuns: (sessionId) => this.repos.listRuns(sessionId).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)),
+    wasAutomatic: (runId) => this.repos.listMessages(this.repos.getRun(runId)?.sessionId ?? "").some((message) => message.runId === runId && message.kind === "automatic"),
     attachmentsFor: (runId) => this.repos.listMessages(this.repos.getRun(runId)?.sessionId ?? "").find((message) => message.runId === runId && message.role === "user")?.attachments ?? [],
     log: (message) => this.log(message),
   });
@@ -679,7 +680,7 @@ export class CapsuleEngine {
     changedFiles: async (run) => (await this.turnDiff(run.id)).files.length > 0,
     busy: (run) => this.stopped || this.repos.listActiveRuns().some((item) => item.workingDirectory === run.workingDirectory),
     verify: (runId, actionId) => this.verifyRun(runId, actionId),
-    followUp: (sessionId, content) => { this.followUps.apply(sessionId, { type: "add", prompt: { content, attachments: [] } }); },
+    followUp: (sessionId, content) => { this.followUps.apply(sessionId, { type: "add", prompt: { content, attachments: [], automatic: true } }); },
     record: (runId, message, data) => { this.appendEvent(runId, "check.follow-up", message, data); },
     log: (message) => this.log(message),
   });
@@ -899,7 +900,7 @@ export class CapsuleEngine {
       isBusy: (id) => this.sessionBusy(id),
       baseOf: (session) => session.workspaceMode === "worktree" ? session.worktreeBaseRef ?? "the branch it started from" : undefined,
       send: (sessionId, content) => this.sendMessage({ sessionId, content }),
-      followUp: (sessionId, content) => { this.followUps.apply(sessionId, { type: "add", prompt: { content, attachments: [] } }); },
+      followUp: (sessionId, content) => { this.followUps.apply(sessionId, { type: "add", prompt: { content, attachments: [], automatic: true } }); },
       deleteSession: async (id) => { await this.deleteSession(id); },
       emit: () => emitState("sessions-updated"),
     });
@@ -2797,7 +2798,7 @@ export class CapsuleEngine {
       replyOf: (run) => this.repos.listMessages(run.sessionId).filter((message) => message.runId === run.id && message.role === "assistant" && message.content.trim()).at(-1)?.content,
       send: (sessionId, content) => this.sendMessage({ sessionId, content }),
       queueWake: (sessionId, content, release) => {
-        const prompt = { content, attachments: [] };
+        const prompt = { content, attachments: [], automatic: true as const };
         const item = waiting(sessionId);
         this.followUps.apply(sessionId, item ? { type: "replace", id: item.id, prompt } : { type: "add", prompt });
         if (!this.followUps.get(sessionId).held) return true;
@@ -3621,6 +3622,7 @@ export class CapsuleEngine {
       role: "user",
       content: input.content,
       attachments: attachments.length > 0 ? attachments : undefined,
+      ...(input.automatic ? { kind: "automatic" as const } : {}),
       createdAt: nowIso(),
     };
     if (this.stopped) throw new Error("Capsule is shutting down. Reopen it before starting work.");
@@ -4832,7 +4834,7 @@ export class CapsuleEngine {
     this.patchSession(session, { automationId: entry.key });
     created(session.id);
     this.events.emit("state", { command: "sessions-updated" });
-    const { run } = await this.sendMessage({ sessionId: session.id, content: automationMessage(entry.automation) });
+    const { run } = await this.sendMessage({ sessionId: session.id, content: automationMessage(entry.automation), automatic: true });
     return { sessionId: session.id, runId: run.id };
   }
 
@@ -5543,7 +5545,7 @@ export class CapsuleEngine {
           return;
         }
         try {
-          this.followUps.apply(session.id, { type: "add", prompt: { content: text, attachments: [] } });
+          this.followUps.apply(session.id, { type: "add", prompt: { content: text, attachments: [], automatic: true } });
           this.appendEvent(run.id, "hook.follow-up", "A TurnEnd hook queued a follow-up", { queued: true, content: text });
         } catch (error) {
           this.log(`A TurnEnd hook's follow-up could not be queued: ${String(error)}`);
@@ -6359,6 +6361,8 @@ export class CapsuleEngine {
     this.prHistory.set(pullRequest.url, done);
     // Checks that pass end the row of attempts.
     if (pullRequest.checks === "success") { done.fixes = 0; delete done.fixed; }
+    // Running again: a failure after this is a new one, even on the same commit. It still counts towards the limit.
+    if (pullRequest.checks === "pending") delete done.fixed;
     if (policy.prWatchAndFix && pullRequest.checks === "failure") {
       // The same check failing on a newer commit is a fix that did not work, not one already asked for.
       const failure = pullRequest.headCommit ?? pullRequest.checksSummary ?? "failed";
@@ -6466,7 +6470,7 @@ export class CapsuleEngine {
       "Fix the failures in this repository, then push. Do not merge.",
     ].join("\n");
     if (!current() || !this.projectPolicy(project).prWatchAndFix) return false;
-    await this.sendMessage({ sessionId, content: prompt, mode: "code" });
+    await this.sendMessage({ sessionId, content: prompt, mode: "code", automatic: true });
     this.events.emit("state", { command: "sessions-updated" });
     return true;
   }
@@ -7009,13 +7013,13 @@ export class CapsuleEngine {
 
   private async attachSessionWorktree(session: Session, project: Project, start: WorktreeStart = {}, branchName?: string): Promise<void> {
     if (!project.workingDirectory) throw new Error("Choose a project folder before using a worktree.");
-    const slug = session.title
+    const slug = withoutApostrophes(session.title)
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
       .slice(0, 36) || "conversation";
     const suffix = session.id.replace(/[^a-zA-Z0-9]/g, "").slice(-8).toLowerCase();
-    const named = branchName?.replace(/[^A-Za-z0-9._/-]+/g, "-").replace(/^[-./]+|[-./]+$/g, "").slice(0, 80);
+    const named = branchName && withoutApostrophes(branchName).replace(/[^A-Za-z0-9._/-]+/g, "-").replace(/^[-./]+|[-./]+$/g, "").slice(0, 80);
     const prefix = this.branchPrefixFor(project);
     // A worktree given up earlier in this thread leaves its branch behind, so the name may be taken.
     const branch = start.branch ?? (named ? applyBranchPrefix(prefix, named)

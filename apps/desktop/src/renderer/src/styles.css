@@ -8081,6 +8081,9 @@ a.pr-check:hover { background: var(--bg-hover); }
   color: var(--text-faint);
   white-space: nowrap;
 }
+/* The name matters more: in a narrow pane this gives way first, down to its first words. */
+.file-diff-mode { flex-shrink: 1000; min-width: 3.5rem; overflow: hidden; text-overflow: ellipsis; }
+.file-diff-head .pr-diff-stat:empty { display: none; }
 .file-diff-status--added { color: var(--green); }
 .file-diff-status--deleted { color: var(--red); }
 .file-diff-binary { padding: 0.7rem; margin: 0; }

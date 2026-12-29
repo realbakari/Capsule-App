@@ -154,3 +154,36 @@ it("reads a moved submodule the same way whatever Git's own settings say", async
     expect(patch).toContain(`+Subproject commit ${"b".repeat(40)}`);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+it("shows a UTF-16 file as text with its counts, and still calls a picture binary", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "capsule-utf16-"));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "pipe" });
+  const little = (text: string) => Buffer.from(`\ufeff${text}`, "utf16le");
+  const write = (name: string, bytes: Buffer | string) => writeFileSync(path.join(root, name), bytes);
+  try {
+    git("init", "-q"); git("config", "user.name", "Test"); git("config", "user.email", "test@example.test");
+    write("Labels é.strings", little("one\ntwo\nthree\n")); write("big.txt", little("a\nb\n").swap16()); write("old.txt", little("gone\n")); write("logo.png", Buffer.from([137, 80, 0, 1]));
+    git("add", "."); git("commit", "-qm", "initial");
+    write("Labels é.strings", little("one\nzwei\nthree\nfour\n")); write("big.txt", "a\nb\nc\n"); write("new.rc", little("x\ny\n")); write("logo.png", Buffer.from([137, 80, 0, 2]));
+    rmSync(path.join(root, "old.txt"));
+    // A name or a line that reads like a diff heading stays what it is.
+    write("note.txt", little("Binary files a/x and b/x differ\n"));
+
+    const counts = Object.fromEntries((await readGitStatus(root)).files.map((file) => [file.path, [file.added, file.removed]]));
+    expect(counts).toEqual({ "Labels é.strings": [2, 1], "big.txt": [undefined, undefined], "old.txt": [undefined, undefined], "new.rc": [2, 0], "note.txt": [1, 0], "logo.png": [undefined, undefined] });
+
+    const files = new Map(parseUnifiedDiff(await readGitDiff(root)).map((file) => [file.path, file]));
+    expect(files.get("Labels é.strings")).toMatchObject({ binary: false, converted: true, status: "modified", additions: 2, deletions: 1 });
+    expect(files.get("Labels é.strings")!.hunks[0]!.lines.map((line) => line.text)).toEqual(["one", "two", "zwei", "three", "four"]);
+    expect(files.get("big.txt")).toMatchObject({ converted: true, additions: 1, deletions: 0 });
+    expect(files.get("new.rc")).toMatchObject({ converted: true, status: "added", additions: 2 });
+    expect(files.get("old.txt")).toMatchObject({ converted: true, status: "deleted", deletions: 1 });
+    expect(files.get("note.txt")!.hunks[0]!.lines.map((line) => line.text)).toEqual(["Binary files a/x and b/x differ"]);
+    expect(files.get("logo.png")).toMatchObject({ binary: true, hunks: [] });
+
+    git("add", "-A");
+    const staged = parseUnifiedDiff((await readScopedDiff(root, "staged")).patch).find((file) => file.path === "Labels é.strings");
+    expect(staged).toMatchObject({ converted: true, additions: 2, deletions: 1 });
+    expect(git("status", "--porcelain").toString()).not.toContain("capsule");
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

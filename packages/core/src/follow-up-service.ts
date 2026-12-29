@@ -37,6 +37,8 @@ export interface FollowUpHost {
   autoResume(): boolean;
   /** The conversation's turns, newest first. */
   recentRuns(sessionId: string): Run[];
+  /** The run's prompt was one Capsule or a hook wrote, so it still is when it goes again. */
+  wasAutomatic(runId: string): boolean;
   /** The stopped turn's own files, from its prompt message. */
   attachmentsFor(runId: string): MessageAttachment[];
   log(message: string): void;
@@ -288,7 +290,7 @@ export class FollowUpService {
       this.host.write(SENDING + sessionId, JSON.stringify(next));
       this.save(sessionId, { ...state, queue: rest, blocked: undefined });
       taken = true;
-      await this.host.send(sessionId, { content: next.content, attachments: next.attachments, ...(next.skillId ? { skillId: next.skillId } : {}), ...(next.outside ? { outside: true as const } : {}) }, () => {
+      await this.host.send(sessionId, { content: next.content, attachments: next.attachments, ...(next.skillId ? { skillId: next.skillId } : {}), ...(next.outside ? { outside: true as const } : {}), ...(next.automatic || (next.resumeOf && this.host.wasAutomatic(next.resumeOf)) ? { automatic: true as const } : {}) }, () => {
         recorded = true;
         this.clearSending(sessionId);
       });

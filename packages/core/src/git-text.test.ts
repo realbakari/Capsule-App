@@ -17,6 +17,17 @@ describe("describePatch", () => {
     expect(text).toContain("+HOST=");
   });
 
+  it("leaves out the text of other machine-written files, and only theirs", () => {
+    const generated = ["renv.lock", "symfony.lock", "Cartfile.resolved", "rebar.lock", "paket.lock", "conan.lock", "pylock.toml", "pylock.dev.toml", "gems.locked", "mise.lock", "charts/web/Chart.lock",
+      "buf.lock", "app/gradle.lockfile", "deno.lock", "flake.lock", "mix.lock", "pubspec.lock", "Pipfile.lock", "pdm.lock", "src/packages.lock.json", ".pnp.cjs", ".pnp.loader.mjs", "graph/models_gen.go",
+      "dist/app.min.mjs", "dist/app.min.cjs", "tsconfig.tsbuildinfo", "db/.sqlx/query-0a1b.json", "gradle/verification-metadata.xml", "app/lint-baseline.xml",
+      ".yarn/releases/yarn-4.5.0.cjs", ".yarn/plugins/plugin-a.cjs", "web/.yarn/sdks/typescript/lib/tsc.js"];
+    const written = ["src/lock.ts", "src/deadlock.go", "locks/buf.lock.md", "pyproject.toml", "Chart.yaml", "models.go", "code_gen.go", "app/query-1.json", "config/verification-metadata.xml", ".yarn/patches/a.patch", ".yarnrc.yml", "gradle/libs.versions.toml", "Cartfile"];
+    const left = (name: string) => describePatch(file(name, ["body"])).includes(`${name} +1 -0 (contents left out: generated)`);
+    expect(generated.filter((name) => !left(name))).toEqual([]);
+    expect(written.filter(left)).toEqual([]);
+  });
+
   it("leaves a private file out when it is renamed to an ordinary name", () => {
     expect(describePatch(file("settings.txt", ["HOST=internal-box"], ".env"))).not.toContain("internal-box");
   });

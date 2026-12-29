@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import type { GitCommitScope } from "@capsule/shared";
 import { checkoutBranch, COMMIT_TIMEOUT, commitChanges, readGitStatus } from "./git.js";
 import { clearFetchState, commitsSince, fetchRemote, hookFailure, parseTracking, pullCurrentBranch, pushCurrentBranch, REMOTE_TIMEOUT } from "./git-sync.js";
 
@@ -73,6 +74,27 @@ describe("commit", () => {
     expect(result.ok, result.detail).toBe(true);
     expect(committedFiles(root)).toEqual(["a.txt"]);
     expect(git(root, "status", "--porcelain")).toBe("M b.txt");
+  });
+
+  it.each<[string, GitCommitScope]>([["staged", { staged: true }], ["chosen files", { paths: ["b.txt"] }]])("keeps lines that start with the comment character where the repository strips them: %s", async (_, scope) => {
+    const root = repository();
+    git(root, "config", "commit.cleanup", "strip");
+    // What a hook adds for the reader is still stripped.
+    hook(root, "prepare-commit-msg", 'printf "\\n%s Please check the ticket\\n" "$(git config core.commentChar || echo "#")" >> "$1"');
+    writeFileSync(path.join(root, "b.txt"), "changed\n");
+    git(root, "add", "b.txt");
+    const message = "#123 Fix startup\n\n# Why\nIt was slow.\n;wip";
+    expect(await commitChanges(root, message, scope)).toMatchObject({ ok: true });
+    expect(git(root, "log", "-1", "--format=%B")).toBe(message);
+  });
+
+  it("leaves the comment character alone when no line of the message starts with it", async () => {
+    const root = repository();
+    git(root, "config", "commit.cleanup", "strip");
+    hook(root, "prepare-commit-msg", 'printf "\\n# Please check the ticket\\n" >> "$1"');
+    writeFileSync(path.join(root, "b.txt"), "changed\n");
+    expect(await commitChanges(root, "Fix #123", { paths: ["b.txt"] })).toMatchObject({ ok: true });
+    expect(git(root, "log", "-1", "--format=%B")).toBe("Fix #123");
   });
 
   it("refuses a staged commit with nothing staged instead of adding everything", async () => {
@@ -300,4 +322,34 @@ describe("branches", () => {
     git(root, "commit", "--allow-empty", "-m", "Second");
     expect(await commitsSince(root, "main")).toEqual([{ subject: "First", body: "Why first" }, { subject: "Second", body: "" }]);
   });
+});
+
+describe("a branch whose worktree folder is gone", () => {
+  it("is said to be missing, and is not reported as open elsewhere", async () => {
+    const root = repository();
+    const gone = path.join(folder(), "other");
+    git(root, "worktree", "add", "-q", "-b", "side", gone);
+    expect((await readGitStatus(root)).checkedOutElsewhere).toEqual({ side: expect.stringContaining("other") });
+    rmSync(gone, { recursive: true });
+
+    const refused = await checkoutBranch(root, "side");
+    expect(refused.ok).toBe(false);
+    expect(refused.detail).toContain("no longer exists");
+    expect(refused.detail).toContain("git worktree prune");
+    expect(refused.detail).not.toContain("Open that folder");
+    const status = await readGitStatus(root);
+    expect(status.checkedOutElsewhere).toBeUndefined();
+    expect(status.missingWorktrees).toEqual({ side: expect.stringContaining("other") });
+    // The record is the person's to clear: a folder on a drive that is not connected comes back.
+    expect(git(root, "worktree", "list", "--porcelain")).toContain("refs/heads/side");
+  });
+});
+
+it("names the remote branch that is gone when there is nothing to pull from", async () => {
+  const { work, other } = withRemote();
+  git(work, "checkout", "-q", "-b", "side");
+  git(work, "push", "-q", "-u", "backup", "side");
+  git(other, "push", "-q", "backup", "--delete", "side");
+  const result = await pullCurrentBranch(work, "ff-only");
+  expect(result).toEqual({ ok: false, detail: "backup/side no longer exists on the remote, so there is nothing to pull. It may have been deleted after a merge. Push to publish side again, or switch to another branch." });
 });

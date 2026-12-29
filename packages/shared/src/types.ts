@@ -869,6 +869,8 @@ export interface GitStatus {
   remoteBranches?: string[];
   /** Local branches checked out in another worktree, with that worktree's folder. */
   checkedOutElsewhere?: Record<string, string>;
+  /** Local branches Git has open in a worktree whose folder is gone, with where it was. */
+  missingWorktrees?: Record<string, string>;
   /** Client hooks a commit or push runs, so a slow one can say why. */
   hooks?: string[];
   operation?: GitOperation;
@@ -907,9 +909,10 @@ export interface ChatMessage {
   /** Display excerpt only; the full message remains in local history. */
   contentTruncated?: boolean;
   attachments?: MessageAttachment[];
-  /** Set when the turn is something other than a plain message, e.g. a steer
-   *  sent into an in-flight run. Carries intent the content should not. */
-  kind?: "steer";
+  /** Set when the turn is something other than a plain message: a steer sent
+   *  into an in-flight run, or a prompt Capsule or a hook wrote. Carries
+   *  intent the content should not. */
+  kind?: "steer" | "automatic";
   runId?: string;
   createdAt: string;
 }
@@ -1022,6 +1025,8 @@ export interface WorkspaceRevision {
   unsavedRepositories?: string[];
   /** New files too large for a turn's snapshot, from the repository root. `tree` leaves them out. */
   unsavedFiles?: string[];
+  /** Links to other folders that Git would read as folders, from the repository root. `tree` leaves out what is behind them. */
+  linkedFolders?: string[];
 }
 
 export type VerificationState = "passed" | "failed" | "unverified" | "stale";
@@ -1196,6 +1201,8 @@ export interface AgentMessage {
   permissionProfile?: HarnessPermissionProfile;
   /** Written somewhere other than this computer, such as a paired device or a channel: a command in it may tighten the conversation's permission, never loosen it. */
   outside?: true;
+  /** Nobody wrote it: Capsule or a hook did, such as after a failed check. */
+  automatic?: true;
   /** Set by the engine for the runtime: a plan turn on the demo runtime replies with a plan. */
   turnMode?: import("./plan-mode.js").TurnMode;
 }

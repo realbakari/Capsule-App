@@ -64,7 +64,7 @@ export * from "./board.js";
 export * from "./plan-mode.js";
 export * from "./share.js";
 export * from "./web-app.js";
-export { isRecord, maybeRecord, record } from "./values.js";
+export { isRecord, maybeRecord, record, withoutApostrophes } from "./values.js";
 export * from "./thread-markdown.js";
 export * from "./best-of-n.js";
 export * from "./thread-origin.js";

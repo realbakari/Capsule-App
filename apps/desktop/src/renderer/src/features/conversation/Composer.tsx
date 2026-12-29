@@ -1588,6 +1588,7 @@ export function Composer({
                 ariaLabel="Branch"
                 value={git.branch ?? git.branches[0] ?? ""}
                 options={[...git.branches, ...(git.remoteBranches ?? [])].map((item) => ({ id: item, label: item,
+                  detail: git.missingWorktrees?.[item] ? "Its worktree folder no longer exists." : undefined,
                   disabledReason: git.checkedOutElsewhere?.[item] ? `Checked out in ${git.checkedOutElsewhere[item]}` : undefined }))}
                 search={git.branches.length + (git.remoteBranches?.length ?? 0) > 8 ? { label: "Filter branches", placeholder: "Search branches", empty: "No branch matches." } : undefined}
                 onChange={(id) => void checkoutBranch(id)}

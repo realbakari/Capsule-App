@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { GitDiffOptions, GitDiffScope, HunkApply, PatchApplication, ScopedDiff } from "@capsule/shared";
+import { folderLinks, linkRefusal } from "./folder-links.js";
 import { git, inRepository, repositoryRoot } from "./git-process.js";
 import { readCommitPatch, readReviewPatch, readWorkingTreePatch, reviewBase } from "./review-diff.js";
 
@@ -56,6 +57,11 @@ async function check(cwd: string, parts: Array<[Target, PatchApplication, string
   for (const [target, part, file] of parts) {
     const result = await git(cwd, applyArgs(target, part, file, true));
     if (!result.ok) return gitError(result.stderr);
+    if (target !== "worktree" || !folderLinks.missed) continue;
+    // "<added> <deleted> <path>" for each file the patch would change.
+    const named = await git(cwd, ["apply", "--numstat", "-z", file]);
+    const refused = named.ok ? await linkRefusal(cwd, named.stdout.split("\0").map((row) => row.split("\t").slice(2).join("\t"))) : gitError(named.stderr);
+    if (refused) return refused;
   }
   return undefined;
 }

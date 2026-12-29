@@ -66,7 +66,8 @@ rebase in progress. A paired device cannot apply.
 
 ### What happens to a worktree when you delete a conversation
 
-Capsule removes a clean worktree and keeps one that has uncommitted changes. See
+Capsule removes a clean worktree and keeps one that has uncommitted changes, or
+a merge or rebase in progress. See
 [What archiving and deleting clean
 up](organizing-conversations.md#what-archiving-and-deleting-clean-up).
 
@@ -81,6 +82,10 @@ without spaces.
 Open **Details** and select the branch to switch or create one. Before the first
 message, you can also use the branch menu under the message box. Capsule does
 not switch branches while a conversation or an action is working in that folder.
+
+Search reads spaces, `-`, `_` and `/` alike, so "fix login" finds `fix-login`.
+**Folder missing** marks a branch whose worktree folder no longer exists. Restore
+the folder, or run `git worktree prune` in the project to use the branch again.
 
 ## Open in another app
 

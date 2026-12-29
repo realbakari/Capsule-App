@@ -13,6 +13,8 @@ until your next message.
 A restore covers files in this folder only. It does not undo what a command did
 elsewhere, such as in a database, in another folder or online.
 
+Only files that differ from that turn are written. The rest are not touched.
+
 1. Stop agents, actions and terminals in the folder, and any other app that is
    changing files there.
 2. Hover over a prompt or reply and open its turn menu, or choose **Restore this
@@ -68,6 +70,9 @@ You can Redo either one until you send.
   ones. It stays on this computer, and normal pushes leave it out.
 - New files over 50 MB that Git does not track yet are left out. The turn names
   them, and a restore does not touch them.
+- On Windows, files behind a junction, which is a link to another folder, are
+  left out too. A restore does not change them, and **Discard** and **Reject**
+  refuse to.
 - Deleting a conversation deletes its checkpoints. A fork keeps its own copies.
 
 If a checkpoint could not be saved, for example because the folder is too large,

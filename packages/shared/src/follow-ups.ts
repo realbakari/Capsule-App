@@ -17,6 +17,8 @@ export interface QueuedPrompt {
   skillId?: string;
   /** Queued from a paired device; see `AgentMessage.outside`. */
   outside?: true;
+  /** Queued by Capsule or a hook, not by a person; see `AgentMessage.automatic`. */
+  automatic?: true;
   createdAt: string;
   /** Set by the engine on a scheduled resume: the stopped run it continues. It goes even while the queue is held. */
   resumeOf?: string;
@@ -48,7 +50,7 @@ export interface FollowUps {
   orphaned?: boolean;
 }
 
-export type FollowUpPrompt = Pick<QueuedPrompt, "content" | "attachments" | "skillId" | "outside">;
+export type FollowUpPrompt = Pick<QueuedPrompt, "content" | "attachments" | "skillId" | "outside" | "automatic">;
 
 export type FollowUpOp =
   /** `before` puts it ahead of that queued prompt, or at the end once that one has gone. */
@@ -109,7 +111,7 @@ export function applyFollowUpOp(state: FollowUps, op: FollowUpOp, now = new Date
       return { ...state, resume: undefined, blocked: undefined };
     case "replace": {
       if (!state.queue.some((item) => item.id === op.id)) throw new Error("That queued message has already been sent.");
-      return { ...state, queue: state.queue.map((item) => item.id === op.id ? { ...item, ...op.prompt, skillId: op.prompt.skillId, outside: op.prompt.outside } : item) };
+      return { ...state, queue: state.queue.map((item) => item.id === op.id ? { ...item, ...op.prompt, skillId: op.prompt.skillId, outside: op.prompt.outside, automatic: op.prompt.automatic } : item) };
     }
     case "release": {
       const chosen = op.id === undefined ? undefined : state.queue.find((item) => item.id === op.id);

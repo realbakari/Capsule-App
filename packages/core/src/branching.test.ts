@@ -137,6 +137,49 @@ describe("restoring a turn", () => {
     expect(notes()).toBe("two");
   });
 
+  it("loses nothing over two restores in a row, with edits before each", async () => {
+    const { engine, session, repo, turn, notes } = await setup();
+    const first = await turn("one");
+    const second = await turn("two");
+    writeFileSync(path.join(repo, "notes.txt"), "before the first restore\n");
+    expect((await engine.restoreToTurn({ runId: second, scope: "files" })).ok).toBe(true);
+    writeFileSync(path.join(repo, "notes.txt"), "between the restores\n");
+    writeFileSync(path.join(repo, "new.txt"), "new\n");
+    expect((await engine.restoreToTurn({ runId: first, scope: "files" })).ok).toBe(true);
+    expect([notes(), existsSync(path.join(repo, "new.txt"))]).toEqual(["one", false]);
+
+    expect((await engine.redoRestore(session.id)).ok).toBe(true);
+    expect([notes(), readFileSync(path.join(repo, "new.txt"), "utf8")]).toEqual(["between the restores", "new\n"]);
+    expect((await engine.redoRestore(session.id)).ok).toBe(true);
+    expect(notes()).toBe("before the first restore");
+    expect((await engine.redoRestore(session.id)).ok).toBe(true);
+    expect([notes(), readFileSync(path.join(repo, "new.txt"), "utf8")]).toEqual(["between the restores", "new\n"]);
+  });
+
+  it("runs one of two restores asked for at once, and Redo returns to the edits before it", async () => {
+    const { engine, session, repo, turn, notes } = await setup();
+    const first = await turn("one");
+    const second = await turn("two");
+    writeFileSync(path.join(repo, "notes.txt"), "by hand\n");
+    const results = await Promise.all([first, second].map((runId) => engine.restoreToTurn({ runId, scope: "files" })));
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(notes()).toBe(results[0]!.ok ? "one" : "two");
+    expect((await engine.redoRestore(session.id)).ok).toBe(true);
+    expect(notes()).toBe("by hand");
+  });
+
+  it("changes nothing when the folder cannot be saved first", async () => {
+    const { engine, session, repo, turn, notes } = await setup();
+    const first = await turn("one");
+    await turn("two");
+    // Git cannot save under a name that is already a file.
+    writeFileSync(path.join(repo, ".git", "refs", "capsule", "checkpoints", session.id, "redo"), "0".repeat(40));
+    writeFileSync(path.join(repo, "notes.txt"), "by hand\n");
+    expect(await engine.restoreToTurn({ runId: first, scope: "files" })).toMatchObject({ ok: false, detail: expect.stringContaining("nothing was changed") });
+    expect(notes()).toBe("by hand");
+    expect(engine.redoPoint(session.id)).toBeUndefined();
+  });
+
   it("restores only the conversation, leaves the files, and Redo brings the turns back", async () => {
     const { engine, session, turn, notes, prompts } = await setup();
     const first = await turn("one");
@@ -295,6 +338,19 @@ describe("the conversation a fresh agent is handed", () => {
     expect(text).toContain("turn 59 ");
     expect(text).not.toContain("turn 0 ");
     expect(carried).toBe(text.match(/^(User|Assistant): /gm)?.length);
+    expect(text.length).toBeLessThan(49_000);
+  });
+
+  it("keeps the last instruction a person wrote when automatic turns crowd it out", () => {
+    const sent = (content: string) => ({ ...message("user", content), kind: "automatic" as const });
+    const rounds = Array.from({ length: 30 }, (_, index) => [sent(`check failed ${index} ${"y".repeat(1_500)}`), message("assistant", `tried ${index} ${"z".repeat(1_500)}`)]).flat();
+    const { text, carried } = transcriptContext([
+      message("user", "Build the form."), message("assistant", `Built. ${"w".repeat(7_000)}`), message("user", "Keep the old address working."), ...rounds,
+    ]);
+    expect(text).toContain("User: Keep the old address working.");
+    expect(text).toMatch(/User: Build the form\.\n\n\[… 1 message left out for length …\]\n\nUser: Keep the old address working\.\n\n\[… \d+ messages left out for length …\]\n\n/);
+    expect(text).toContain("tried 29 ");
+    expect(carried).toBe(text.match(/^(User|User \(automatic\)|Assistant): /gm)?.length);
     expect(text.length).toBeLessThan(49_000);
   });
 

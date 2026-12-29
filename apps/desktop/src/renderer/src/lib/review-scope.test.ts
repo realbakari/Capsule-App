@@ -11,6 +11,7 @@ import {
   rememberIgnoreWhitespace,
   rememberScope,
   rememberedScope,
+  reviewPlace,
   reviewScope,
   reviewSelection,
   reviewTurns,
@@ -98,4 +99,29 @@ describe("review targets", () => {
     for (const path of ["src/a.test.ts", "src/a.spec.tsx", "pkg/__tests__/x.ts", "tests/test_db.py", "db_test.go", "spec/models/user_spec.rb", "App/LoginTests.swift", "e2e/flow.ts"]) expect(isTestPath(path), path).toBe(true);
     for (const path of ["src/testing-library.ts", "src/contest.ts", "src/latest.ts", "docs/testing.md", "src/attest.ts"]) expect(isTestPath(path), path).toBe(false);
   });
+
+  it.each([
+    "src/__screenshots__/home.png", "src/__image_snapshots__/a-snap.png", "src/__snapshots__/a.test.ts.snap", "ui/home.spec.ts-snapshots/home-darwin.png",
+    "integration_test/app_test.dart", "integration_tests/run.rs", "integration-test/a.ts", "app/integration-tests/a.ts", "e2e-tests/login.ts",
+    "t/basic.t", "lib/Thing/t/00-load.t", "xt/author/pod.t", "src/setupTests.ts", "jest.setup.js", "vitest.setup.mts", "src/testFixtures.ts",
+    "service/src/test/java/com/shop/OrderSpec.java", "spec/support/helpers.rb", "app/src/androidTest/java/com/shop/LoginSpec.kt", "src/test/resources/spec/order.md",
+  ])("hides %s", (path) => expect(isTestPath(path)).toBe(true));
+
+  it.each([
+    "src/main/java/com/shop/KeySpec.java", "app/src/main/kotlin/com/shop/spec/Order.kt", "core/src/main/java/com/shop/test/Probe.java", "spec/protocol.md", "docs/specs/login.mdx", "specs/001-login/plan.markdown",
+    "t/notes.md", "src/t/index.ts", "src/client.ts", "src/setup.ts", "src/screenshots/a.png",
+  ])("keeps showing %s", (path) => expect(isTestPath(path)).toBe(false));
+});
+
+it("gives each comparison, and each commit of a pull request, a place of its own", () => {
+  const pull = (url: string, commit = "") => reviewPlace("t", { kind: "uncommitted" }, { url, commit });
+  const places = [
+    reviewPlace("t", { kind: "uncommitted" }), reviewPlace("other", { kind: "uncommitted" }), reviewPlace("t", { kind: "staged" }),
+    reviewPlace("t", { kind: "branch" }), reviewPlace("t", { kind: "branch", base: "main" }),
+    reviewPlace("t", { kind: "commit", oid: "a" }), reviewPlace("t", { kind: "commit", oid: "b" }), reviewPlace("t", { kind: "turn", runId: "a" }),
+    pull("https://github.com/a/b/pull/1"), pull("https://github.com/a/c/pull/1"), pull("https://github.com/a/b/pull/1", "a"),
+  ];
+  expect(new Set(places).size).toBe(places.length);
+  // What Review was showing before does not matter while a pull request is open.
+  expect(reviewPlace("t", { kind: "staged" }, { url: "u", commit: "" })).toBe(pull("u"));
 });

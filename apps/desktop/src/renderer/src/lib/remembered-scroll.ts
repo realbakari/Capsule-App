@@ -38,7 +38,9 @@ function follow(node: HTMLElement, key: string): () => void {
   const reader = ["wheel", "pointerdown", "keydown"] as const;
   if (wanted) arriving.observe(node, { childList: true, subtree: true });
   // Before paint, so the pane does not show its top for a frame and then jump.
-  restore();
+  if (wanted) restore();
+  // The same pane may have been showing something else, further down.
+  else node.scrollTop = 0;
   node.addEventListener("scroll", remember, { passive: true });
   for (const type of reader) node.addEventListener(type, settle, { passive: true });
   return () => {

@@ -12,7 +12,8 @@ export type GitRefName = string & { readonly __gitRefName: true };
  */
 export function parseGitRefName(value: unknown): GitRefName | undefined {
   if (typeof value !== "string") return undefined;
-  const name = value.trim();
+  // ASCII only: Git allows a no-break space in a name, so taking one off would name another branch.
+  const name = value.replace(/^[\t\n\v\f\r ]+|[\t\n\v\f\r ]+$/g, "");
   if (!name || name.length > 200) return undefined;
   if (name.startsWith("-") || name.startsWith("/") || name.endsWith("/") || name.endsWith(".")) return undefined;
   if (name === "@" || name.includes("..") || name.includes("//") || name.includes("@{")) return undefined;

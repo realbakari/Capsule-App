@@ -17,6 +17,9 @@ describe("parseGitRefName", () => {
       expect(parseGitRefName(name), JSON.stringify(name)).toBeUndefined();
     }
     expect(parseGitRefName(42)).toBeUndefined();
+    // A name may hold these, so taking them off would name another branch.
+    for (const name of ["\u00a0main", "main\u3000", "\ufeffmain"]) expect(parseGitRefName(name)).toBe(name);
+    expect(parseGitRefName(" \tmain\r\n")).toBe("main");
     expect(parseGitRefName(undefined)).toBeUndefined();
   });
 });

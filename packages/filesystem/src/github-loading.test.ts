@@ -213,3 +213,49 @@ describe("looking for the GitHub command", () => {
     expect(probes()).toBe(2);
   });
 });
+
+describe("required checks that have not started", () => {
+  const passed = { ...row, state: "OPEN", mergeStateStatus: "BLOCKED", baseRefName: "release/1", statusCheckRollup: [{ name: "lint", status: "COMPLETED", conclusion: "SUCCESS" }] };
+  const rules = (...names: string[]) => ({ stdout: JSON.stringify([{ type: "deletion" }, { type: "required_status_checks", parameters: { required_status_checks: names.map((context) => ({ context })) } }]) });
+  const branch = (...names: string[]) => ({ stdout: JSON.stringify({ protected: names.length > 0, protection: { required_status_checks: { contexts: names } } }) });
+  const refused = { code: 1, stderr: "HTTP 403" };
+  const apiCalls = () => mocks.spawn.mock.calls.filter((call) => call[1]?.[0] === "api").map((call) => call[1][1] as string);
+
+  it("keeps the checks pending while GitHub waits for one, and asks for the rules once", async () => {
+    answers.push({ stdout: JSON.stringify(passed) }, rules("lint", "e2e"), branch("lint", "build"));
+    expect((await viewPullRequest("/repo", "fix"))?.checks).toBe("pending");
+    expect(apiCalls()).toEqual(["repos/example/repo/rules/branches/release%2F1?per_page=100", "repos/example/repo/branches/release%2F1"]);
+    answers.push({ stdout: JSON.stringify({ ...passed, statusCheckRollup: ["lint", "e2e", "build"].map((name) => ({ name, status: "COMPLETED", conclusion: "SUCCESS" })) }) });
+    expect((await viewPullRequest("/repo", "fix"))?.checks).toBe("success");
+    expect(apiCalls()).toHaveLength(2);
+  });
+
+  it("asks nothing more when nothing holds the merge up, or a check already says why", async () => {
+    answers.push({ stdout: JSON.stringify({ ...passed, mergeStateStatus: "CLEAN" }) });
+    expect((await viewPullRequest("/repo", "fix"))?.checks).toBe("success");
+    answers.push({ stdout: JSON.stringify({ ...passed, statusCheckRollup: [{ name: "lint", status: "COMPLETED", conclusion: "FAILURE" }] }) });
+    expect((await viewPullRequest("/repo", "fix"))?.checks).toBe("failure");
+    expect(apiCalls()).toEqual([]);
+  });
+
+  it("does not call them passed when the rules cannot be read, unless a review explains the wait", async () => {
+    answers.push({ stdout: JSON.stringify(passed) }, refused, refused);
+    expect((await viewPullRequest("/repo", "fix"))?.checks).toBe("pending");
+    answers.push({ stdout: JSON.stringify({ ...passed, reviewDecision: "REVIEW_REQUIRED" }) });
+    expect((await viewPullRequest("/repo", "fix"))?.checks).toBe("success");
+  });
+
+  it("lists the missing ones in the pull request's checks", async () => {
+    mocks.spawn.mockImplementation((command: string, args: string[]) => {
+      const at = args[1] ?? "";
+      const answer = command === "git" ? { stdout: remote } : args[0] === "pr" && at === "view" ? { stdout: JSON.stringify(passed) }
+        : at.includes("/rules/branches/") ? rules("e2e") : at.includes("/branches/") ? branch() : { stdout: "" };
+      const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn(), stdin: new PassThrough() });
+      setImmediate(() => { child.stdout.end(answer.stdout); child.stderr.end(""); child.emit("close", 0); });
+      return child;
+    });
+    const detail = await readPullRequestDetail("/repo", 3);
+    expect(detail?.checks).toBe("pending");
+    expect(detail?.checkRuns.map((check) => [check.name, check.state])).toEqual([["e2e", "pending"], ["lint", "success"]]);
+  });
+});

@@ -23,6 +23,7 @@ import type {
   PullRequestReviewReceipt,
 } from "@capsule/shared";
 import { runPullRequestAction } from "./pull-request-actions.js";
+import { awaitedChecks, clearRequiredChecks } from "./required-checks.js";
 import { readPullRequestViewer, readReviewThreads, submitPullRequestReview as submitGithubReview } from "./github-reviews.js";
 import {
   enrichPullRequestsWithStacks,
@@ -124,6 +125,7 @@ export async function ghAvailable(): Promise<boolean> {
 export function clearGhCache(): void {
   readBackoff.clear();
   clearPullRequestHosts();
+  clearRequiredChecks();
   ghPresent = undefined;
   ghProbe = undefined;
   pullRequestCache.clear();
@@ -702,11 +704,12 @@ export async function readPullRequestDetail(
     ...parsed.activity.map((item) => item.author),
     ...parsed.commits.flatMap((commit) => commit.authors),
   ].filter((value): value is string => Boolean(value));
-  const [avatars, stackDetail, viewer, threads] = await Promise.all([
+  const [avatars, stackDetail, viewer, threads, awaited] = await Promise.all([
     avatarsFor(logins),
     readPullRequestStack(cwd, parsed.url, parsed.number, runAsync),
     readPullRequestViewer(cwd, parsed.url, parsed.number, runAsync),
     readReviewThreads(cwd, parsed.url, parsed.number, runAsync),
+    awaitedChecks(cwd, parsed, parsed.checkRuns.map((check) => check.name), runAsync),
   ]);
   const position = stackDetail?.layers.findIndex((layer) => layer.number === parsed.number) ?? -1;
   const stack = stackDetail && position >= 0 && stackDetail.layers.length >= 2
@@ -719,6 +722,10 @@ export async function readPullRequestDetail(
     : undefined;
   return {
     ...parsed,
+    ...(awaited.missing.length || awaited.unsure ? {
+      checks: "pending" as const,
+      checkRuns: [...parsed.checkRuns, ...awaited.missing].sort((left, right) => left.name.localeCompare(right.name)),
+    } : {}),
     // The plain comments stand in when the conversations could not be read; they are the same ones without their state.
     ...(threads ? { activity: byTime([...detail.value.activity, ...threads]) } : {}),
     avatars,
@@ -749,14 +756,18 @@ export async function viewPullRequest(cwd: string, branch?: string): Promise<Git
       "view",
       ...(branch ? [branch] : []),
       "--json",
-      "number,url,title,isDraft,state,mergeStateStatus,reviewDecision,statusCheckRollup,headRefOid",
+      "number,url,title,isDraft,state,mergeStateStatus,reviewDecision,statusCheckRollup,headRefOid,baseRefName",
     ],
     cwd,
     parseCurrentPullRequest,
     runAsync,
     12_000,
   );
-  if (result.value) return result.value;
+  if (result.value) {
+    const { pullRequest, baseRefName, reported } = result.value;
+    const awaited = await awaitedChecks(cwd, { ...pullRequest, baseRefName }, reported, runAsync);
+    return awaited.missing.length || awaited.unsure ? { ...pullRequest, checks: "pending" } : pullRequest;
+  }
   if (/no pull requests? found/i.test(result.error)) return undefined;
   throw new Error(listFailureReason(result.error));
 }
@@ -770,13 +781,14 @@ async function findPullRequest(cwd: string, heads: () => Promise<string[]>): Pro
   return undefined;
 }
 
-function parseCurrentPullRequest(raw: string): GitPullRequest | undefined {
+function parseCurrentPullRequest(raw: string): { pullRequest: GitPullRequest; baseRefName?: string; reported: string[] } | undefined {
   try {
     const parsed = JSON.parse(raw) as PullRequestRow & {
       mergeStateStatus?: string;
       reviewDecision?: string;
       statusCheckRollup?: unknown;
       headRefOid?: unknown;
+      baseRefName?: string;
     };
     if (!parsed.number || !parsed.url) return undefined;
     const checks = checkRollup(parsed.statusCheckRollup);
@@ -790,7 +802,7 @@ function parseCurrentPullRequest(raw: string): GitPullRequest | undefined {
           .filter((name): name is string => Boolean(name))
           .join(", ")
         : undefined;
-    return {
+    const pullRequest: GitPullRequest = {
       number: parsed.number,
       url: parsed.url,
       title: parsed.title ?? `Pull request #${parsed.number}`,
@@ -802,6 +814,7 @@ function parseCurrentPullRequest(raw: string): GitPullRequest | undefined {
       checksSummary: failed || undefined,
       ...(typeof parsed.headRefOid === "string" ? { headCommit: parsed.headRefOid } : {}),
     };
+    return { pullRequest, baseRefName: parsed.baseRefName, reported: parseChecks(parsed.statusCheckRollup).map((check) => check.name) };
   } catch {
     return undefined;
   }

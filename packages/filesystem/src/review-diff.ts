@@ -5,6 +5,7 @@ import { parseUnifiedDiff, type GitDiffOptions, type OmittedDiffFile, type Revie
 import { git, gitExcerpt, inRepository, repositoryRoot } from "./git-process.js";
 import { CANONICAL_PATCH_FLAGS } from "./git-output.js";
 import { readFailure } from "./git.js";
+import { withUtf16Text } from "./utf16-diff.js";
 
 /** The most text Review reads for one diff. */
 export const REVIEW_DIFF_BYTES = 16 * 1024 * 1024;
@@ -41,7 +42,7 @@ export async function readReviewPatch(cwd: string, args: string[], relative: str
     const diff = [...DIFF, ...(options.ignoreWhitespace ? ["-w"] : []), ...args, ...paths];
     const result = await gitExcerpt(cwd, diff, REVIEW_DIFF_BYTES, 30_000, env)
       .catch(async (error: Error) => { throw new Error(await readFailure(cwd, error.message, "Could not read the diff.")); });
-    if (!result.truncated) return { patch: result.stdout, omitted };
+    if (!result.truncated) return { patch: await withUtf16Text(cwd, result.stdout, options.ignoreWhitespace), omitted };
     // Keep only whole files; every file the budget cut off is listed instead.
     const cut = result.stdout.lastIndexOf("\ndiff --git ");
     const patch = cut > 0 ? result.stdout.slice(0, cut + 1) : "";
@@ -50,7 +51,7 @@ export async function readReviewPatch(cwd: string, args: string[], relative: str
     for (const name of names.stdout.split("\0")) {
       if (name && !shown.has(name)) omitted.push({ path: name, reason: "limit" });
     }
-    return { patch, omitted };
+    return { patch: await withUtf16Text(cwd, patch, options.ignoreWhitespace), omitted };
   } finally {
     if (index) await rm(index.folder, { recursive: true, force: true });
   }

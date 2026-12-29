@@ -304,6 +304,32 @@ describe.skipIf(process.platform === "win32")("a folder Git let go of but could 
     expect((await createWorktree(root, destination, "capsule/two")).ok).toBe(true);
   });
 
+  it("never calls it removed while files are left, and finishes at a later try", async () => {
+    write(path.join(destination, "apps/web/.keep"), "");
+    commit(destination);
+    fs.chmodSync(stuck(), 0o555);
+    const refuses = async () => { throw new Error("no Trash here"); };
+    for (const attempt of [1, 2]) {
+      const result = await removeWorktree(root, destination, { trash: refuses });
+      expect([attempt, result.ok, fs.existsSync(path.join(stuck(), "index.ts"))]).toEqual([attempt, false, true]);
+      expect(result.detail).toContain(`only part of the worktree is left`);
+      expect(result.detail).toContain(destination);
+    }
+    expect((await removeWorktree(root, destination)).ok).toBe(false);
+    expect(await removeWorktree(root, destination, { trash })).toMatchObject({ ok: true });
+    expect(fs.existsSync(destination)).toBe(false);
+  });
+
+  it("removes one whose files are read-only, with a repository cloned inside it", async () => {
+    write(path.join(destination, "data/clone/file.txt"), "x\n");
+    repository(path.join(destination, "data/clone"));
+    commit(path.join(destination, "data/clone"));
+    for (const name of ["README.md", "data/clone/file.txt"]) fs.chmodSync(path.join(destination, name), 0o444);
+    expect(await removeWorktree(root, destination, { trash })).toMatchObject({ ok: true });
+    expect(fs.existsSync(destination)).toBe(false);
+    expect(fs.readFileSync(path.join(trashed[0]!, "data/clone/file.txt"), "utf8")).toBe("x\n");
+  });
+
   it("can still be restored when it was set aside", async () => {
     write(path.join(destination, "notes.txt"), "mine\n");
     fs.chmodSync(stuck(), 0o555);
@@ -321,5 +347,34 @@ describe.skipIf(process.platform === "win32")("a folder Git let go of but could 
     expect(result.detail).toContain("refs/capsule/test/set-aside");
     expect(result.detail).toContain(destination);
     expect(calls).toContain(destination);
+  });
+});
+
+describe("a worktree Git is part-way through something in", () => {
+  /** Stops a rebase at a commit, with an uncommitted edit set aside by Git where no status shows it. */
+  const pausedRebase = async () => {
+    expect((await createWorktree(root, destination, "capsule/one")).ok).toBe(true);
+    write(path.join(destination, "one.txt"), "one\n");
+    commit(destination, "one");
+    write(path.join(destination, "README.md"), "not committed\n");
+    process.env.GIT_SEQUENCE_EDITOR = "sed -i.bak s/^pick/edit/";
+    git(destination, "rebase", "-q", "-i", "--autostash", "HEAD~1");
+    expect(git(destination, "status", "--porcelain")).toBe("");
+  };
+
+  it("is kept, and says why", async () => {
+    await pausedRebase();
+    expect(await readRemovalState(root, destination)).toMatchObject({ keeps: expect.stringContaining("A rebase is in progress") });
+    expect(await removeWorktree(root, destination, { trash })).toMatchObject({ ok: false, detail: expect.stringContaining("rebase") });
+    git(destination, "rebase", "--continue");
+    expect(fs.readFileSync(path.join(destination, "README.md"), "utf8")).toBe("not committed\n");
+  });
+
+  it("is not set aside either", async () => {
+    await pausedRebase();
+    const ref = "refs/capsule/test/set-aside";
+    expect(await setAsideWorktree(root, destination, ref, { trash })).toMatchObject({ ok: false, detail: expect.stringContaining("A rebase is in progress") });
+    expect(git(root, "for-each-ref", ref)).toBe("");
+    expect(fs.existsSync(destination)).toBe(true);
   });
 });

@@ -110,6 +110,10 @@ Colours, type, corners, control heights, layers and motion all come from
   The transcript fades out under it instead.
 - All popovers and menus share one rule at the top of `styles.css`, and a
   regression checks it across themes.
+- Review keeps its scroll per scope, turn, pull request and commit (`reviewPlace`).
+  One not seen before opens at the top.
+- `menu-search.ts` decides what a branch menu's search finds. Every branch menu uses
+  it, because Enter on no match creates a branch.
 - `hunk-place.ts` words a hunk's heading (**Lines 20–22**, then the function Git
   found). Git's own `@@` line is only its tooltip. A hunk at the top of a file has
   no heading unless it has controls, and a file's `+0` or `−0` is left out.
@@ -566,7 +570,9 @@ each route resumes is in
   next turn.
 - A fork copies the messages with new ids and its own refs, and keeps their times.
 - A conversation replayed to a new agent is cut to 48,000 characters. It keeps
-  the first request and as many of the newest messages as fit. A message over
+  the first request, the last one a person wrote and as many of the newest
+  messages as fit. A prompt Capsule or a hook wrote has the kind `automatic`; a
+  queued one that a person typed does not. A message over
   8,000 characters (24,000 for the newest) keeps its start and end. The run's
   activity says how many messages were carried.
 - The Gateway sends each reply twice, so a repeated text in one turn is saved

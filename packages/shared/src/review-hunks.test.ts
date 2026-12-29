@@ -147,6 +147,8 @@ describe("hunkActions", () => {
     expect(hunkActions("turn", { shown: combined }, [0])).toEqual({});
     expect(hunkActions("branch", { shown: combined }, [0])).toEqual({});
     expect(hunkActions("unstaged", { shown: { ...unstaged, binary: true, hunks: [] } }, [])).toEqual({});
+    // Git would be asked to apply UTF-8 lines to a UTF-16 file.
+    expect(hunkActions("unstaged", { shown: { ...unstaged, converted: true } }, [0])).toEqual({});
   });
 });
 

@@ -2,11 +2,13 @@ import { git, gitWaiting, inRepository, repositoryRoot, FOLDER_WRITE_TIMEOUT, WI
 import fs from "node:fs";
 import { lstat, unlink, realpath, readdir } from "node:fs/promises";
 import path from "node:path";
-import type { GitChange, GitCommitScope, GitStatus } from "@capsule/shared";
+import { parseUnifiedDiff, type GitChange, type GitCommitScope, type GitStatus } from "@capsule/shared";
 import { hookFailure, readClientHooks, readTracking } from "./git-sync.js";
 import { operationName, readGitOperation } from "./git-operation.js";
-import { parsePorcelain, parseNumstat } from "./git-output.js";
-import { readBoundedFile } from "./bounded-read.js";
+import { CANONICAL_PATCH_FLAGS, parsePorcelain, parseNumstat } from "./git-output.js";
+import { readBoundedFile, readBoundedStart } from "./bounded-read.js";
+import { decodeUtf16, withUtf16Text } from "./utf16-diff.js";
+import { linkRefusal } from "./folder-links.js";
 import { isPathContained } from "./contained-path.js";
 import type { MoveToTrash } from "./worktree-removal.js";
 
@@ -50,7 +52,7 @@ export async function readGitStatus(workingDirectory?: string): Promise<GitStatu
     const added = sumStat(files, "added");
     const removed = sumStat(files, "removed");
     // for-each-ref reads only refs and config; ahead and behind walk one branch.
-    const [{ branches, remoteBranches, checkedOutElsewhere, fork: _fork, ...tracking }, hooks, operation] = await Promise.all([
+    const [{ branches, remoteBranches, checkedOutElsewhere, missingWorktrees, fork: _fork, ...tracking }, hooks, operation] = await Promise.all([
       readTracking(workingDirectory, branch === "HEAD" ? undefined : branch, insideLine === "true" ? toplevel : undefined),
       readClientHooks(workingDirectory),
       readGitOperation(workingDirectory),
@@ -68,6 +70,7 @@ export async function readGitStatus(workingDirectory?: string): Promise<GitStatu
       ...tracking,
       ...(remoteBranches.length ? { remoteBranches } : {}),
       ...(Object.keys(checkedOutElsewhere).length ? { checkedOutElsewhere } : {}),
+      ...(missingWorktrees && Object.keys(missingWorktrees).length ? { missingWorktrees } : {}),
       ...(hooks.length ? { hooks } : {}),
       ...(operation ? { operation } : {}),
       ...(added === undefined ? {} : { added }),
@@ -104,10 +107,12 @@ async function applyLineStats(workingDirectory: string, files: GitChange[]): Pro
   // Counts are a summary: an offloaded file or a slow read leaves them out rather than failing the status.
   if (hasHead && !(await anyOffloaded(workingDirectory, files))) {
     const out = await git(workingDirectory, [...DISPLAY_READ, "diff-index", "-M", "--numstat", "-z", "--no-ext-diff", "--no-textconv", "HEAD", "--"], process.env, 10_000);
+    const binary: string[] = [];
     for (const entry of out.ok ? parseNumstat(out.stdout) : []) {
-      if (entry.added === undefined || entry.removed === undefined) continue;
-      stats.set(entry.path, { added: entry.added, removed: entry.removed });
+      if (entry.added === undefined || entry.removed === undefined) binary.push(entry.path);
+      else stats.set(entry.path, { added: entry.added, removed: entry.removed });
     }
+    for (const [name, stat] of await utf16LineStats(workingDirectory, binary)) stats.set(name, stat);
   }
   const countFile = async (file: GitChange): Promise<GitChange> => {
     const stat = stats.get(file.path);
@@ -117,7 +122,8 @@ async function applyLineStats(workingDirectory: string, files: GitChange[]): Pro
         const fullPath = path.join(workingDirectory, file.path);
         const info = await lstat(fullPath);
         if (info.isFile() && info.size <= 1_000_000 && !isOffloaded(info)) {
-          const content = (await readBoundedFile(fullPath, 1_000_000, workingDirectory)).toString("utf8");
+          const bytes = await readBoundedFile(fullPath, 1_000_000, workingDirectory);
+          const content = decodeUtf16(bytes) ?? bytes.toString("utf8");
           if (content.includes("\0")) return file;
           const lineCount = content.length === 0 ? 0 : content.split("\n").length - (content.endsWith("\n") ? 1 : 0);
           return { ...file, added: lineCount, removed: 0 };
@@ -134,6 +140,20 @@ async function applyLineStats(workingDirectory: string, files: GitChange[]): Pro
     counted.push(...await Promise.all(files.slice(offset, offset + 8).map(countFile)));
   }
   return counted;
+}
+
+/** Git counts no lines in a UTF-16 file. Only a file that starts like one is read for them. */
+async function utf16LineStats(workingDirectory: string, names: string[]): Promise<Map<string, { added: number; removed: number }>> {
+  const stats = new Map<string, { added: number; removed: number }>();
+  const found: string[] = [];
+  for (const name of names.slice(0, 200)) {
+    const start = await readBoundedStart(path.join(workingDirectory, name), 2, workingDirectory).catch(() => undefined);
+    if (start && decodeUtf16(start.bytes) !== undefined) found.push(name);
+  }
+  if (!found.length) return stats;
+  const out = await git(workingDirectory, [...DISPLAY_READ, "--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-renames", ...CANONICAL_PATCH_FLAGS, "HEAD", "--", ...found.slice(0, 50)], process.env, 10_000);
+  for (const file of out.ok ? parseUnifiedDiff(await withUtf16Text(workingDirectory, out.stdout)) : []) if (file.converted) stats.set(file.path, { added: file.additions, removed: file.deletions });
+  return stats;
 }
 
 export const OFFLOADED_DATABASE = "This repository's Git data is in iCloud and not downloaded to this Mac, so Git cannot read it. In Finder, Control-click the folder and choose Download Now.";
@@ -229,6 +249,7 @@ export async function checkoutBranch(workingDirectory: string, branch: string): 
 /** Git's answer, or a sentence for the refusal a branch picker meets most. */
 export function checkoutFailure(branch: string, output: string): string {
   const elsewhere = output.match(/(?:is already (?:used by worktree|checked out) at) '([^']+)'/);
+  if (elsewhere && !fs.existsSync(elsewhere[1]!)) return `Git has ${branch} open in the worktree at ${elsewhere[1]}, but that folder no longer exists. If it is on a drive that is not connected, connect it. If it was deleted, run “git worktree prune” in a terminal, then try again.`;
   if (elsewhere) return `${branch} is checked out in another worktree, at ${elsewhere[1]}. Open that folder to work on it, or pick another branch.`;
   return output.trim() || "Checkout failed.";
 }
@@ -276,6 +297,8 @@ export async function discardFile(workingDirectory: string, relative: string, op
     if (await lstat(path.join(root, name, ".git")).then(() => true, () => false)) {
       return { ok: false, detail: `${name} is a separate Git repository, so Capsule does not delete it. Remove the folder yourself if you no longer need it.` };
     }
+    const linked = await linkRefusal(root, [name]);
+    if (linked) return { ok: false, detail: linked };
     const untracked = await run("ls-files", "--others", "--exclude-standard", "-z", "--", relative);
     // `git rm --cached` leaves a committed file looking new: it is restored, not deleted.
     const committed = (await run("cat-file", "-e", `HEAD:${relative}`)).ok;
@@ -304,7 +327,7 @@ export async function discardFile(workingDirectory: string, relative: string, op
     }
     if (original) {
       // A file written again under the old name is newer work: put back only its index entry.
-      const recreated = await lstat(path.join(root, original)).then(() => true, () => false);
+      const recreated = Boolean(await linkRefusal(root, [original])) || await lstat(path.join(root, original)).then(() => true, () => false);
       const restored = await run("restore", "--staged", ...(recreated ? [] : ["--worktree"]), "--source=HEAD", "--", original);
       if (!restored.ok) return { ok: false, detail: restored.stderr || "Discard failed." };
     }
@@ -329,6 +352,24 @@ async function renamedFrom(root: string, relative: string): Promise<string | und
 export const COMMIT_TIMEOUT = 10 * 60_000;
 
 /**
+ * Options that keep every line of a message where the repository asks Git to
+ * strip comments (`commit.cleanup=strip`). A line that starts with “#” is one to
+ * Git, though the person wrote it. Another character marks comments for that
+ * commit alone: Git still strips the ones a hook adds after asking it which.
+ */
+async function keepingEveryLine(cwd: string, message: string): Promise<string[]> {
+  if ((await git(cwd, ["config", "--get", "commit.cleanup"])).stdout.trim() !== "strip") return [];
+  const set = (await git(cwd, ["config", "--get-regexp", "^core\\.comment(char|string)$"])).stdout.trim().split("\n").at(-1)!;
+  const mark = set.slice(set.indexOf(" ") + 1).trim() || "#";
+  const lines = message.split(/\r?\n/);
+  const starts = (text: string) => lines.some((line) => line.startsWith(text));
+  // “auto” already picks a character the message does not use.
+  if (mark === "auto" || !starts(mark)) return [];
+  const free = [..."#;@!$%^&|:"].find((character) => !starts(character));
+  return free ? ["-c", `core.commentChar=${free}`] : ["-c", "commit.cleanup=whitespace"];
+}
+
+/**
  * Commits what the caller chose and nothing else. `staged` takes the index
  * exactly as Review left it. `paths` takes every change to those files,
  * untracked ones included, with `git commit --only` semantics: anything else
@@ -347,12 +388,13 @@ export async function commitChanges(
     const timeout = options.timeout ?? COMMIT_TIMEOUT;
     const hooks = await readClientHooks(workingDirectory);
     const hook = hooks.find((name) => name !== "pre-push");
+    const wording = await keepingEveryLine(workingDirectory, text);
     if (!("paths" in scope)) {
       const staged = await git(workingDirectory, ["diff", "--cached", "--quiet"]);
       if (staged.ok) return { ok: false, detail: "Nothing is staged. Choose the files to commit." };
       if (staged.exitCode !== 1) return { ok: false, detail: staged.stderr || "Could not read what is staged." };
       const head = await headCommit(workingDirectory);
-      const result = await gitWaiting(workingDirectory, ["commit", "-m", text], { timeout });
+      const result = await gitWaiting(workingDirectory, [...wording, "commit", "-m", text], { timeout });
       if (result.cancelled) return cancelledCommit(head !== await headCommit(workingDirectory));
       if (result.ok) return { ok: true, detail: result.stdout.trim() || "Committed." };
       return { ok: false, detail: commitFailure(result, hook) };
@@ -367,7 +409,7 @@ export async function commitChanges(
     const added = await named(["add", "-A"], paths);
     if (!added.ok) return { ok: false, detail: added.stderr || "Stage failed; nothing committed." };
     const head = await headCommit(root);
-    const result = await gitWaiting(root, ["--literal-pathspecs", "commit", "--only", "-m", text, ...PATHS_FROM_INPUT], { timeout, input: paths.join("\0") });
+    const result = await gitWaiting(root, ["--literal-pathspecs", ...wording, "commit", "--only", "-m", text, ...PATHS_FROM_INPUT], { timeout, input: paths.join("\0") });
     const landed = result.cancelled && head !== await headCommit(root);
     if (result.ok || landed) {
       // --only runs hooks on a temporary index; a hook's own `git add` reached the commit but not the real index.

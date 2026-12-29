@@ -62,6 +62,10 @@ Each hunk can be kept (staged), unstaged or rejected.
   after the index changed, the index part is reversed.
 - **The actions are off while whitespace is ignored.** A `-w` patch does not
   apply.
+- **A UTF-16 file is converted to be read** (`utf16-diff.ts`), because Git calls
+  it binary. Its hunks follow Git's "Binary files" line, which the parser reads
+  as `converted`, and offer no actions: Git cannot apply UTF-8 lines to it. Saved
+  turns and pull requests still show such a file as binary.
 - A rename moves only with Keep. `gitCheckHunks` takes at most 200 hunks.
 - Reject on a saved turn works only for the newest settled run.
 
@@ -95,6 +99,9 @@ request or past turn for the working tree.
 - **A failed commit keeps the message**, and puts back what was staged of the
   chosen files, partly staged ones included. Messages are kept per folder in
   `capsule.commitMessages`, up to 40.
+- **With `commit.cleanup=strip`, a line that starts with the comment character
+  is kept.** Another character marks comments for that one commit, so Git still
+  strips the lines of a hook that asks which one is in use.
 - `commitPlan` reports unmerged files as conflicts and offers no commit.
 - Commit and remote commands each have 10 minutes, because hooks can run a whole
   test suite.
@@ -111,6 +118,10 @@ request or past turn for the working tree.
   without `toDefaultBranch`, whatever the renderer does.
 - **Pull is `--ff-only`.** Rebase happens only by choice, and a rebase that
   conflicts is aborted.
+- A pull whose remote branch is gone names that branch.
+- **A branch Git has open in a worktree whose folder is missing is reported as
+  `missingWorktrees`, not `checkedOutElsewhere`.** Capsule never prunes the
+  record: the folder may be on a drive that is not connected.
 - `gitFetch` runs when Review opens, at most every 2 minutes, or 10 after a
   failure. It never prompts for credentials.
 - `gitFailure()` must be read right after an action returns false. The next
@@ -150,6 +161,11 @@ and stores no GitHub token.
   ready, close, rerun) carries the URL, number and head commit, reads them again
   first, and merges with `--match-head-commit`.
 - **Every action asks, and is sent once.** No agent tool reaches these channels.
+- **Checks have passed only when nothing required is missing.** GitHub lists a
+  check once it has started. When all of them passed and `mergeState` is
+  `BLOCKED`, `required-checks.ts` reads the base branch's rules and protection
+  (kept for five minutes) and adds the missing names as pending. If the rules
+  cannot be read and no review explains the block, `checks` is `pending`.
 - Merging or rebasing a stack works on github.com only.
 - A review submitted from Capsule (`gitSubmitPullRequestReview`) is pinned to a
   commit and is available on the desktop only.
@@ -168,8 +184,11 @@ worktree threads do not end each other's. It works in the checkout of the
 conversation that started it, one reading at a time. Stop, or deleting the
 thread, pauses that checkout only and makes any late result invalid. What was done about a pull request is kept by its address in
 `prHistory`: a failure is named by its commit, so the same check failing after a
-push is asked about again and the same reading is not. After three requests in a
-row the watch says so and stops asking until the checks have passed.
+push is asked about again and the same reading is not. Checks that read pending
+forget the commit, so a re-run that fails again is a new failure. After three requests in a
+row the watch says so and stops asking until the checks have passed. A required
+check that has not started counts as pending, so it neither resets that count nor
+lets an automatic merge go ahead.
 
 ## Folders
 
@@ -238,12 +257,18 @@ A worktree starts from a resolved commit. The default is `origin/HEAD`, then
 
 - `inspectSessionRemoval` lists what would be lost, and `removeWorktree` reads it
   again at the time of removal. Work left uncommitted keeps the worktree.
+- **A merge, rebase, cherry-pick or revert in progress keeps it too**, and it is
+  not set aside. Git holds what a rebase stashed inside the worktree's own data,
+  where neither status nor a snapshot shows it.
 - `endWorkIn` waits up to 5 seconds for work in the folder to finish.
 - **Files Git ignores go to the Trash, never straight to deletion.** They are
   gathered in one folder first. On a full disk there is no room for that folder,
   so they move one by one, after a check that Git has not locked the worktree.
 - If Git lets go of a worktree but cannot empty its folder, the leftovers also
-  go to the Trash. They may hold something written since.
+  go to the Trash. They may hold something written since. When the Trash refuses
+  them, the removal fails and says what is left, and a later try finishes it.
+- **On Windows, links to folders are taken out first**, because some versions of
+  Git empty the folder a junction leads to. If Git then refuses, they go back.
 
 ## Apply to local
 
@@ -294,9 +319,23 @@ branch or history changes.
   is recorded and `turnDiff` rejects with it.
 - Index locks are retried after 100 and 200 ms, for known lock errors only.
 - A clean folder reuses `HEAD^{tree}`.
+- **The index a snapshot ends with is kept for the next one** in
+  `capsule/snapshot-index-<commit>`, in the worktree's own Git directory. The
+  user's index does not know files that changed since they last staged, so Git
+  would run each through its clean filter again every turn, which is slow with
+  large file storage. The kept index is used only at the commit it was made at,
+  and only when it can be made to hold exactly what a fresh one would. It is
+  dropped if Git has cleaned up an object it names.
+- **A read that runs out of time goes on for up to 10 minutes.** The snapshot
+  still fails, but the next one waits for that read and starts from it. A slow
+  filter stopped part-way would be stopped at the same place every turn.
 - **A turn's checkpoint leaves out new files over 50 MB**, and the turn names
   them. A tracked file is always saved, whatever its size. Pausing and setting
   aside a worktree save every file, because they remove the folder.
+- **On Windows, a snapshot leaves out what is behind a junction.** Git takes that
+  link for a plain folder and would save files that belong to another one. Links
+  Git knows as links are saved as links. `folder-links.ts` finds the others, and
+  restore, Discard, Reject and Apply to local refuse or skip paths behind one.
 - Index files a crash left behind are removed after an hour.
 - **With `core.filemode` off, staged executable bits are copied into the
   snapshot.** Git reads that bit from the index there, and a fresh index would
@@ -312,6 +351,12 @@ The interface offers files, the conversation, or both. The owner is
   run is live.
 - **What leaves the conversation and the copy Redo needs are saved in one
   transaction.** If it fails, the files go back and nothing is removed.
+- **Only the paths that differ from the checkpoint are written.** Git runs a
+  file it writes through the repository's filters and line-ending rules, so
+  writing one the turn never touched could change it.
+- Git gets an index and a tree that hold only those paths. Naming them as
+  pathspecs instead takes far longer in a large repository, because Git compares
+  each with every file.
 - Files go through a private index under a folder lock. The lock covers turns,
   checks, project actions and terminals, in overlapping folders too. It cannot
   cover an outside editor.

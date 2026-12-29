@@ -79,9 +79,9 @@ Both close the conversation's agent. Archiving leaves the agent running if it is
 still working, waiting for you or has queued messages. Deleting stops a running
 turn first.
 
-**The worktree.** Capsule keeps the folder if it has uncommitted changes or
-commits that are on no branch. Otherwise it stops terminals and actions there
-and removes the folder. Files that Git ignores, such as `.env`, move to the
+**The worktree.** Capsule keeps the folder if it has uncommitted changes,
+commits that are on no branch, or a merge or rebase that has not finished.
+Otherwise it stops terminals and actions there and removes the folder. Files that Git ignores, such as `.env`, move to the
 Trash. Ones that an install makes again, such as `node_modules`, are deleted.
 
 **Unsent text and files.** Archiving keeps your unsent message. Deleting removes

@@ -24,6 +24,7 @@ function harness(options: { autoResume?: boolean } = {}) {
     emit: () => {},
     autoResume: () => options.autoResume ?? false,
     recentRuns: (sessionId) => runs.filter((run) => run.sessionId === sessionId).reverse(),
+    wasAutomatic: () => false,
     attachmentsFor: () => [{ name: "shot.png", path: "/tmp/shot.png", size: 1 }],
     log: () => {},
   };

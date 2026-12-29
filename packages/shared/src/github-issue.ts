@@ -1,4 +1,5 @@
 import { FENCE_LABELS, fenceUntrusted } from "./untrusted.js";
+import { withoutApostrophes } from "./values.js";
 
 /** An open issue of a project's GitHub repository, as the issue picker lists it. */
 export interface GithubIssue {
@@ -16,7 +17,7 @@ const BRANCH_SLUG_LENGTH = 40;
 
 /** `issue-123-short-title`: the number, then the first words of the title. */
 export function issueBranchName(issue: Pick<GithubIssue, "number" | "title">): string {
-  const slug = issue.title
+  const slug = withoutApostrophes(issue.title)
     .toLowerCase()
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")

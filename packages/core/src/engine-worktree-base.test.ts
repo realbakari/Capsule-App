@@ -45,7 +45,8 @@ it("starts worktree threads from the project's base and from a pull request", { 
     engine.updateProject(project.id, { defaultWorktreeBaseRef: "origin/release" });
     expect(engine.getProject(project.id)?.defaultWorktreeBaseRef).toBe("origin/release");
     expect(() => engine.updateProject(project.id, { defaultWorktreeBaseRef: "--evil" })).toThrow();
-    const fromDefault = await engine.createSession({ projectId: project.id, title: "Release work", workspaceMode: "worktree" });
+    const fromDefault = await engine.createSession({ projectId: project.id, title: "Don't lose release work", workspaceMode: "worktree" });
+    expect(fromDefault.worktreeBranch).toContain("dont-lose-release-work-");
     expect(fromDefault.worktreeBaseRef).toBe("origin/release");
     expect(readFileSync(path.join(fromDefault.workingDirectory!, "RELEASE.md"), "utf8")).toBe("release\n");
 

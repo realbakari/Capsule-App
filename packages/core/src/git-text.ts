@@ -12,7 +12,13 @@ export const PATCH_BUDGET = 60_000;
 
 const PRIVATE_FILE = /(?:^|\/)(?:\.env(?!\.(?:example|sample|template)$)[^/]*|\.netrc|\.npmrc|\.pypirc|id_(?:rsa|dsa|ecdsa|ed25519)[^/]*|credentials(?:\.json)?|[^/]+\.(?:pem|key|p12|pfx|jks|keystore|kdbx|tfvars|tfstate))$/i;
 /** Machine-written files say nothing a message needs beyond that they changed. */
-const GENERATED_FILE = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|Gemfile\.lock|poetry\.lock|uv\.lock|composer\.lock|Podfile\.lock|Package\.resolved|go\.sum|[^/]+\.(?:min\.js|min\.css|map|snap))$/i;
+const GENERATED_FILE = new RegExp(`(?:^|/)(?:${[
+  String.raw`package-lock\.json|npm-shrinkwrap\.json|packages\.lock\.json|pnpm-lock\.yaml|bun\.lockb|go\.sum|gems\.locked|gradle\.lockfile|pylock(?:\.[^/]+)?\.toml`,
+  String.raw`(?:yarn|bun|deno|Cargo|Gemfile|Pipfile|poetry|pdm|uv|conan|composer|symfony|Podfile|pubspec|flake|mix|rebar|renv|paket|mise|Chart|buf)\.lock`,
+  String.raw`(?:Package|Cartfile)\.resolved|\.pnp\.[^/]+|\.yarn/(?:releases|plugins|sdks)/.+`,
+  String.raw`models_gen\.go|\.sqlx/query-[^/]+\.json|gradle/verification-metadata\.xml|lint-baseline\.xml`,
+  String.raw`[^/]+\.(?:min\.(?:[cm]?js|css)|map|snap|tsbuildinfo)`,
+].join("|")})$`, "i");
 
 interface FilePatch { path: string; oldPath?: string; text: string; added: number; removed: number; }
 

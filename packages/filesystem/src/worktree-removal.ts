@@ -2,7 +2,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { WorktreeRemoval } from "@capsule/shared";
 import { UNINDEXED_DIRECTORIES } from "./file-index.js";
+import { linksOnTheWay } from "./folder-links.js";
 import { git, repositoryRoot } from "./git-process.js";
+import { operationName, readGitOperation } from "./git-operation.js";
 import { presentSubmodules, submoduleWithOwnCommits } from "./submodules.js";
 
 /** Spelled out, because a user's config can hide new files and changes inside submodules from a plain status. */
@@ -28,7 +30,10 @@ async function ignoredEntries(worktree: string): Promise<string[] | undefined> {
   for (const folder of ["", ...await presentSubmodules(worktree)]) {
     const listed = await git(path.join(worktree, folder), ["status", "--porcelain", "-z", "--ignored=matching", "--untracked-files=all", "--ignore-submodules=all", "--no-renames"]);
     if (!listed.ok) return undefined;
-    for (const entry of listed.stdout.split("\0")) if (entry.startsWith("!! ")) found.push(path.posix.join(folder, entry.slice(3)));
+    const names = listed.stdout.split("\0").filter((entry) => entry.startsWith("!! ")).map((entry) => entry.slice(3));
+    // What is behind a link belongs to another folder, and stays there.
+    const links = await linksOnTheWay(path.join(worktree, folder), names.map((name) => name.replace(/\/$/, "")));
+    for (const name of names) if (!links.some((link) => name.startsWith(`${link}/`) && name !== `${link}/`)) found.push(path.posix.join(folder, name));
   }
   return found;
 }
@@ -50,6 +55,16 @@ export interface RemovalState extends WorktreeRemoval {
   local: string[];
 }
 
+/**
+ * Why a folder Git is part-way through something in stays. Git keeps what such
+ * a step set aside, and which commits it has left, only inside the worktree:
+ * status shows none of it, and a snapshot does not hold it.
+ */
+export async function unfinishedOperation(worktree: string): Promise<string | undefined> {
+  const operation = await readGitOperation(worktree);
+  return operation && `A ${operationName(operation)} is in progress there. Continue or abort it first.`;
+}
+
 /** What removing a worktree would keep, move to the Trash and delete. Reads only. */
 export async function readRemovalState(repository: string, worktree: string): Promise<RemovalState> {
   const state: RemovalState = { path: worktree, uncommitted: [], uncommittedCount: 0, localFiles: [], localCount: 0, rebuilt: [], local: [] };
@@ -59,6 +74,7 @@ export async function readRemovalState(repository: string, worktree: string): Pr
   const changed = status.stdout.split("\0").filter(Boolean).map((entry) => entry.slice(3));
   state.uncommittedCount = changed.length;
   state.uncommitted = changed.slice(0, LISTED);
+  const unfinished = await unfinishedOperation(worktree);
   const loose = await commitsOnNoBranch(worktree);
   const ignored = await ignoredEntries(worktree);
   if (ignored) {
@@ -67,6 +83,7 @@ export async function readRemovalState(repository: string, worktree: string): Pr
     state.localFiles = state.local.slice(0, LISTED);
     state.rebuilt = [...new Set(ignored.filter((name) => rebuilt(name) && name.endsWith("/")).map((name) => path.posix.basename(name)))].slice(0, LISTED);
   }
+  if (unfinished) return stay(unfinished);
   if (changed.length) return stay(`It has ${changed.length} uncommitted file${changed.length === 1 ? "" : "s"}.`);
   if (loose === undefined || !ignored) return stay("Its state could not be read.");
   if (loose) return stay(`It has ${loose} commit${loose === 1 ? "" : "s"} on no branch.`);

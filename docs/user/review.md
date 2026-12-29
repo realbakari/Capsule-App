@@ -28,7 +28,8 @@ listed only if it saved a [checkpoint](checkpoints.md).
 
 Removed lines start with **−** and added lines with **+**. When a line was
 edited, a bar runs under the words that changed. A line that was mostly rewritten
-has no bars.
+has no bars. A change that lets a file run as a program, or stops that, is named
+beside the file.
 
 The **View** menu puts the old and new code side by side or wraps long lines.
 Drag the panel's left edge to give the code more room. From the keyboard, `Tab`
@@ -68,7 +69,8 @@ Each block of changes says which lines it covers and has its own buttons:
   A notice offers **Undo**.
 
 Rejecting a whole new file moves it to the Trash after asking. To stage or
-discard a whole file, or a binary file, use the buttons on its header.
+discard a whole file, or a binary file, use the buttons on its header. A file
+marked **UTF-16** is shown as text, but its blocks have no buttons.
 Discarding a changed file returns it to the last commit.
 
 If the file changed in the meantime, nothing happens and Capsule offers **Reload
@@ -118,6 +120,7 @@ Set the style with **Commit instructions** and **Pull request instructions** in
 - **Push** sends your commits. **Publish** does so for a branch that has never
   been pushed.
 - **Pull** appears when the remote has commits you lack. Pull before you push.
+  If the remote branch was deleted, Capsule says so and names it.
 - **Rebase onto** appears when both sides have new commits. If it meets a
   conflict, Capsule stops and leaves your branch as it was.
 
@@ -147,7 +150,9 @@ and push, and Capsule does not offer to open a pull request.
 ## Work with open pull requests
 
 **Open pull requests** in Review lists up to 50 for the repository. Select one
-to read its summary, checks, comments and code.
+to read its summary, checks, comments and code. A required check that has not
+started is listed as **Pending**. **Merge blocked** beside the checks means they
+passed and GitHub still waits for something else, such as a review.
 
 When you work on a pull request in a worktree and already have its branch,
 Capsule uses your branch if it is only behind. If yours has commits of its own or
@@ -186,7 +191,8 @@ merge. An agent cannot do any of these through Capsule.
 have Capsule ask the agent to fix failing checks and push, or merge when checks
 pass. Each worktree's pull request is watched on its own, and **Stop** ends the
 watch for that conversation only. When a fix does not work, Capsule asks again,
-up to three times, then says it has stopped. It starts again after the checks
+up to three times, then says it has stopped. A check that is run again and fails
+again on the same commit counts as one of those times. It starts again after the checks
 have passed.
 
 ## On another device
