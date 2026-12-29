@@ -10,12 +10,15 @@ const METHOD: Record<PrMergeMethod, { verb: string; label: string }> = {
 export function mergeQuestion(pullRequest: GitPullRequest, detail: GitPullRequestDetail | undefined, method: PrMergeMethod, auto: boolean) {
   const base = detail?.baseRefName;
   const latest = detail ?? pullRequest;
+  const waiting = latest.checks === "pending" && (!detail || detail.checkRuns.some((check) => check.state === "pending" || check.state === "cancelled"));
   const warnings = [
     detail?.headCommit && pullRequest.headCommit && detail.headCommit !== pullRequest.headCommit ? "New commits have arrived since Capsule last read it." : undefined,
     detail ? undefined : "Its base branch and checks could not be read from GitHub.",
     latest.isDraft ? "It is still a draft." : undefined,
     latest.mergeState === "DIRTY" ? "It conflicts with its base branch." : undefined,
-    latest.checks === "failure" ? "Checks are failing." : latest.checks === "pending" ? "Checks are still running." : undefined,
+    latest.checks === "failure" ? "Checks are failing."
+      : waiting ? "Checks have not all finished."
+      : latest.mergeState === "BLOCKED" ? "GitHub is still holding the merge back, for a required check or a review for example." : undefined,
   ].filter(Boolean);
   return {
     title: base ? `Merge #${pullRequest.number} into ${base}?` : `Merge #${pullRequest.number}?`,

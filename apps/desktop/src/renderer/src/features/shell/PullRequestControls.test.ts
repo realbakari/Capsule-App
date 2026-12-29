@@ -8,7 +8,8 @@ import { DiffView } from "./DiffView";
 import { DIFF_PAGE_ROWS, DIFF_PAGE_FILES } from "./DiffPager";
 import { PullRequestList } from "./PullRequestList";
 import { GitPullRequestDetail } from "./PullRequestDetail";
-import { PullRequestChecks } from "./PullRequestChecks";
+import { ChecksBadge, PullRequestChecks } from "./PullRequestChecks";
+import { mergeQuestion } from "../pull-request/merge-question";
 import { PullRequestComment } from "./PullRequestActivity";
 
 describe("pull request read controls", () => {
@@ -39,6 +40,21 @@ describe("pull request read controls", () => {
     // A heading after a hunk that promised more lines than it has is still a heading.
     expect(kinds(`@@ -1,9 +1,9 @@\n-a\n${file("c.sql")}`).slice(2, 5)).toEqual(["ctx", "file", "file"]);
     expect(kinds("--- a/x\n+++ b/x\n@@\n-a\n+b")).toEqual(["file", "file", "hunk", "del", "add"]);
+  });
+  it("does not call checks passed while GitHub holds the merge back", () => {
+    const checkRuns = [{ name: "lint", state: "success" as const }, { name: "docs", state: "skipped" as const }];
+    const badge = (checks: "success" | "pending", mergeState: string, state = "OPEN") => renderToStaticMarkup(createElement(ChecksBadge, { pullRequest: { checkRuns, checks, mergeState, state } }));
+    expect(badge("success", "CLEAN")).toMatch(/checks-badge--success.*1 of 2 passing</);
+    expect(badge("pending", "BLOCKED")).toMatch(/checks-badge--pending.*1 of 2 passing, merge blocked</);
+    expect(badge("success", "BLOCKED")).toContain("1 of 2 passing, merge blocked");
+    expect(badge("success", "BLOCKED", "MERGED")).not.toContain("blocked");
+    const pullRequest = { number: 3, url: "u", title: "Fix", isDraft: false, state: "OPEN", mergeState: "BLOCKED" };
+    const ask = (checks: "success" | "pending", runs = checkRuns as Array<{ name: string; state: "success" | "skipped" | "pending" }>) => mergeQuestion(pullRequest, { ...pullRequest, checks, checkRuns: runs } as PullRequestDetail, "squash", false).detail;
+    for (const checks of ["success", "pending"] as const) {
+      expect(ask(checks)).toContain("GitHub is still holding the merge back");
+      expect(ask(checks)).not.toContain("still running");
+    }
+    expect(ask("pending", [{ name: "e2e", state: "pending" }])).toContain("Checks have not all finished.");
   });
   it("honors controlled collapse and expand states for the same diff", () => {
     const file = parseUnifiedDiff("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-old\n+new\n")[0]!;

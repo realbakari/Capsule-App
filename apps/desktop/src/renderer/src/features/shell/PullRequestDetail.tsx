@@ -506,7 +506,7 @@ export function GitPullRequestDetail({
             </button>
           ))}
         </div>
-        {detail ? <ChecksBadge checks={detail.checkRuns} /> : null}
+        {detail ? <ChecksBadge pullRequest={detail} /> : null}
       </div>
 
       {loading && !detail ? <p className="faint pr-loading">Loading pull request…</p> : null}

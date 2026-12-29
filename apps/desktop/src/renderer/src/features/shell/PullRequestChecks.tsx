@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { GitPullRequestCheck } from "@capsule/shared";
+import type { GitPullRequestCheck, GitPullRequestDetail } from "@capsule/shared";
 
 /* The checks by name, failures first: a failing check is the only one anybody opens this to find. */
 
@@ -53,14 +53,17 @@ export function tallyChecks(checks: GitPullRequestCheck[]): ChecksTally {
 }
 
 /** The one line that goes next to the title. */
-export function ChecksBadge({ checks }: { checks: GitPullRequestCheck[] }) {
-  const tally = useMemo(() => tallyChecks(checks), [checks]);
+export function ChecksBadge({ pullRequest }: { pullRequest: Pick<GitPullRequestDetail, "checkRuns" | "checks" | "mergeState" | "state"> }) {
+  const tally = useMemo(() => tallyChecks(pullRequest.checkRuns), [pullRequest.checkRuns]);
   if (tally.total === 0) return null;
-  const tone = tally.failing > 0 ? "failure" : tally.pending > 0 ? "pending" : tally.passing > 0 ? "success" : "neutral";
+  // The list holds only checks that have started, so all of them can pass while GitHub waits for another.
+  const waiting = tally.pending > 0 || pullRequest.checks === "pending";
+  const tone = tally.failing > 0 ? "failure" : waiting ? "pending" : tally.passing > 0 ? "success" : "neutral";
+  const blocked = pullRequest.state === "OPEN" && pullRequest.mergeState === "BLOCKED" && !tally.failing && !tally.pending;
   return (
     <span className={`checks-badge checks-badge--${tone}`}>
       <CheckStatusIcon state={tone} />
-      {tally.passing} of {tally.total} passing
+      {`${tally.passing} of ${tally.total} passing${blocked ? ", merge blocked" : ""}`}
     </span>
   );
 }

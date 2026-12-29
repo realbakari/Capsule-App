@@ -182,8 +182,8 @@ struct PullRequestSummaryTests {
     }
 
     @Test func aListRowSaysTheWorstThingFirst() {
-        func row(_ checks: String?, review: String? = nil, draft: Bool = false) -> String? {
-            PullRequestRow.standing(GitPullRequest(number: 1, url: "", title: "t", isDraft: draft, state: "OPEN", reviewDecision: review, checks: checks))?.text
+        func row(_ checks: String?, review: String? = nil, draft: Bool = false, merge: String? = nil) -> String? {
+            PullRequestRow.standing(GitPullRequest(number: 1, url: "", title: "t", isDraft: draft, state: "OPEN", mergeState: merge, reviewDecision: review, checks: checks))?.text
         }
         #expect(row("failure", review: "APPROVED", draft: true) == "Checks failing")
         #expect(row("success", review: "CHANGES_REQUESTED") == "Changes requested")
@@ -191,6 +191,8 @@ struct PullRequestSummaryTests {
         #expect(row("pending", review: "APPROVED") == "Checks running")
         #expect(row("success", review: "APPROVED") == "Approved")
         #expect(row("success") == "Checks passed")
+        #expect(row("success", merge: "CLEAN") == "Checks passed")
+        #expect(row("success", merge: "BLOCKED") == "Merge blocked")
         #expect(row("none") == nil)
     }
 

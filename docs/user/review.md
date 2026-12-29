@@ -148,7 +148,9 @@ and push, and Capsule does not offer to open a pull request.
 ## Work with open pull requests
 
 **Open pull requests** in Review lists up to 50 for the repository. Select one
-to read its summary, checks, comments and code.
+to read its summary, checks, comments and code. A required check that has not
+started is listed as **Pending**. **Merge blocked** beside the checks means they
+passed and GitHub still waits for something else, such as a review.
 
 When you work on a pull request in a worktree and already have its branch,
 Capsule uses your branch if it is only behind. If yours has commits of its own or

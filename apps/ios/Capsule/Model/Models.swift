@@ -439,6 +439,7 @@ nonisolated struct GitPullRequest: Codable, Identifiable, Hashable, Sendable {
     var title: String
     var isDraft: Bool
     var state: String
+    var mergeState: String?
     var reviewDecision: String?
     var checks: String?
     var checksSummary: String?

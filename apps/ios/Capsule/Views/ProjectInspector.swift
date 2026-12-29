@@ -579,6 +579,8 @@ struct PullRequestRow: View {
         if pr.isDraft { return (String(localized: "Draft"), "circle.dashed", .textMuted) }
         if pr.checks == "pending" { return (String(localized: "Checks running"), "clock", .textSecondary) }
         if pr.reviewDecision == "APPROVED" { return (String(localized: "Approved"), "checkmark.circle.fill", .success) }
+        // Checks that have not started are not in the list, so all of it can pass while GitHub still waits.
+        if pr.checks == "success", pr.mergeState == "BLOCKED" { return (String(localized: "Merge blocked"), "clock", .textSecondary) }
         if pr.checks == "success" { return (String(localized: "Checks passed"), "checkmark.circle.fill", .success) }
         return nil
     }

@@ -157,6 +157,11 @@ and stores no GitHub token.
   ready, close, rerun) carries the URL, number and head commit, reads them again
   first, and merges with `--match-head-commit`.
 - **Every action asks, and is sent once.** No agent tool reaches these channels.
+- **Checks have passed only when nothing required is missing.** GitHub lists a
+  check once it has started. When all of them passed and `mergeState` is
+  `BLOCKED`, `required-checks.ts` reads the base branch's rules and protection
+  (kept for five minutes) and adds the missing names as pending. If the rules
+  cannot be read and no review explains the block, `checks` is `pending`.
 - Merging or rebasing a stack works on github.com only.
 - A review submitted from Capsule (`gitSubmitPullRequestReview`) is pinned to a
   commit and is available on the desktop only.
@@ -176,7 +181,9 @@ conversation that started it, one reading at a time. Stop, or deleting the
 thread, pauses that checkout only and makes any late result invalid. What was done about a pull request is kept by its address in
 `prHistory`: a failure is named by its commit, so the same check failing after a
 push is asked about again and the same reading is not. After three requests in a
-row the watch says so and stops asking until the checks have passed.
+row the watch says so and stops asking until the checks have passed. A required
+check that has not started counts as pending, so it neither resets that count nor
+lets an automatic merge go ahead.
 
 ## Folders
 
