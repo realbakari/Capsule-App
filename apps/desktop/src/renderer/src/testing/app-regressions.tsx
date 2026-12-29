@@ -282,6 +282,36 @@ async function sendsWhenTheFileIsReady() {
   } finally { app.close(); }
 }
 
+/** In a window this narrow the side panel lies over the conversation, and with it over the terminal. */
+async function showsTheTerminalOverThePanel() {
+  const app = await openApp(running());
+  try {
+    await app.open("b");
+    assert(matchMedia("(max-width: 1100px)").matches, "this window is too wide for the check");
+    const toggle = (label: string) => app.host.querySelector<HTMLButtonElement>(`.surface-bar [aria-label="${label}"]`)!;
+    const inSight = () => {
+      const dock = Array.from(app.host.querySelectorAll(".terminal-dock")).find((node) => node.getClientRects().length);
+      const box = dock?.getBoundingClientRect();
+      return Boolean(box && dock!.contains(document.elementFromPoint(box.right - 20, box.top + box.height / 2)));
+    };
+    const open = async (label: string) => { toggle(label).click(); await settle(); };
+    await open("Toggle panel");
+    assert(app.host.querySelector(".inspector"), "the panel did not open");
+    await open("Toggle terminal");
+    await until(inSight, "opening the terminal left it behind the panel");
+    // Opened again, the panel covers it. The next press shows the terminal, and the one after hides it.
+    await open("Toggle panel");
+    assert(!inSight() && toggle("Toggle terminal").getAttribute("aria-pressed") === "false", "a covered terminal is shown as open");
+    await open("Toggle terminal");
+    await until(inSight, "a covered terminal was closed instead of shown");
+    await open("Toggle panel");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", code: "KeyJ", metaKey: true, bubbles: true, cancelable: true })); await settle();
+    await until(inSight, "the shortcut closed a covered terminal");
+    await open("Toggle terminal");
+    assert(!Array.from(app.host.querySelectorAll(".terminal-dock")).some((node) => node.getClientRects().length), "the terminal did not close");
+  } finally { app.close(); }
+}
+
 window.runControlRegressions = async () => {
   const failures: string[] = [];
   await each([
@@ -293,6 +323,7 @@ window.runControlRegressions = async () => {
     ["Settings left halfway", keepsASettingLeftHalfway],
     ["Copying part of a reply", copiesWhatWasWritten],
     ["Earlier steps of a long turn", opensEarlierSteps],
+    ["The terminal and the panel", showsTheTerminalOverThePanel],
   ], failures);
   if (failures.length) throw new Error(`App: ${failures.join(" | ")}`);
   return "App regressions passed";

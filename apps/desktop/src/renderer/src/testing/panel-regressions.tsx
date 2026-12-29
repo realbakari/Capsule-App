@@ -40,7 +40,7 @@ export async function runPanelRegressions(host: HTMLElement, base: Record<string
     const terminalToggles: boolean[] = [];
     const terminalViews: string[] = [];
     const terminalBase = { ...base, view: "chat", project: undefined, session: { workingDirectory: "/fixture/worktree" },
-      api: { ...base.api as object, isDesktop: true }, terminalOpen: false,
+      api: { ...base.api as object, isDesktop: true }, terminalOpen: false, inspectorOpen: false,
       setTerminalOpen: (open: boolean) => terminalToggles.push(open), setView: (view: string) => terminalViews.push(view),
       palette: true, paletteQuery: "", projects: [], sessions: [], setPalette: () => {}, setPaletteQuery: () => {},
     };
@@ -55,6 +55,12 @@ export async function runPanelRegressions(host: HTMLElement, base: Record<string
     assert(terminalToggle().getAttribute("aria-pressed") === "true", "Header terminal lost its active state");
     terminalToggle().click();
     assert(terminalToggles.join() === "true,false", "Header terminal could not hide the dock");
+    // In a window this narrow the side panel lies over the dock, so the button brings the dock back.
+    window.testWorkspace = { ...terminalBase, terminalOpen: true, inspectorOpen: true };
+    root.render(<Titlebar />); await settle();
+    assert(terminalToggle().getAttribute("aria-pressed") === "false", "Header terminal called a covered dock shown");
+    terminalToggle().click();
+    assert(terminalToggles.splice(2).join() === "true", "Header terminal hid a dock that was covered");
     window.testWorkspace = { ...terminalBase, session: undefined };
     root.render(<Titlebar />); await settle();
     assert(terminalToggle().disabled, "Terminal opened without a folder");

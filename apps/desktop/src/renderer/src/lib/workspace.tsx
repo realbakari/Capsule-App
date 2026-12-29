@@ -95,7 +95,7 @@ import { useKeymap } from "./use-keymap";
 import { clearedBackdrop } from "../features/customization/customization-commands";
 import { adjacentSession, sidebarOrder } from "./session-cycle";
 import { restoredPinOrder } from "./sidebar";
-import { isNarrow } from "./narrow";
+import { isNarrow, panelCovers } from "./narrow";
 import { setDisplayPrefs } from "./display-prefs";
 import { openComposerControl, type ComposerControl } from "./composer-controls";
 import { OPEN_IN_EVENT, SHOW_SHORTCUTS_EVENT } from "./shortcuts-event";
@@ -765,7 +765,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   /* On a narrow screen the sidebar is a drawer, so it starts closed whatever the desktop last chose. */
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => isNarrow() || storedFlag(SIDEBAR_COLLAPSED_KEY));
   const [inspectorOpen, setInspectorOpen] = useState(() => storedFlag(INSPECTOR_OPEN_KEY));
-  const [terminalOpen, setTerminalOpen] = useState(() => storedFlag(TERMINAL_OPEN_KEY));
+  const [terminalOpen, setTerminalDrawn] = useState(() => storedFlag(TERMINAL_OPEN_KEY));
+  /* Opening the terminal shows it, so a panel lying over it closes. */
+  const setTerminalOpen = useCallback((open: boolean) => {
+    if (open && panelCovers()) setInspectorOpen(false);
+    setTerminalDrawn(open);
+  }, []);
   const [sidebarWidth, setSidebarWidthState] = useState(() =>
     clampSidebarWidth(storedNumber(SIDEBAR_WIDTH_KEY, DEFAULT_SIDEBAR_WIDTH)),
   );
@@ -3277,7 +3282,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         setView("chat");
         break;
       case "toggle-terminal":
-        setTerminalOpen(!panelShowing(view, terminalOpen));
+        setTerminalOpen(!panelShowing(view, terminalOpen) || (inspectorOpen && panelCovers()));
         setView("chat");
         break;
       case "next-terminal-tab":

@@ -65,7 +65,8 @@ Paths that begin with `features/` or `lib/` are under
   until someone opens it. It runs the
   full height beside `.workspace`, with its header in the titlebar's row.
 - The panel is 340 to 1080px wide, 520 by default, and leaves the conversation at
-  least 480. In a window of 1100px or less it floats over the conversation.
+  least 480. In a window of 1100px or less it floats over the conversation, so
+  opening the terminal there closes it, and a terminal under it counts as hidden.
 - A drag to resize belongs to one pointer. Release applies the last position, and
   a cancelled or lost pointer removes the listeners. Without that, a resize could
   continue with no button held.

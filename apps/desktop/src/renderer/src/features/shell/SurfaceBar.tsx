@@ -8,6 +8,7 @@ import { OPEN_IN_EVENT } from "../../lib/shortcuts-event";
 import { OPEN_BRANCH_MENU_EVENT } from "../../lib/git-palette";
 import { changedNames, changesHeadline, gitStanding } from "../../lib/git-plan";
 import { formatUserError } from "../../lib/errors";
+import { usePanelCovers } from "../../lib/narrow";
 import { formatProjectRoot, sameFolder } from "../../lib/paths";
 import { useWorkspace } from "../../lib/workspace";
 import { revealLabel } from "./file-row-actions";
@@ -33,6 +34,8 @@ export function SurfaceBar() {
   /* Bumped by the palette's Switch branch… row: details opens with the branch menu showing. */
   const [pickBranch, setPickBranch] = useState(0);
   const detailsAnchor = useRef<HTMLDivElement>(null);
+  const covered = usePanelCovers() && inspectorOpen;
+  const terminalShown = terminalOpen && !covered;
   const openIn = useOpenIn();
   const desktop = api.isDesktop !== false;
   const terminalCwd = session?.workingDirectory ?? project?.workingDirectory;
@@ -80,12 +83,12 @@ export function SurfaceBar() {
       {desktop ? (
         <button
           type="button"
-          className={`icon-btn${terminalOpen ? " active" : ""}`}
+          className={`icon-btn${terminalShown ? " active" : ""}`}
           disabled={!terminalCwd}
           title={terminalCwd ? withShortcut("Toggle terminal", "toggle-terminal", keyBindings) : "Open a folder to use the terminal"}
           aria-label="Toggle terminal"
-          aria-pressed={terminalOpen}
-          onClick={() => setTerminalOpen(!terminalOpen)}
+          aria-pressed={terminalShown}
+          onClick={() => setTerminalOpen(!terminalShown)}
         >
           <TerminalIcon size={16} /><span>Terminal</span>
         </button>
