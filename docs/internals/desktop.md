@@ -362,7 +362,8 @@ A turn is the prompt, one fold holding the work, and the last reply.
 - A message animates in once, when it arrives after the conversation loaded.
 - The warning about a pasted key never repeats the key and never blocks sending.
 - Read aloud uses voices on this computer only. Leaving the conversation also drops
-  a reading that was asked for and is still waiting for the whole reply.
+  a reading that was asked for and is still waiting for the whole reply. The first press
+  after launch waits up to two seconds for the voices to be listed, and can be stopped.
 
 ### Scrolling
 

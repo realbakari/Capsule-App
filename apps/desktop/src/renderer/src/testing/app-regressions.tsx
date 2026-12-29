@@ -316,9 +316,10 @@ async function showsTheTerminalOverThePanel() {
 async function readsOnlyWhereItWasAsked() {
   const spoken: string[] = [];
   let arrive: Array<(text: string) => void> = [];
-  const voice = { name: "Here", lang: "en-US", localService: true, default: true, voiceURI: "here" };
+  let voices = [{ name: "Here", lang: "en-US", localService: true, default: true, voiceURI: "here" }];
+  const engine = Object.assign(new EventTarget(), { getVoices: () => voices, cancel: () => {}, speak: (item: { text: string }) => spoken.push(item.text) });
   const synth = Object.getOwnPropertyDescriptor(window, "speechSynthesis"), line = window.SpeechSynthesisUtterance;
-  Object.defineProperty(window, "speechSynthesis", { configurable: true, value: { getVoices: () => [voice], cancel: () => {}, speak: (item: { text: string }) => spoken.push(item.text) } });
+  Object.defineProperty(window, "speechSynthesis", { configurable: true, value: engine });
   window.SpeechSynthesisUtterance = class { constructor(readonly text: string) {} } as unknown as typeof SpeechSynthesisUtterance;
   const app = await openApp({ ...running(), messages: [fixtureMessage("ask", "b", "user", "Explain", "run-b"), { ...fixtureMessage("long", "b", "assistant", "The start", "run-b"), contentTruncated: true }] },
     { messageText: () => new Promise<string>((resolve) => { arrive.push(resolve); }) });
@@ -335,6 +336,16 @@ async function readsOnlyWhereItWasAsked() {
     assert(spoken.length === 1, `it read ${spoken.length} times`);
     await app.open("a"); await ask(); await app.open("a"); await deliver();
     assert(spoken.length === 1, "it started to read in another conversation");
+    // The voices are listed a moment after launch. Until then the reply can be stopped as if it were read.
+    const listed = voices; voices = [];
+    await ask(); await deliver();
+    const stop = await until(() => app.host.querySelector<HTMLButtonElement>(".msg-reading"), "a reply waiting for a voice has no Stop");
+    stop.click(); await settle();
+    voices = listed; engine.dispatchEvent(new Event("voiceschanged")); await settle();
+    assert(spoken.length === 1 && !app.host.querySelector(".msg-reading"), "it read a reply that was stopped");
+    voices = []; await ask(); await deliver();
+    voices = listed; engine.dispatchEvent(new Event("voiceschanged"));
+    await until(() => spoken.length === 2 && app.host.querySelector(".msg-reading"), "it did not read once the voices were listed");
   } finally {
     app.close();
     if (synth) Object.defineProperty(window, "speechSynthesis", synth); else delete (window as unknown as Record<string, unknown>).speechSynthesis;

@@ -138,7 +138,7 @@ const MessageRow = memo(function MessageRow({
     copy: aside ? () => void Promise.resolve(withText(copyText, "Couldn’t copy the message.")).catch(() => onNotice("Couldn’t copy the message.")) : undefined,
     quote: onQuote ? () => void withText(onQuote, "Couldn’t quote the reply. Try again.") : undefined,
     copyPlain: () => void Promise.resolve(withText((text) => copyText(plainText(text)), "Couldn’t copy the reply.")).catch(() => onNotice("Couldn’t copy the reply.")),
-    read: canReadAloud() ? () => { if (reading) { stopReading(); return; } const wanted = askToRead(); void withText((text) => { const problem = wanted() ? readAloud(message.id, text) : undefined; if (problem) onNotice(problem); }, "Couldn’t load the reply to read it. Try again."); } : undefined,
+    read: canReadAloud() ? () => { if (reading) { stopReading(); return; } const wanted = askToRead(); void withText(async (text) => { const problem = wanted() ? await readAloud(message.id, text) : undefined; if (problem) onNotice(problem); }, "Couldn’t load the reply to read it. Try again."); } : undefined,
     reading,
   } : undefined;
   return (
