@@ -5157,14 +5157,9 @@ export class CapsuleEngine {
       if (!run) { if (payload.type === "permission") payload.request.cancel(); return; }
       if (payload.type === "notice") { this.recordNotice(run.id, payload.notice); return; }
       if (payload.type !== "usage") this.endWaiting(run.id);
-      if (payload.type === "usage") {
-        if (payload.usage.context) this.appendEvent(run.id, "usage.context", "Agent-reported context usage", { context: payload.usage.context });
-        if (payload.usage.turn) this.appendEvent(run.id, "usage.turn", "Agent-reported turn usage", { usage: payload.usage.turn });
-        return;
-      }
-      if (payload.type === "compaction") {
-        this.flushThought(payload.sessionKey);
-        this.appendEvent(run.id, "compaction", "Context compacted", { streamKind: "compaction", ...payload.compaction });
+      if (payload.type === "usage" || payload.type === "compaction") {
+        if (payload.type === "compaction") this.flushThought(payload.sessionKey);
+        this.recordContext(run.id, session!, payload);
         return;
       }
       if (payload.type === "tool") {
@@ -5354,6 +5349,14 @@ export class CapsuleEngine {
     if (waiting) this.waitingRuns.add(runId);
     else if (this.repos.listRunEvents(runId).some((event) => event.type === "notice" && event.message === text)) return;
     this.appendEvent(runId, "notice", text, waiting ? { waiting } : {});
+  }
+
+  /** How full the agent's context is, naming the agent: after a switch its number says nothing about the next one. */
+  private recordContext(runId: string, { harnessId }: Session, payload: Extract<DirectActivity, { type: "usage" | "compaction" }>): void {
+    if (payload.type === "compaction") { this.appendEvent(runId, "compaction", "Context compacted", { streamKind: "compaction", ...payload.compaction }); return; }
+    const { context, turn } = payload.usage;
+    if (context) this.appendEvent(runId, "usage.context", "Agent-reported context usage", { context, ...(harnessId ? { harnessId } : {}) });
+    if (turn) this.appendEvent(runId, "usage.turn", "Agent-reported turn usage", { usage: turn });
   }
 
   /** The agent is getting on with it, so the line that said why it waited goes. */

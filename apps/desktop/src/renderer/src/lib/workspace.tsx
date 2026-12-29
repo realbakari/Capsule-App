@@ -1,7 +1,7 @@
 import { modalOpen } from "./modal-focus";
 import { applyAppearance } from "./appearance";
 import { CYCLE_FAVORITE_MODEL_EVENT, useFavoriteModels, useTurnMode } from "./turn-mode";
-import { ACT_ON_PLAN_PROMPT, agentEnabled, type TurnMode } from "@capsule/shared";
+import { ACT_ON_PLAN_PROMPT, agentEnabled, isHarnessId, type TurnMode } from "@capsule/shared";
 import { RequestScope } from "./request-scope";
 import { UNTITLED, blankConversation, resolveWorkspaceSelection, selectionAfterLeaving, selectionFor } from "./workspace-selection";
 import { requestsFor } from "./thread-waiting";
@@ -3194,8 +3194,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   );
 
   const contextUsage = useMemo(
-    () => contextUsageFromEvents(events),
-    [events],
+    // A choice that is not a coding agent leaves the conversation with the one it has.
+    () => contextUsageFromEvents(events, isHarnessId(agentId) ? agentId : session?.harnessId ?? agentId, runs),
+    [events, agentId, session?.harnessId, runs],
   );
 
   const steps = useMemo(() => activityFromEvents(events, !activeRun || activeRun.status !== "running", {

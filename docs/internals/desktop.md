@@ -468,7 +468,8 @@ end, permissions.
 - **Readiness is checked before an agent starts.** `AgentSetupNotice` types a sign-in
   command and never runs it.
 - The context meter warns at 75 percent and turns critical at 90. It uses numbers
-  the agent reported.
+  the selected agent reported, so it is hidden after a switch until the new agent
+  reports its own.
 - On a touch keyboard Return adds a line, and the button sends.
 - `/` leaves a path alone, and `$` leaves an amount such as `$5` alone.
 - Text that Capsule inserts goes through `editDraft`, which uses `execCommand`.

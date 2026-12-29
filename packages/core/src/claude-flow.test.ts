@@ -297,6 +297,8 @@ it.each(["the window", "a paired device"])("switches agents from %s while the fi
     return engine.listRunEvents(run.id).map((event) => event.message);
   };
   await turn("Remember the word marmalade", "codex");
+  const readers = () => engine.listRunEvents(engine.repos.listRunOutlines(session.id)[0]!.id).filter((event) => event.type === "usage.context").map((event) => event.data?.harnessId);
+  expect(new Set(readers())).toEqual(new Set(["codex"]));
   const closed = vi.spyOn(DirectCodexSession.prototype, "close");
   const model = (await engine.discoverHarness(project.id, "claude", undefined, session.id)).models!.availableModels.at(-1)!.modelId;
   if (from === "the window") await engine.spawnHarness({ projectId: project.id, sessionId: session.id, harnessId: "claude", model });
@@ -304,6 +306,7 @@ it.each(["the window", "a paired device"])("switches agents from %s while the fi
   expect(closed).toHaveBeenCalled();
   expect(thread()).toMatchObject({ harnessId: "claude", modelOverride: model });
   expect(await turn("Which word?", "claude")).toEqual(expect.arrayContaining([expect.stringMatching(/^Carried the earlier conversation/u)]));
+  expect(new Set(readers())).toEqual(new Set(["claude"]));
   expect(thread().openclawSessionKey).toMatch(/^direct:claude:/u);
   const [folder] = readdirSync(path.join(directory, "cli-state", "projects"));
   expect(readFileSync(path.join(directory, "cli-state", "projects", folder!, `${thread().directSession!.sessionId}.jsonl`), "utf8")).toContain("marmalade");

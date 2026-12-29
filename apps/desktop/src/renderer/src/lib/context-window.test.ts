@@ -66,6 +66,32 @@ describe("contextUsageFromEvents", () => {
   });
 });
 
+describe("a reading after the agent changed", () => {
+  const reading = (runId: string, used: number, harnessId?: string): RunEvent => ({ id: `${runId}_${used}`, runId, timestamp: "2026-08-26T00:00:00.000Z", type: "usage.context", message: "Agent-reported context usage",
+    data: { context: { source: "agent", used, size: 100 }, ...(harnessId ? { harnessId } : {}) } });
+  const runs = [{ id: "run_1", agentId: "codex" }, { id: "run_2", agentId: "claude" }];
+
+  it("is not shown for the agent picked next", () => {
+    expect(contextUsageFromEvents([reading("run_1", 95, "codex")], "claude", runs)).toBeUndefined();
+    expect(contextUsageFromEvents([reading("run_1", 95, "codex")], "codex", runs)?.used).toBe(95);
+    expect(contextUsageFromEvents([reading("run_1", 95, "codex"), reading("run_2", 10, "claude")], "claude", runs)?.used).toBe(10);
+  });
+
+  it("does not come back when the first agent is picked again, because it starts a new session", () => {
+    expect(contextUsageFromEvents([reading("run_1", 95, "codex"), reading("run_2", 10, "claude")], "codex", runs)).toBeUndefined();
+  });
+
+  it("is judged by its turn where an older event does not name the agent", () => {
+    expect(contextUsageFromEvents([reading("run_1", 95)], "claude", runs)).toBeUndefined();
+    expect(contextUsageFromEvents([reading("run_1", 95)], "codex", runs)?.used).toBe(95);
+    const line: RunEvent = { id: "line", runId: "run_1", timestamp: "2026-08-26T00:00:00.000Z", type: "info", message: "usage updated: 95/100" };
+    expect(contextUsageFromEvents([line], "claude", runs)).toBeUndefined();
+    expect(contextUsageFromEvents([line], "codex", runs)?.used).toBe(95);
+    // A turn that is not loaded cannot rule its reading out.
+    expect(contextUsageFromEvents([reading("run_0", 95)], "claude", runs)?.used).toBe(95);
+  });
+});
+
 describe("formatTokens", () => {
   it("keeps the label short", () => {
     expect(formatTokens(200000)).toBe("200k");

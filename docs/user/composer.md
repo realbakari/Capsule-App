@@ -310,7 +310,9 @@ Codex subagent's request is declined at that point, and the turn says so.
 
 ## Free up context
 
-The ring beside Send shows how much of the agent's context is in use. For the
+The ring beside Send shows how much of the agent's context is in use. After you
+switch agents it is hidden until the new agent reports its own use. If you set
+Claude Code to compact earlier, the ring measures against that limit. For the
 same task, choose **Compact conversation** or type `/compact`. For unrelated
 work, start a new conversation. **Compact conversation** is unavailable when the
 agent does not support it.
