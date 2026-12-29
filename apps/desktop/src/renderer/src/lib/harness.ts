@@ -57,8 +57,23 @@ export function agentSwitchNotice({ from, to, toName }: { from?: string; to: str
   return from && toName && from !== to ? `Your next message goes to ${toName}, along with this conversation so far.` : undefined;
 }
 
+/** These keep `/compact` in every session, so it can be sent before the agent runs and has listed its commands. */
+const COMPACTS_SAVED_SESSION = new Set(["claude", "codex"]);
+
+/** The agent's own command that compacts its context, when it can be asked now. A saved session is opened again to do it. */
+export function compactCommandFor({ session, agentId, live, commands }: { session?: SessionRef; agentId?: string; live: boolean; commands?: readonly { name: string }[] }): string | undefined {
+  if (live) return commands?.find((command) => /^(compact|context-compact)$/i.test(command.name))?.name;
+  const saved = session?.directSession?.harnessId;
+  return saved && saved === agentId && COMPACTS_SAVED_SESSION.has(saved) ? "compact" : undefined;
+}
+
 /** Why one of the agent's own commands cannot be sent to this conversation, or nothing when it can. */
 export function agentCommandRefusal({ name, session, commands, agentName }: { name: string; session?: SessionRef; commands?: readonly { name: string }[]; agentName: string }): string | undefined {
+  const live = Boolean(session?.harnessState && session.harnessState !== "closed");
+  if (!live && session?.directSession) {
+    return name === compactCommandFor({ session, agentId: session.directSession.harnessId, live }) ? undefined
+      : `${agentName} doesn't offer /${name} until it is running. Send a message first.`;
+  }
   if (!session?.openclawSessionKey?.startsWith("direct:")) return `${agentName} runs through the Gateway here, which doesn't share the agent's commands with Capsule, so /${name} can't run from this menu.`;
   if (!commands?.some((command) => command.name === name)) return `${agentName} doesn't offer /${name}. Type / to see the commands it does.`;
   return undefined;

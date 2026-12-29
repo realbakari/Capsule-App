@@ -85,6 +85,13 @@ export async function runDraftAdmissionRegressions(get: () => ReturnType<typeof 
     await get().refresh(); await get().refreshHarnessStatus(thread.id);
     await until(() => get().session?.openclawSessionKey === "direct:codex:codex:fixture");
     assert(await get().runAgentCommand("compact") && (sent as { content: string } | undefined)?.content === "/compact", `A native session refused its own command: ${get().notice}`);
+    // A saved session that is not running is opened again to compact, and takes nothing else it has not listed.
+    sent = undefined; thread.harnessState = "closed";
+    api.harnessStatus = async () => ({ sessionId: thread.id, harnessId: "codex", parsed: {} } as never);
+    await get().refresh();
+    await until(() => get().session?.harnessState === "closed");
+    assert(!await get().runAgentCommand("review") && !sent, "A command the closed agent never listed was sent");
+    assert(await get().runAgentCommand("compact") && (sent as { content: string } | undefined)?.content === "/compact", `A saved session refused to compact: ${get().notice}`);
 
     const setItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function () { throw new DOMException("Quota exceeded", "QuotaExceededError"); };

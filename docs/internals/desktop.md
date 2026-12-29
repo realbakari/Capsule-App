@@ -471,6 +471,9 @@ end, permissions.
   the selected agent reported, so it is hidden after a switch until the new agent
   reports its own. An imported conversation starts with the size
   [its log ended on](./harness.md#imported-sessions-per-route).
+- **Compact works before a saved Claude or Codex session is running.** Both keep
+  `/compact` in every session, and sending it reopens the session
+  (`compactCommandFor`). Any other command waits until the agent has listed it.
 - On a touch keyboard Return adds a line, and the button sends.
 - `/` leaves a path alone, and `$` leaves an amount such as `$5` alone.
 - Text that Capsule inserts goes through `editDraft`, which uses `execCommand`.

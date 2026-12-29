@@ -292,15 +292,18 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
     assert(host.querySelector('.composer-context [data-setting="Permissions"]'), "Gateway route lost Permissions");
     key(picker()!, { key: "Escape" }); await settle();
 
-    /* Nearly full, with the agent not started: the card opens over the notice. */
+    /* Nearly full, with the agent not started: the card opens over the notice, and both can compact the saved session. */
     host.style.cssText = "width:700px;padding:420px 0 0";
     const saved = (harnessId: string) => ({ id: "picker-thread", projectId: "app", harnessId, harnessState: "closed", directSession: { harnessId, sessionId: "native" } });
+    const commands: string[] = [];
     const nearlyFull = async (session: ReturnType<typeof saved>, agentId: string, isDesktop = true) => {
       render("direct:codex:codex:picker", { isDesktop });
-      window.testWorkspace = { ...window.testWorkspace, session, agentId, harnessStatuses: {}, contextUsage: { used: 95_000, limit: 100_000, fraction: 0.95 } };
+      window.testWorkspace = { ...window.testWorkspace, session, agentId, harnessStatuses: {}, contextUsage: { used: 95_000, limit: 100_000, fraction: 0.95 },
+        runAgentCommand: async (name: string) => { commands.push(name); return true; } };
       root.render(<Composer key={`full-${session.harnessId}-${agentId}-${isDesktop}`} />); await settle();
       host.querySelector<HTMLButtonElement>(".context-meter-ring")!.click(); await settle();
-      return { card: host.querySelector<HTMLElement>(".context-card")!, notice: Array.from(host.querySelectorAll<HTMLElement>(".composer-preflight")).find((item) => item.textContent?.includes("95% full")) };
+      return { card: host.querySelector<HTMLElement>(".context-card")!, notice: Array.from(host.querySelectorAll<HTMLElement>(".composer-preflight")).find((item) => item.textContent?.includes("95% full")),
+        compact: Array.from(host.querySelectorAll<HTMLButtonElement>(".context-card-actions button")).find((item) => item.textContent === "Compact conversation")! };
     };
     const full = await nearlyFull(saved("codex"), "codex");
     assert(full.notice, "A nearly full conversation said nothing");
@@ -310,6 +313,14 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
       const hit = document.elementFromPoint(cardBox.left + cardBox.width * x, Math.min(cardBox.bottom, noticeBox.bottom) - 6);
       assert(hit && full.card.contains(hit), `The context card is covered by ${hit?.className}`);
     }
+    assert(!full.compact.disabled, "A saved Codex conversation cannot be compacted before Codex runs");
+    full.compact.click();
+    Array.from(full.notice!.querySelectorAll("button")).find((item) => item.textContent === "Compact")!.click(); await settle();
+    assert(commands.join() === "compact,compact", `Compact sent ${commands.join() || "nothing"}`);
+    assert(!(await nearlyFull(saved("claude"), "claude")).compact.disabled, "A saved Claude conversation cannot be compacted before Claude runs");
+    assert((await nearlyFull(saved("grok"), "grok")).compact.disabled, "An agent whose commands are unknown offered to compact");
+    assert((await nearlyFull(saved("claude"), "codex")).compact.disabled, "Compact was offered to an agent that has none of the conversation");
+    assert((await nearlyFull(saved("codex"), "codex", false)).compact.disabled, "A read-only viewer was offered Compact");
     host.style.cssText = "width:900px;padding:0";
 
     let statusReads = 0;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { HarnessStatus, SessionRef } from "@capsule/shared";
 
-import { agentCommandRefusal, agentSwitchNotice, canSteerTurn, gatewayConnectionLabel, harnessReadinessLabel } from "./harness";
+import { agentCommandRefusal, agentSwitchNotice, canSteerTurn, compactCommandFor, gatewayConnectionLabel, harnessReadinessLabel } from "./harness";
 
 it("names the Gateway connection's state", () => {
   expect(gatewayConnectionLabel(false, "disconnected")).toBe("Not connected to the Gateway");
@@ -53,5 +53,25 @@ describe("an agent's own commands", () => {
     }
     expect(agentCommandRefusal({ name: "compact", session: live("agent:claude:acp:1"), commands, agentName: "Claude Code" })).toContain("runs through the Gateway");
     expect(agentCommandRefusal({ name: "missing", session: live("direct:claude:claude:1"), commands, agentName: "Claude Code" })).toContain("doesn't offer /missing");
+  });
+
+  const saved = (harnessId: string, over: Partial<SessionRef> = {}) => ({ id: "thread", harnessId, harnessState: "closed", directSession: { sessionId: "native", harnessId }, ...over }) as SessionRef;
+
+  it("offer to compact a saved session before its agent runs, for the agents known to take that", () => {
+    for (const id of ["claude", "codex"]) {
+      expect(compactCommandFor({ session: saved(id), agentId: id, live: false })).toBe("compact");
+      expect(agentCommandRefusal({ name: "compact", session: saved(id), agentName: id })).toBeUndefined();
+      // Only that one: the others are not known until the agent reports them.
+      expect(agentCommandRefusal({ name: "review", session: saved(id), agentName: id })).toContain("doesn't offer /review until it is running");
+    }
+    expect(compactCommandFor({ session: saved("grok"), agentId: "grok", live: false })).toBeUndefined();
+    // Another agent picked for the next message has none of that session.
+    expect(compactCommandFor({ session: saved("claude"), agentId: "codex", live: false })).toBeUndefined();
+    expect(compactCommandFor({ session: saved("claude", { directSession: undefined }), agentId: "claude", live: false })).toBeUndefined();
+  });
+
+  it("use the name a running agent gives its command, and nothing it does not list", () => {
+    expect(compactCommandFor({ session: live("direct:acp:grok:1", "grok"), agentId: "grok", live: true, commands: [{ name: "context-compact" }] })).toBe("context-compact");
+    expect(compactCommandFor({ session: saved("claude", { harnessState: "waiting" }), agentId: "claude", live: true, commands: [] })).toBeUndefined();
   });
 });

@@ -315,7 +315,8 @@ switch agents it is hidden until the new agent reports its own use. If you set
 Claude Code to compact earlier, the ring measures against that limit. For the
 same task, choose **Compact conversation** or type `/compact`. For unrelated
 work, start a new conversation. **Compact conversation** is unavailable when the
-agent does not support it.
+agent does not support it. In a Claude Code or Codex conversation that you
+reopened or imported, you can compact before you send a message.
 
 ## Pictures from an agent
 

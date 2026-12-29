@@ -15,7 +15,7 @@ import { useHandoff } from "../handoff/Handoff";
 import { DictationButton, DictationStatus, useDictation } from "./Dictation";
 import { dictationUnavailableReason } from "../../lib/dictation";
 import { StatusLine } from "../status-line/StatusLine";
-import { agentSwitchNotice, canSteerTurn, harnessDisplayName } from "../../lib/harness";
+import { agentSwitchNotice, canSteerTurn, compactCommandFor, harnessDisplayName } from "../../lib/harness";
 import { AgentModelPicker } from "./AgentModelPicker";
 import { ChoiceRows, sentenceCase } from "./ChoiceRows";
 import { PermissionsMenu, type ApprovalChoice } from "./PermissionsMenu";
@@ -296,7 +296,7 @@ export function Composer({
   const liveHarnessSessionId = agentConnected ? session?.id : undefined;
   const cachedStatus = liveHarnessSessionId ? harnessStatuses[liveHarnessSessionId] : undefined;
   const harnessStatus = cachedStatus?.session.openclawSessionKey === session?.openclawSessionKey ? cachedStatus : undefined;
-  const compactCommand = !harnessLive ? undefined : harnessStatus?.parsed?.availableCommands?.find((command) => /^(compact|context-compact)$/i.test(command.name))?.name;
+  const compactCommand = compactCommandFor({ session, agentId, live: agentConnected, commands: harnessLive ? harnessStatus?.parsed?.availableCommands : undefined });
   const lastMovedAt = messages.length ? Date.parse(messages[messages.length - 1]!.createdAt) : Number.NaN;
   const idleMinutes = Number.isNaN(lastMovedAt) ? undefined : (Date.now() - lastMovedAt) / 60_000;
   /*

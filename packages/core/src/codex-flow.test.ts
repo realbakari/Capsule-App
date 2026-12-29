@@ -210,3 +210,24 @@ it.each([["a Codex that lists its commands", "commands-outlive"], ["a Codex that
   engine.archiveSession(session.id);
   await vi.waitFor(() => expect(closed).toHaveBeenCalled());
 });
+
+it("compacts a saved conversation that is not running, whether or not anything was said in Capsule", async () => {
+  const directory = agentDirectory("capsule-codex-compact-");
+  useScriptedAgent("codex", "normal");
+  let engine = engineIn(directory, { autoConnect: true });
+  await engine.start();
+  const project = engine.createProject({ name: "Native protocol fixture", workingDirectory: directory });
+  const { session } = await engine.spawnHarness({ projectId: project.id, harnessId: "codex" });
+  for (let pass = 0; pass < 2; pass++) {
+    await engine.stop();
+    engine = engineIn(directory, { autoConnect: true }); await engine.start();
+    expect(engine.listSessions().find((item) => item.id === session.id)?.harnessState).toBe("closed");
+    const { run } = await engine.sendMessage({ sessionId: session.id, content: "/compact", agentId: "codex", mode: "chat" });
+    await vi.waitFor(() => expect(engine.getRun(run.id)?.completedAt).toBeTruthy());
+    // Said as a message instead, Codex would have answered it.
+    expect(engine.listRunEvents(run.id).filter((event) => event.type === "compaction")).toHaveLength(1);
+    expect(engine.getRun(run.id)?.status).toBe("completed");
+    const next = await engine.sendMessage({ sessionId: session.id, content: "Continue", agentId: "codex", mode: "chat" });
+    await vi.waitFor(() => expect(engine.getRun(next.run.id)?.status).toBe("completed"));
+  }
+});
