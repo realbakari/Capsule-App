@@ -2,11 +2,12 @@ import { git, gitWaiting, inRepository, repositoryRoot, FOLDER_WRITE_TIMEOUT, WI
 import fs from "node:fs";
 import { lstat, unlink, realpath, readdir } from "node:fs/promises";
 import path from "node:path";
-import type { GitChange, GitCommitScope, GitStatus } from "@capsule/shared";
+import { parseUnifiedDiff, type GitChange, type GitCommitScope, type GitStatus } from "@capsule/shared";
 import { hookFailure, readClientHooks, readTracking } from "./git-sync.js";
 import { operationName, readGitOperation } from "./git-operation.js";
-import { parsePorcelain, parseNumstat } from "./git-output.js";
-import { readBoundedFile } from "./bounded-read.js";
+import { CANONICAL_PATCH_FLAGS, parsePorcelain, parseNumstat } from "./git-output.js";
+import { readBoundedFile, readBoundedStart } from "./bounded-read.js";
+import { decodeUtf16, withUtf16Text } from "./utf16-diff.js";
 import { isPathContained } from "./contained-path.js";
 import type { MoveToTrash } from "./worktree-removal.js";
 
@@ -105,10 +106,12 @@ async function applyLineStats(workingDirectory: string, files: GitChange[]): Pro
   // Counts are a summary: an offloaded file or a slow read leaves them out rather than failing the status.
   if (hasHead && !(await anyOffloaded(workingDirectory, files))) {
     const out = await git(workingDirectory, [...DISPLAY_READ, "diff-index", "-M", "--numstat", "-z", "--no-ext-diff", "--no-textconv", "HEAD", "--"], process.env, 10_000);
+    const binary: string[] = [];
     for (const entry of out.ok ? parseNumstat(out.stdout) : []) {
-      if (entry.added === undefined || entry.removed === undefined) continue;
-      stats.set(entry.path, { added: entry.added, removed: entry.removed });
+      if (entry.added === undefined || entry.removed === undefined) binary.push(entry.path);
+      else stats.set(entry.path, { added: entry.added, removed: entry.removed });
     }
+    for (const [name, stat] of await utf16LineStats(workingDirectory, binary)) stats.set(name, stat);
   }
   const countFile = async (file: GitChange): Promise<GitChange> => {
     const stat = stats.get(file.path);
@@ -118,7 +121,8 @@ async function applyLineStats(workingDirectory: string, files: GitChange[]): Pro
         const fullPath = path.join(workingDirectory, file.path);
         const info = await lstat(fullPath);
         if (info.isFile() && info.size <= 1_000_000 && !isOffloaded(info)) {
-          const content = (await readBoundedFile(fullPath, 1_000_000, workingDirectory)).toString("utf8");
+          const bytes = await readBoundedFile(fullPath, 1_000_000, workingDirectory);
+          const content = decodeUtf16(bytes) ?? bytes.toString("utf8");
           if (content.includes("\0")) return file;
           const lineCount = content.length === 0 ? 0 : content.split("\n").length - (content.endsWith("\n") ? 1 : 0);
           return { ...file, added: lineCount, removed: 0 };
@@ -135,6 +139,20 @@ async function applyLineStats(workingDirectory: string, files: GitChange[]): Pro
     counted.push(...await Promise.all(files.slice(offset, offset + 8).map(countFile)));
   }
   return counted;
+}
+
+/** Git counts no lines in a UTF-16 file. Only a file that starts like one is read for them. */
+async function utf16LineStats(workingDirectory: string, names: string[]): Promise<Map<string, { added: number; removed: number }>> {
+  const stats = new Map<string, { added: number; removed: number }>();
+  const found: string[] = [];
+  for (const name of names.slice(0, 200)) {
+    const start = await readBoundedStart(path.join(workingDirectory, name), 2, workingDirectory).catch(() => undefined);
+    if (start && decodeUtf16(start.bytes) !== undefined) found.push(name);
+  }
+  if (!found.length) return stats;
+  const out = await git(workingDirectory, [...DISPLAY_READ, "--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-renames", ...CANONICAL_PATCH_FLAGS, "HEAD", "--", ...found.slice(0, 50)], process.env, 10_000);
+  for (const file of out.ok ? parseUnifiedDiff(await withUtf16Text(workingDirectory, out.stdout)) : []) if (file.converted) stats.set(file.path, { added: file.additions, removed: file.deletions });
+  return stats;
 }
 
 export const OFFLOADED_DATABASE = "This repository's Git data is in iCloud and not downloaded to this Mac, so Git cannot read it. In Finder, Control-click the folder and choose Download Now.";

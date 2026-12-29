@@ -68,7 +68,8 @@ Each block of changes says which lines it covers and has its own buttons:
   A notice offers **Undo**.
 
 Rejecting a whole new file moves it to the Trash after asking. To stage or
-discard a whole file, or a binary file, use the buttons on its header.
+discard a whole file, or a binary file, use the buttons on its header. A file
+marked **UTF-16** is shown as text, but its blocks have no buttons.
 Discarding a changed file returns it to the last commit.
 
 If the file changed in the meantime, nothing happens and Capsule offers **Reload

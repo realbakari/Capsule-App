@@ -62,6 +62,10 @@ Each hunk can be kept (staged), unstaged or rejected.
   after the index changed, the index part is reversed.
 - **The actions are off while whitespace is ignored.** A `-w` patch does not
   apply.
+- **A UTF-16 file is converted to be read** (`utf16-diff.ts`), because Git calls
+  it binary. Its hunks follow Git's "Binary files" line, which the parser reads
+  as `converted`, and offer no actions: Git cannot apply UTF-8 lines to it. Saved
+  turns and pull requests still show such a file as binary.
 - A rename moves only with Keep. `gitCheckHunks` takes at most 200 hunks.
 - Reject on a saved turn works only for the newest settled run.
 

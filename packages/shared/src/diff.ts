@@ -40,6 +40,8 @@ export interface DiffFile {
   deletions: number;
   /** True when git declined to show the contents. */
   binary: boolean;
+  /** The lines were converted from UTF-16 to be read. No part of them can be applied to the file. */
+  converted?: true;
   /** The file mode git reported for a created or deleted file, such as `100644`. */
   mode?: string;
   hunks: DiffHunk[];
@@ -205,6 +207,8 @@ export function parseUnifiedDiff(text: string): DiffFile[] {
 
     const header = parseHunkHeader(line);
     if (header) {
+      // Git never shows lines after calling a file binary; Capsule adds them for UTF-16 text.
+      if (file.binary) { file.binary = false; file.converted = true; }
       hunk = { header: line, oldStart: header.oldStart, newStart: header.newStart, lines: [] };
       file.hunks.push(hunk);
       oldLine = header.oldStart;

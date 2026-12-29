@@ -389,6 +389,7 @@ export function FileDiff({
         {file.status !== "modified" ? (
           <span className={`file-diff-status file-diff-status--${file.status}`}>{label}</span>
         ) : null}
+        {file.converted ? <span className="file-diff-status file-diff-status--binary" title="A UTF-16 file, converted to be read. Its blocks cannot be kept or rejected one by one.">UTF-16</span> : null}
         {file.binary ? <span className="file-diff-status file-diff-status--binary">Binary</span> : (
           <span className="pr-diff-stat">
             {file.additions ? <span className="file-diff-chip file-diff-chip--add">+{file.additions}</span> : null}

@@ -248,7 +248,7 @@ const SCOPE_ACTIONS: Record<DiffScope, (diffs: ReviewFileDiffs, hunks: readonly 
  * into the patches it applies. An action that would do nothing is absent.
  */
 export function hunkActions(scope: DiffScope, diffs: ReviewFileDiffs, hunks: readonly number[]): Actions {
-  if (diffs.shown.binary || (hunks.length === 0 && diffs.shown.status !== "renamed")) return {};
+  if (diffs.shown.binary || diffs.shown.converted || (hunks.length === 0 && diffs.shown.status !== "renamed")) return {};
   return SCOPE_ACTIONS[scope](diffs, hunks);
 }
 

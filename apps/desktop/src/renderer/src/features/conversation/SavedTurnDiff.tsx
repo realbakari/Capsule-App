@@ -17,7 +17,7 @@ type Slot = { file: DiffFile; index: number };
  */
 function useTurnRejects(files: DiffFile[], enabled: boolean) {
   const { api, projectId, session, gitApplyHunk } = useWorkspace();
-  const slots = useMemo<Slot[]>(() => files.flatMap((file) => file.binary ? [] : file.hunks.map((_, index) => ({ file, index }))).slice(0, CHECKED_HUNKS), [files]);
+  const slots = useMemo<Slot[]>(() => files.flatMap((file) => file.binary || file.converted ? [] : file.hunks.map((_, index) => ({ file, index }))).slice(0, CHECKED_HUNKS), [files]);
   const [applies, setApplies] = useState<{ slots: Slot[]; ok: Set<string> }>();
   const [progress, setProgress] = useState<Record<string, HunkProgress | "rejected">>({});
   const [recheck, setRecheck] = useState(0);
