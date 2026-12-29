@@ -243,6 +243,12 @@ export async function removeWorktree(repository: string, destination: string, op
   return inRepository(repository, async () => {
 
     if (!fs.existsSync(destination)) return { ok: true, detail: "Worktree was already removed." };
+    // An earlier try had Git let go of it, but part of the folder stayed. Without its .git, nothing in it can be read as a worktree.
+    if (!fs.existsSync(path.join(destination, ".git")) && !(await isRegistered(repository, destination))) {
+      return await clearLeftovers(destination, options.trash)
+        ? { ok: true, detail: `Removed worktree ${destination}. What was left of its folder is in the Trash.` }
+        : { ok: false, detail: `${partlyLeft(destination)} Move the folder to the Trash yourself.`, reason: partlyLeft(destination) };
+    }
     const kept = (reason: string): WorktreeResult => ({ ok: false, detail: `The worktree was kept at ${destination}. ${reason}`, reason });
     const read = async () => {
       const state = await readRemovalState(repository, destination);
@@ -276,6 +282,8 @@ async function isLocked(destination: string): Promise<boolean> {
   const lock = await git(destination, ["rev-parse", "--git-path", "locked"]);
   return !lock.ok || fs.existsSync(path.resolve(destination, lock.stdout.trim()));
 }
+
+const partlyLeft = (destination: string) => `Git could not empty ${destination}, and only part of the worktree is left there.`;
 
 /** What Git left of a folder it no longer counts as a worktree. It may hold something written since, so it is never deleted. */
 async function clearLeftovers(destination: string, trash: MoveToTrash | undefined): Promise<boolean> {
@@ -317,7 +325,7 @@ async function takeAway(repository: string, destination: string, local: readonly
     const letGo = !(await isRegistered(repository, destination));
     if (!letGo || !(await clearLeftovers(destination, trash))) {
       const files = await putBack();
-      const why = letGo ? `Git could not empty ${destination}, and only part of the worktree is left there.` : removed.stderr || "Could not remove worktree.";
+      const why = letGo ? partlyLeft(destination) : removed.stderr || "Could not remove worktree.";
       return { ok: false, detail: `${why}${savedAt ? ` A complete copy is saved at ${savedAt}.` : ""}${files}` };
     }
     done += " Git could not empty its folder, so what was left is in the Trash.";

@@ -265,7 +265,8 @@ A worktree starts from a resolved commit. The default is `origin/HEAD`, then
   gathered in one folder first. On a full disk there is no room for that folder,
   so they move one by one, after a check that Git has not locked the worktree.
 - If Git lets go of a worktree but cannot empty its folder, the leftovers also
-  go to the Trash. They may hold something written since.
+  go to the Trash. They may hold something written since. When the Trash refuses
+  them, the removal fails and says what is left, and a later try finishes it.
 
 ## Apply to local
 

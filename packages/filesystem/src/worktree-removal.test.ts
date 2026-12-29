@@ -304,6 +304,32 @@ describe.skipIf(process.platform === "win32")("a folder Git let go of but could 
     expect((await createWorktree(root, destination, "capsule/two")).ok).toBe(true);
   });
 
+  it("never calls it removed while files are left, and finishes at a later try", async () => {
+    write(path.join(destination, "apps/web/.keep"), "");
+    commit(destination);
+    fs.chmodSync(stuck(), 0o555);
+    const refuses = async () => { throw new Error("no Trash here"); };
+    for (const attempt of [1, 2]) {
+      const result = await removeWorktree(root, destination, { trash: refuses });
+      expect([attempt, result.ok, fs.existsSync(path.join(stuck(), "index.ts"))]).toEqual([attempt, false, true]);
+      expect(result.detail).toContain(`only part of the worktree is left`);
+      expect(result.detail).toContain(destination);
+    }
+    expect((await removeWorktree(root, destination)).ok).toBe(false);
+    expect(await removeWorktree(root, destination, { trash })).toMatchObject({ ok: true });
+    expect(fs.existsSync(destination)).toBe(false);
+  });
+
+  it("removes one whose files are read-only, with a repository cloned inside it", async () => {
+    write(path.join(destination, "data/clone/file.txt"), "x\n");
+    repository(path.join(destination, "data/clone"));
+    commit(path.join(destination, "data/clone"));
+    for (const name of ["README.md", "data/clone/file.txt"]) fs.chmodSync(path.join(destination, name), 0o444);
+    expect(await removeWorktree(root, destination, { trash })).toMatchObject({ ok: true });
+    expect(fs.existsSync(destination)).toBe(false);
+    expect(fs.readFileSync(path.join(trashed[0]!, "data/clone/file.txt"), "utf8")).toBe("x\n");
+  });
+
   it("can still be restored when it was set aside", async () => {
     write(path.join(destination, "notes.txt"), "mine\n");
     fs.chmodSync(stuck(), 0o555);
