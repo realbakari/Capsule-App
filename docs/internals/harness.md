@@ -710,6 +710,9 @@ routes.
   spawn may write that agent's registration, and two writes can race.
 - A candidate that definitely cannot start refuses the whole comparison before
   anything is created. An unknown sign-in state does not block.
+- A candidate is stored with its comparison in one write, before anything is told
+  of it, so it never shows as a conversation of its own while the other worktrees
+  are made.
 - One failure does not stop the others.
 - The project's default agent is put back once all have started.
 - Muse is left out, because it has no worktree to compare.

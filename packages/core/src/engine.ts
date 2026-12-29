@@ -645,7 +645,7 @@ export class CapsuleEngine {
     isGitRepository: async (folder) => (await readGitStatus(folder)).isRepo === true,
     startRefusal: (harnessId) => this.usingMock ? undefined : this.harnessStartRefusal(undefined, harnessId, this.useDirectMode(harnessId)),
     validateAttachments: (attachments) => validateMessageAttachments(attachments),
-    createSession: (input) => this.createSession(input),
+    createSession: (input, insert) => this.createSession(input, undefined, undefined, insert),
     deleteSession: async (id) => { await this.deleteSession(id); },
     trash: this.options.moveToTrash,
     send: (message) => this.sendMessage(message),
@@ -2830,7 +2830,7 @@ export class CapsuleEngine {
     return this.temporary.has(sessionId) && isSideChat(this.repos.getSession(sessionId));
   }
 
-  async createSession(input: CreateSessionInput, origin?: ThreadOrigin, worktree?: WorktreeStart): Promise<Session> {
+  async createSession(input: CreateSessionInput, origin?: ThreadOrigin, worktree?: WorktreeStart, insert = (made: Session): void => this.repos.insertSession(made)): Promise<Session> {
     const project = this.requireProject(input.projectId);
     const defaults = this.projectSettings(project);
     // What the caller names wins; a profile fills in the rest, before the project's own defaults.
@@ -2889,7 +2889,7 @@ export class CapsuleEngine {
         this.log(`OpenClaw session create failed: ${String(error)}`);
       }
     }
-    this.repos.insertSession(session);
+    insert(session);
     this.events.emit("state", { command: "sessions-updated" });
     // After the record exists: an action resolves its working directory
     // through the session, which cannot be read before it is stored.

@@ -53,7 +53,6 @@ const ROUTES: Partial<Record<Method, Router>> = {
   updateSession: bySession(field("id")),
   updateSessionBoard: bySession(field("id")),
   updateSessionTriage: bySession(field("id")),
-  setSessionGroup: bySession(first),
   setSessionPullRequest: bySession(first),
   setSessionPaused: bySession(first),
   setSessionGoal: bySession(first),

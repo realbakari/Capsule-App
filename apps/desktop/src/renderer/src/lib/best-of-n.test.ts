@@ -25,6 +25,7 @@ describe("comparisons in the sidebar", () => {
     expect(comparisonStatus(group, sessions, new Map([["a", { status: "running" }], ["b", { status: "failed" }]]), name)).toBe("3 agents · 2 working · 1 failed");
     expect(comparisonStatus(group, sessions, new Map([["a", { status: "completed" }], ["b", { status: "completed" }], ["c", { status: "approval_required" }]]), name)).toBe("3 agents · 1 need you");
     expect(comparisonStatus(group, sessions, new Map(sessions.map((session) => [session.id, { status: "completed" as const }])), name)).toBe("3 agents · ready to compare");
+    expect(comparisonStatus(group, sessions.slice(0, 1), new Map(), name)).toBe("1 agent · 1 working");
     expect(comparisonStatus({ ...group, winnerSessionId: "b" }, sessions, new Map(), name)).toBe("Kept B");
   });
 });

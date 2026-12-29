@@ -38,8 +38,8 @@ import { titleFromPrompt } from "@capsule/sessions";
  */
 
 type Repos = Pick<CapsuleRepositories,
-  | "getSession" | "listSessions" | "updateSession" | "setSessionGroup" | "getProject" | "updateProject"
-  | "insertThreadGroup" | "listThreadGroups" | "getThreadGroup" | "setThreadGroupWinner"
+  | "getSession" | "listSessions" | "updateSession" | "insertCandidate" | "getProject" | "updateProject"
+  | "listThreadGroups" | "getThreadGroup" | "setThreadGroupWinner"
   | "listRuns" | "getRun" | "listRunEvents" | "listMessages">;
 
 export interface BestOfNHost {
@@ -50,7 +50,8 @@ export interface BestOfNHost {
   /** Why this agent cannot start a new thread now, or undefined. */
   startRefusal(harnessId: HarnessId): string | undefined;
   validateAttachments(attachments: MessageAttachment[]): MessageAttachment[];
-  createSession(input: CreateSessionInput): Promise<Session>;
+  /** `insert` stores the finished conversation, before anyone is told of it. */
+  createSession(input: CreateSessionInput, insert: (session: Session) => void): Promise<Session>;
   deleteSession(id: string): Promise<void>;
   /** The same path as pressing send in the thread. */
   send(message: AgentMessage): Promise<unknown>;
@@ -90,7 +91,7 @@ export class BestOfNService {
       .filter((reason): reason is string => Boolean(reason));
     if (refusals.length) throw new Error(refusals.join(" "));
 
-    const groupId = createId("grp");
+    const group: ThreadGroup = { id: createId("grp"), projectId: project.id, kind: "best-of-n", prompt: input.prompt, candidates: [], createdAt: this.host.now() };
     const promptTitle = titleFromPrompt(input.prompt.trim() || attachments[0]?.name || "New conversation");
     const created: Session[] = [];
     try {
@@ -103,29 +104,21 @@ export class BestOfNService {
           title: candidateTitle(promptTitle, name, candidate.model, candidateOrdinal(input.candidates, candidate)),
           workspaceMode: "worktree",
           ...(input.permissionProfile ? { permissionProfile: input.permissionProfile } : {}),
+        }, (session) => {
+          // Each worktree takes a while. A candidate stored before its comparison would show as a conversation of its own.
+          session.groupId = group.id;
+          if (candidate.model) session.modelOverride = candidate.model;
+          group.candidates.push({ sessionId: session.id, harnessId: candidate.harnessId, model: candidate.model ?? "" });
+          this.host.repos.insertCandidate(session, group);
         });
         created.push(session);
         if (session.workspaceMode !== "worktree") throw new Error("A candidate could not get its own worktree.");
-        if (candidate.model) {
-          session.modelOverride = candidate.model;
-          this.host.repos.updateSession(session);
-        }
-        this.host.repos.setSessionGroup(session.id, groupId);
       }
     } catch (error) {
       for (const session of created) await this.host.deleteSession(session.id).catch(() => undefined);
       throw error;
     }
 
-    const group: ThreadGroup = {
-      id: groupId,
-      projectId: project.id,
-      kind: "best-of-n",
-      prompt: input.prompt,
-      candidates: created.map((session, index) => ({ sessionId: session.id, harnessId: input.candidates[index]!.harnessId, model: input.candidates[index]!.model ?? "" })),
-      createdAt: this.host.now(),
-    };
-    this.host.repos.insertThreadGroup(group);
     this.host.emit();
     void this.sendAll(group, attachments, input.permissionProfile);
     return { group, sessionIds: created.map((session) => session.id) };
