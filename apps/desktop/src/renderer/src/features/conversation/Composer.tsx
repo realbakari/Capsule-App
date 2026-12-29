@@ -485,7 +485,7 @@ export function Composer({
   const canSetGoal = !readOnlyViewer && !goalUnavailable({ harnessId: capabilityHarness?.id, harnessName: capabilityHarness?.name, runtime: planRoute });
   const canAskOnTheSide = !readOnlyViewer && !newThread;
   /* Only an agent Capsule runs directly reports its commands; the Gateway route shares no list. */
-  const agentCommands = session?.openclawSessionKey?.startsWith("direct:acp:") && !readOnlyViewer ? harnessStatus?.parsed?.availableCommands : undefined;
+  const agentCommands = session?.openclawSessionKey?.startsWith("direct:") && !readOnlyViewer ? harnessStatus?.parsed?.availableCommands : undefined;
   const agentLabel = harnessDisplayName(harnesses, session?.harnessId, "Agent");
   /* Project commands lead the menu, then Capsule's, then the agent's own; each sits under a heading once there is more than one. */
   function slashItems(): SuggestItem[] {

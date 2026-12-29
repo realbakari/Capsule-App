@@ -69,6 +69,21 @@ export async function runComposerKeyboardRegressions(host: HTMLElement, base: Re
     clear();
     await until(() => field().value === "", "draft cleared");
 
+    // An agent Capsule runs reports its own commands, on its own protocol as well as over ACP. The Gateway shares no list.
+    for (const [route, listed] of [["direct:acp:codex:t", true], ["direct:codex:codex:t", true], ["direct:claude:claude:t", true], ["agent:codex:acp:t", false]] as const) {
+      const session = { id: "commands", projectId: "app", harnessId: "codex", harnessState: "running", openclawSessionKey: route };
+      root.render(<Fixture key={route} base={{ ...fixture, session, sessionId: session.id, loadHarnessStatus: async () => {}, refreshHarnessStatus: async () => {},
+        settings: { ...(base.settings as object), composerPrompts: [{ name: "Tidy own", prompt: "Tidy" }] },
+        harnessStatuses: { commands: { session, parsed: { availableCommands: [{ name: "tidy-up", description: "Tidy the notes" }] } } } }} />);
+      await pause(30);
+      typeKeys("/tidy");
+      await until(() => options().includes("/tidy-own"), `${route}: / opens the menu`);
+      assert(options().includes("/tidy-up") === listed, `${route}: the agent's own command is ${listed ? "missing from" : "offered in"} the / menu`);
+      clear();
+    }
+    root.render(<Fixture base={fixture} />);
+    await until(() => field()?.value === "", "composer back");
+
     // A saved prompt can be found without replacing a draft or sending it.
     const restored: string[] = [];
     root.render(<Fixture base={{ ...fixture, promptStashes: [
