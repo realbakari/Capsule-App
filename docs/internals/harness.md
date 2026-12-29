@@ -690,6 +690,12 @@ actual reply.
 - **Background work is saved by name as it changes**, in `background_work`. When
   the agent's process ends, or at the next launch, the last turn says what
   stopped, and the next message tells the agent once.
+- **An ACP agent reports that it put a subagent in the background, never that one
+  ended.** Kimi Code does this, for example. The launch is kept by name until the
+  agent reports on its own or the person stops it. When the process ends, the
+  turn says the work may have been cut off, not that it was unfinished. An agent
+  whose call leaves out `run_in_background` or its subagent's type cannot be told
+  from one that waits.
 - Separate assistant messages follow the agent's `messageId`. Without one, a new
   tool call, a permission request or reasoning ends a message. Usage, config and
   background updates do not.

@@ -64,6 +64,9 @@ When a Codex subagent finishes after the reply, its answer appears as a new
 reply. If the agent closes before the work is done, the conversation says what
 stopped, and the agent hears it with your next message.
 
+Some agents, such as Kimi, say that they started a subagent in the background but
+not when it ends. For those, the conversation says the work may have been cut off.
+
 Quitting ends this work, and Capsule asks first. **Keep computer awake** in
 **Settings > General** stops the computer from sleeping while it runs.
 

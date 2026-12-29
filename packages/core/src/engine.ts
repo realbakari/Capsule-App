@@ -5139,7 +5139,7 @@ export class CapsuleEngine {
           this.patchSession(session, { directSession: { ...session.directSession, sessionId, clearedAt: nowIso() } });
         }
         if (session) {
-          this.backgroundWork.changed(session.id, this.direct.backgroundNames(payload.sessionKey));
+          this.backgroundWork.changed(session.id, this.direct.backgroundNames(payload.sessionKey), this.direct.launchedNames(payload.sessionKey));
           this.events.emit("state", { command: "harness-configuration", sessionId: session.id });
         }
         return;

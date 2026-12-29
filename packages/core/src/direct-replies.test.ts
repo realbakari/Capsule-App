@@ -68,7 +68,9 @@ async function fixture() {
     },
   });
   const messages = () => engine.listMessages(thread.id).map((message) => message.content);
-  return { engine, internal, thread, run, update, text, permission, permissionResponses, messages, sending, resolve, reject, directory };
+  /** Marks the turn as one that reached the agent, as sending it does. */
+  const reached = () => engine.repos.updateRun({ ...run, contractId: "fixture" });
+  return { reached, engine, internal, thread, run, update, text, permission, permissionResponses, messages, sending, resolve, reject, directory };
 }
 
 it("keeps progress separate from the final reply while preserving token and code chunks", async () => {
@@ -436,4 +438,43 @@ it("never shows or saves a code meant for the agent's own app", async () => {
   await f.sending;
   await vi.waitFor(() => expect(f.messages()).toEqual(["Rain is likely. Take a coat.\nOpened the forecast"]));
   expect(f.engine.getRun(f.run.id)?.result ?? "").not.toMatch(/[\ue200-\ue202]|::/u);
+});
+
+/** A task the agent put in the background, reported as Kimi Code reports one: its input comes in an update, and its result does not repeat it. */
+function delegate(f: Awaited<ReturnType<typeof fixture>>, id: string, description: string, status = "completed") {
+  f.update("tool_call", { toolCallId: id, title: "Agent", status: "pending" });
+  f.update("tool_call_update", { toolCallId: id, status: "in_progress", rawInput: { description, prompt: "Private", subagent_type: "coder", run_in_background: true } });
+  f.update("tool_call_update", { toolCallId: id, status });
+}
+
+it("says work an agent put in the background may have stopped, without claiming it had not finished, and tells the agent", async () => {
+  const f = await fixture();
+  f.reached();
+  delegate(f, "one", "Review the parser");
+  // It never started, so nothing was lost.
+  delegate(f, "two", "Audit the lockfile", "failed");
+  f.resolve({ stopReason: "end_turn" }); await f.sending;
+  expect(f.internal.direct.working(f.thread.openclawSessionKey!)).toBe(true);
+  const notices = () => f.engine.listRunEvents(f.run.id).filter((event) => event.type === "notice").map((event) => event.message);
+  expect(notices()).toEqual([]);
+  const host = f.internal.direct as unknown as { sessions: Map<string, DirectAcpSession> };
+  const session = host.sessions.get(f.thread.openclawSessionKey!)!;
+  (session as unknown as { emitter: { emit(name: string, payload: unknown): void } }).emitter.emit("exit", { code: 0, stderr: "" });
+  expect(notices()).toEqual(["Work put in the background may have been cut off when the agent closed. The agent had not said whether it finished: Review the parser"]);
+  const { backgroundWork } = f.engine as unknown as { backgroundWork: { brief(id: string): { text: string } | undefined } };
+  expect(backgroundWork.brief(f.thread.id)?.text).toBe("[Note from Capsule: this work you put in the background may have stopped before it finished, because your process ended: Review the parser. Check what it left before you start it again.]\n\n");
+});
+
+it.each(["reports on it", "is stopped"])("says nothing of background work once the agent %s", async (how) => {
+  const f = await fixture();
+  f.reached();
+  delegate(f, "one", "Review the parser");
+  f.resolve({ stopReason: "end_turn" }); await f.sending;
+  const host = f.internal.direct as unknown as { sessions: Map<string, DirectAcpSession> };
+  const key = f.thread.openclawSessionKey!, session = host.sessions.get(key)!;
+  const { emitter } = session as unknown as { emitter: { emit(name: string, payload: unknown): void } };
+  if (how === "is stopped") await f.internal.direct.cancelAcp(key);
+  else emitter.emit("wake", { finished: Promise.resolve({ stopReason: "end_turn" }) });
+  emitter.emit("exit", { code: 0, stderr: "" });
+  expect(f.engine.listRunEvents(f.run.id).filter((event) => event.type === "notice")).toEqual([]);
 });

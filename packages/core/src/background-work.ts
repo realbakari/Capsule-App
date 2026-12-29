@@ -16,19 +16,26 @@ export interface BackgroundWorkHost {
 
 const NAMES_KEPT = 20;
 const NAMES_SAID = 5;
+/** Kept on the name of work whose agent never says when it ends, so that nothing claims it was unfinished. */
+const UNSURE = "\u0000unsure";
 
 function listed(names: readonly string[]): string {
   const rest = names.length - NAMES_SAID;
   return `${names.slice(0, NAMES_SAID).join("; ")}${rest > 0 ? `; and ${rest} more` : ""}`;
 }
 
+/** What was certainly running, and what may already have been over. */
+function sorted(names: readonly string[]): { sure: string[]; unsure: string[] } {
+  return { sure: names.filter((name) => !name.endsWith(UNSURE)), unsure: names.filter((name) => name.endsWith(UNSURE)).map((name) => name.slice(0, -UNSURE.length)) };
+}
+
 export class BackgroundWork {
   constructor(private readonly host: BackgroundWorkHost) {}
 
-  /** What the agent says it runs now. */
-  changed(sessionId: string, names: readonly string[]): void {
+  /** What the agent says it runs now, and what one that does not say has put in the background, latest last. */
+  changed(sessionId: string, names: readonly string[], launched: readonly string[] = []): void {
     const kept = this.host.repos.getBackgroundWork(sessionId);
-    const running = names.slice(0, NAMES_KEPT);
+    const running = [...names.slice(0, NAMES_KEPT), ...launched.slice(-NAMES_KEPT).map((name) => name + UNSURE)].slice(0, NAMES_KEPT);
     if (JSON.stringify(kept?.running ?? []) === JSON.stringify(running)) return;
     this.host.repos.setBackgroundWork(sessionId, { running, stopped: kept?.stopped ?? [] });
   }
@@ -38,7 +45,9 @@ export class BackgroundWork {
     const kept = this.host.repos.getBackgroundWork(sessionId);
     if (!kept?.running.length) return;
     this.host.repos.setBackgroundWork(sessionId, { running: [], stopped: [...kept.stopped, ...kept.running].slice(-NAMES_KEPT) });
-    this.host.note(sessionId, `Work still running in the background stopped when ${why}: ${listed(kept.running)}`);
+    const { sure, unsure } = sorted(kept.running);
+    if (sure.length) this.host.note(sessionId, `Work still running in the background stopped when ${why}: ${listed(sure)}`);
+    if (unsure.length) this.host.note(sessionId, `Work put in the background may have been cut off when ${why}. The agent had not said whether it finished: ${listed(unsure)}`);
   }
 
   /** No agent outlives Capsule. */
@@ -50,8 +59,12 @@ export class BackgroundWork {
   brief(sessionId: string): { text: string; told: () => void } | undefined {
     const stopped = this.host.repos.getBackgroundWork(sessionId)?.stopped;
     if (!stopped?.length) return undefined;
+    const { sure, unsure } = sorted(stopped);
     return {
-      text: `[Note from Capsule: this work you had running in the background stopped before it finished, and will not report back: ${listed(stopped)}. Start it again only if it is still needed.]\n\n`,
+      text: [
+        ...(sure.length ? [`[Note from Capsule: this work you had running in the background stopped before it finished, and will not report back: ${listed(sure)}. Start it again only if it is still needed.]\n\n`] : []),
+        ...(unsure.length ? [`[Note from Capsule: this work you put in the background may have stopped before it finished, because your process ended: ${listed(unsure)}. Check what it left before you start it again.]\n\n`] : []),
+      ].join(""),
       told: () => {
         const now = this.host.repos.getBackgroundWork(sessionId);
         // More may have stopped since this was written.
