@@ -292,6 +292,26 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
     assert(host.querySelector('.composer-context [data-setting="Permissions"]'), "Gateway route lost Permissions");
     key(picker()!, { key: "Escape" }); await settle();
 
+    /* Nearly full, with the agent not started: the card opens over the notice. */
+    host.style.cssText = "width:700px;padding:420px 0 0";
+    const saved = (harnessId: string) => ({ id: "picker-thread", projectId: "app", harnessId, harnessState: "closed", directSession: { harnessId, sessionId: "native" } });
+    const nearlyFull = async (session: ReturnType<typeof saved>, agentId: string, isDesktop = true) => {
+      render("direct:codex:codex:picker", { isDesktop });
+      window.testWorkspace = { ...window.testWorkspace, session, agentId, harnessStatuses: {}, contextUsage: { used: 95_000, limit: 100_000, fraction: 0.95 } };
+      root.render(<Composer key={`full-${session.harnessId}-${agentId}-${isDesktop}`} />); await settle();
+      host.querySelector<HTMLButtonElement>(".context-meter-ring")!.click(); await settle();
+      return { card: host.querySelector<HTMLElement>(".context-card")!, notice: Array.from(host.querySelectorAll<HTMLElement>(".composer-preflight")).find((item) => item.textContent?.includes("95% full")) };
+    };
+    const full = await nearlyFull(saved("codex"), "codex");
+    assert(full.notice, "A nearly full conversation said nothing");
+    const [cardBox, noticeBox] = [full.card.getBoundingClientRect(), full.notice!.getBoundingClientRect()];
+    assert(cardBox.bottom > noticeBox.top && cardBox.right > noticeBox.left, "The card and the notice no longer meet, so this checks nothing");
+    for (const x of [0.1, 0.5, 0.9]) {
+      const hit = document.elementFromPoint(cardBox.left + cardBox.width * x, Math.min(cardBox.bottom, noticeBox.bottom) - 6);
+      assert(hit && full.card.contains(hit), `The context card is covered by ${hit?.className}`);
+    }
+    host.style.cssText = "width:900px;padding:0";
+
     let statusReads = 0;
     const mismatched = live("direct:codex:codex:picker");
     for (let pass = 0; pass < 6; pass++) {
