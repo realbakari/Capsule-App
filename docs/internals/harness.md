@@ -138,6 +138,10 @@ its place. An attached skill travels as prompt text on both routes.
 - `/clear` continues under a new session id. The engine saves it with
   `clearedAt`, so a restart resumes the cleared session and a replay starts
   there.
+- **The context limit is the window Claude compacts at, when that is smaller.**
+  `modelUsage` reports only the model's own window. `getContextUsage().maxTokens`
+  is the smaller of that and `autoCompactWindow`, so it is read after a start and
+  a model change. A Claude that cannot answer leaves the model's window.
 - A compaction that does not report its size hides the context meter, because the
   old reading would be wrong.
 - **A command is read only at the start of the last text in a message.** A

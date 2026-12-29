@@ -86,6 +86,24 @@ it("reports the context window held after each turn, not the turn's summed reque
   } finally { await f.cleanup(); }
 });
 
+it("measures against the window Claude compacts at when that is smaller, for each model it moves to", async () => {
+  const f = setup("small-window");
+  try {
+    await f.session.start();
+    await f.session.prompt("First");
+    expect(f.session.reportedContext).toEqual({ source: "agent", used: 1235, size: 120000 });
+    await f.session.setConfig("model", "two");
+    await f.session.prompt("Second");
+    expect(f.session.reportedContext).toEqual({ source: "agent", used: 2235, size: 150000 });
+  } finally { await f.cleanup(); }
+  const off = setup("small-window-off");
+  try {
+    await off.session.start();
+    await off.session.prompt("First");
+    expect(off.session.reportedContext).toEqual({ source: "agent", used: 1235, size: 200000 });
+  } finally { await off.cleanup(); }
+});
+
 it("takes an effort for the model it starts with, before any model is chosen", async () => {
   const f = setup("default-model");
   try {

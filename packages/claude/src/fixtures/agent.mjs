@@ -137,6 +137,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       if (user) finish();
       open = false;
     }
+    else if (type === "get_context_usage" && scenario?.startsWith("small-window")) {
+      respond(message, { totalTokens: 0, maxTokens: model === "two" ? 150000 : 120000, rawMaxTokens: 200000, model, isAutoCompactEnabled: scenario !== "small-window-off" });
+    }
     else if (type === "stop_task") { respond(message); system("background_tasks_changed", { tasks: [] }); }
     else failure(message, "Unsupported control");
   } else if (message.type === "user") {

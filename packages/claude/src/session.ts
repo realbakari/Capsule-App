@@ -104,6 +104,8 @@ export class DirectClaudeSession implements DirectAgentSession {
   private mode: ClaudeTurnMode = "default";
   private commands?: AgentCommand[];
   private context?: ReportedContextUsage;
+  /** Where Claude compacts by itself, which the person can set below the model's own window. Unknown until it says. */
+  private compactsAt?: number;
   private turn?: Turn;
   /** What the latest background task reported, naming the turn Claude starts about it. */
   private wakeDetail?: string;
@@ -227,6 +229,7 @@ export class DirectClaudeSession implements DirectAgentSession {
       if (this.selectedModel && !this.model) throw new Error("The selected model is not reported by this Claude installation. Choose a reported model or its default.");
       if (this.closed) throw new Error(this.stderr || "Claude exited during initialization.");
       this.ready = true;
+      if (!probe) this.readWindow();
       this.emitter.emit("configuration");
     } catch (error) { await this.close(); throw error; }
   }
@@ -245,7 +248,7 @@ export class DirectClaudeSession implements DirectAgentSession {
           if (this.mode !== "plan") await this.control(this.connection.setPermissionMode("default"));
           this.permissions = "default";
         }
-        await this.control(this.connection.setModel(value)); this.selectedModel = value; this.effort = undefined;
+        await this.control(this.connection.setModel(value)); this.selectedModel = value; this.effort = undefined; this.readWindow();
         // Left on, it would come back by itself with the next model that has it.
         if (this.fast && !next?.supportsFastMode) await this.setFast(false);
       } else if (configId === "effort" && isClaudeEffort(value)) {
@@ -596,7 +599,7 @@ export class DirectClaudeSession implements DirectAgentSession {
       const reported = readReportedTurnUsage(this.turnUsage(message));
       // result.usage sums every request in the turn, so it overstates what the window holds.
       const window = turn.request && message.modelUsage[turn.request.model]?.contextWindow;
-      const context = turn.request && readReportedContextUsage({ used: turn.request.tokens, size: window });
+      const context = turn.request && readReportedContextUsage({ used: turn.request.tokens, size: window && Math.min(window, this.compactsAt ?? window) });
       const changed = context && JSON.stringify(context) !== JSON.stringify(this.context);
       if (changed) this.context = context;
       this.emitter.emit("usage", { turn: reported, ...(changed ? { context } : {}) });
@@ -647,6 +650,15 @@ export class DirectClaudeSession implements DirectAgentSession {
       : `Claude now works in a worktree of its own, ${path.relative(home, folder).startsWith("..") ? folder : path.relative(home, folder)}. Files and Review still show this conversation's folder.` });
     this.folder = folder;
     return true;
+  }
+
+  /** Asked without waiting: a Claude that cannot say, or is slow to, leaves the model's own window as the limit. */
+  private readWindow(): void {
+    const { connection, selectedModel } = this;
+    this.compactsAt = undefined;
+    void connection?.getContextUsage({ detail: "summary" }).then(({ maxTokens, isAutoCompactEnabled }) => {
+      if (this.selectedModel === selectedModel && isAutoCompactEnabled !== false && maxTokens > 0) this.compactsAt = maxTokens;
+    }).catch(() => undefined);
   }
 
   private async setFast(fast: boolean): Promise<void> {
@@ -828,7 +840,7 @@ export class DirectClaudeSession implements DirectAgentSession {
     if (message.scope === "local" || message.original_model === message.fallback_model) return;
     const row = (model: string) => this.modelRows.find((item) => item.value === model || item.resolvedModel === model);
     const name = (model: string) => row(model)?.displayName ?? model.slice(0, 128);
-    this.selectedModel = row(message.fallback_model)?.value ?? message.fallback_model;
+    this.selectedModel = row(message.fallback_model)?.value ?? message.fallback_model; this.readWindow();
     this.emitter.emit("notice", { text: `Claude moved this conversation from ${name(message.original_model)} to ${name(message.fallback_model)} on its own.` });
     this.emitter.emit("configuration");
   }
