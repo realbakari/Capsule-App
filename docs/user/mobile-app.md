@@ -48,7 +48,7 @@ Open **Changes** on a turn to see its files. Tap lines, then choose **Ask about*
 Open **Project** from a conversation's **…** menu for everything else:
 
 - **Changes** shows uncommitted files. **Commit…** lets you choose files and then **Commit and push** or **Commit**. Pushing to the default branch asks first.
-- **Files** lets you browse, search and read files. In a Markdown file, tap a link or picture to open the project file it names.
+- **Files** lets you browse, search and read files. Search for a name with a line, such as `app.ts:12`, to open the file there. In a Markdown file, tap a link or picture to open the project file it names.
 - **Pull requests** shows checks, diffs and comments.
 
 Editing files, discarding changes, switching branches, reviewing or merging pull requests, and deleting conversations stay on your computer.

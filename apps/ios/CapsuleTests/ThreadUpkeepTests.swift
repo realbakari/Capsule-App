@@ -286,6 +286,7 @@ struct SampleProjectTests {
         #expect(try await workspace.listFiles(projectID: id, folder: "Sources").allSatisfy(\.isDirectory))
         #expect(try await workspace.previewFile(projectID: id, path: "README.md").contents?.contains("weather-app") == true)
         #expect(try await workspace.searchFiles(projectID: id, query: "chart").map(\.name) == ["HourlyChart.swift"])
+        #expect(try await workspace.searchFiles(projectID: id, query: "HourlyChart.swift:12:3").map(\.line) == [12])
         #expect(try await workspace.pullRequest(projectID: id, number: 12, threadID: nil).checksSummary == "1 check failing, 1 of 3 passed")
     }
 }

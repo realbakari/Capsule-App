@@ -206,7 +206,8 @@ struct ComposerView: View {
             guard !Task.isCancelled else { return }
             let found = try? await workspace.searchFiles(projectID: thread.projectId, query: query, root: workspace.ownFolder(threadID: thread.id))
             guard !Task.isCancelled else { return }
-            files = Array((found ?? []).filter { !$0.isDirectory }.prefix(6))
+            // One found by a line would lose it here, so the text stays as it was typed.
+            files = Array((found ?? []).filter { !$0.isDirectory && $0.line == nil }.prefix(6))
         }
         .task(id: workspace.isConnected) {
             guard workspace.canControl else { return }

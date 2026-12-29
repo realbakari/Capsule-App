@@ -75,8 +75,10 @@ nonisolated enum SampleProject {
     }
 
     static func search(_ query: String) -> [FileEntry] {
-        sources.filter { $0.path.localizedStandardContains(query) }
-            .map { FileEntry(name: ($0.path as NSString).lastPathComponent, path: $0.path, type: "file") }
+        let place = query.wholeMatch(of: #/(.+?):(\d+)(?::\d+)?/#)
+        let name = place.map { String($0.1) } ?? query
+        return sources.filter { $0.path.localizedStandardContains(name) }
+            .map { FileEntry(name: ($0.path as NSString).lastPathComponent, path: $0.path, type: "file", line: place.flatMap { Int($0.2) }) }
     }
 
     static func preview(_ path: String) -> FilePreview {

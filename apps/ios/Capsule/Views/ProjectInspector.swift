@@ -303,7 +303,7 @@ struct FilesRoot: View {
                     List {
                         ForEach(hits) { entry in
                         NavigationLink {
-                            FilePreviewView(projectID: projectID, path: entry.path, threadID: threadID, root: workspace.ownFolder(threadID: threadID))
+                            FilePreviewView(projectID: projectID, path: entry.path, threadID: threadID, root: workspace.ownFolder(threadID: threadID), line: entry.line)
                         } label: {
                             HStack(spacing: 12) {
                                 FileGlyph(path: entry.name, size: 28)
@@ -311,6 +311,10 @@ struct FilesRoot: View {
                                     Text(entry.name).font(.body).typesettingLanguage(.explicit(Locale.Language(identifier: "zxx")))
                                     let folder = (entry.path as NSString).deletingLastPathComponent
                                     if !folder.isEmpty { Text(folder).font(.subheadline).foregroundStyle(Color.textMuted).lineLimit(1).truncationMode(.head) }
+                                }
+                                if let line = entry.line {
+                                    Spacer(minLength: 0)
+                                    Text("Line \(line)").font(.subheadline).monospacedDigit().foregroundStyle(Color.textMuted).fixedSize()
                                 }
                             }
                         }
@@ -511,6 +515,8 @@ private struct CodeFileView: View {
                     }
                     .font(.footnote.monospaced())
                     .padding(.vertical, 1)
+                    // The mark crosses the whole row, however short its line is.
+                    .frame(minWidth: max(0, viewport - 24), alignment: .leading)
                     .background(target == index + 1 ? Color.attention.opacity(0.14) : Color.clear)
                     .id(index + 1)
                 }

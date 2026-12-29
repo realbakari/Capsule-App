@@ -386,6 +386,8 @@ nonisolated struct FileEntry: Codable, Identifiable, Hashable, Sendable {
     var name: String
     var path: String
     var type: String
+    /// The line a search named after the file, as in `src/app.ts:12`.
+    var line: Int?
     var id: String { path }
     var isDirectory: Bool { type == "directory" }
 }
