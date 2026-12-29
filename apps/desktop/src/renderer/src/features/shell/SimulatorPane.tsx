@@ -633,6 +633,7 @@ export function SimulatorPane() {
                 tabIndex={showScreen && canTouch ? 0 : undefined}
                 aria-label={showScreen ? `${device.name} screen. Click to tap, drag to swipe, type to enter text.` : undefined}
                 onKeyDown={onScreenKey}
+                data-keyboard-passthrough={showScreen || undefined}
               >
                 {!showScreen ? (
                   <SimulatorAttach

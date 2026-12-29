@@ -120,7 +120,7 @@ export function SearchDialog({ title, placeholder, query, onQueryChange, items, 
   return <div className="palette-backdrop" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <div ref={dialog} className={`palette search-dialog${className ? ` ${className}` : ""}`} role="dialog" aria-modal="true" aria-label={title} data-keymap-context="palette"
       onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing) return;
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
         if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); if (onBack) { onBack(); input.current?.focus(); } else onClose(); }
         if (event.key !== "Tab") return;
         const controls = Array.from(dialog.current!.querySelectorAll<HTMLElement>('input:not(:disabled), button:not(:disabled):not([tabindex="-1"])'));
@@ -137,7 +137,7 @@ export function SearchDialog({ title, placeholder, query, onQueryChange, items, 
           placeholder={placeholder} value={query} readOnly={busy}
           onChange={(event) => { setActionError(undefined); onQueryChange(event.target.value); }}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key) && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
               event.preventDefault();
               if (!items.length) return;
@@ -145,7 +145,11 @@ export function SearchDialog({ title, placeholder, query, onQueryChange, items, 
                 : Math.max(0, Math.min(items.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)));
               setSelection({ query, id: items[next]!.id, at: next });
             }
-            if (event.key === "Enter" && items[index]) { event.preventDefault(); void select(items[index]!, event); }
+            if (event.key === "Enter" && items[index]) {
+              event.preventDefault();
+              // Held down, it would also pick from the page the first press opened.
+              if (!event.repeat) void select(items[index]!, event);
+            }
             if (event.key === "Backspace" && !query && onBack) {
               event.preventDefault();
               // Held down to clear the text, it stops there: leaving the page takes another press.

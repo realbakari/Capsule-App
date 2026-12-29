@@ -155,6 +155,11 @@ Colours, type, corners, control heights, layers and motion all come from
 - **Escape closes only the top layer**, and focus returns to what opened it
   (`lib/focus-return.ts`). While `modalOpen()` is true, global shortcuts and F6 do
   nothing.
+- **A held key is one press.** `ignoreHeldKeys` is installed in `main.tsx` before
+  anything is drawn. It drops a repeated Enter or Escape, except in a terminal or the
+  simulator screen, and except Enter in the text field it was pressed in. A
+  field that picks from a list uses `picksWithEnter`, which also leaves Shift, `⌘` and
+  IME confirmation alone.
 - F6 moves between regions (`lib/regions.ts`).
 - In a radio row, moving does not choose (`moveRadioFocus`), because choosing
   writes a setting.

@@ -61,6 +61,9 @@ export async function runComposerKeyboardRegressions(host: HTMLElement, base: Re
     assert(field().getAttribute("aria-expanded") === "true", "The open / menu is not announced as expanded");
     key("Enter");
     await until(() => field().value === "Say hello to the team", "picking a saved prompt filled the draft");
+    key("Enter", { repeat: true });
+    await pause(30);
+    assert(!sent.length, "The Enter that picked a prompt, held a moment longer, also sent it");
     assert(document.execCommand("undo"), "Undo was refused after a menu pick");
     await until(() => field().value === "/gre", "⌘Z after a menu pick gives back what was typed");
     clear();

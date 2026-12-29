@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import { ViewErrorBoundary } from "./features/shell/ErrorBoundary";
 import { applyStoredTheme } from "./lib/appearance";
+import { ignoreHeldKeys } from "./lib/held-keys";
 import { createDemoBridge } from "./features/landing/demoBridge";
 import { createRemoteBridge, PairingUnreachableError, readShareToken, resolveRemoteToken, retryPairing } from "./lib/remote-bridge";
 import { WebRoot } from "./features/landing/WebRoot";
@@ -35,6 +36,9 @@ document.documentElement.dataset.platform = !/Electron/u.test(navigator.userAgen
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing #root");
+
+/* Ahead of every listener the app adds, so none of them sees a repeat meant for something already gone. */
+ignoreHeldKeys(window);
 
 window.addEventListener("error", (event) => {
   console.error("Renderer error", event.error ?? event.message);

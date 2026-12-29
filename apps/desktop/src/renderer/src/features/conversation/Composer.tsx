@@ -1234,6 +1234,8 @@ export function Composer({
               return;
             }
             if (event.key === "Escape" && stashOpen) { event.preventDefault(); setStashOpen(false); return; }
+            /* Held down, the Enter that took a suggestion would also send. */
+            if (event.key === "Enter" && event.repeat && !event.shiftKey && (returnSends || event.metaKey || event.ctrlKey)) { event.preventDefault(); return; }
             if (items.length > 0) {
               // With Shift these keep their own meaning: select text, or switch Plan.
               if (event.key === "ArrowDown" && !event.shiftKey) {

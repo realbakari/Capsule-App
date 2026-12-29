@@ -6,6 +6,7 @@ import { AgentGlyph } from "../shell/AgentGlyph";
 import { CheckIcon, SearchIcon, StarIcon } from "../shell/icons";
 import { useAnchoredPopover } from "../../lib/anchored-popover";
 import { agentReadinessReason } from "../../lib/harness-preflight";
+import { picksWithEnter } from "../../lib/held-keys";
 import { isMac, keysText } from "../../lib/keybindings";
 import { matchesEveryWord, railAgents, shownModels } from "../../lib/model-picker";
 import { needsSignIn } from "./sign-in-failure";
@@ -117,7 +118,7 @@ export function AgentModelPicker(props: {
           return;
         }
         /* Enter in the search box takes the first result, unless it is confirming a word still being composed. */
-        if (event.key === "Enter" && event.target === search.current && needle && !event.nativeEvent.isComposing) {
+        if (event.target === search.current && needle && picksWithEnter(event)) {
           event.preventDefault();
           panel.current?.querySelector<HTMLButtonElement>("[data-model-choice]:not(:disabled), [data-harness-choice]:not(:disabled)")?.click();
           return;

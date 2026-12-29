@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Project } from "@capsule/shared";
+import { picksWithEnter } from "../../lib/held-keys";
 import { CheckIcon, ChevronDownIcon, FolderIcon, InboxIcon, SearchIcon, XIcon } from "./icons";
 import "./sidebar-project-filter.css";
 
@@ -49,7 +50,7 @@ export function SidebarProjectFilter({ projects, selected, onChange, onClose }: 
       <input ref={search} type="search" aria-label="Find a project" placeholder="Find a project"
         value={query} onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.nativeEvent.isComposing && matches[0]) {
+          if (matches[0] && picksWithEnter(event)) {
             event.preventDefault();
             toggle(matches[0].id);
           }
