@@ -634,6 +634,7 @@ export class DirectAcpHost {
       this.trackCall(key, tool);
       this.emitter.emit("activity", { type: "tool", sessionKey: key, tool });
     });
+    session.on("call-ended", ({ toolCallId }) => { this.openCalls.get(key)?.delete(toolCallId); });
     session.on("plan", (plan) => this.emitter.emit("activity", { type: "plan", sessionKey: key, plan }));
     session.on("goal", (goal) => this.emitter.emit("activity", { type: "goal", sessionKey: key, goal }));
     session.on("compaction", (compaction) => this.emitter.emit("activity", { type: "compaction", sessionKey: key, compaction }));

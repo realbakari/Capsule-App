@@ -581,7 +581,12 @@ export class DirectCodexSession implements DirectAgentSession {
       return;
     }
     const turnId = id(params.turnId) ?? id(object(params.turn).id);
-    if (turnId && this.turn.id && turnId !== this.turn.id) return;
+    if (turnId && this.turn.id && turnId !== this.turn.id) {
+      const item = object(params.item), toolCallId = id(item.id);
+      // A command an earlier turn left running. A Codex with no list of them says only here that it ended.
+      if (method === "item/completed" && item.type === "commandExecution" && toolCallId) this.emitter.emit("call-ended", { toolCallId });
+      return;
+    }
     if (method === "item/agentMessage/delta" || method === "item/reasoning/summaryTextDelta" || method === "item/reasoning/textDelta") {
       if (typeof params.delta !== "string") return;
       const itemId = id(params.itemId);

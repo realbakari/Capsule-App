@@ -48,6 +48,8 @@ export interface DirectAcpEvents {
   "message-end": () => void;
   /** A tool the agent is running, for the work log. */
   tool: (payload: { title: string; status?: string; kind?: string; toolCallId?: string; delegation?: DelegationDetails; details?: ToolActivityDetails } & ReturnedPictures) => void;
+  /** A call an earlier turn left running is over. It adds nothing to the turn that runs now. */
+  "call-ended": (payload: { toolCallId: string }) => void;
   /** What has arrived of the message being written is not part of the reply: the agent started it again. */
   "text-withdrawn": () => void;
   /** A plan or todo list the agent reported for this turn. */

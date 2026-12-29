@@ -234,6 +234,12 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       notify("item/started", { turnId: turn, item: { ...item, status: "inProgress" } });
       setTimeout(() => { terminals.clear(); notify("item/completed", { turnId: turn, item: { ...item, status: "completed", exitCode: 0 } }); }, 400);
     }
+    // Each turn ends the command the turn before it left running. The first two leave one of their own.
+    if (scenario === "outlive-later") {
+      const command = { type: "commandExecution", command: "pnpm dev" };
+      if (counter > 1) notify("item/completed", { turnId: `turn-${counter - 1}`, item: { ...command, id: `server-${counter - 1}`, status: "completed", exitCode: 0 } });
+      if (counter < 3) notify("item/started", { turnId, item: { ...command, id: `server-${counter}`, status: "inProgress" } });
+    }
     if (["wait", "slow-interrupt", "missing-interrupt"].includes(scenario)) return;
     if (scenario === "image" && !params.input.some((block) => block.type === "image" && block.url === "data:image/png;base64,aW1hZ2U=")) throw new Error("Missing image");
     if (scenario === "question") {

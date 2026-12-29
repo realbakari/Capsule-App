@@ -176,6 +176,24 @@ it("reports subagents that finish after the reply, each as a turn of its own, an
   for (const message of said) expect(steps(message.runId!)).toEqual([]);
 });
 
+it("counts a command that ends during a later turn as over, and one that still runs as work, with a Codex that cannot list them", async () => {
+  const directory = agentDirectory("capsule-codex-later-");
+  useScriptedAgent("codex", "outlive-later");
+  const engine = engineIn(directory, { autoConnect: true });
+  await engine.start();
+  const project = engine.createProject({ name: "Native protocol fixture", workingDirectory: directory });
+  const { session } = await engine.spawnHarness({ projectId: project.id, harnessId: "codex" });
+  const running: number[] = [];
+  for (const content of ["Start the server", "Start another", "Thanks"]) {
+    const { run } = await engine.sendMessage({ sessionId: session.id, content, agentId: "codex", mode: "chat" });
+    await vi.waitFor(() => expect(engine.getRun(run.id)?.status).toBe("completed"));
+    running.push(engine.backgroundAgents());
+    // What ended belongs to the turn that started it.
+    if (content === "Thanks") expect(JSON.stringify(engine.listRunEvents(run.id))).not.toContain("server-");
+  }
+  expect(running).toEqual([1, 1, 0]);
+});
+
 it.each([["a Codex that lists its commands", "commands-outlive"], ["a Codex that cannot list them", "outlive-unlisted"]])("counts a command that outlives its turn as work only until it ends, with %s", async (_name, scenario) => {
   const directory = agentDirectory("capsule-codex-outlive-");
   useScriptedAgent("codex", scenario);

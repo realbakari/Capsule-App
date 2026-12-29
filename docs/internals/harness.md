@@ -196,7 +196,9 @@ its place. An attached skill travels as prompt text on both routes.
   `BackgroundCommands` reads them from `thread/backgroundTerminals/list`, which
   needs the `experimentalApi` capability, and ends them with `terminate`. Stop
   during a turn ends that turn's commands. Stop between turns ends them all. An
-  older Codex refuses the call and is treated as having none.
+  older Codex refuses the call and is treated as having none. The calls it left
+  open count as its work instead, until it reports the same call as ended, in
+  that turn or a later one (`call-ended`).
 - **Codex starts nothing when a subagent ends after the reply.** So its last
   message, up to 32 KB, is recorded as a turn like a Claude wake, without asking
   a model. Only children of the conversation itself report, and not one that was
