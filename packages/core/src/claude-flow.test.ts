@@ -464,3 +464,25 @@ it("records a compaction between turns, and the smaller reading, on the last tur
   expect(engine.getRun(run.id)?.status).toBe("completed");
 });
 
+it("does not say a session was lost when the first message was stopped before Claude had it", async () => {
+  const f = await claudeFixture("normal");
+  await f.reopen();
+  const { engine } = f.state;
+  let release!: () => void;
+  const { direct } = engine as unknown as { direct: { whenIdle(key: string): Promise<void>; isRunning(key: string): boolean } };
+  const starting = vi.spyOn(direct, "whenIdle").mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
+  const send = (content: string) => engine.sendMessage({ sessionId: f.session.id, content, agentId: "claude", mode: "chat" });
+  const first = send("First");
+  await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+  const stopped = engine.listActiveRuns()[0]!.id;
+  const stopping = engine.stopRun(stopped);
+  release();
+  await Promise.all([first, stopping]);
+  starting.mockRestore();
+  expect(engine.getRun(stopped)).toMatchObject({ status: "cancelled" });
+  expect(engine.getRun(stopped)?.contractId).toBeFalsy();
+  await engine.closeHarness(f.session.id);
+  const { run } = await send("Second");
+  await vi.waitFor(() => expect(engine.getRun(run.id)?.status).toBe("completed"));
+  expect(engine.listRunEvents(run.id).filter((event) => event.data?.resumeFailed)).toEqual([]);
+});

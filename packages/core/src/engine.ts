@@ -3804,7 +3804,8 @@ export class CapsuleEngine {
     const resumeFailure = this.resumeFallbacks.get(session.id);
     if (resumeFailure) {
       this.resumeFallbacks.delete(session.id);
-      this.appendEvent(run.id, "lifecycle", `The saved agent session couldn't be resumed (${resumeFailure.replace(/\.$/, "")}). Started a new agent session${replay?.length && !clears ? "; the earlier conversation was passed along" : ""}.`, {
+      // A session no message ever reached held nothing, so nothing was lost with it.
+      if (reached.some((item) => item.agentId === agentId)) this.appendEvent(run.id, "lifecycle", `The saved agent session couldn't be resumed (${resumeFailure.replace(/\.$/, "")}). Started a new agent session${replay?.length && !clears ? "; the earlier conversation was passed along" : ""}.`, {
         step: "harness", streamKind: "lifecycle", resumeFailed: true,
       });
     }
