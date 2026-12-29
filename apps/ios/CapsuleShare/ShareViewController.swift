@@ -93,10 +93,9 @@ final class ShareModel {
         guard let type = types.first else { return .failure(unusable) }
         return await withCheckedContinuation { continuation in
             provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
-                guard let url, let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { continuation.resume(returning: .failure(unusable)); return }
-                // Before reading it: an extension has little memory.
-                guard size <= SharedInbox.maxFileSize else {
-                    continuation.resume(returning: .failure(Refusal(text: String(localized: "That file is over 3 MB."))))
+                guard let url else { continuation.resume(returning: .failure(unusable)); return }
+                guard !SharedInbox.isTooLarge(url) else {
+                    continuation.resume(returning: .failure(Refusal(text: SharedInbox.tooLarge)))
                     return
                 }
                 guard let data = try? Data(contentsOf: url), !data.isEmpty, SharedInbox.isPDF(data) || String(data: data, encoding: .utf8) != nil else {

@@ -37,6 +37,12 @@ nonisolated enum SharedInbox {
     static let maxFiles = 4
     /// The computer takes nothing larger from a phone.
     static let maxFileSize = 3 * 1024 * 1024
+    static var tooLarge: String { String(localized: "That file is over 3 MB.") }
+
+    /// Asked before reading a file: loading a very large one, only to refuse it, can use up the memory iOS allows.
+    static func isTooLarge(_ url: URL) -> Bool {
+        ((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) > maxFileSize
+    }
 
     /// A PDF may have a little before its header, as some scanners write it.
     static func isPDF(_ data: Data) -> Bool { data.prefix(1024).range(of: Data("%PDF-".utf8)) != nil }

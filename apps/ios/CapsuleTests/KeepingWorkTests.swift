@@ -395,6 +395,18 @@ struct FilesInMessagesTests {
         #expect(planName.hasSuffix(".pdf"))
     }
 
+    /// A file of several hundred megabytes is refused by its size, not after loading it all.
+    @Test func aFileTooLargeToSendIsNotRead() async throws {
+        let fits = FileManager.default.temporaryDirectory.appending(path: "fits-\(UUID().uuidString).txt")
+        let url = FileManager.default.temporaryDirectory.appending(path: "export-\(UUID().uuidString).txt")
+        defer { for file in [fits, url] { try? FileManager.default.removeItem(at: file) } }
+        try Data(count: SharedInbox.maxFileSize).write(to: fits)
+        #expect(!SharedInbox.isTooLarge(fits))
+        try Data(count: SharedInbox.maxFileSize + 1).write(to: url)
+        #expect(SharedInbox.isTooLarge(url))
+        if case .tooLarge? = await PastedFiles.read(try #require(NSItemProvider(contentsOf: url))) {} else { Issue.record("Read a file over the limit") }
+    }
+
     @Test func aSharedTextFileWaitsWithItsShare() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "inbox-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: root) }

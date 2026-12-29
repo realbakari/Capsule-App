@@ -297,6 +297,10 @@ JPEGs, and PDFs and UTF-8 files up to 3 MB. An extension cannot open its app wit
 private API, so the app checks the inbox when it becomes active and opens a
 prefilled `NewThreadView`. Items expire after a week.
 
+`SharedInbox.isTooLarge` reads a file's size before its contents, in the
+extension, the message box and a new conversation. Loading a very large file only
+to refuse it can use up the memory iOS allows.
+
 ## Sample workspace
 
 `Store/SampleData.swift` holds one project with five threads, opened by

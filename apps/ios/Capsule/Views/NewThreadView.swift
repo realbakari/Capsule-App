@@ -157,6 +157,7 @@ struct NewThreadView: View {
             guard case .success(let url) = result else { return }
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            if SharedInbox.isTooLarge(url) { error = SharedInbox.tooLarge; return }
             guard let data = try? Data(contentsOf: url) else { error = String(localized: "Couldn't read that file."); return }
             add(data, name: url.lastPathComponent)
         }
@@ -491,6 +492,7 @@ struct NewThreadView: View {
                 switch await PastedFiles.read(provider) {
                 case .image(let image): add { await PhotoReducer.shared.reduce(image) }
                 case .file(let data, let name): add(data, name: name)
+                case .tooLarge: error = SharedInbox.tooLarge
                 case nil: error = String(localized: "Capsule can take pictures, PDFs and text files here.")
                 }
             }

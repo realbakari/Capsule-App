@@ -1448,7 +1448,7 @@ final class Workspace {
     /// Why a file can't go to the computer, before any of it does. An agent that Capsule runs itself takes
     /// less than the computer does, and a picture is made to fit on the way.
     func refusal(size: Int, mimeType: String, direct: Bool) -> String? {
-        if size > SharedInbox.maxFileSize { return String(localized: "That file is over 3 MB.") }
+        if size > SharedInbox.maxFileSize { return SharedInbox.tooLarge }
         if direct, size > 2 * 1024 * 1024, !mimeType.hasPrefix("image/") {
             return String(localized: "That file is over 2 MB, the most this agent takes. Put it in the project folder and name it in your message.")
         }

@@ -395,6 +395,7 @@ struct ComposerView: View {
                 switch await PastedFiles.read(provider) {
                 case .image(let image): await attachPhoto { await PhotoReducer.shared.reduce(image) }
                 case .file(let data, let name): await upload(data, name: name, mimeType: PastedFiles.mimeType(name), preview: nil)
+                case .tooLarge: error = SharedInbox.tooLarge
                 case nil: error = String(localized: "Capsule can take pictures, PDFs and text files here.")
                 }
             }
@@ -458,6 +459,7 @@ struct ComposerView: View {
     private func attachFile(_ url: URL) async {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        if SharedInbox.isTooLarge(url) { error = SharedInbox.tooLarge; return }
         guard let data = try? Data(contentsOf: url) else { error = String(localized: "Couldn't read that file."); return }
         await upload(data, name: url.lastPathComponent, mimeType: PastedFiles.mimeType(url.lastPathComponent), preview: nil)
     }
@@ -999,7 +1001,7 @@ private struct FileSuggestions: View {
 
 /// Pictures and text files from the clipboard or another app.
 enum PastedFiles {
-    enum Item { case image(Data), file(Data, name: String) }
+    enum Item { case image(Data), file(Data, name: String), tooLarge }
     /// What isn't a picture.
     static func files(pdf: Bool) -> [UTType] { (pdf ? [.pdf] : []) + [.plainText, .json, UTType(filenameExtension: "md") ?? .plainText] }
     static let types: [UTType] = [.image] + files(pdf: true)
@@ -1019,7 +1021,9 @@ enum PastedFiles {
             return await data(provider, .image).map { Item.image($0.data) }
         }
         for type in types.dropFirst() where provider.hasItemConformingToTypeIdentifier(type.identifier) {
-            guard let file = await data(provider, type), type == .pdf ? SharedInbox.isPDF(file.data) : String(data: file.data, encoding: .utf8) != nil else { continue }
+            guard let file = await data(provider, type) else { continue }
+            if file.tooLarge { return .tooLarge }
+            guard type == .pdf ? SharedInbox.isPDF(file.data) : String(data: file.data, encoding: .utf8) != nil else { continue }
             let ending = type.preferredFilenameExtension ?? "txt"
             let name = file.name ?? provider.suggestedName ?? String(localized: "Pasted text")
             return .file(file.data, name: (name as NSString).pathExtension.isEmpty ? "\(name).\(ending)" : name)
@@ -1027,11 +1031,15 @@ enum PastedFiles {
         return nil
     }
 
-    private static func data(_ provider: NSItemProvider, _ type: UTType) async -> (data: Data, name: String?)? {
+    private static func data(_ provider: NSItemProvider, _ type: UTType) async -> (data: Data, name: String?, tooLarge: Bool)? {
         await withCheckedContinuation { done in
             // As a file first: it knows its own name.
             provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
-                done.resume(returning: url.flatMap { url in (try? Data(contentsOf: url)).map { ($0, url.lastPathComponent) } })
+                done.resume(returning: url.flatMap { url in
+                    // A picture is made to fit on the way; anything else goes as it is.
+                    if type != .image, SharedInbox.isTooLarge(url) { return (Data(), url.lastPathComponent, true) }
+                    return (try? Data(contentsOf: url)).map { ($0, url.lastPathComponent, false) }
+                })
             }
         }
     }
@@ -1082,7 +1090,7 @@ struct PendingAttachment: Identifiable, Equatable {
         }
         data = photo.jpeg
         preview = photo.preview
-        error = photo.jpeg.count > SharedInbox.maxFileSize ? String(localized: "That file is over 3 MB.") : nil
+        error = photo.jpeg.count > SharedInbox.maxFileSize ? SharedInbox.tooLarge : nil
     }
 
     /// Fetches a picked photo and makes it small enough to send.
