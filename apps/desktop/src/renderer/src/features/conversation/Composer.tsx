@@ -462,7 +462,7 @@ export function Composer({
     setSearchingFiles(true);
     const timer = window.setTimeout(() => {
       void searchProjectFiles(projectId, searchQuery, folderPath)
-        .then((entries) => { if (!cancelled) { setFiles(entries); setFileState("No matching files."); } })
+        .then((entries) => { if (!cancelled) { setFiles(entries.filter((file) => !file.line)); setFileState("No matching files."); } })
         .catch(() => { if (!cancelled) setFileState("File search failed. Change the query or reopen to retry."); })
         .finally(() => { if (!cancelled) setSearchingFiles(false); });
     }, 120);

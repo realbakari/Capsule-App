@@ -357,6 +357,8 @@ export interface FileEntry {
   ignored?: true;
   /** A link on disk. Only one that stays inside the project can be opened. */
   link?: "inside" | "outside" | "broken";
+  /** The line a search named after the file, as in `src/app.ts:12`. */
+  line?: number;
 }
 
 export interface ProjectAction {

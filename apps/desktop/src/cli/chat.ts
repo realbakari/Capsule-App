@@ -626,7 +626,7 @@ export class Chat {
     const found = await this.client.call<FileEntry[]>("searchFiles", this.start.project.id, query).catch(() => []);
     // Only the answer to what is typed now is worth showing.
     if (/(?:^|\s)@([^\s@]*)$/u.exec(this.editor.before())?.[1] !== query) return;
-    this.files = { query, found: found.filter((entry) => entry.type === "file").slice(0, 30).map((entry) => entry.path) };
+    this.files = { query, found: found.filter((entry) => entry.type === "file" && !entry.line).slice(0, 30).map((entry) => entry.path) };
     this.menuAt = 0;
     this.draw();
   }

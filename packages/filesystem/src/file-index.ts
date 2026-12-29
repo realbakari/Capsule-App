@@ -130,11 +130,29 @@ export function scorePath(relative: string, needle: string): number | undefined 
 export interface RankedFile {
   path: string;
   name: string;
+  /** The line the query named after the file. */
+  line?: number;
 }
 
-/** The best matches first, shortest path breaking a tie. */
+/**
+ * The best matches first, shortest path breaking a tie. A name pasted with its
+ * line, and maybe its column, is looked for as it is written before the
+ * numbers are read as a place in the file.
+ */
 export function rankFiles(files: readonly string[], query: string, limit = 80): RankedFile[] {
-  const needle = query.trim().toLowerCase();
+  let needle = query.trim().toLowerCase();
+  let line: number | undefined;
+  for (;;) {
+    const found = matchFiles(files, needle, limit);
+    const place = found.length ? undefined : /^(.*[^:]):([1-9]\d{0,8})$/u.exec(needle);
+    if (!place) return line ? found.map((file) => ({ ...file, line })) : found;
+    // Taken from the end, so the last one read is the line.
+    needle = place[1]!;
+    line = Number(place[2]);
+  }
+}
+
+function matchFiles(files: readonly string[], needle: string, limit: number): RankedFile[] {
   const scored: Array<{ path: string; score: number }> = [];
   for (const file of files) {
     const score = scorePath(file, needle);

@@ -129,7 +129,8 @@ export async function runInterfaceRegressions(host: HTMLElement, base: Record<st
       paths.push(directory ?? ""); fileReads++;
       if (fileReads === 1) return new Promise((resolve) => { oldFiles = resolve; });
       if (fileReads === 2) throw new Error("Checkout unavailable");
-      return [{ name: "current.ts", path: "src/current.ts", type: "file" }];
+      if (_query === "src/run:3") return [{ name: "run:3", path: "src/run:3", type: "file" }];
+      return [{ name: "current.ts", path: "src/current.ts", type: "file", ...(_query.endsWith(":12") ? { line: 12 } : {}) }];
     } } as typeof originalApi;
     window.testWorkspace = { ...base, api: window.capsule, filePicker: true, projectId: "project",
       project: { id: "project", workingDirectory: "/project" }, session: { id: "first", projectId: "project", workingDirectory: "/checkout/first" },
@@ -154,6 +155,15 @@ export async function runInterfaceRegressions(host: HTMLElement, base: Record<st
     combobox().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, ctrlKey: true, bubbles: true, cancelable: true }));
     await until(() => attached === "src/current.ts");
     assert(shown === "chat", "The file was mentioned in a message box that is not on screen");
+    fill(combobox(), "current.ts:12");
+    const row = await until(() => { const found = document.querySelector('[role="option"]'); return found?.textContent?.includes("src/current.ts:12") && found; }, "A pasted line is not shown with its file");
+    assert(row.querySelector("mark")?.textContent === "current.ts", "The name a pasted line follows is not marked");
+    key(combobox(), "Enter");
+    await until(() => opened === "/checkout/second:src/current.ts:12", "A pasted line did not open its file at the line");
+    fill(combobox(), "src/run:3");
+    await until(() => document.querySelector('[role="option"]')?.textContent?.includes("run:3"));
+    key(combobox(), "Enter");
+    await until(() => opened === "/checkout/second:src/run:3:0:0", "A name that ends in a number after a colon was read as a line");
 
     let navigations = 0;
     window.capsule = { ...originalApi, showContextMenu: undefined } as unknown as typeof originalApi;

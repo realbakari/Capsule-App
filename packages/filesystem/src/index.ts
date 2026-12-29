@@ -163,6 +163,7 @@ export class FilesystemAdapter {
       name: file.name,
       path: file.path,
       type: "file" as const,
+      ...(file.line ? { line: file.line } : {}),
     }));
   }
 

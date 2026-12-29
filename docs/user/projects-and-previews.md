@@ -182,6 +182,7 @@ quit.
 
 - `⌘P` finds a file by name. Return opens it, and `⌘Return` mentions it in your
   message. A few letters in order are enough: `fpv` finds `FilePreview`.
+  Paste a line with the name, as in `src/app.ts:12`, to open the file there.
 - `⇧⌘F` searches inside files. It lists 60 matching lines, three per file, and
   you can show more. Match case, whole words or a regular expression with the
   buttons beside the search. Binary files and files over 400 KB are skipped.

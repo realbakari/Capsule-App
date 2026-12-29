@@ -284,7 +284,9 @@ group by recent, project, status or tag.
   starts short again. A pattern runs in its own context with a 250 ms limit per
   file (`search.ts`), since it runs on the main process's thread.
 - **Go to file opens on Return, and ⌘Return or ⌘click mentions.** Names match by
-  substring first. Letters in order, such as `fpv`, rank below every real match.
+  substring first. Letters in order, such as `fpv`, rank below every real match. The
+  numbers in `app.ts:3:14` are read as a place only when no file is named that way.
+  Menus that mention a file leave those out, so the line someone typed stays.
 - **Find** (`⌘F`) goes to the pane that has focus (`usePaneFind`). It uses the CSS
   Highlight API, because rewriting the DOM would break React and selection.
 - Find in a file begins at the top of what is on screen, or at a draft's cursor. While

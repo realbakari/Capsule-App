@@ -90,6 +90,20 @@ describe("ranking", () => {
     expect(rankFiles(files, "zzz")).toEqual([]);
   });
 
+  it("reads a pasted line and column when no file is named that way", () => {
+    expect(rankFiles(files, "chat/index.ts:3")).toEqual([{ path: "apps/web/src/components/chat/index.ts", name: "index.ts", line: 3 }]);
+    expect(rankFiles(files, " chat/index.ts:3:14 ")).toEqual([{ path: "apps/web/src/components/chat/index.ts", name: "index.ts", line: 3 }]);
+    expect(rankFiles(files, "zzz:3")).toEqual([]);
+    expect(rankFiles(files, ":3")).toEqual([]);
+    expect(rankFiles(files, "index.ts:0")).toEqual([]);
+  });
+
+  it("prefers a file really named with a number after a colon", () => {
+    const named = ["logs/run:3", "logs/run", "logs/run:3:14"];
+    expect(rankFiles(named, "logs/run:3").map((file) => [file.path, file.line])).toEqual([["logs/run:3", undefined], ["logs/run:3:14", undefined]]);
+    expect(rankFiles(named, "logs/run:3:9")).toEqual([{ path: "logs/run:3", name: "run:3", line: 9 }, { path: "logs/run:3:14", name: "run:3:14", line: 9 }]);
+  });
+
   it("finds a name by its initials or with a letter left out, below every real match", () => {
     const names = ["src/shell/FilePreview.tsx", "src/lib/workspace.tsx", "src/fpv-notes.md", "docs/flat-provider.md"];
     expect(rankFiles(names, "fpv").map((file) => file.path)).toEqual(["src/fpv-notes.md", "src/shell/FilePreview.tsx", "docs/flat-provider.md"]);

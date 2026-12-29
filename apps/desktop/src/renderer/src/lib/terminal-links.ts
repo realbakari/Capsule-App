@@ -186,8 +186,8 @@ export function terminalLinkHint(target: TerminalLinkTarget, modifier: string, s
 
 /** `src/app.ts:12:3`, the form Files reads a line and column from. */
 export function fileReference(target: Extract<TerminalLinkTarget, { kind: "file" }>): string {
-  // A name that ends in `:12` would be read as a line, so line 0, which is no line, follows it.
-  const position = target.line ? `:${target.line}${target.column ? `:${target.column}` : ""}` : /:\d+$/.test(target.path) ? ":0:0" : "";
+  // A name that ends in `:12` would be read as a line, so both numbers follow it. 0 is no line, and no column.
+  const position = /:\d+$/.test(target.path) ? `:${target.line ?? 0}:${target.column ?? 0}` : target.line ? `:${target.line}${target.column ? `:${target.column}` : ""}` : "";
   return `${target.path}${position}`;
 }
 

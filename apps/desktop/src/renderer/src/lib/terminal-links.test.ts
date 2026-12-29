@@ -80,6 +80,11 @@ describe("terminalLinkHint", () => {
 });
 
 describe("fileReference", () => {
+  it("keeps a line apart from a name that ends in one", () => {
+    const reference = fileReference({ kind: "file", root: "/work/app", path: "run:3", line: 9 });
+    expect(splitPathAndPosition(reference)).toMatchObject({ path: "run:3", line: "9" });
+  });
+
   it("hands Files the line and column a click points at", () => {
     const target = findTerminalLinks("src/app.ts:12:3: error TS2322", context)[0]?.target;
     const reference = fileReference(target as Extract<TerminalLinkTarget, { kind: "file" }>);
