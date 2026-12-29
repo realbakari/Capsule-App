@@ -437,7 +437,11 @@ struct TranscriptView: View {
         .toolbar {
             // Drawn here, not by `navigationSubtitle`, which drops the text's colour.
             ToolbarItem(placement: .subtitle) {
-                subtitle(needsYou: !approvals.isEmpty).font(.caption).foregroundStyle(Color.textMuted).lineLimit(1)
+                // The system's title menu leaves out what is under the title.
+                Menu { titleMenu } label: {
+                    subtitle(needsYou: !approvals.isEmpty).font(.caption).foregroundStyle(Color.textMuted).lineLimit(1)
+                }
+                .buttonStyle(.plain)
             }
             // Everything in it is about a conversation that's still there.
             if !workspace.isMissing(threadID) {
