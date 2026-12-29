@@ -46,25 +46,31 @@ export async function shrinkPicture(file: string, limit: number, side = LARGEST_
 }
 
 const THUMBNAIL_HEIGHT = 96;
+/** A file on a sleeping disk or a lost network share may never answer, and a message must not wait for its picture. */
+export const THUMBNAIL_WAIT_MS = 3_000;
+
+async function thumbnailOf(file: string): Promise<string | undefined> {
+  const image = await openPicture(file, await readBoundedFile(file, SOURCE_LIMIT), THUMBNAIL_HEIGHT * 4);
+  const { width, height } = image.getSize();
+  if (image.isEmpty() || !width || !height) return undefined;
+  // Height-bounded, so a wide screenshot and a tall one both come back a sensible size for a row of chips.
+  return (height > THUMBNAIL_HEIGHT ? image.resize({ height: THUMBNAIL_HEIGHT, quality: "good" }) : image).toDataURL();
+}
 
 /**
  * Image attachments, with a thumbnail the composer can show. Anything this
- * computer cannot draw comes back without one and keeps the plain file chip.
+ * computer cannot draw, or not in time, comes back without one and keeps the
+ * plain file chip.
  */
 export async function withThumbnails(attachments: MessageAttachment[]): Promise<MessageAttachment[]> {
   return Promise.all(attachments.map(async (attachment) => {
     if (!attachment.mimeType?.startsWith("image/")) return attachment;
-    try {
-      const image = await openPicture(attachment.path, await readBoundedFile(attachment.path, SOURCE_LIMIT), THUMBNAIL_HEIGHT * 4);
-      const { width, height } = image.getSize();
-      if (image.isEmpty() || !width || !height) return attachment;
-      // Height-bounded, so a wide screenshot and a tall one both come back a sensible size for a row of chips.
-      const scaled = height > THUMBNAIL_HEIGHT ? image.resize({ height: THUMBNAIL_HEIGHT, quality: "good" }) : image;
-      return { ...attachment, thumbnail: scaled.toDataURL() };
-    } catch {
-      // A file we cannot decode is still a perfectly good attachment.
-      return attachment;
-    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<undefined>((resolve) => { timer = setTimeout(resolve, THUMBNAIL_WAIT_MS, undefined); });
+    // A file we cannot decode is still a perfectly good attachment.
+    const thumbnail = await Promise.race([thumbnailOf(attachment.path).catch(() => undefined), late]);
+    clearTimeout(timer);
+    return thumbnail ? { ...attachment, thumbnail } : attachment;
   }));
 }
 

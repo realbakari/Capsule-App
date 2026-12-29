@@ -403,7 +403,8 @@ Everything an agent writes is untrusted.
 
 - **Images from the web never load**, because a request tells the server that the
   reply was read. Local images go through `messageImage`, which reads up to
-  20 MiB and draws a 320 by 180 thumbnail.
+  20 MiB and draws a 320 by 180 thumbnail. A picture attached to a message waits at
+  most three seconds for its thumbnail, then attaches without one.
 - **Raw HTML is never injected.** Mermaid runs in strict mode and KaTeX with
   `trust: false`.
 - **An HTML preview is a sandboxed `srcdoc` frame with `default-src 'none'`.** It
