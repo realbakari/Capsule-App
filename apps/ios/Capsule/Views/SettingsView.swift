@@ -84,7 +84,7 @@ struct SettingsView: View {
                     Group {
                         LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
                         if let version = workspace.computerVersion {
-                            LabeledContent("On your computer", value: version)
+                            LabeledContent(workspace.isConnected ? "On your computer" : "Last known on your computer", value: version)
                         }
                     }
                     .labeledContentStyle(.capsule)

@@ -200,7 +200,7 @@ struct ComputerDetail: View {
                         }
                     }
                 }
-                if isActive, let version = workspace.computerVersion { LabeledContent("Capsule", value: version) }
+                if isActive, let version = workspace.computerVersion { LabeledContent(workspace.isConnected ? "Capsule" : "Last known Capsule", value: version) }
                 Button("Edit address", action: onEditAddress)
             } header: {
                 Text("Connection").foregroundStyle(Color.textMuted)
