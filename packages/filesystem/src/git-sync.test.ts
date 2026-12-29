@@ -323,3 +323,24 @@ describe("branches", () => {
     expect(await commitsSince(root, "main")).toEqual([{ subject: "First", body: "Why first" }, { subject: "Second", body: "" }]);
   });
 });
+
+describe("a branch whose worktree folder is gone", () => {
+  it("is said to be missing, and is not reported as open elsewhere", async () => {
+    const root = repository();
+    const gone = path.join(folder(), "other");
+    git(root, "worktree", "add", "-q", "-b", "side", gone);
+    expect((await readGitStatus(root)).checkedOutElsewhere).toEqual({ side: expect.stringContaining("other") });
+    rmSync(gone, { recursive: true });
+
+    const refused = await checkoutBranch(root, "side");
+    expect(refused.ok).toBe(false);
+    expect(refused.detail).toContain("no longer exists");
+    expect(refused.detail).toContain("git worktree prune");
+    expect(refused.detail).not.toContain("Open that folder");
+    const status = await readGitStatus(root);
+    expect(status.checkedOutElsewhere).toBeUndefined();
+    expect(status.missingWorktrees).toEqual({ side: expect.stringContaining("other") });
+    // The record is the person's to clear: a folder on a drive that is not connected comes back.
+    expect(git(root, "worktree", "list", "--porcelain")).toContain("refs/heads/side");
+  });
+});

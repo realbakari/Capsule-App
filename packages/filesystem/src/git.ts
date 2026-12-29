@@ -50,7 +50,7 @@ export async function readGitStatus(workingDirectory?: string): Promise<GitStatu
     const added = sumStat(files, "added");
     const removed = sumStat(files, "removed");
     // for-each-ref reads only refs and config; ahead and behind walk one branch.
-    const [{ branches, remoteBranches, checkedOutElsewhere, fork: _fork, ...tracking }, hooks, operation] = await Promise.all([
+    const [{ branches, remoteBranches, checkedOutElsewhere, missingWorktrees, fork: _fork, ...tracking }, hooks, operation] = await Promise.all([
       readTracking(workingDirectory, branch === "HEAD" ? undefined : branch, insideLine === "true" ? toplevel : undefined),
       readClientHooks(workingDirectory),
       readGitOperation(workingDirectory),
@@ -68,6 +68,7 @@ export async function readGitStatus(workingDirectory?: string): Promise<GitStatu
       ...tracking,
       ...(remoteBranches.length ? { remoteBranches } : {}),
       ...(Object.keys(checkedOutElsewhere).length ? { checkedOutElsewhere } : {}),
+      ...(missingWorktrees && Object.keys(missingWorktrees).length ? { missingWorktrees } : {}),
       ...(hooks.length ? { hooks } : {}),
       ...(operation ? { operation } : {}),
       ...(added === undefined ? {} : { added }),
@@ -229,6 +230,7 @@ export async function checkoutBranch(workingDirectory: string, branch: string): 
 /** Git's answer, or a sentence for the refusal a branch picker meets most. */
 export function checkoutFailure(branch: string, output: string): string {
   const elsewhere = output.match(/(?:is already (?:used by worktree|checked out) at) '([^']+)'/);
+  if (elsewhere && !fs.existsSync(elsewhere[1]!)) return `Git has ${branch} open in the worktree at ${elsewhere[1]}, but that folder no longer exists. If it is on a drive that is not connected, connect it. If it was deleted, run “git worktree prune” in a terminal, then try again.`;
   if (elsewhere) return `${branch} is checked out in another worktree, at ${elsewhere[1]}. Open that folder to work on it, or pick another branch.`;
   return output.trim() || "Checkout failed.";
 }

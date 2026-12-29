@@ -12,6 +12,8 @@ export interface GitTracking {
   remoteBranches: string[];
   /** Local branches checked out in another worktree, with that worktree's folder. */
   checkedOutElsewhere: Record<string, string>;
+  /** Those of them whose folder is gone: Git still refuses the branch until its record of the worktree is pruned. */
+  missingWorktrees?: Record<string, string>;
   /** The same-named remote branch HEAD tracks. Absent: the branch was never published. */
   upstream?: string;
   pushRemote?: string;
@@ -104,6 +106,8 @@ export async function readTracking(cwd: string, branch: string | undefined, topl
   ]);
   const names = remotes.ok ? remotes.stdout.split(/\r?\n/).map((name) => name.trim()).filter(Boolean) : [];
   const tracking: GitTracking = parseTracking(refs.ok ? refs.stdout : "", names, branch, toplevel);
+  const [here, gone] = [true, false].map((exists) => Object.fromEntries(Object.entries(tracking.checkedOutElsewhere).filter(([, worktree]) => fs.existsSync(worktree) === exists)));
+  Object.assign(tracking, { checkedOutElsewhere: here, missingWorktrees: gone });
   // Only an address reads as a push remote nobody configured, so other branches pay for no extra read.
   const fork = branch && tracking.pushRemote && !names.includes(tracking.pushRemote) ? await readForkBranch(cwd, branch, names) : undefined;
   if (fork) {

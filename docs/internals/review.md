@@ -114,6 +114,10 @@ request or past turn for the working tree.
   without `toDefaultBranch`, whatever the renderer does.
 - **Pull is `--ff-only`.** Rebase happens only by choice, and a rebase that
   conflicts is aborted.
+- A pull whose remote branch is gone names that branch.
+- **A branch Git has open in a worktree whose folder is missing is reported as
+  `missingWorktrees`, not `checkedOutElsewhere`.** Capsule never prunes the
+  record: the folder may be on a drive that is not connected.
 - `gitFetch` runs when Review opens, at most every 2 minutes, or 10 after a
   failure. It never prompts for credentials.
 - `gitFailure()` must be read right after an action returns false. The next

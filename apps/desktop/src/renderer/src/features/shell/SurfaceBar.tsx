@@ -222,6 +222,7 @@ function BranchRow({ startOpen = false }: { startOpen?: boolean }) {
   const created = query.trim() ? applyBranchPrefix(settings?.branchPrefix, query.trim()) : "";
   const canCreate = Boolean(created) && !git.branches.includes(created);
   const elsewhere = git.checkedOutElsewhere ?? {};
+  const missing = git.missingWorktrees ?? {};
   const threadAt = (folder: string) => sessions.find((item) => item.projectId === project?.id && item.workingDirectory && sameFolder(item.workingDirectory, folder));
   const close = () => { setOpen(false); setQuery(""); };
   const choose = (branch: string) => {
@@ -278,9 +279,11 @@ function BranchRow({ startOpen = false }: { startOpen?: boolean }) {
               );
             }
             return (
-              <button key={branch} type="button" aria-current={branch === git.branch ? "true" : undefined} onClick={() => choose(branch)}>
+              <button key={branch} type="button" aria-current={branch === git.branch ? "true" : undefined} onClick={() => choose(branch)}
+                title={missing[branch] ? `Its worktree folder no longer exists: ${missing[branch]}` : undefined}>
                 {branch === git.branch ? <CheckIcon size={14} /> : <span className="branch-menu-spacer" aria-hidden />}
                 <span className="mono">{branch}</span>
+                {missing[branch] ? <span className="branch-menu-where">folder missing</span> : null}
               </button>
             );
           })}

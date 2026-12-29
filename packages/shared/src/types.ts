@@ -869,6 +869,8 @@ export interface GitStatus {
   remoteBranches?: string[];
   /** Local branches checked out in another worktree, with that worktree's folder. */
   checkedOutElsewhere?: Record<string, string>;
+  /** Local branches Git has open in a worktree whose folder is gone, with where it was. */
+  missingWorktrees?: Record<string, string>;
   /** Client hooks a commit or push runs, so a slow one can say why. */
   hooks?: string[];
   operation?: GitOperation;
