@@ -51,4 +51,8 @@ describe("a file name with spaces after @", () => {
     expect(files.filter((file) => matchesSpaced(file.path, "README please check"))).toEqual([]);
     expect(files.filter((file) => matchesSpaced(file.path, "README "))).toEqual([]);
   });
+  it("finds a path written from the folder or the root", () => {
+    for (const lead of ["./", "../", "/", "../../", "./../"]) expect(files.filter((file) => matchesSpaced(file.path, `${lead}docs/Release n`)), lead).toEqual([files[0]]);
+    expect(files.filter((file) => matchesSpaced(file.path, "/ "))).toEqual([]);
+  });
 });

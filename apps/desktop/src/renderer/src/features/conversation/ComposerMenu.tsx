@@ -78,9 +78,13 @@ export function spacedMention(value: string, caret: number): { kind: "file"; que
   return { kind: "file", query: at[2]!, start: at.index + at[1]!.length };
 }
 
+/** A path as the project lists it, without the `./`, `../` or `/` someone may start it with. */
+export const listedPath = (query: string) => query.replace(/^(?:\.{0,2}\/)+/, "");
+
 /** Whether a file carries the words as typed. The search itself is looser, and a sentence must not match by accident. */
 export function matchesSpaced(path: string, query: string): boolean {
-  return path.toLowerCase().includes(query.toLowerCase());
+  const words = listedPath(query).toLowerCase();
+  return Boolean(words.trim()) && path.toLowerCase().includes(words);
 }
 
 const AMOUNT = "\\.?\\d[\\d,._]*(?:[kmbt]|e\\d+)?\\+?";

@@ -46,7 +46,7 @@ import {
   TerminalIcon,
   XIcon,
 } from "../shell/icons";
-import { ComposerMenu, detectTrigger, matchesSpaced, spacedMention, type SuggestItem } from "./ComposerMenu";
+import { ComposerMenu, detectTrigger, listedPath, matchesSpaced, spacedMention, type SuggestItem } from "./ComposerMenu";
 import { StashPanel } from "./StashPanel";
 import { ContextFullNotice, SecretNotice } from "./ComposerNotices";
 import { findSecrets } from "@capsule/shared";
@@ -440,7 +440,7 @@ export function Composer({
     if (none && none.start === spacedStart && spacedQuery.startsWith(none.query)) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      void searchProjectFiles(projectId, spacedQuery.trim(), folderPath).then((entries) => {
+      void searchProjectFiles(projectId, listedPath(spacedQuery).trim(), folderPath).then((entries) => {
         if (cancelled) return;
         const fits = entries.filter((file) => file.type === "file" && matchesSpaced(file.path, spacedQuery));
         noSuchFile.current = fits.length ? undefined : { start: spacedStart, query: spacedQuery };
@@ -461,7 +461,7 @@ export function Composer({
     setFileState("Searching files…");
     setSearchingFiles(true);
     const timer = window.setTimeout(() => {
-      void searchProjectFiles(projectId, searchQuery, folderPath)
+      void searchProjectFiles(projectId, listedPath(searchQuery), folderPath)
         .then((entries) => { if (!cancelled) { setFiles(entries); setFileState("No matching files."); } })
         .catch(() => { if (!cancelled) setFileState("File search failed. Change the query or reopen to retry."); })
         .finally(() => { if (!cancelled) setSearchingFiles(false); });
