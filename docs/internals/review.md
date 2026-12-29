@@ -294,6 +294,16 @@ branch or history changes.
   is recorded and `turnDiff` rejects with it.
 - Index locks are retried after 100 and 200 ms, for known lock errors only.
 - A clean folder reuses `HEAD^{tree}`.
+- **The index a snapshot ends with is kept for the next one** in
+  `capsule/snapshot-index-<commit>`, in the worktree's own Git directory. The
+  user's index does not know files that changed since they last staged, so Git
+  would run each through its clean filter again every turn, which is slow with
+  large file storage. The kept index is used only at the commit it was made at,
+  and only when it can be made to hold exactly what a fresh one would. It is
+  dropped if Git has cleaned up an object it names.
+- **A read that runs out of time goes on for up to 10 minutes.** The snapshot
+  still fails, but the next one waits for that read and starts from it. A slow
+  filter stopped part-way would be stopped at the same place every turn.
 - **A turn's checkpoint leaves out new files over 50 MB**, and the turn names
   them. A tracked file is always saved, whatever its size. Pausing and setting
   aside a worktree save every file, because they remove the folder.

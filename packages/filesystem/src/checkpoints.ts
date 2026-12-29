@@ -5,6 +5,7 @@ import path from "node:path";
 import { CAPSULE_IDENTITY, FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, git, inRepository, repositoryRoot, snapshotInRepository } from "./git-process.js";
 import { ignoredByTree } from "./ignored.js";
 import { checkpointGit } from "./checkpoint-retry.js";
+import { copyIndex, earlierRead, keepSnapshotIndex, orLater, OWN_INDEX_SETTINGS, seedFromSnapshot, SnapshotLate, snapshotIndexPath, treeIsWhole } from "./snapshot-index.js";
 import type { WorkspaceRevision } from "@capsule/shared";
 
 /**
@@ -99,11 +100,15 @@ export async function captureCheckpoint(cwd: string, ref: string, options: { tim
 /** A new file above this is left out of a turn's snapshots: each change would add another whole copy to the repository. */
 export const SNAPSHOT_FILE_BYTES = 50 * 1024 * 1024;
 
-/** New files too large for a turn's snapshots, named from `cwd`. */
-async function largeNewFiles(cwd: string, timeout?: number): Promise<string[]> {
+/** Files Git would add as new, named from `cwd`. */
+async function newFiles(cwd: string, timeout?: number): Promise<string[]> {
   const listed = await git(cwd, ["ls-files", "--others", "--exclude-standard", "-z", "--", "."], process.env, timeout);
   if (!listed.ok) throw new Error(listed.stderr || "Could not read the new files.");
-  const names = listed.stdout.split("\0").filter((name) => name && !name.endsWith("/"));
+  return listed.stdout.split("\0").filter((name) => name && !name.endsWith("/"));
+}
+
+/** Those too large for a turn's snapshots. */
+async function largeFiles(cwd: string, names: readonly string[]): Promise<string[]> {
   const large: string[] = [];
   for (let offset = 0; offset < names.length; offset += 64) {
     const batch = names.slice(offset, offset + 64);
@@ -135,61 +140,121 @@ async function clearLeftoverIndexes(commonDir: string): Promise<void> {
 export async function readWorktreeRevision(cwd: string, also: readonly string[] = [], timeout?: number, skipLarge = false): Promise<WorkspaceRevision> {
   return inRepository(cwd, async () => {
     if (!(await isGitRepository(cwd))) throw new Error("Not a Git repository.");
-    const commonDir = await gitCommonDir(cwd);
+    const located = await git(cwd, ["rev-parse", "--absolute-git-dir"]);
+    if (!located.ok) throw new Error(located.stderr || "Could not resolve the Git directory.");
+    const place: SnapshotPlace = { gitDir: located.stdout.replace(/\r?\n$/, ""), commonDir: await gitCommonDir(cwd) };
+    await earlierRead(place.gitDir, timeout);
+    await clearLeftoverIndexes(place.commonDir);
 
-    await clearLeftoverIndexes(commonDir);
-    const tempIndex = path.join(commonDir, `capsule-checkpoint-index-${randomUUID()}`);
-    const pathspec = `${tempIndex}-paths`;
-    const env: NodeJS.ProcessEnv = { ...process.env, GIT_INDEX_FILE: tempIndex };
-
-    try {
-      const headResult = await git(cwd, ["rev-parse", "--verify", "HEAD"]);
-      const head = headResult.ok ? headResult.stdout.trim() : null;
-      const trusted = head ? await indexTellsAll(cwd, timeout) : false;
-      const committed = trusted && !also.length ? await cleanTree(cwd, timeout) : undefined;
-      if (committed) return { cwd: await fs.realpath(cwd), head, tree: committed };
-      if (head && !(trusted && await seedFromIndex(cwd, head, env, tempIndex, timeout))) {
-        const seeded = await checkpointGit(cwd, ["read-tree", head], env, timeout);
-        if (!seeded.ok) throw new Error(seeded.stderr || "read-tree failed.");
-      }
-
-      const unsaved: string[] = [];
-      const large = skipLarge ? await largeNewFiles(cwd, timeout) : [];
-      for (;;) {
-        const staged = await checkpointGit(cwd, ["add", "-A", "--", ".", ...large.map((name) => `:(exclude,literal)${name}`), ...unsaved.map((name) => `:(top,exclude,literal)${name}`)], env, timeout);
-        if (staged.ok) break;
-        // A repository with no commit yet stops Git from adding anything at all. Leave out that folder, not the turn.
-        const nested = /'(.+?)\/?' does not have a commit checked out/.exec(staged.stderr)?.[1];
-        if (!nested || unsaved.includes(nested)) throw new Error(staged.stderr || "add failed.");
-        unsaved.push(nested);
-      }
-
-      // `add -A` skips a file that is staged although ignored, because this index starts from HEAD.
-      const forced = await forcedPaths(cwd, also);
-      if (forced.length) {
-        await fs.writeFile(pathspec, forced.join("\0"));
-        const kept = await checkpointGit(cwd, ["add", "-f", `--pathspec-from-file=${pathspec}`, "--pathspec-file-nul"], env, timeout);
-        if (!kept.ok) throw new Error(kept.stderr || "add failed.");
-      }
-
-      await carryStagedModes(cwd, env, pathspec, timeout);
-
-      const tree = await checkpointGit(cwd, ["write-tree"], env, timeout);
-      const treeOid = tree.stdout.trim();
-      if (!tree.ok || !treeOid) throw new Error(tree.stderr || "write-tree failed.");
-      const afterHead = await git(cwd, ["rev-parse", "--verify", "HEAD"]);
-      if (head !== (afterHead.ok ? afterHead.stdout.trim() : null)) throw new Error("HEAD changed while recording the workspace. Retry.");
-      return { cwd: await fs.realpath(cwd), head, tree: treeOid, ...(unsaved.length ? { unsavedRepositories: unsaved } : {}), ...(large.length ? { unsavedFiles: await fromRoot(cwd, large) } : {}) };
-    } finally {
-      try {
-        await fs.rm(tempIndex, { force: true });
-        await fs.rm(pathspec, { force: true });
-      } catch {
-        // A leftover index costs a few kilobytes; it must not fail the turn.
+    const headResult = await git(cwd, ["rev-parse", "--verify", "HEAD"]);
+    const head = headResult.ok ? headResult.stdout.trim() : null;
+    const trusted = head ? await indexTellsAll(cwd, timeout) : false;
+    // Where modes come from the staged files, an index of an earlier snapshot can hold one that was unstaged since.
+    const modesOnDisk = (await git(cwd, ["config", "--type=bool", "--get", "core.filemode"])).stdout.trim() !== "false";
+    const kept = head && trusted && modesOnDisk ? snapshotIndexPath(place.gitDir, head) : undefined;
+    const reading: SnapshotReading = { also, timeout, skipLarge, head, trusted, modesOnDisk };
+    if (kept && existsSync(kept)) {
+      try { return await recordWorktree(cwd, place, { ...reading, kept }); } catch (error) {
+        if (error instanceof SnapshotLate) throw error;
+        // Git may have cleaned up a file only the kept index still names. Start over without it.
+        await fs.rm(kept, { force: true }).catch(() => undefined);
       }
     }
-
+    return recordWorktree(cwd, place, reading);
   });
+}
+
+interface SnapshotPlace { /** The worktree's own Git directory. */ gitDir: string; /** The one its repository's worktrees share. */ commonDir: string }
+
+interface SnapshotReading {
+  also: readonly string[];
+  timeout?: number;
+  skipLarge: boolean;
+  head: string | null;
+  /** The user's index hides nothing. */
+  trusted: boolean;
+  modesOnDisk: boolean;
+  /** The index of an earlier snapshot to start from. */
+  kept?: string;
+}
+
+async function recordWorktree(cwd: string, place: SnapshotPlace, { also, timeout, skipLarge, head, trusted, modesOnDisk, kept }: SnapshotReading): Promise<WorkspaceRevision> {
+  const tempIndex = path.join(place.commonDir, `capsule-checkpoint-index-${randomUUID()}`);
+  const pathspec = `${tempIndex}-paths`;
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_INDEX_FILE: tempIndex };
+  const clear = async () => {
+    // A leftover index costs a few kilobytes; it must not fail the turn.
+    for (const file of [tempIndex, pathspec]) await fs.rm(file, { force: true }).catch(() => undefined);
+  };
+  const keep = async () => { if (head && trusted && modesOnDisk) await keepSnapshotIndex(place.gitDir, head, tempIndex); };
+  let late = false;
+  try {
+    const committed = trusted && !also.length && !kept ? await cleanTree(cwd, timeout) : undefined;
+    if (committed) return { cwd: await fs.realpath(cwd), head, tree: committed };
+    const untracked = kept || skipLarge ? await newFiles(cwd, timeout) : [];
+    const large = skipLarge ? await largeFiles(cwd, untracked) : [];
+    const forced = await forcedPaths(cwd, also);
+    if (head) await seed(cwd, head, trusted, env, tempIndex, timeout, kept ? { index: kept, untracked, large, forced } : undefined);
+
+    let unsaved: string[];
+    try { unsaved = await orLater(place.gitDir, addEverything(cwd, large, env), timeout, async (done) => { if (done) await keep(); await clear(); }); } catch (error) {
+      late = error instanceof SnapshotLate;
+      throw error;
+    }
+
+    // `add -A` skips a file that is staged although ignored, because this index starts from HEAD.
+    if (forced.length) {
+      await fs.writeFile(pathspec, forced.map((item) => item.spec).join("\0"));
+      const added = await checkpointGit(cwd, [...OWN_INDEX_SETTINGS, "add", "-f", `--pathspec-from-file=${pathspec}`, "--pathspec-file-nul"], env, timeout);
+      if (!added.ok) throw new Error(added.stderr || "add failed.");
+    }
+
+    if (!modesOnDisk) await carryStagedModes(cwd, env, pathspec, timeout);
+
+    const tree = await checkpointGit(cwd, [...OWN_INDEX_SETTINGS, "write-tree"], env, timeout);
+    const treeOid = tree.stdout.trim();
+    if (!tree.ok || !treeOid) throw new Error(tree.stderr || "write-tree failed.");
+    if (kept && !(await treeIsWhole(cwd, head!, treeOid))) throw new Error("Git has cleaned up part of an earlier snapshot.");
+    const afterHead = await git(cwd, ["rev-parse", "--verify", "HEAD"]);
+    if (head !== (afterHead.ok ? afterHead.stdout.trim() : null)) throw new Error("HEAD changed while recording the workspace. Retry.");
+    await keep();
+    return { cwd: await fs.realpath(cwd), head, tree: treeOid, ...(unsaved.length ? { unsavedRepositories: unsaved } : {}), ...(large.length ? { unsavedFiles: await fromRoot(cwd, large) } : {}) };
+  } finally {
+    // Still being written when the read goes on; it is cleared when that ends.
+    if (!late) await clear();
+  }
+}
+
+/** Fills the throwaway index with what Git already knows, so it reads as few files as it can. */
+async function seed(cwd: string, head: string, trusted: boolean, env: NodeJS.ProcessEnv, index: string, timeout: number | undefined,
+  earlier: { index: string; untracked: readonly string[]; large: readonly string[]; forced: readonly ForcedPath[] } | undefined): Promise<void> {
+  if (earlier) {
+    const large = new Set(earlier.large);
+    const root = await fs.realpath(await repositoryRoot(cwd));
+    const loose = new Set(await fromRoot(cwd, earlier.untracked.filter((name) => !large.has(name))));
+    // A staged file counts under the name it has on disk, which can differ by case.
+    for (const { file, name } of earlier.forced) if (await fs.realpath(file).catch(() => undefined) === path.join(root, name)) loose.add(name);
+    const [prefix] = await fromRoot(cwd, [""]);
+    if (!(await seedFromSnapshot(cwd, prefix!, head, earlier.index, index, loose, env, timeout))) {
+      await fs.rm(index, { force: true });
+      if (trusted && await seedFromIndex(cwd, head, env, index, timeout)) return;
+    } else return;
+  } else if (trusted && await seedFromIndex(cwd, head, env, index, timeout)) return;
+  const seeded = await checkpointGit(cwd, ["read-tree", head], env, timeout);
+  if (!seeded.ok) throw new Error(seeded.stderr || "read-tree failed.");
+}
+
+/** Records every file, and returns the repositories inside the folder that Git cannot. */
+async function addEverything(cwd: string, large: readonly string[], env: NodeJS.ProcessEnv): Promise<string[]> {
+  const unsaved: string[] = [];
+  for (;;) {
+    const staged = await checkpointGit(cwd, [...OWN_INDEX_SETTINGS, "add", "-A", "--", ".", ...large.map((name) => `:(exclude,literal)${name}`), ...unsaved.map((name) => `:(top,exclude,literal)${name}`)], env, FOLDER_WRITE_TIMEOUT);
+    if (staged.ok) return unsaved;
+    // A repository with no commit yet stops Git from adding anything at all. Leave out that folder, not the turn.
+    const nested = /'(.+?)\/?' does not have a commit checked out/.exec(staged.stderr)?.[1];
+    if (!nested || unsaved.includes(nested)) throw new Error(staged.stderr || "add failed.");
+    unsaved.push(nested);
+  }
 }
 
 /**
@@ -211,15 +276,11 @@ async function seedFromIndex(cwd: string, head: string, env: NodeJS.ProcessEnv, 
   if (!located.ok) return false;
   try {
     const real = path.resolve(cwd, located.stdout.trim());
-    // Read first: a time from before the copy leaves more files to be looked at again, never fewer.
-    const seconds = Math.floor((await fs.stat(real)).mtimeMs / 1000);
-    await fs.copyFile(real, copy);
-    await fs.utimes(copy, seconds, seconds);
+    await copyIndex(real, copy);
   } catch {
     return false;
   }
-  const own = ["-c", "core.splitIndex=false", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"];
-  if ((await checkpointGit(cwd, [...own, "read-tree", "--reset", head], env, timeout)).ok) return true;
+  if ((await checkpointGit(cwd, [...OWN_INDEX_SETTINGS, "read-tree", "--reset", head], env, timeout)).ok) return true;
   await fs.rm(copy, { force: true });
   return false;
 }
@@ -235,19 +296,19 @@ async function cleanTree(cwd: string, timeout?: number): Promise<string | undefi
   return tree.ok ? tree.stdout.trim() || undefined : undefined;
 }
 
-/** Pathspecs for files `add -A` would miss: staged ones that are ignored, and any asked for by name. */
-async function forcedPaths(cwd: string, also: readonly string[]): Promise<string[]> {
+interface ForcedPath { file: string; /** From the repository root. */ name: string; spec: string }
+
+/** Files `add -A` would miss: staged ones that are ignored, and any asked for by name. */
+async function forcedPaths(cwd: string, also: readonly string[]): Promise<ForcedPath[]> {
   const root = await repositoryRoot(cwd);
   const staged = await git(cwd, ["diff", "--cached", "--no-renames", "--name-only", "--diff-filter=A", "--relative", "-z"]);
   if (!staged.ok) throw new Error(staged.stderr || "Could not read the staged files.");
-  const named = [
-    ...staged.stdout.split("\0").filter(Boolean).map((name) => ({ file: path.join(cwd, name), spec: `:(literal)${name}` })),
-    ...also.map((name) => ({ file: path.join(root, name), spec: `:(top,literal)${name}` })),
-  ];
-  const found: string[] = [];
-  for (const { file, spec } of named) {
+  const names = [...await fromRoot(cwd, staged.stdout.split("\0").filter(Boolean)), ...also];
+  const found: ForcedPath[] = [];
+  for (const name of names) {
+    const file = path.join(root, name);
     const stat = await fs.lstat(file).catch(() => undefined);
-    if (stat && !stat.isDirectory() && !(await insideNestedRepository(root, file)) && !(await throughSymlink(root, file))) found.push(spec);
+    if (stat && !stat.isDirectory() && !(await insideNestedRepository(root, file)) && !(await throughSymlink(root, file))) found.push({ file, name, spec: `:(top,literal)${name}` });
   }
   return found;
 }
@@ -258,7 +319,6 @@ async function forcedPaths(cwd: string, also: readonly string[]): Promise<string
  * staged about it is copied over.
  */
 async function carryStagedModes(cwd: string, env: NodeJS.ProcessEnv, pathspec: string, timeout?: number): Promise<void> {
-  if ((await git(cwd, ["config", "--type=bool", "--get", "core.filemode"])).stdout.trim() !== "false") return;
   const read = async (from: NodeJS.ProcessEnv) => {
     const listed = await git(cwd, ["ls-files", "--stage", "-z"], from, timeout);
     if (!listed.ok) throw new Error(listed.stderr || "Could not read the staged files.");

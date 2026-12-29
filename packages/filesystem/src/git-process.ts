@@ -56,7 +56,7 @@ function runGit(cwd: string, args: string[], env: NodeJS.ProcessEnv, timeout: nu
     try { start((error, stdout, stderr) => {
       end(Boolean(error));
       // Node's message for a process stopped at the timeout only repeats the command line.
-      const stopped = error?.killed && error.code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" && !stderr.trim() ? `\`git ${operation}\` took longer than ${seconds(timeout)} and was stopped.` : "";
+      const stopped = error?.killed && error.code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" && !stderr.trim() ? `${tookTooLong(operation, timeout).slice(0, -1)} and was stopped.` : "";
       resolve({ ok: !error, stdout, stderr: (stopped || stderr || (error ? silentFailure(operation, error) : "")).trim(),
         // Missing binaries, timeouts and output limits are not safe retry signals.
         exitCode: !error ? 0 : !error.killed && !error.signal && typeof error.code === "number" ? error.code : undefined });
@@ -79,6 +79,8 @@ export function silentFailure(operation: string, error: { code?: string | number
   return typeof error.code === "number" ? `\`git ${operation}\` failed with exit code ${error.code}.` : `\`git ${operation}\` failed.`;
 }
 
+export const tookTooLong = (operation: string, timeout: number) => `\`git ${operation}\` took longer than ${seconds(timeout)}.`;
+
 function seconds(ms: number): string {
   if (ms >= 120_000) return `${Math.round(ms / 60_000)} minutes`;
   const count = Math.max(1, Math.round(ms / 1000));
@@ -97,7 +99,7 @@ export async function gitExcerpt(cwd: string, args: string[], maxBytes: number, 
       end(Boolean(error) && !truncated);
       // As in git(): a timeout says what was stopped, not the whole command line.
       const operation = gitOperation(args);
-      const stopped = error?.killed && error.code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" && !stderr.trim() ? `\`git ${operation}\` took longer than ${seconds(timeout)} and was stopped.` : "";
+      const stopped = error?.killed && error.code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" && !stderr.trim() ? `${tookTooLong(operation, timeout).slice(0, -1)} and was stopped.` : "";
       if (error && !truncated) reject(new Error(stopped || stderr.trim() || silentFailure(operation, error)));
       else resolve({ stdout, truncated });
     });
@@ -312,7 +314,7 @@ export function gitWaiting(cwd: string, args: string[], options: { timeout: numb
       clearTimeout(force);
       if (action?.stop === stop) action.stop = undefined;
       end(code !== 0);
-      const failure = late ? `\`git ${operation}\` took longer than ${seconds(options.timeout)} and was stopped.` : "";
+      const failure = late ? `${tookTooLong(operation, options.timeout).slice(0, -1)} and was stopped.` : "";
       resolve({ ok: code === 0, stdout: output.stdout, stderr: (failure || output.stderr || (code === 0 ? "" : silentFailure(operation, { code: error?.code ?? code }))).trim(),
         exitCode: late || action?.cancelled ? undefined : code ?? undefined, ...(code !== 0 && action?.cancelled ? { cancelled: true } : {}) });
     };
