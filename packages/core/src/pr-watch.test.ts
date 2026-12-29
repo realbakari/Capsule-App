@@ -103,6 +103,8 @@ it("keeps watching through an unknown reading and never re-sends the same fix af
     const send = vi.spyOn(fixture.engine, "sendMessage");
     await fixture.engine.gitCreatePullRequest(fixture.project.id, { sessionId: fixture.session.id });
     await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+    // Nobody wrote it, so a later history does not take it for the person's last instruction.
+    await vi.waitFor(() => expect(fixture.engine.listMessages(fixture.session.id).find((message) => message.role === "user")?.kind).toBe("automatic"));
     const watching = () => (fixture.engine as unknown as { prWatches: Map<string, unknown> }).prWatches.size > 0;
 
     // An overlapping read: not known yet, so not "no pull request".

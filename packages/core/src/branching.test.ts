@@ -298,6 +298,19 @@ describe("the conversation a fresh agent is handed", () => {
     expect(text.length).toBeLessThan(49_000);
   });
 
+  it("keeps the last instruction a person wrote when automatic turns crowd it out", () => {
+    const sent = (content: string) => ({ ...message("user", content), kind: "automatic" as const });
+    const rounds = Array.from({ length: 30 }, (_, index) => [sent(`check failed ${index} ${"y".repeat(1_500)}`), message("assistant", `tried ${index} ${"z".repeat(1_500)}`)]).flat();
+    const { text, carried } = transcriptContext([
+      message("user", "Build the form."), message("assistant", `Built. ${"w".repeat(7_000)}`), message("user", "Keep the old address working."), ...rounds,
+    ]);
+    expect(text).toContain("User: Keep the old address working.");
+    expect(text).toMatch(/User: Build the form\.\n\n\[… 1 message left out for length …\]\n\nUser: Keep the old address working\.\n\n\[… \d+ messages left out for length …\]\n\n/);
+    expect(text).toContain("tried 29 ");
+    expect(carried).toBe(text.match(/^(User|User \(automatic\)|Assistant): /gm)?.length);
+    expect(text.length).toBeLessThan(49_000);
+  });
+
   it("keeps both ends of a single message that is too long on its own", () => {
     const { text, carried } = transcriptContext([message("assistant", `start ${"a".repeat(60_000)} the end`)]);
     expect(carried).toBe(1);

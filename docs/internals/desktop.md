@@ -570,7 +570,9 @@ each route resumes is in
   next turn.
 - A fork copies the messages with new ids and its own refs, and keeps their times.
 - A conversation replayed to a new agent is cut to 48,000 characters. It keeps
-  the first request and as many of the newest messages as fit. A message over
+  the first request, the last one a person wrote and as many of the newest
+  messages as fit. A prompt Capsule or a hook wrote has the kind `automatic`; a
+  queued one that a person typed does not. A message over
   8,000 characters (24,000 for the newest) keeps its start and end. The run's
   activity says how many messages were carried.
 - The Gateway sends each reply twice, so a repeated text in one turn is saved

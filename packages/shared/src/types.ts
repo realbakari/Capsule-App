@@ -909,9 +909,10 @@ export interface ChatMessage {
   /** Display excerpt only; the full message remains in local history. */
   contentTruncated?: boolean;
   attachments?: MessageAttachment[];
-  /** Set when the turn is something other than a plain message, e.g. a steer
-   *  sent into an in-flight run. Carries intent the content should not. */
-  kind?: "steer";
+  /** Set when the turn is something other than a plain message: a steer sent
+   *  into an in-flight run, or a prompt Capsule or a hook wrote. Carries
+   *  intent the content should not. */
+  kind?: "steer" | "automatic";
   runId?: string;
   createdAt: string;
 }
@@ -1198,6 +1199,8 @@ export interface AgentMessage {
   permissionProfile?: HarnessPermissionProfile;
   /** Written somewhere other than this computer, such as a paired device or a channel: a command in it may tighten the conversation's permission, never loosen it. */
   outside?: true;
+  /** Nobody wrote it: Capsule or a hook did, such as after a failed check. */
+  automatic?: true;
   /** Set by the engine for the runtime: a plan turn on the demo runtime replies with a plan. */
   turnMode?: import("./plan-mode.js").TurnMode;
 }

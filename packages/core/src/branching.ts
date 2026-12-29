@@ -54,7 +54,7 @@ export interface BranchingHost {
 }
 
 const REPLAY_LIMIT = 48_000;
-/** When the whole thread does not fit: the most of its newest message, of its first request and of any other. */
+/** When the whole thread does not fit: the most of its newest message, of its first and last requests and of any other. */
 const NEWEST_LIMIT = 24_000;
 const OPENING_LIMIT = 4_000;
 const MESSAGE_LIMIT = 8_000;
@@ -101,16 +101,17 @@ function shorten(text: string, limit: number): string {
 
 /**
  * The thread so far, for an agent session that starts without it. When it is
- * long, the first request stays, because it says what the work is for, and
- * then as many of the newest messages as fit. A very long message is
+ * long, the first request stays, because it says what the work is for, and so
+ * does the last one a person wrote, because automatic turns may follow it.
+ * Then come as many of the newest messages as fit. A very long message is
  * shortened, so that one pasted log does not cost everything before it.
  */
 export function transcriptContext(messages: ChatMessage[]): CarriedHistory {
   const all = messages.flatMap((message) => {
     const files = message.attachments?.length ? `[Attached: ${message.attachments.map((file) => `${file.name} (${file.path})`).join(", ")}]` : "";
     const text = [message.content.trim(), files].filter(Boolean).join("\n");
-    const who = message.role !== "user" ? "Assistant" : message.kind === "steer" ? "User (steering)" : "User";
-    return text ? [{ line: `${who}: ${text}`, asked: message.role === "user" }] : [];
+    const who = message.role !== "user" ? "Assistant" : message.kind === "steer" ? "User (steering)" : message.kind === "automatic" ? "User (automatic)" : "User";
+    return text ? [{ line: `${who}: ${text}`, asked: message.role === "user", typed: message.role === "user" && message.kind !== "automatic" }] : [];
   });
   let kept = all.map(({ line }) => line);
   let carried = all.length;
@@ -118,21 +119,27 @@ export function transcriptContext(messages: ChatMessage[]): CarriedHistory {
   if (kept.reduce((size, line) => size + line.length + 2, 0) > REPLAY_LIMIT) {
     const cut = (line: string, limit: number) => { const short = shorten(line, limit); return { short, less: short !== line ? 1 : 0 }; };
     const first = all.findIndex(({ asked }) => asked);
-    const opening = first < 0 ? undefined : cut(all[first]!.line, first === all.length - 1 ? NEWEST_LIMIT : OPENING_LIMIT);
-    // The 100 are for the line that says how many are missing.
-    let room = REPLAY_LIMIT - 100 - (opening ? opening.short.length + 2 : 0);
-    const lines = new Map<number, string>(opening ? [[first, opening.short]] : []);
-    shortened = opening?.less ?? 0;
+    // The 200 are for the lines that say how many are missing.
+    let room = REPLAY_LIMIT - 200;
+    const lines = new Map<number, string>();
+    for (const index of new Set([first, all.map(({ typed }) => typed).lastIndexOf(true)])) {
+      if (index < 0) continue;
+      const { short, less } = cut(all[index]!.line, index === all.length - 1 ? NEWEST_LIMIT : OPENING_LIMIT);
+      lines.set(index, short); room -= short.length + 2; shortened += less;
+    }
     for (let index = all.length - 1; index >= 0; index -= 1) {
-      if (index === first) continue;
+      if (lines.has(index)) continue;
       const { short, less } = cut(all[index]!.line, index === all.length - 1 ? NEWEST_LIMIT : MESSAGE_LIMIT);
       if (short.length + 2 > room) break;
       lines.set(index, short); room -= short.length + 2; shortened += less;
     }
     carried = lines.size;
-    const missing = all.length - carried;
-    kept = [...lines].sort(([a], [b]) => a - b).map(([, line]) => line);
-    if (missing) kept.splice(opening ? 1 : 0, 0, `[… ${missing} message${missing === 1 ? "" : "s"} left out for length …]`);
+    let next = 0;
+    kept = [...lines].sort(([a], [b]) => a - b).flatMap(([index, line]) => {
+      const missing = index - next;
+      next = index + 1;
+      return missing ? [`[… ${missing} message${missing === 1 ? "" : "s"} left out for length …]`, line] : [line];
+    });
   }
   return {
     text: `<conversation-so-far>\nThis is a fresh agent session for a conversation that already has history. The messages below are that history, for context; the request follows after.\n\n${kept.join("\n\n")}\n</conversation-so-far>\n\n`,
