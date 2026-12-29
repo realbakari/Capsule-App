@@ -173,10 +173,12 @@ export function MenuSelect({
                   onChange={(event) => setQuery(event.target.value)}
                   onKeyDown={(event) => {
                     if (!picksWithEnter(event)) return;
+                    /* With nothing typed there is no first match to mean, so the value stays. */
+                    const typed = Boolean(query.trim());
                     const first = shown.find((item) => !item.disabledReason);
-                    if (!first) return;
+                    if (typed && !first) return;
                     event.preventDefault();
-                    onChange(first.id);
+                    if (typed && first) onChange(first.id);
                     setOpen(false);
                     trigger.current?.focus();
                   }}

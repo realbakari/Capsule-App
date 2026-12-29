@@ -161,6 +161,7 @@ Colours, type, corners, control heights, layers and motion all come from
   simulator screen, and except Enter in the text field it was pressed in. A
   field that picks from a list uses `picksWithEnter`, which also leaves Shift, `⌘` and
   IME confirmation alone.
+  With nothing typed, Enter closes a searchable menu and keeps its value.
 - F6 moves between regions (`lib/regions.ts`).
 - In a radio row, moving does not choose (`moveRadioFocus`), because choosing
   writes a setting.

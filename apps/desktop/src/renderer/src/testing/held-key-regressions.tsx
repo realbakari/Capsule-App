@@ -99,7 +99,21 @@ const checks: Record<string, (scope: HTMLElement, show: Show) => Promise<void>> 
     assert(document.querySelector(".menu-select-pop"), "Holding Enter did not leave the menu open");
     assert(!picked.length, `Holding Enter picked ${picked.join()}`);
     await press("Enter");
-    assert(picked.join() === "alpha", `A second press picked ${picked.join() || "nothing"}`);
+    assert(!picked.length, `With nothing typed, a second press picked ${picked.join()}`);
+    assert(!document.querySelector(".menu-select-pop") && document.activeElement?.matches(".menu-select-trigger"), "A second press did not close the menu");
+  },
+  "Enter picks from a searchable menu only once something is typed": async (scope, show) => {
+    const picked: string[] = [];
+    await show(<MenuSelect ariaLabel="Base" value="beta" options={branches} onChange={(id) => picked.push(id)} search={search} />);
+    const trigger = scope.querySelector<HTMLButtonElement>(".menu-select-trigger")!;
+    for (const [typed, expected] of [[" ", ""], ["a", "alpha"]] as const) {
+      trigger.click();
+      const field = await until(() => document.querySelector<HTMLInputElement>(".menu-select-search input"), "No search field");
+      fill(field, typed); await settle();
+      await press("Enter");
+      assert(picked.join() === expected, `After typing “${typed}” Enter picked ${picked.join() || "nothing"}`);
+      assert(!document.querySelector(".menu-select-pop"), `After typing “${typed}” Enter left the menu open`);
+    }
   },
   "only a plain Enter picks the first match of a searchable menu": async (scope, show) => {
     const picked: string[] = [];
