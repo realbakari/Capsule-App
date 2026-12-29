@@ -116,7 +116,10 @@ if (scenario === "late-wake") {
     setTimeout(() => result({ origin: { kind: "task-notification" }, num_turns: 2, result: "The build finished." }), 150);
   }, 5);
 }
+/** Claude reads nothing else while it works out its context, so a slow answer holds up whatever was sent after it. */
+let reading = true;
 createInterface({ input: process.stdin }).on("line", (line) => {
+  if (!reading) return;
   const message = JSON.parse(line); log(message);
   if (message.type === "control_request") {
     const type = message.request.subtype;
@@ -137,6 +140,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       if (user) finish();
       open = false;
     }
+    else if (type === "get_context_usage" && scenario === "slow-window") reading = false;
     else if (type === "get_context_usage" && scenario?.startsWith("small-window")) {
       respond(message, { totalTokens: 0, maxTokens: model === "two" ? 150000 : 120000, rawMaxTokens: 200000, model, isAutoCompactEnabled: scenario !== "small-window-off" });
     }

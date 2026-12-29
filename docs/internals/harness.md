@@ -140,8 +140,10 @@ its place. An attached skill travels as prompt text on both routes.
   there.
 - **The context limit is the window Claude compacts at, when that is smaller.**
   `modelUsage` reports only the model's own window. `getContextUsage().maxTokens`
-  is the smaller of that and `autoCompactWindow`, so it is read after a start and
-  a model change. A Claude that cannot answer leaves the model's window.
+  is the smaller of that and `autoCompactWindow`. It is read once for each model,
+  after a turn has ended. Claude reads no other message until it has answered, so
+  asking at the start would hold up the first one. A Claude that cannot answer
+  leaves the model's window.
 - A compaction that does not report its size hides the context meter, because the
   old reading would be wrong.
 - **A command is read only at the start of the last text in a message.** A

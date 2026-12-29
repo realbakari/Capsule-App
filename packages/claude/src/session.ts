@@ -106,6 +106,7 @@ export class DirectClaudeSession implements DirectAgentSession {
   private context?: ReportedContextUsage;
   /** Where Claude compacts by itself, which the person can set below the model's own window. Unknown until it says. */
   private compactsAt?: number;
+  private windowAsked = false;
   private turn?: Turn;
   /** What the latest background task reported, naming the turn Claude starts about it. */
   private wakeDetail?: string;
@@ -229,7 +230,6 @@ export class DirectClaudeSession implements DirectAgentSession {
       if (this.selectedModel && !this.model) throw new Error("The selected model is not reported by this Claude installation. Choose a reported model or its default.");
       if (this.closed) throw new Error(this.stderr || "Claude exited during initialization.");
       this.ready = true;
-      if (!probe) this.readWindow();
       this.emitter.emit("configuration");
     } catch (error) { await this.close(); throw error; }
   }
@@ -248,7 +248,7 @@ export class DirectClaudeSession implements DirectAgentSession {
           if (this.mode !== "plan") await this.control(this.connection.setPermissionMode("default"));
           this.permissions = "default";
         }
-        await this.control(this.connection.setModel(value)); this.selectedModel = value; this.effort = undefined; this.readWindow();
+        await this.control(this.connection.setModel(value)); this.selectedModel = value; this.effort = undefined; this.forgetWindow();
         // Left on, it would come back by itself with the next model that has it.
         if (this.fast && !next?.supportsFastMode) await this.setFast(false);
       } else if (configId === "effort" && isClaudeEffort(value)) {
@@ -603,6 +603,7 @@ export class DirectClaudeSession implements DirectAgentSession {
       const changed = context && JSON.stringify(context) !== JSON.stringify(this.context);
       if (changed) this.context = context;
       this.emitter.emit("usage", { turn: reported, ...(changed ? { context } : {}) });
+      if (!this.windowAsked) this.readWindow();
       // A message that came as the turn was ending: Claude goes straight on to it, and so does this turn.
       if (!turn.cancelling && message.subtype === "success" && !message.is_error && message.queued_turn_count && [...turn.steers?.values() ?? []].some((steer) => !steer.read)) {
         this.emitter.emit("message-end"); this.streamed.clear(); this.streamId = undefined; this.speaking = undefined; return;
@@ -652,12 +653,22 @@ export class DirectClaudeSession implements DirectAgentSession {
     return true;
   }
 
-  /** Asked without waiting: a Claude that cannot say, or is slow to, leaves the model's own window as the limit. */
+  private forgetWindow(): void { this.compactsAt = undefined; this.windowAsked = false; }
+
+  /**
+   * Asked once for each model, when a turn has ended. Claude reads nothing else
+   * until it has answered, so asked before a message this would hold that
+   * message up. One that cannot say leaves the model's own window as the limit.
+   */
   private readWindow(): void {
     const { connection, selectedModel } = this;
-    this.compactsAt = undefined;
+    this.windowAsked = true;
     void connection?.getContextUsage({ detail: "summary" }).then(({ maxTokens, isAutoCompactEnabled }) => {
-      if (this.selectedModel === selectedModel && isAutoCompactEnabled !== false && maxTokens > 0) this.compactsAt = maxTokens;
+      if (this.selectedModel !== selectedModel || isAutoCompactEnabled === false || !(maxTokens > 0)) return;
+      this.compactsAt = maxTokens;
+      if (!this.context?.size || this.context.size <= maxTokens) return;
+      this.context = { ...this.context, size: maxTokens };
+      this.emitter.emit("usage", { context: this.context });
     }).catch(() => undefined);
   }
 
@@ -840,7 +851,7 @@ export class DirectClaudeSession implements DirectAgentSession {
     if (message.scope === "local" || message.original_model === message.fallback_model) return;
     const row = (model: string) => this.modelRows.find((item) => item.value === model || item.resolvedModel === model);
     const name = (model: string) => row(model)?.displayName ?? model.slice(0, 128);
-    this.selectedModel = row(message.fallback_model)?.value ?? message.fallback_model; this.readWindow();
+    this.selectedModel = row(message.fallback_model)?.value ?? message.fallback_model; this.forgetWindow();
     this.emitter.emit("notice", { text: `Claude moved this conversation from ${name(message.original_model)} to ${name(message.fallback_model)} on its own.` });
     this.emitter.emit("configuration");
   }

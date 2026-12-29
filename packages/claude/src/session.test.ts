@@ -90,11 +90,17 @@ it("measures against the window Claude compacts at when that is smaller, for eac
   const f = setup("small-window");
   try {
     await f.session.start();
+    const reported: unknown[] = [];
+    f.session.on("usage", ({ context }) => { if (context) reported.push(context); });
     await f.session.prompt("First");
-    expect(f.session.reportedContext).toEqual({ source: "agent", used: 1235, size: 120000 });
+    await vi.waitFor(() => expect(f.session.reportedContext).toEqual({ source: "agent", used: 1235, size: 120000 }));
     await f.session.setConfig("model", "two");
     await f.session.prompt("Second");
-    expect(f.session.reportedContext).toEqual({ source: "agent", used: 2235, size: 150000 });
+    await vi.waitFor(() => expect(f.session.reportedContext).toEqual({ source: "agent", used: 2235, size: 150000 }));
+    // The conversation shows what was reported last.
+    expect(reported.at(-1)).toEqual({ source: "agent", used: 2235, size: 150000 });
+    await f.session.prompt("Third");
+    expect(f.session.reportedContext).toEqual({ source: "agent", used: 3235, size: 150000 });
   } finally { await f.cleanup(); }
   const off = setup("small-window-off");
   try {
@@ -102,6 +108,19 @@ it("measures against the window Claude compacts at when that is smaller, for eac
     await off.session.prompt("First");
     expect(off.session.reportedContext).toEqual({ source: "agent", used: 1235, size: 200000 });
   } finally { await off.cleanup(); }
+});
+
+it("never holds up the first message, or the first after a model change, to ask what the context holds", async () => {
+  for (const model of [undefined, "two"]) {
+    const f = setup("slow-window");
+    try {
+      await f.session.start();
+      if (model) await f.session.setConfig("model", model);
+      const answered = f.session.prompt("First").then(() => "answered");
+      expect(await Promise.race([answered, new Promise((resolve) => setTimeout(resolve, 3000, "held up"))])).toBe("answered");
+      expect(f.session.reportedContext).toEqual({ source: "agent", used: 1235, size: 200000 });
+    } finally { await f.cleanup(); }
+  }
 });
 
 it("takes an effort for the model it starts with, before any model is chosen", async () => {
