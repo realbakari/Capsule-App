@@ -236,8 +236,9 @@ one to the scope table must come with its rules.
   every other navigation refused.
 - `LinkRule` opens http, https and mailto. Anything else shows its address. A web
   image in a reply waits for a tap.
-- Glass reacts to touch only on things that can be pressed
-  (`glassSurface(interactive:)`).
+- `ThreadListView` uses `.title3` for conversation names and a `.title2` heading
+  for each project, both in the main text color. Glass reacts to touch only on
+  things that can be pressed (`glassSurface(interactive:)`).
 - `FileRef`, `FileKind` and `Notices` are ports of desktop code. Keep them in
   step.
 - File reads pass the thread's `workingDirectory` when it differs from the

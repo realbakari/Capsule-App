@@ -84,8 +84,8 @@ struct ShelfHeader: View {
     var body: some View {
         Button(action: toggle) {
             HStack(spacing: 8) {
-                Text(label).font(.footnote.weight(.semibold)).foregroundStyle(Color.textSecondary)
-                Text(count, format: .number).font(.footnote.monospacedDigit()).foregroundStyle(Color.textMuted)
+                Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(Color.textSecondary)
+                Text(count, format: .number).font(.subheadline.monospacedDigit()).foregroundStyle(Color.textMuted)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Color.textMuted)
                     .rotationEffect(.degrees(open ? 180 : 0))

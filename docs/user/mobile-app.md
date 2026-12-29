@@ -55,6 +55,8 @@ Editing files, discarding changes, switching branches, reviewing or merging pull
 
 ## Keep the list in order
 
+Open **More** at the top of the list and choose **Group by project** to see each project's conversations under its name.
+
 Swipe a conversation to pin it, mark it read, settle it, snooze it or archive it. You cannot put away one that is working or waiting for you. Settling and snoozing match your computer. Search covers titles and, while connected, the text of messages. A result far back opens at that message. **Show what comes next** loads the messages after it.
 
 ## Notifications

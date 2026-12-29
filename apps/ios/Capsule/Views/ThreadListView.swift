@@ -242,11 +242,13 @@ struct ThreadListView: View {
             ShelfHeader(label: title, count: section.threads.count, open: open) {
                 withAnimation(reduceMotion ? nil : .smooth(duration: 0.26)) { if shelf == .snoozed { showSnoozed.toggle() } else { showSettled.toggle() } }
             }
+        } else if let project = section.project {
+            ProjectHeading(name: project.name, icon: project.icon).listDividerRow()
         } else if let title = section.title {
             divider(title, section: section, away: away)
         }
         ForEach(shown(section)) { thread in
-            row(thread, away: away)
+            row(thread, away: away, underProject: section.project != nil)
         }
         if section.hidden > 0 { showMore(section.hidden) }
     }
@@ -276,7 +278,7 @@ struct ThreadListView: View {
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.26)) { workspace.dismissBrief(); wholeBrief = false }
     }
 
-    private func row(_ thread: ChatThread, away: Bool = false) -> some View {
+    private func row(_ thread: ChatThread, away: Bool = false, underProject: Bool = false) -> some View {
         let project = workspace.project(thread.projectId)
         let status = workspace.status(of: thread)
         let selected = selection == thread.id && horizontalSize == .regular
@@ -290,6 +292,7 @@ struct ThreadListView: View {
                         title: thread.title,
                         project: project?.name,
                         projectIcon: project?.iconDataUrl,
+                        underProject: underProject,
                         agent: AgentName.display(thread.harnessId ?? thread.agentId),
                         harness: Harness(thread.harnessId ?? thread.agentId),
                         updatedAt: thread.updatedAt,
@@ -476,6 +479,8 @@ struct ThreadListView: View {
         var hidden = 0
         /// Set for conversations put away, whose rows fold under the label.
         var shelf: ThreadShelf? = nil
+        /// Set when every row belongs to one project, which the heading then names for all of them.
+        var project: (name: String, icon: String?)? = nil
     }
 
     private static let awayID = "away"
@@ -543,8 +548,9 @@ struct ThreadListView: View {
             byProject[thread.projectId, default: []].append(thread)
         }
         let projects = order.map { id in
-            ListSection(id: "project-\(id)", title: "\(workspace.project(id)?.name ?? String(localized: "Other"))",
-                        threads: byProject[id] ?? [])
+            let project = workspace.project(id)
+            return ListSection(id: "project-\(id)", title: nil, threads: byProject[id] ?? [],
+                               project: (project?.name ?? String(localized: "Other"), project?.iconDataUrl))
         }
         return ([waitingSection, awaySection(brief)] + projects).filter { !$0.threads.isEmpty }
     }
@@ -623,8 +629,8 @@ struct SectionDivider: View {
             let large = typeSize.isAccessibilitySize
             let line = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
             line {
-                Text(label).font(.footnote.weight(.semibold)).foregroundStyle(Color.textSecondary)
-                if let detail { Text(verbatim: detail).font(.footnote).foregroundStyle(Color.textMuted).lineLimit(large ? nil : 1) }
+                Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(Color.textSecondary)
+                if let detail { Text(verbatim: detail).font(.subheadline).foregroundStyle(Color.textMuted).lineLimit(large ? nil : 1) }
             }
             .textCase(nil)
             .layoutPriority(1)
@@ -646,6 +652,29 @@ struct SectionDivider: View {
         }
         .padding(.top, 6)
         .padding(.bottom, 2)
+    }
+}
+
+/// Names the project its rows belong to, larger than they are: it is what you look for when scrolling.
+struct ProjectHeading: View {
+    let name: String
+    let icon: String?
+    /// How far the rows below move in, so their titles start under the name.
+    static let iconSize: CGFloat = 28
+    static let gap: CGFloat = 10
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        HStack(spacing: Self.gap) {
+            ProjectIcon(name: name, dataURL: icon, size: Self.iconSize)
+            Text(verbatim: name).font(.title2.weight(.bold)).foregroundStyle(Color.textPrimary)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.top, 14)
+        .padding(.bottom, 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -699,13 +728,13 @@ struct WaitingCard: View {
     private func words(_ summary: RequestSummary?) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(name).font(.subheadline).foregroundStyle(Color.textMuted).lineLimit(large ? nil : 1)
+                Text(name).font(.title3.weight(.semibold)).foregroundStyle(Color.textPrimary).lineLimit(large ? nil : 1)
                 Spacer(minLength: 0)
                 Group {
                     if let more = news?.more, more > 0 { Text("\(more) more") }
                     Text((approval?.createdAt ?? thread.updatedAt).relativeTime)
                 }
-                .font(.caption.monospacedDigit()).foregroundStyle(Color.textMuted).fixedSize()
+                .font(.subheadline.monospacedDigit()).foregroundStyle(Color.textMuted).fixedSize()
             }
             if let summary {
                 RequestSentence(summary: summary, font: .body)
@@ -785,6 +814,8 @@ struct ThreadRow: View {
     let title: String
     let project: String?
     let projectIcon: String?
+    /// Listed under its project's heading, which shows the icon once for every row.
+    var underProject = false
     let agent: String?
     var harness: Harness? = nil
     let updatedAt: String
@@ -801,9 +832,11 @@ struct ThreadRow: View {
     /// No connection: a turn that was running may have ended since.
     var outOfTouch = false
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The icon in the heading grows with this, so the titles stay under the project's name.
+    @ScaledMetric(relativeTo: .footnote) private var iconScale: CGFloat = 1
 
     private var large: Bool { typeSize.isAccessibilitySize }
-    /// Weight carries what's new: read conversations step back.
+    /// Weight carries what's new. Every title stays full strength: a dimmed one is hard to read.
     private var emphasised: Bool { away || [.unread, .failed].contains(status) }
     private var name: String { title.isEmpty ? String(localized: "Untitled conversation") : title }
     private var origin: String { [project ?? String(localized: "No project"), agent].compactMap(\.self).joined(separator: ", ") }
@@ -812,7 +845,9 @@ struct ThreadRow: View {
         let line = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
         line {
             // Centred on the title's own line, however many lines follow.
-            ProjectIcon(name: project ?? "?", dataURL: projectIcon, size: 20).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 4 }
+            if !underProject {
+                ProjectIcon(name: project ?? "?", dataURL: projectIcon, size: 24).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 5 }
+            }
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     heading
@@ -824,6 +859,7 @@ struct ThreadRow: View {
         }
         .foregroundStyle(Color.textMuted)
         .padding(.vertical, 11)
+        .padding(.leading, underProject && !large ? ProjectHeading.iconSize * min(iconScale, 1.8) + ProjectHeading.gap : 0)
         .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
@@ -836,21 +872,21 @@ struct ThreadRow: View {
                 Circle().fill(Color.textPrimary).frame(width: 7, height: 7).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 2 }.accessibilityLabel(Text("New"))
             }
             Text(name)
-                .font(.body.weight(emphasised ? .semibold : .regular))
-                .foregroundStyle(emphasised ? Color.textPrimary : Color.textSecondary)
-                .lineLimit(large ? nil : emphasised ? 2 : 1)
+                .font(.title3.weight(emphasised ? .semibold : .regular))
+                .foregroundStyle(Color.textPrimary)
+                .lineLimit(large ? nil : 2)
                 .multilineTextAlignment(.leading)
                 .accessibilityLabel(Text(verbatim: "\(name), \(origin)"))
-            if pinned { Image(systemName: "pin.fill").font(.caption2).accessibilityLabel(Text("Pinned")) }
-            if archived { Image(systemName: "archivebox").font(.caption).accessibilityLabel(Text("Archived")) }
+            if pinned { Image(systemName: "pin.fill").font(.footnote).accessibilityLabel(Text("Pinned")) }
+            if archived { Image(systemName: "archivebox").font(.footnote).accessibilityLabel(Text("Archived")) }
         }
     }
 
     private var when: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             // A running turn's own clock is under its title.
-            if status != .working { Text(updatedAt.relativeTime).font(.caption.monospacedDigit()) }
-            if let harness { HarnessMark(harness, size: 13).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }.accessibilityHidden(true) }
+            if status != .working { Text(updatedAt.relativeTime).font(.subheadline.monospacedDigit()) }
+            if let harness { HarnessMark(harness, size: 16).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }.accessibilityHidden(true) }
         }
         .fixedSize()
         .layoutPriority(1)
@@ -858,7 +894,7 @@ struct ThreadRow: View {
 
     @ViewBuilder private var news: some View {
         if status == .working, outOfTouch {
-            Text("Was working").font(.footnote.weight(.medium))
+            Text("Was working").font(.subheadline.weight(.medium))
         } else if status == .working {
             // Minutes are enough here; the conversation itself counts seconds.
             TimelineView(.everyMinute) { context in
@@ -869,7 +905,7 @@ struct ThreadRow: View {
                         Text(elapsed).monospacedDigit()
                     }
                 }
-                .font(.footnote)
+                .font(.subheadline)
                 .foregroundStyle(Color.textSecondary)
             }
         } else if let wakesAt {
@@ -877,7 +913,7 @@ struct ThreadRow: View {
                 Image(systemName: "moon.zzz").imageScale(.small).accessibilityHidden(true)
                 Text("Back \(SnoozePreset.when(wakesAt))")
             }
-            .font(.footnote)
+            .font(.subheadline)
         } else if let shown = RowStatus.of(status, run: run?.status, away: away) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Image(systemName: shown.symbol).imageScale(.small).foregroundStyle(shown.tint).accessibilityHidden(true)
@@ -886,7 +922,7 @@ struct ThreadRow: View {
                     .lineLimit(large ? 4 : 2)
                     .multilineTextAlignment(.leading)
             }
-            .font(.footnote)
+            .font(.subheadline)
         }
     }
 }
@@ -1177,7 +1213,7 @@ struct MessageHitRow: View {
                 Image(systemName: fromAgent ? "sparkle" : "person.fill")
                     .font(.caption)
                     .foregroundStyle(Color.textTertiary)
-                Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Color.textMuted).lineLimit(1)
+                Text(title).font(.body.weight(.medium)).foregroundStyle(Color.textSecondary).lineLimit(1)
             }
             Text(highlighted).font(.body).foregroundStyle(Color.textPrimary).lineLimit(3)
         }
