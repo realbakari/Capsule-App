@@ -80,6 +80,37 @@ async function simulator(scope: HTMLElement, render: Render, act: (action: Simul
 
 const run = { id: "r", sessionId: "s", projectId: "p", agentId: "claude", status: "running", prompt: "Tidy up", createdAt: at, updatedAt: at } as Run;
 
+const thread = (id: string, extra: Values = {}) => ({ id, projectId: "p", title: `Title ${id}`, state: "active", createdAt: at, updatedAt: at, ...extra });
+
+/** The real sidebar with a rename open and part of the title selected. `change` replaces what the workspace holds. */
+async function renaming(scope: HTMLElement, render: Render, grouping: string, sessions: Values[], projectRuns: Values[] = [], extra: Values = {}) {
+  localStorage.setItem(SIDEBAR_GROUPING_KEY, grouping);
+  const saved: string[] = [];
+  let values: Values = {
+    ready: true, view: "chat", projects: [{ id: "p", name: "Site" }], projectId: "p", sessionId: "b", sessions, projectRuns, keyBindings: [], promptStashes: [], sidebarWidth: 264,
+    renameSession: async (id: string, title: string) => { saved.push(`${id}:${title}`); return true; }, ...extra,
+  };
+  const api = { updateStatus: async () => ({ state: "current" }), listThreadGroups: async () => [], search: async () => ({ projects: [], sessions: [], runs: [], messages: [] }) };
+  await render(<ToastProvider><Sidebar /></ToastProvider>, values, api);
+  const field = () => scope.querySelector<HTMLInputElement>('input[aria-label="Conversation title"]');
+  const row = await until(() => scope.querySelector<HTMLElement>('[data-thread-id="a"]'), "No row to rename");
+  row.focus();
+  key(row, "F2"); await settle();
+  const input = await until(field, "F2 did not open the title");
+  fill(input, "Half typed"); input.setSelectionRange(2, 4); await settle();
+  return {
+    saved, field,
+    change: async (next: Values) => { values = { ...values, ...next }; await render(<ToastProvider><Sidebar /></ToastProvider>, values, api); },
+    kept: (why: string) => {
+      assert(field(), `${why} took the title away`);
+      assert(field() === input, `${why} drew the title again`);
+      assert(input.value === "Half typed" && document.activeElement === input && input.selectionStart === 2 && input.selectionEnd === 4,
+        `${why} left "${input.value}", selected ${input.selectionStart} to ${input.selectionEnd}, focus on ${document.activeElement?.tagName}`);
+      assert(!saved.length, `${why} saved ${saved.join()}`);
+    },
+  };
+}
+
 const checks: Record<string, Body> = {
   "a result list stays where it was scrolled while the workspace updates": async (scope, render) => {
     const show = (query: string) => render(<SearchDialog title="Commands" placeholder="" query={query} onQueryChange={() => {}} empty="" onClose={() => {}}
@@ -99,6 +130,40 @@ const checks: Record<string, Body> = {
     list.scrollTop = 300; await settle();
     await show("c");
     assert(list.scrollTop < 100, "A new search did not show its first result");
+  },
+  "a rename stays put while its conversation starts to wait on an answer": async (scope, render) => {
+    const page = await renaming(scope, render, "recent", [thread("a"), thread("b")], [{ id: "r1", sessionId: "a", projectId: "p", status: "running", createdAt: at }]);
+    await page.change({ projectRuns: [{ id: "r1", sessionId: "a", projectId: "p", status: "approval_required", createdAt: at }] });
+    page.kept("A request for approval");
+    key(page.field()!, "Enter"); await settle();
+    assert(page.saved.join() === "a:Half typed", `Enter saved ${page.saved.join()}`);
+    assert(!page.field() && scope.querySelector('.sidebar-waiting [data-thread-id="a"]'), "The row did not take its place once named");
+  },
+  "a rename stays put while its turn finishes under By status": async (scope, render) => {
+    const page = await renaming(scope, render, "status", [thread("a"), thread("b")], [{ id: "r1", sessionId: "a", projectId: "p", status: "running", createdAt: at }]);
+    await page.change({ projectRuns: [{ id: "r1", sessionId: "a", projectId: "p", status: "completed", hasResult: true, createdAt: at, completedAt: at }] });
+    page.kept("A finished turn");
+    key(page.field()!, "Escape"); await settle();
+    assert(!page.saved.length && scope.querySelector('[aria-label="Ready for review"] [data-thread-id="a"]'), "The row did not move once the rename was cancelled");
+  },
+  "a rename stays put while its conversation is settled from elsewhere": async (scope, render) => {
+    const page = await renaming(scope, render, "project", [thread("a"), thread("b")]);
+    await page.change({ sessions: [thread("a", { settledAt: at }), thread("b")] });
+    page.kept("Settling");
+  },
+  "a rename stays put while newer conversations push it past the cut": async (scope, render) => {
+    const page = await renaming(scope, render, "project", [thread("a"), thread("b")]);
+    const newer = ["c", "d", "e", "f"].map((id) => thread(id, { createdAt: "2026-11-02T00:00:00Z" }));
+    await page.change({ sessions: [thread("a"), thread("b"), ...newer] });
+    page.kept("Newer conversations");
+  },
+  "a rename ends when its conversation leaves the list": async (scope, render) => {
+    const page = await renaming(scope, render, "recent", [thread("a"), thread("b")]);
+    await page.change({ sessions: [thread("a", { state: "archived" }), thread("b")] });
+    assert(!page.field(), "The title of an archived conversation is still open");
+    await page.change({ sessions: [thread("a"), thread("b")] });
+    assert(!page.field(), "The rename came back with the conversation");
+    assert(!page.saved.length, `It saved ${page.saved.join()}`);
   },
   "the shortcuts sheet closes on the shortcut that opened it": async (scope, render) => {
     const keyBindings = effectiveKeymap([]);

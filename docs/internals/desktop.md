@@ -256,6 +256,9 @@ group by recent, project, status or tag.
   worktree is more than a day old.
 - **One list of actions, `features/triage/session-actions.ts`**, feeds the row, its
   menu, the titlebar and the palette. Add an action there.
+- **A row being renamed stays in its section.** `holdThread` keeps the session and run
+  it had when the rename began, so a finished turn or a request does not draw the field
+  again. If the conversation is archived or deleted, the rename ends without saving.
 - `renameSession` never rejects. An empty title or a failed write becomes a notice and
   the old title stays.
 - Back and Forward walk the last 50 places. A place is a project, a conversation and a

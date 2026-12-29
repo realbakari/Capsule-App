@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Run, Session } from "@capsule/shared";
+import { threadShelf, type Run, type Session } from "@capsule/shared";
 import {
   matchesThreadTags,
   movePinned,
@@ -15,6 +15,7 @@ import {
   shouldRecedeThread,
   splitProjectThreads,
   groupSidebarThreads,
+  holdThread,
   latestSidebarRuns,
   oldestWaitingSession,
   readSidebarGrouping,
@@ -44,7 +45,7 @@ describe("cross-project status groups", () => {
 
   it("keeps an older selected conversation visible without expanding its entire project", () => {
     const threads = Array.from({ length: 50 }, (_, index) => thread(String(index), { updatedAt: new Date(Date.UTC(2026, 8, 28) - index * 86_400_000).toISOString() }));
-    const result = splitProjectThreads(threads, () => "ready", (item) => item.updatedAt, 3, threads[49]);
+    const result = splitProjectThreads(threads, () => "ready", (item) => item.updatedAt, 3, [threads[49]!]);
     expect(result.rest.map((item) => item.id)).toEqual(["0", "1", "2", "49"]);
     expect(result.hidden).toBe(46);
   });
@@ -300,8 +301,22 @@ describe("movePinned", () => {
 it("keeps the open thread past the cut, and says how many the next step reveals", () => {
   const threads = Array.from({ length: 9 }, (_, index): { id: string; pinned?: boolean } => ({ id: String(index) }));
   expect(previewThreads(threads, 2, "7").map((item) => item.id)).toEqual(["0", "1", "7"]);
-  const split = splitProjectThreads(threads, () => "ready", (thread) => String(9 - Number(thread.id)), 3, threads[4]);
+  const split = splitProjectThreads(threads, () => "ready", (thread) => String(9 - Number(thread.id)), 3, [threads[4]!]);
   expect(split).toMatchObject({ hidden: 5, nextReveal: 2 });
+});
+
+it("holds a renamed conversation where the rename began, until it is archived or deleted", () => {
+  const session = { id: "a", projectId: "p", title: "A", state: "active", createdAt: "", updatedAt: "", snoozedUntil: "2026-01-01T10:00:00.000Z" } as Session;
+  const run = { id: "r", sessionId: "a", status: "running", createdAt: "1" } as Run;
+  const later = new Map([["a", { ...run, status: "completed" } as Run]]);
+  const [asleep, awake] = [Date.parse("2026-01-01T09:00:00Z"), Date.parse("2026-01-01T11:00:00Z")];
+  const settled = { ...session, settledAt: "2026-01-01T09:30:00Z" };
+  expect(holdThread([settled], later, { session, run, since: asleep }, asleep)).toEqual({ sessions: [session], runs: new Map([["a", run]]) });
+  expect(holdThread([settled], later, { session, since: asleep }, asleep).runs.size).toBe(0);
+  // Waking on the clock does not move it either, and one already awake is not put back to sleep.
+  expect(threadShelf(holdThread([session], later, { session, since: asleep }, awake).sessions[0]!, awake)).toBe("snoozed");
+  expect(threadShelf(holdThread([session], later, { session, since: awake }, awake).sessions[0]!, awake)).toBe("active");
+  for (const gone of [[], [{ ...session, state: "archived" as const }]]) expect(holdThread(gone, later, { session, run, since: asleep }).sessions).toBe(gone);
 });
 
 describe("oldestWaitingSession", () => {
