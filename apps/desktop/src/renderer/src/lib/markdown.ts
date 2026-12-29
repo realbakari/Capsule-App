@@ -63,6 +63,19 @@ export function markdownHref(href: string, baseUrl?: string): string | undefined
   }
 }
 
+/** Which heading a `#section` link names, by the address each gets on GitHub: a repeated one is numbered. */
+export function sectionIndex(headings: readonly string[], href: string): number {
+  let wanted: string;
+  try { wanted = decodeURIComponent(href.slice(1)).toLowerCase(); } catch { return -1; }
+  const seen = new Map<string, number>();
+  return headings.findIndex((heading) => {
+    const name = heading.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc}\- ]/gu, "").replaceAll(" ", "-");
+    const count = seen.get(name) ?? 0;
+    seen.set(name, count + 1);
+    return (count ? `${name}-${count}` : name) === wanted;
+  });
+}
+
 /** A display link requests an inspector read, never a shell or external opener. */
 export function markdownFilePath(href: string, baseUrl?: string): string | undefined {
   if (baseUrl || !href || href.startsWith("#")) return undefined;

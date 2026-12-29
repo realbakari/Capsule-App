@@ -197,6 +197,16 @@ export async function runMarkdownRegressions(host: HTMLElement) {
     assert(getComputedStyle(block).whiteSpace === "pre" && block.scrollWidth > block.clientWidth, "Turning wrap off did not keep the long line whole");
     assert(host.firstElementChild!.scrollWidth <= 321, "An unwrapped block widened the reply instead of scrolling");
 
+    // A link to a section of a document goes to its heading. The same words in a reply stay plain.
+    const guide = `[Build](#building-the-app)\n\n${"Text.\n\n".repeat(40)}## Building the app!\n\nRun it.`;
+    root.render(<div style={{ width: 320, height: 200, overflowY: "auto" }}><MarkdownBody content={guide} plainCode /></div>);
+    await until(() => host.querySelector(".md-file-link")?.textContent === "Build");
+    host.querySelector<HTMLButtonElement>(".md-file-link")!.click();
+    const section = host.querySelector<HTMLElement>(".md-h")!;
+    assert(section.getBoundingClientRect().bottom <= host.firstElementChild!.getBoundingClientRect().bottom && document.activeElement === section, "A link to a section did not go to its heading");
+    root.render(<MarkdownBody content={guide} />);
+    await until(() => !host.querySelector(".md-file-link"));
+
     // The bar of a long block stays in view, and no line of code shows above it.
     root.render(<div style={{ width: 480, height: 260, overflowY: "auto", paddingTop: 20 }}><MarkdownBody content={`\`\`\`text\n${Array.from({ length: 30 }, (_, index) => `line ${index}`).join("\n")}\n\`\`\``} /></div>);
     await until(() => host.querySelector(".msg-code")?.textContent?.includes("line 29"));

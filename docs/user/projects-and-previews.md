@@ -192,7 +192,8 @@ quit.
   you can show more. Match case, whole words or a regular expression with the
   buttons beside the search. Binary files and files over 400 KB are skipped.
 - Markdown files, `.mdx` included, open formatted, with a button for the source.
-  Images from the project show in place, and a link to another file opens it here.
+  Images from the project show in place. A link to another file opens it here,
+  and a link to a section goes to its heading.
 - PDFs, sound and video open in the panel on this computer. A paired device
   shows only their name and size.
 - A text file over 1 MB shows its first part and cannot be edited. Images over

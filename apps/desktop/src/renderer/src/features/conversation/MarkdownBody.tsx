@@ -1,7 +1,7 @@
 import { Fragment, createElement, memo, useMemo, type ReactNode } from "react";
 import { markdownBlocks } from "../../lib/markdown-blocks";
 import type { Token } from "markdown-it";
-import { parseMarkdown, markdownHref, markdownFilePath } from "../../lib/markdown";
+import { parseMarkdown, markdownHref, markdownFilePath, sectionIndex } from "../../lib/markdown";
 import { normalizeGitHubMarkdown, tagIsText } from "../../lib/github-markdown";
 import { splitGitHubDetails } from "../../lib/github-details";
 import { splitFences } from "../../lib/fences";
@@ -60,6 +60,16 @@ function WebLink({ href, title, children, actions }: {
 }) {
   const safeHref = markdownHref(href, actions.githubBaseUrl);
   if (!safeHref) {
+    // In a document it leads to a heading further on. A reply has none to name.
+    if (actions.plainCode && /^#./.test(href)) return <button type="button" className="md-file-link" title={title || href}
+      onClick={(event) => {
+        const headings = Array.from(event.currentTarget.closest(".body")?.querySelectorAll<HTMLElement>(".md-h:not(.md-h-bold)") ?? []);
+        const heading = headings[sectionIndex(headings.map((item) => item.textContent ?? ""), href)];
+        if (!heading) return;
+        heading.scrollIntoView({ block: "start" });
+        heading.tabIndex = -1;
+        heading.focus({ preventScroll: true });
+      }}>{children}</button>;
     const path = markdownFilePath(href, actions.githubBaseUrl);
     return path && actions.onOpenFile
       ? <button type="button" className="md-file-link" title={path} onClick={() => actions.onOpenFile?.(path)}

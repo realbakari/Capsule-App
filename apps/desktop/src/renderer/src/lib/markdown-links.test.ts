@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { markdownFilePath, parseMarkdown } from "./markdown";
+import { markdownFilePath, parseMarkdown, sectionIndex } from "./markdown";
 
 function destinations(source: string) {
   return parseMarkdown(source).tokens.flatMap((token) => token.children ?? [])
@@ -43,4 +43,12 @@ describe("local link boundary", () => {
   it("keeps review links on their web host even when a file handler exists", () => {
     expect(markdownFilePath("src/app.ts", "https://example.test/review/")).toBeUndefined();
   });
+});
+
+describe("sectionIndex", () => {
+  const headings = ["Notes", "Building the app!", "Über & Größe", "Notes", "snake_case and `code`"];
+  it.each([["#notes", 0], ["#building-the-app", 1], ["#Building-The-App", 1], ["#%C3%BCber--gr%C3%B6%C3%9Fe", 2], ["#notes-1", 3], ["#snake_case-and-code", 4]])("finds the heading of %s", (href, index) => {
+    expect(sectionIndex(headings, href)).toBe(index);
+  });
+  it.each(["#missing", "#notes-2", "#%", "#"])("finds none for %s", (href) => { expect(sectionIndex(headings, href)).toBe(-1); });
 });
