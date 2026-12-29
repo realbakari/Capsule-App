@@ -437,6 +437,27 @@ describe("restoreCheckpoint", () => {
     expect(fs.readFileSync(file("run.bat"), "utf8")).toBe("one\r\n");
   });
 
+  it.skipIf(process.platform === "win32")("replaces a read-only file, and changes nothing it cannot when the folder is read-only", async () => {
+    const dir = repo();
+    const file = (name: string) => path.join(dir, name);
+    fs.mkdirSync(file("locked"));
+    for (const name of ["a.txt", "locked/b.txt"]) fs.writeFileSync(file(name), "one\n");
+    const [turn, before] = [checkpointRef("s", 1), checkpointRef("s", 2)];
+    await captureCheckpoint(dir, turn);
+    for (const name of ["a.txt", "locked/b.txt"]) { fs.writeFileSync(file(name), "two\n"); fs.chmodSync(file(name), 0o444); }
+    await captureCheckpoint(dir, before);
+    fs.chmodSync(file("locked"), 0o555);
+    try {
+      const result = await restoreCheckpoint(dir, turn);
+      expect(result).toMatchObject({ ok: false, detail: expect.stringContaining("locked/b.txt") });
+      expect(fs.readFileSync(file("locked/b.txt"), "utf8")).toBe("two\n");
+    } finally { fs.chmodSync(file("locked"), 0o755); }
+    expect((await restoreCheckpoint(dir, before)).ok).toBe(true);
+    expect(["a.txt", "locked/b.txt"].map((name) => fs.readFileSync(file(name), "utf8"))).toEqual(["two\n", "two\n"]);
+    expect((await restoreCheckpoint(dir, turn)).ok).toBe(true);
+    expect(["a.txt", "locked/b.txt"].map((name) => fs.readFileSync(file(name), "utf8"))).toEqual(["one\n", "one\n"]);
+  });
+
   it("restores only the project's folder when the repository is larger", async () => {
     const dir = repo();
     const project = path.join(dir, "app");
