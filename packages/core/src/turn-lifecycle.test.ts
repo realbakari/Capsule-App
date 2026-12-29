@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import type { DirectAcpHost } from "@capsule/acp";
+import { AgentAuthRequiredError, type DirectAcpHost } from "@capsule/acp";
 import * as filesystem from "@capsule/filesystem";
 import { OpenClawAdapter } from "@capsule/openclaw";
 import type { FollowUps, Run, Session } from "@capsule/shared";
@@ -416,6 +416,30 @@ it("resumes the session a cleared conversation moved to, and never replays what 
   const prompt = String(f.send.mock.calls[2]![1]);
   expect(prompt).toContain("Asked since");
   expect(prompt).not.toContain("Cleared secret");
+});
+
+it("keeps the saved session and its model when a new one needs a sign-in to take that model", async () => {
+  const f = await fixture("closed");
+  const saved = { sessionId: "saved", harnessId: "grok", cwd: f.dir, launchSignature: "x", configuration: { model: "m" } };
+  f.engine.repos.updateSession({ ...f.read(), openclawSessionKey: undefined, directSession: saved });
+  vi.spyOn(f.internal, "harnessStartRefusal").mockReturnValue(undefined);
+  const reapply = vi.spyOn(f.internal.direct, "reapplyConfiguration").mockRejectedValueOnce(new AgentAuthRequiredError("Grok Build"));
+  f.spawn.mockImplementation(async (input) => {
+    if (input.resume) throw new Error("No such session");
+    return { sessionKey: KEY, usedSlashCommand: false, command: "fixture", directSession: { ...saved, sessionId: "fresh", configuration: undefined } };
+  });
+  await f.engine.sendMessage(message(f.session.id)).catch(() => undefined);
+  await vi.waitFor(() => expect(run(f.engine, f.session.id)).toMatchObject({ status: "failed", error: expect.stringContaining("Grok Build is not signed in") }));
+  expect(f.send).not.toHaveBeenCalled();
+  // The agent that could not take the model is not left running, and signing in leads back to the same choice.
+  expect(f.close).toHaveBeenCalledWith(KEY);
+  expect(f.read()).toMatchObject({ harnessState: "error", directSession: saved });
+  expect(f.read().openclawSessionKey).toBeUndefined();
+  reapply.mockResolvedValue({ model: "m" });
+  await f.engine.sendMessage(message(f.session.id, "Again"));
+  await vi.waitFor(() => expect(f.send).toHaveBeenCalledOnce());
+  expect(reapply).toHaveBeenLastCalledWith(KEY, { model: "m" });
+  expect(f.read().directSession).toMatchObject({ sessionId: "fresh", configuration: { model: "m" } });
 });
 
 it("announces what was sent before the turn, whoever sent it", async () => {

@@ -432,6 +432,23 @@ describe("talking to an agent directly", () => {
     expect(await start()).toBe("Invalid params");
   });
 
+  it.each([
+    ["session/set_config_option", { configOptions: [{ type: "select", id: "model", category: "model", name: "Model", currentValue: "a", options: [{ value: "a", name: "A" }, { value: "b", name: "B" }] }] }],
+    ["session/set_model", { models: { currentModelId: "a", availableModels: [{ modelId: "a", name: "A" }, { modelId: "b", name: "B" }] } }],
+  ])("names a sign-in that a model needs (%s)", async (method, reported) => {
+    const agent = fakeAgent(`function handle(message) {
+      if (message.method === "initialize") send({ id: message.id, result: { protocolVersion: 1 } });
+      if (message.method === "session/new") send({ id: message.id, result: ${JSON.stringify({ sessionId: "sess-1", ...reported })} });
+      if (message.method === ${JSON.stringify(method)}) send({ id: message.id, error: { code: -32000, message: "Authentication required" } });
+    }`);
+    const session = new DirectAcpSession({ command: "node", name: "Qwen Code", args: [agent] });
+    try {
+      await session.start();
+      const id = session.reportedCapabilities!.configOptions.find((option) => option.category === "model")!.id;
+      await expect(session.setConfig(id, "b")).rejects.toBeInstanceOf(AgentAuthRequiredError);
+    } finally { await session.close(); }
+  });
+
   it.each([true, false, undefined, "true"])("forwards stdio MCP always and HTTP MCP only for advertised boolean support (%s)", async (http) => {
     const agent = fakeAgent(`function handle(message) {
       if (message.method === "initialize") send({ id: message.id, result: { protocolVersion: 1, agentCapabilities: { mcpCapabilities: ${JSON.stringify({ http })} } } });

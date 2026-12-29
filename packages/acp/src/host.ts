@@ -17,7 +17,7 @@ import {
   type AgentSignInMethod,
 } from "@capsule/shared";
 
-import { explainDirectFailure, readCliError } from "./errors.js";
+import { AgentAuthRequiredError, explainDirectFailure, readCliError } from "./errors.js";
 import { runOneShot, type OneShotRequest } from "./one-shot.js";
 import { DirectAcpSession, type DirectAcpOptions, type AcpMcpServer, type DirectAcpEvents } from "./session.js";
 
@@ -473,8 +473,10 @@ export class DirectAcpHost {
       try {
         await session.setConfig(configId, value);
         kept[configId] = value;
-      } catch {
+      } catch (error) {
         if (this.closing) throw new Error("The direct agent host is shutting down.");
+        // Still accepted, once someone signs in. Skipped, the choice would be lost.
+        if (error instanceof AgentAuthRequiredError) throw error;
       }
     }
     return kept;

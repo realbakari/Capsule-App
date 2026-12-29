@@ -45,7 +45,9 @@ process tree behind an npm shim.
   another installation.
 - Config changes are refused during a turn, and one may be pending per process.
   A newer notification wins over a late acknowledgement. Accepted values are
-  saved with the thread and applied again after a resume.
+  saved with the thread and applied again after a resume. One the agent no longer
+  accepts is dropped, and the turn says so. One that needs a sign-in fails the
+  turn as any other sign-in does, and stays saved.
 - Agents that report only the older `modes` or `models` get selectors backed by
   `session/set_mode` and `session/set_model`. Modern options win when both exist.
 - The working folder of a live session cannot change, on either route.

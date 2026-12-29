@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DirectAcpSession } from "./session.js";
+import { AgentAuthRequiredError } from "./errors.js";
 import { PRESET_HARNESSES, readAgentCapabilities, type DirectSessionIdentity } from "@capsule/shared";
 import path from "node:path";
 
@@ -245,6 +246,21 @@ it("resumes past a saved setting the agent no longer accepts and forgets it", as
     expect(configure).toHaveBeenCalledWith("effort", "high");
     expect(close).not.toHaveBeenCalled();
     expect(result.directSession?.configuration).toEqual({ effort: "high" });
+  } finally { await host.closeAll(); }
+});
+
+it("reports a sign-in that is needed to restore a saved model, instead of dropping the model", async () => {
+  const { close } = stubSession([MODEL_OPTION], async () => { throw new AgentAuthRequiredError("Grok Build"); });
+  const host = new DirectAcpHost();
+  const cwd = path.resolve(".");
+  const resume: DirectSessionIdentity = {
+    sessionId: "saved", cwd, harnessId: "grok",
+    launchSignature: JSON.stringify(PRESET_HARNESSES.find((item) => item.id === "grok")!.acpxCommand),
+    configuration: { "provider-model": "reported-model" },
+  };
+  try {
+    await expect(host.spawnAcpSession({ harnessId: "grok", cwd, resume })).rejects.toBeInstanceOf(AgentAuthRequiredError);
+    expect(close).toHaveBeenCalledOnce();
   } finally { await host.closeAll(); }
 });
 

@@ -1779,16 +1779,19 @@ export class CapsuleEngine {
       const lastAgent = input.sessionId ? this.repos.listRunOutlines(session.id).find((run) => run.contractId)?.agentId : undefined;
       const switched = Boolean(lastAgent && lastAgent !== harnessId && !resume);
       const switchedFrom = switched ? session.directSession : undefined;
+      const configuration = session.carryOver?.configuration ?? (resumeFailure ? resume?.configuration : undefined);
+      // Before the new session takes the saved one's place, which holds these settings until something else does.
+      const restored = direct && configuration ? await this.direct.reapplyConfiguration(spawned.sessionKey, configuration).catch(async (error: unknown) => {
+        await this.direct.closeAcp(spawned.sessionKey).catch(() => undefined);
+        throw error;
+      }) : undefined;
       session.openclawSessionKey = spawned.sessionKey;
       if (direct && "directSession" in spawned && spawned.directSession) session.directSession = spawned.directSession as Session["directSession"];
       else if (!direct) session.directSession = undefined;
       if (session.directSession && resume?.clearedAt && session.directSession.sessionId === resume.sessionId) {
         session.directSession = { ...session.directSession, clearedAt: resume.clearedAt };
       }
-      const configuration = session.carryOver?.configuration ?? (resumeFailure ? resume?.configuration : undefined);
-      if (direct && configuration && session.directSession) {
-        session.directSession = { ...session.directSession, configuration: await this.direct.reapplyConfiguration(spawned.sessionKey, configuration) };
-      }
+      if (restored && session.directSession) session.directSession = { ...session.directSession, configuration: restored };
       const dropped = direct ? droppedSettings(preset.name, configuration ?? resume?.configuration, session.directSession?.configuration, this.direct.capabilities(spawned.sessionKey)?.configOptions) : undefined;
       if (dropped) this.settingNotices.set(session.id, dropped); else this.settingNotices.delete(session.id);
       // What the next prompt carries stays until a turn carries it; the route and settings are spent.

@@ -7,7 +7,7 @@ import { StringDecoder } from "node:string_decoder";
 import type { AcpModelCatalog, DelegationDetails, ApprovalToolDetails, AgentCapabilityReport, ReportedContextUsage, ReportedTurnUsage, AgentPromptBlock, AgentCommand, ReportedGoal, RunTask } from "@capsule/shared";
 import { readAgentCapabilities, readReportedTurnUsage, type ReturnedPictures, type ToolActivityDetails } from "@capsule/shared";
 import { withDeadline } from "./deadline.js";
-import { AcpRpcError, AgentTimeoutError, authRequiredOr, refusedServersOr, busyOr, readCliError } from "./errors.js";
+import { AcpRpcError, AgentTimeoutError, authRequiredOr, refusedServersOr, settingSignInOr, busyOr, readCliError } from "./errors.js";
 import { FrameReader, MAX_FRAME_BYTES, type OversizedFrame } from "./frames.js";
 import {
   ACP_PROTOCOL_VERSION,
@@ -448,6 +448,9 @@ export class DirectAcpSession {
       if ((confirmed?.type === "boolean" ? confirmed.booleanValue : confirmed?.currentValue) !== value) {
         throw new Error("The agent reports a different value. Its reported setting has been retained.");
       }
+    } catch (error) {
+      // A model can need a sign-in of its own.
+      throw settingSignInOr(error, this.options.name ?? "The agent");
     } finally { this.setting = false; }
   }
 
