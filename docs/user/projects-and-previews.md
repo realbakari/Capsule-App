@@ -10,6 +10,9 @@ Choose **Add project** in the sidebar, then one of these:
 - **Git URL** clones an HTTPS or SSH address.
 - **GitHub repository** clones by `owner/repo`.
 
+You can also paste a whole `git clone` or `gh repo clone` command, as long as it
+holds the address and nothing else.
+
 For a clone, pick the parent folder and choose **Clone and open**.
 
 A clone can **Continue in background**. If it fails and leaves a folder behind,

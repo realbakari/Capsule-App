@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cloneFolderName, cloneTargetName, normalizeCloneUrl } from "./clone-url";
+import { cloneAddress, cloneFolderName, cloneTargetName, normalizeCloneUrl } from "./clone-url";
 
 describe("normalizeCloneUrl", () => {
   it("expands the way people name a GitHub repository", () => {
@@ -20,6 +20,46 @@ describe("normalizeCloneUrl", () => {
     expect(normalizeCloneUrl("")).toBeUndefined();
     expect(normalizeCloneUrl("just some words")).toBeUndefined();
     expect(normalizeCloneUrl("owner")).toBeUndefined();
+  });
+
+  it.each([
+    ["git clone https://github.com/owner/repo.git", "https://github.com/owner/repo.git"],
+    ["  git  clone\thttps://gitlab.com/group/project  ", "https://gitlab.com/group/project"],
+    ["git clone git@github.com:owner/repo.git", "git@github.com:owner/repo.git"],
+    ["git clone 'https://github.com/owner/repo.git'", "https://github.com/owner/repo.git"],
+    ["gh repo clone owner/repo", "https://github.com/owner/repo.git"],
+    ["gh repo clone https://github.com/owner/repo", "https://github.com/owner/repo"],
+  ])("reads the address out of a pasted command: %s", (command, address) => {
+    expect(normalizeCloneUrl(command)).toBe(address);
+  });
+
+  it.each([
+    "git clone",
+    "git clone --depth 1 https://github.com/owner/repo.git",
+    "git clone --upload-pack=x",
+    "git clone https://github.com/owner/repo.git target",
+    "gh repo clone owner/repo -- --depth=1",
+    "gh repo clone owner/repo target",
+    "git clone https://github.com/owner/repo.git && make",
+    "git clone https://github.com/owner/repo.git;make",
+    "git clone https://github.com/owner/repo.git\nmake",
+    "git clone https://github.com/owner/$(whoami).git",
+    "git clone 'https://github.com/owner/repo.git",
+    // Git reads this one as a folder on this computer.
+    "git clone owner/repo",
+    "git pull https://github.com/owner/repo.git",
+    "sudo git clone https://github.com/owner/repo.git",
+  ])("refuses a command that says more than one address: %s", (command) => {
+    expect(normalizeCloneUrl(command)).toBeUndefined();
+  });
+});
+
+describe("cloneAddress", () => {
+  it("is what was typed, without the command around it", () => {
+    expect(cloneAddress(" owner/repo ")).toBe("owner/repo");
+    expect(cloneAddress("gh repo clone owner/repo")).toBe("owner/repo");
+    expect(cloneAddress("git clone https://github.com/owner/repo.git")).toBe("https://github.com/owner/repo.git");
+    expect(cloneAddress("some words")).toBeUndefined();
   });
 });
 
