@@ -5,7 +5,7 @@ import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { query, type Query, type ModelInfo, type SDKMessage, type SDKResultMessage, type SDKUserMessage, type CanUseTool, type HookCallback, type PermissionResult, type PermissionMode, type OnElicitation, type ElicitationResult, type ModelUsage, type SDKAPIRetryMessage, type SDKModelRefusalFallbackMessage, type SDKRateLimitInfo, type FastModeDisabledReason, type FastModeState } from "@anthropic-ai/claude-agent-sdk";
 import { spawnCommand, stopChild } from "@capsule/process";
-import { AgentAuthRequiredError, AgentTimeoutError, withDeadline, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
+import { AgentAuthRequiredError, AgentTimeoutError, withDeadline, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession, type SteerTranscript } from "@capsule/acp";
 import { changeBetween, changeFromHunks, drasticCommand, drasticPowerShell, formatResetTime, mcpElicitationRefusal, permissionSubject, readDelegationDetails, readMcpElicitation, readRequestReason, subagentTitle, type PermissionSubject, type ToolFileChange, readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readClaudeSubscriptionUsage, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ProviderSubscriptionUsage, type ReportedContextUsage, returnedPictures } from "@capsule/shared";
 import { confirmsGoal, goalProgress, localReply, reportedGoal, savedOutcome, type ClaudeGoal } from "./goal.js";
 import { ClaudePlan } from "./plan.js";
@@ -13,7 +13,8 @@ import { ClaudeInput } from "./input.js";
 import { sameRepository } from "./worktree.js";
 import { isClaudeEffort, isClaudePermission, isClaudeTurnMode, MODE_CHOICES, permissionChoices, type ClaudeTurnMode } from "./configuration.js";
 import { claudeMcpServers } from "./mcp.js";
-import { hasSavedSession } from "./saved-session.js";
+import { readSteers } from "./read-steers.js";
+import { configFolder, hasSavedSession } from "./saved-session.js";
 
 const EXIT_PLAN = "ExitPlanMode";
 const SPEED_CHOICES = [{ value: "default", name: "Standard" }, { value: "fast", name: "Fast" }];
@@ -330,7 +331,14 @@ export class DirectClaudeSession implements DirectAgentSession {
 
   /** Which messages still wait, so that a restart during this turn can hand them back. */
   private reportSteers(turn: Turn): void {
-    this.emitter.emit("steers", { unread: [...turn.steers?.values() ?? []].filter((steer) => !steer.read).map((steer) => steer.text) });
+    const waiting = [...turn.steers ?? []].filter(([, steer]) => !steer.read);
+    const transcript = waiting.length ? this.steerTranscript(waiting.map(([uuid]) => uuid)) : undefined;
+    this.emitter.emit("steers", { unread: waiting.map(([, steer]) => steer.text), ...(transcript ? { transcript } : {}) });
+  }
+
+  /** Where Claude saves that it read these, for when the connection ends before it says so. */
+  private steerTranscript(ids: string[]): SteerTranscript | undefined {
+    return this.nativeId ? { projects: path.join(configFolder(this.options.env ?? process.env, this.options.cwd ?? process.cwd()), "projects"), sessionId: this.nativeId, ids } : undefined;
   }
 
   /** Stop means stop: what Claude has not read yet is withdrawn and handed back, never run afterwards. */
@@ -428,9 +436,13 @@ export class DirectClaudeSession implements DirectAgentSession {
     this.cancelApprovals(cutShort); this.streamed.clear(); this.tools.clear();
     if (!turn) return;
     this.emitter.emit("message-end");
-    const unread = [...turn.steers?.values() ?? []].filter((steer) => !steer.read);
+    let waiting = [...turn.steers ?? []].filter(([, steer]) => !steer.read);
+    const reported = waiting.length > 0;
+    const transcript = reported && cutShort && !goesOn ? this.steerTranscript(waiting.map(([uuid]) => uuid)) : undefined;
+    if (transcript) { const read = readSteers(transcript); waiting = waiting.filter(([uuid]) => !read.has(uuid)); }
+    const unread = waiting.map(([, steer]) => steer);
     if (unread.length && cutShort && !goesOn) this.emitter.emit("unread", { texts: unread.map((steer) => steer.text) });
-    if (unread.length) this.emitter.emit("steers", { unread: [] });
+    if (reported) this.emitter.emit("steers", { unread: [] });
     turn.settle();
     if (error) turn.reject(error);
     else turn.resolve({ stopReason });

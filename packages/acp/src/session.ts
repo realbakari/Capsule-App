@@ -37,6 +37,10 @@ const CLOSE_GRACE_MS = 3_000;
  * the workspace. What changes is only who carries the messages.
  */
 
+/** Where an agent saves which messages it has read. `ids` are in the order of the messages. */
+export interface SteerTranscript { projects: string; sessionId: string; ids: readonly string[] }
+export interface SteerReport { unread: readonly string[]; transcript?: SteerTranscript }
+
 export interface DirectAcpEvents {
   /** A native adapter's cached subscription observation changed. Not turn usage. */
   "subscription-usage": () => void;
@@ -87,7 +91,7 @@ export interface DirectAcpEvents {
   /** Messages sent into a turn that was stopped before the agent read them. They were withdrawn, never run. */
   unread: (payload: { texts: readonly string[] }) => void;
   /** The messages sent into this turn that the agent has not read, each time that changes. Empty once the turn is over. */
-  steers: (payload: { unread: readonly string[] }) => void;
+  steers: (payload: SteerReport) => void;
   /** How the agent's goal stands now. Only agents that keep one emit it. */
   goal: (payload: ReportedGoal) => void;
   /** The process ended. */

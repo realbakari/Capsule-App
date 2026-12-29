@@ -25,6 +25,7 @@ import { Teams } from "./teams.js";
 import { SideChats } from "./side-chats.js";
 import { ThreadPauses } from "./thread-pause.js";
 import { BackgroundWork } from "./background-work.js";
+import { keepSteers, unreadSteers } from "./unread-steers.js";
 import type { ReturnedPictures, ToolActivityDetails } from "@capsule/shared";
 import { ToolPictures } from "./tool-pictures.js";
 import { Goals } from "./goals.js";
@@ -104,6 +105,7 @@ import {
   turnOutcome,
   type AcpReply,
   type DirectActivity,
+  type SteerReport,
 } from "@capsule/acp";
 import { agentIdForMode, DEFAULT_AGENTS, excludeSystemAgents } from "@capsule/agents";
 import {
@@ -5150,7 +5152,7 @@ export class CapsuleEngine {
       }
       if (payload.type === "wake") { this.recordWake(session, payload.wake); return; }
       if (payload.type === "unread") { if (session) this.returnUnread(session.id, payload.texts); return; }
-      if (payload.type === "steers") { if (session) this.keepUnread(session.id, payload.unread); return; }
+      if (payload.type === "steers") { if (session) this.keepUnread(session.id, payload); return; }
       const run = session && this.speakingRun(session.id);
       if (!run && session && (payload.type === "usage" || payload.type === "compaction" || (payload.type === "notice" && !payload.notice.waiting))) {
         // Something left going after a reply was declined or changed, or the agent compacted between turns: the last turn says so.
@@ -5319,17 +5321,16 @@ export class CapsuleEngine {
   }
 
   /** What the running turn has not read is saved as it changes, because the agent's own copy goes with the agent. */
-  private keepUnread(sessionId: string, unread: readonly string[]): void {
+  private keepUnread(sessionId: string, report: SteerReport): void {
     const key = UNREAD_STEERS + sessionId;
-    if (unread.length) this.repos.setSetting(key, JSON.stringify(unread));
+    if (report.unread.length) this.repos.setSetting(key, keepSteers(report));
     else if (this.repos.getSetting(key) !== undefined) this.repos.deleteSetting(key);
   }
 
   /** Capsule quit before the agent read these, so they go back in the queue as they do after a stop. */
   private recoverUnread(sessionId: string): void {
     try {
-      const saved: unknown = JSON.parse(this.repos.getSetting(UNREAD_STEERS + sessionId) ?? "[]");
-      const texts = Array.isArray(saved) ? saved.filter((text): text is string => typeof text === "string" && Boolean(text.trim())) : [];
+      const texts = unreadSteers(this.repos.getSetting(UNREAD_STEERS + sessionId) ?? "[]");
       if (!texts.length) return;
       this.followUps.returnUnread(sessionId, texts, INTERRUPTED_HOLD);
       this.removeSteers(sessionId, texts);

@@ -108,6 +108,12 @@ as `unread`, and the engine moves it back to the queue. `steers` lists what is
 still unread each time that changes. The engine saves it per conversation, so a
 quit or a crash during the turn returns those messages at the next start.
 
+Claude names a message it read only as the turn ends, so one it had read can look
+unread when Claude or Capsule goes first. Before anything goes back to the queue,
+`readSteers` looks for the id Capsule sent in Claude's own transcript: on a
+`queued_command` attachment, or on a user message. One found there stays in the
+conversation. A message Claude only queued is saved without its id.
+
 ### Notices
 
 A session's `notice` says what held a turn up or changed by itself: a retry, a

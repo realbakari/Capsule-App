@@ -543,6 +543,23 @@ it.each([["steer-fail", ["Also the tests"]], ["steer-crash", ["Also the tests"]]
   } finally { await f.cleanup(); }
 });
 
+it("does not hand back a message Claude's own transcript shows it read, when Claude crashes before saying so", async () => {
+  const config = mkdtempSync(path.join(tmpdir(), "capsule-claude-config-"));
+  vi.stubEnv("CLAUDE_CONFIG_DIR", config);
+  const f = setup("steer-saved-crash");
+  try {
+    const unread: string[] = [];
+    f.session.on("unread", ({ texts }) => unread.push(...texts));
+    await f.session.start();
+    const turn = f.session.prompt("Work").catch((error: unknown) => error);
+    await vi.waitFor(() => expect(f.wire()).toContain('"content":"Work"'));
+    await f.session.steer("Also the tests (read)");
+    await f.session.steer("Leave the migrations alone");
+    expect(await turn).toBeInstanceOf(Error);
+    expect(unread).toEqual(["Leave the migrations alone"]);
+  } finally { await f.cleanup(); rmSync(config, { recursive: true, force: true }); }
+});
+
 type Asked = Parameters<DirectAcpEvents["permission"]>[0];
 
 it("keeps a background subagent's request open when the reply ends, and asks it again as a turn of its own", async () => {

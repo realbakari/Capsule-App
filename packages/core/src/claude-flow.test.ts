@@ -78,6 +78,24 @@ async function claudeFixture(scenario: string) {
   };
 }
 
+it("after a crash, returns to the queue only what Claude's own transcript does not show it read", async () => {
+  const f = await claudeFixture("steer-saved");
+  const { engine } = f.state;
+  await engine.sendMessage({ sessionId: f.session.id, content: "Work", agentId: "claude", mode: "chat" });
+  await vi.waitFor(async () => { await engine.steerHarness(f.session.id, "Also the tests (read)"); });
+  await engine.steerHarness(f.session.id, "Leave the migrations alone");
+  const transcript = () => readdirSync(path.join(f.directory, "cli-state", "projects"), { recursive: true }).map(String).filter((name) => name.endsWith(".jsonl"))
+    .map((name) => readFileSync(path.join(f.directory, "cli-state", "projects", name), "utf8")).join("");
+  await vi.waitFor(() => expect(transcript()).toContain("Leave the migrations alone"));
+  // What a crash leaves: the database as it is now, with the turn still open.
+  const copy = path.join(f.directory, "crashed.sqlite");
+  (engine as unknown as { db: { sqlite: { exec(sql: string): void } } }).db.sqlite.exec(`VACUUM INTO '${copy}'`);
+  const reopened = engineIn(path.join(f.directory, "crashed"), { databasePath: copy });
+  await reopened.start();
+  expect(reopened.getFollowUps(f.session.id)).toMatchObject({ queue: [{ content: "Leave the migrations alone" }], held: expect.stringContaining("quit") });
+  expect(reopened.listMessages(f.session.id).map((message) => message.content)).toEqual(["Work", "Also the tests (read)"]);
+});
+
 /** One turn done by an agent that starts a report once `flag` exists, as the next message is being prepared. */
 async function lateWake() {
   const f = await claudeFixture("late-wake");

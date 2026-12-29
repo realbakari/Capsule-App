@@ -48,10 +48,12 @@ const result = (fields) => send({ type: "result", subtype: "success", session_id
  * only in the saved conversation.
  */
 let goal;
-const saveGoal = (fields) => {
+const save = (entry) => {
   const folder = path.join(process.env.CLAUDE_CONFIG_DIR, "projects", process.cwd().replace(/[^a-zA-Z0-9]/g, "-"));
-  appendFileSync(path.join(folder, sessionId + ".jsonl"), JSON.stringify({ type: "attachment", sessionId, timestamp: new Date().toISOString(), attachment: { type: "goal_status", condition: goal, ...fields } }) + "\n");
+  mkdirSync(folder, { recursive: true });
+  appendFileSync(path.join(folder, sessionId + ".jsonl"), JSON.stringify({ sessionId, timestamp: new Date().toISOString(), ...entry }) + "\n");
 };
+const saveGoal = (fields) => save({ type: "attachment", attachment: { type: "goal_status", condition: goal, ...fields } });
 const says = (text, by = model) => send({ type: "assistant", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), message: { id: randomUUID(), role: "assistant", model: by, content: [{ type: "text", text }] } });
 const runGoal = (text) => {
   if (text === "clear") {
@@ -155,6 +157,14 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         return;
       }
       steered = message.uuid;
+      // Taken into the turn, or only queued, as Claude saves each. Nothing on the wire says so before the turn ends.
+      if (scenario.startsWith("steer-saved")) {
+        const { content } = message.message;
+        if (content.includes("(read)")) { save({ type: "attachment", uuid: randomUUID(), attachment: { type: "queued_command", prompt: content, source_uuid: message.uuid, commandMode: "prompt" } }); return; }
+        save({ type: "queue-operation", operation: "enqueue", content });
+        if (scenario === "steer-saved-crash") process.exit(1);
+        return;
+      }
       if (scenario === "steer-crash") process.exit(1);
       if (scenario === "steer-fail" || scenario === "steer-fail-on") { open = false; result({ user_message_uuid: user.uuid, is_error: true, result: "Overloaded", ...(scenario === "steer-fail-on" ? { queued_turn_count: 1 } : {}) }); }
       if (scenario === "steer") { open = false; result({ user_message_uuids: [user.uuid, message.uuid], result: `Read: ${message.message.content}` }); }

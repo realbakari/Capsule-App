@@ -19,7 +19,7 @@ import {
 
 import { AgentAuthRequiredError, explainDirectFailure, readCliError } from "./errors.js";
 import { runOneShot, type OneShotRequest } from "./one-shot.js";
-import { DirectAcpSession, type DirectAcpOptions, type AcpMcpServer, type DirectAcpEvents } from "./session.js";
+import { DirectAcpSession, type DirectAcpOptions, type AcpMcpServer, type DirectAcpEvents, type SteerReport } from "./session.js";
 
 /** Protocol-neutral surface used by the workspace; transports own their wire formats. */
 export type DirectAgentSession = Pick<DirectAcpSession,
@@ -58,7 +58,7 @@ export type DirectActivity =
   /** Messages sent into a turn that was stopped before the agent read them. */
   | { type: "unread"; sessionKey: string; texts: readonly string[] }
   /** Messages sent into the running turn that the agent has not read yet. */
-  | { type: "steers"; sessionKey: string; unread: readonly string[] }
+  | { type: "steers"; sessionKey: string } & SteerReport
   | { type: "text-withdrawn"; sessionKey: string }
   /** The agent's process is gone. */
   | { type: "exit"; sessionKey: string }
@@ -642,7 +642,7 @@ export class DirectAcpHost {
     session.on("compaction", (compaction) => this.emitter.emit("activity", { type: "compaction", sessionKey: key, compaction }));
     session.on("notice", (notice) => this.emitter.emit("activity", { type: "notice", sessionKey: key, notice }));
     session.on("unread", ({ texts }) => this.emitter.emit("activity", { type: "unread", sessionKey: key, texts }));
-    session.on("steers", ({ unread }) => this.emitter.emit("activity", { type: "steers", sessionKey: key, unread }));
+    session.on("steers", (report) => this.emitter.emit("activity", { type: "steers", sessionKey: key, ...report }));
     session.on("wake", (wake) => {
       const over = () => { if (this.wakes.get(key) === ended) this.wakes.delete(key); };
       const ended: Promise<void> = wake.finished.then(over, over);
