@@ -674,6 +674,8 @@ actual reply.
   tool call, a permission request or reasoning ends a message. Usage, config and
   background updates do not.
 - A thought becomes a `thinking` event and never a message.
+- A compaction or a usage report with no turn open goes on the last turn, as a
+  late notice does.
 - `usage.context` names its agent in `harnessId`. The meter ignores a reading from
   any agent but the selected one, and judges an older event by its turn's agent.
 - `usage.context` and `usage.turn` are reported values. They never feed the Usage

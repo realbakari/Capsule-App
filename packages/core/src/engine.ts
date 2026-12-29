@@ -5147,10 +5147,12 @@ export class CapsuleEngine {
       if (payload.type === "unread") { if (session) this.returnUnread(session.id, payload.texts); return; }
       if (payload.type === "steers") { if (session) this.keepUnread(session.id, payload.unread); return; }
       const run = session && this.speakingRun(session.id);
-      if (!run && session && payload.type === "notice" && !payload.notice.waiting) {
-        // Something left going after a reply was declined or changed: that reply's turn says so.
+      if (!run && session && (payload.type === "usage" || payload.type === "compaction" || (payload.type === "notice" && !payload.notice.waiting))) {
+        // Something left going after a reply was declined or changed, or the agent compacted between turns: the last turn says so.
         const last = this.repos.listRunOutlines(session.id).find((item) => item.contractId);
-        if (last) this.recordNotice(last.id, payload.notice);
+        if (!last) return;
+        if (payload.type === "notice") this.recordNotice(last.id, payload.notice);
+        else this.recordContext(last.id, session, payload);
         return;
       }
       if (session && payload.type === "tool" && this.recordLateSubagent(session, run, payload.tool)) return;

@@ -453,3 +453,14 @@ it.each(["Capsule closes", "the agent closes"])("says once what was left running
   expect(texts[0]).toMatch(/will not report back: Watch the build\..*\n\n.*Is it done\?/su);
   expect(texts[1]).not.toContain("Watch the build");
 });
+
+it("records a compaction between turns, and the smaller reading, on the last turn", async () => {
+  const f = await claudeFixture("idle-compact");
+  const { engine } = f.state;
+  const { run } = await engine.sendMessage({ sessionId: f.session.id, content: "Work", agentId: "claude", mode: "chat" });
+  await vi.waitFor(() => expect(engine.getRun(run.id)?.status).toBe("completed"));
+  await vi.waitFor(() => expect(engine.listRunEvents(run.id).filter((event) => event.type === "compaction")).toEqual([expect.objectContaining({ data: expect.objectContaining({ trigger: "auto", tokensBefore: 1235 }) })]));
+  expect(engine.listRunEvents(run.id).filter((event) => event.type === "usage.context").at(-1)?.data).toMatchObject({ context: { used: 300 }, harnessId: "claude" });
+  expect(engine.getRun(run.id)?.status).toBe("completed");
+});
+

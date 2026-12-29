@@ -261,6 +261,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       send({ type: "control_request", request_id: wakeRequest, request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "cat build.log" }, tool_use_id: "wake-tool" } });
       return;
     }
+    if (scenario === "idle-compact") {
+      finish();
+      setTimeout(() => system("compact_boundary", { compact_metadata: { trigger: "auto", pre_tokens: 1235, post_tokens: 300 } }), 60);
+      return;
+    }
     if (scenario === "exit") { process.exit(1); return; }
     if (permissions === "plan") {
       request = randomUUID(); planning = true;
