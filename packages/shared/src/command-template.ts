@@ -297,7 +297,7 @@ function uniqueMarker(haystack: string): string {
   return marker;
 }
 
-const MENTION = /(^|[\s([{"'])@([A-Za-z0-9._~/-]*[A-Za-z0-9_~/-])/g;
+const MENTION = /(^|[\s([{"'\u201c\u2018])@([A-Za-z0-9._~/-]*[A-Za-z0-9_~/-])/g;
 
 function collectMentions(text: string): string[] {
   const out: string[] = [];
