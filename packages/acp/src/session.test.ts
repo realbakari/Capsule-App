@@ -417,6 +417,21 @@ describe("talking to an agent directly", () => {
     } finally { request.mockRestore(); await session.close(); rmSync(path.dirname(agent), { recursive: true, force: true }); }
   });
 
+  it("says what to try when an agent will not open a session with the MCP servers it was offered", async () => {
+    const agent = fakeAgent(`function handle(message) {
+      if (message.method === "initialize") send({ id: message.id, result: { protocolVersion: 1 } });
+      if (message.method === "session/new") send({ id: message.id, error: { code: -32602, message: "Invalid params" } });
+    }`);
+    const start = async (mcpServers?: Array<{ name: string; command: string; args: string[]; env: [] }>) => {
+      const session = new DirectAcpSession({ command: "node", name: "Qwen Code", args: [agent], ...(mcpServers ? { mcpServers } : {}) });
+      try { return await session.start().then(() => "started", (error: Error) => error.message); } finally { await session.close(); }
+    };
+    expect(await start([{ name: "docs", command: "docs-mcp", args: [], env: [] }])).toBe(
+      "Qwen Code would not open a session: Invalid params. It may not take one of the MCP servers it was offered. Turn servers off in Settings → Tools (MCP), or update Qwen Code, then try again.");
+    // With nothing offered the servers cannot be why.
+    expect(await start()).toBe("Invalid params");
+  });
+
   it.each([true, false, undefined, "true"])("forwards stdio MCP always and HTTP MCP only for advertised boolean support (%s)", async (http) => {
     const agent = fakeAgent(`function handle(message) {
       if (message.method === "initialize") send({ id: message.id, result: { protocolVersion: 1, agentCapabilities: { mcpCapabilities: ${JSON.stringify({ http })} } } });

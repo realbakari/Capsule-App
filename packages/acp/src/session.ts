@@ -7,7 +7,7 @@ import { StringDecoder } from "node:string_decoder";
 import type { AcpModelCatalog, DelegationDetails, ApprovalToolDetails, AgentCapabilityReport, ReportedContextUsage, ReportedTurnUsage, AgentPromptBlock, AgentCommand, ReportedGoal, RunTask } from "@capsule/shared";
 import { readAgentCapabilities, readReportedTurnUsage, type ReturnedPictures, type ToolActivityDetails } from "@capsule/shared";
 import { withDeadline } from "./deadline.js";
-import { AcpRpcError, AgentTimeoutError, authRequiredOr, busyOr, readCliError } from "./errors.js";
+import { AcpRpcError, AgentTimeoutError, authRequiredOr, refusedServersOr, busyOr, readCliError } from "./errors.js";
 import { FrameReader, MAX_FRAME_BYTES, type OversizedFrame } from "./frames.js";
 import {
   ACP_PROTOCOL_VERSION,
@@ -325,7 +325,8 @@ export class DirectAcpSession {
       mcpServers: sessionMcpServers(this.options.mcpServers ?? [], capabilities.httpMcp),
     };
     // -32000 here means the account, not the protocol: say so in words the person can act on.
-    const authRequired = (error: unknown) => { throw authRequiredOr(error, this.options.name ?? "The agent"); };
+    const agent = this.options.name ?? "The agent";
+    const authRequired = (error: unknown) => { throw authRequiredOr(error, agent); };
     let created: unknown;
     if (resumeSessionId) {
       if (resumeSessionId.length > 4096) throw new Error("Saved ACP session identity is invalid.");
@@ -337,7 +338,7 @@ export class DirectAcpSession {
       // approvals or messages as activity belonging to the new turn.
       try { created = await this.request(method, { ...setup, sessionId: resumeSessionId }, { timeoutMs: RESUME_TIMEOUT_MS }).catch(authRequired).catch((error: unknown) => { throw busyOr(error); }); }
       finally { this.restoring = false; }
-    } else created = await this.request("session/new", setup).catch(authRequired);
+    } else created = await this.request("session/new", setup).catch((error: unknown) => authRequired(setup.mcpServers.length ? refusedServersOr(error, agent) : error));
     const sessionId = resumeSessionId ?? (created as { sessionId?: unknown })?.sessionId;
     if (typeof sessionId !== "string" || !sessionId || sessionId.length > 4096) {
       throw new Error("The agent started but did not open a session.");

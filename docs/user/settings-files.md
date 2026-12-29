@@ -137,6 +137,8 @@ To write one by hand, use this form:
 
 An agent also keeps its own servers. A Gateway uses the tools set up on the Gateway.
 
+If an agent will not start because of a server, the turn says so. Turn servers off, or update the agent, then send again.
+
 ## Status line
 
 A line under the message box shows what you choose in **Settings → Appearance → Status line**.
