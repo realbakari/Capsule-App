@@ -480,7 +480,15 @@ end, permissions.
 - **Readiness is checked before an agent starts.** `AgentSetupNotice` types a sign-in
   command and never runs it.
 - The context meter warns at 75 percent and turns critical at 90. It uses numbers
-  the agent reported.
+  the selected agent reported, so it is hidden after a switch until the new agent
+  reports its own. An imported conversation starts with the size
+  [its log ended on](./harness.md#imported-sessions-per-route).
+- **Compact works before a saved Claude or Codex session is running.** Both keep
+  `/compact` in every session, and sending it reopens the session
+  (`compactCommandFor`). Any other command waits until the agent has listed it.
+- The `/` menu lists the commands of a running agent on this computer, on every
+  direct protocol. It leaves them out while another agent is picked, because the
+  next message would go to that one.
 - On a touch keyboard Return adds a line, and the button sends.
 - `/` leaves a path alone, and `$` leaves an amount such as `$5` alone.
 - Text that Capsule inserts goes through `editDraft`, which uses `execCommand`.

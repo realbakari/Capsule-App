@@ -1,11 +1,11 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as harness from "@capsule/harness";
-import { importContinuation, PRESET_HARNESSES } from "@capsule/shared";
+import { importContinuation, PRESET_HARNESSES, type Run } from "@capsule/shared";
 import { CapsuleEngine } from "./engine.js";
 import { claudeHistory, claudeProjectSlug, codexHistory, type HistorySource } from "./history-parsers.js";
 
@@ -114,6 +114,50 @@ describe("history parsers", () => {
   });
 });
 
+describe("how full an imported session's context is", () => {
+  const claude = (...lines: object[]) => parse(claudeHistory, [
+    { type: "user", sessionId: CLAUDE_ID, cwd: "/repo", message: { role: "user", content: "Start" } }, ...lines,
+  ].map((line) => JSON.stringify(line)), `${CLAUDE_ID}.jsonl`)!.context;
+  const reply = (input: number, over: object = {}, message: object = {}) => ({ type: "assistant", sessionId: CLAUDE_ID, cwd: "/repo", ...over,
+    message: { role: "assistant", model: "claude-one", content: [{ type: "text", text: "Done" }], usage: { input_tokens: input, cache_read_input_tokens: 200, cache_creation_input_tokens: 30, output_tokens: 5 }, ...message } });
+  const compacted = (compactMetadata: object) => ({ type: "system", subtype: "compact_boundary", sessionId: CLAUDE_ID, cwd: "/repo", compactMetadata });
+
+  it("is what Claude's last reply was given and wrote", () => {
+    expect(claude(reply(1000), reply(5000))).toEqual({ used: 5235, model: "claude-one" });
+    // A reply made of several requests holds what its last one did.
+    expect(claude(reply(9000, {}, { usage: { input_tokens: 9000, output_tokens: 90, iterations: [
+      { type: "message", input_tokens: 4000, output_tokens: 40 }, { type: "message", input_tokens: 5000, output_tokens: 50 }, { type: "advisor_message", input_tokens: 1, output_tokens: 1 },
+    ] } }))).toEqual({ used: 5050, model: "claude-one" });
+  });
+
+  it("passes over Claude Code's own error replies and its subagents", () => {
+    const zero = { input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 0 };
+    expect(claude(reply(1000), reply(0, { isApiErrorMessage: true }, { model: "<synthetic>", usage: zero }))).toEqual({ used: 1235, model: "claude-one" });
+    expect(claude(reply(1000), reply(0, {}, { usage: zero }), reply(80_000, { isSidechain: true }))).toEqual({ used: 1235, model: "claude-one" });
+    expect(claude(reply(0, { isApiErrorMessage: true }, { model: "<synthetic>", usage: zero }))).toBeUndefined();
+  });
+
+  it("is what a compaction left when nothing was said after it", () => {
+    expect(claude(reply(150_000), compacted({ trigger: "auto", preTokens: 150_235, postTokens: 12_000 }))).toEqual({ used: 12_000, model: "claude-one" });
+    expect(claude(reply(150_000), compacted({ trigger: "manual", preTokens: 150_235 }))).toBeUndefined();
+    expect(claude(reply(150_000), compacted({ trigger: "auto", preTokens: 1, postTokens: 12_000 }), reply(14_000))).toEqual({ used: 14_235, model: "claude-one" });
+  });
+
+  const count = (total: number, window: number | null = 258_400) => ({ type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { total_tokens: 900_000 }, last_token_usage: { total_tokens: total }, model_context_window: window } } });
+  const codex = (...lines: object[]) => parse(codexHistory, [...fixture("codex-rollout.jsonl", "/repo").split("\n"), ...lines.map((line) => JSON.stringify(line))], "rollout.jsonl")!.context;
+
+  it("is Codex's last count, with the limit beside it", () => {
+    expect(codex()).toBeUndefined();
+    expect(codex(count(40_000), count(61_000), { type: "event_msg", payload: { type: "token_count", info: null } })).toEqual({ used: 61_000, size: 258_400 });
+    expect(codex(count(61_000, null))).toEqual({ used: 61_000 });
+  });
+
+  it("is unknown after a Codex compaction until the next count", () => {
+    expect(codex(count(200_000), { type: "compacted", payload: { message: "Summary" } })).toBeUndefined();
+    expect(codex(count(200_000), { type: "compacted", payload: { message: "Summary" } }, count(9_000), { type: "event_msg", payload: { type: "context_compacted" } })).toEqual({ used: 9_000, size: 258_400 });
+  });
+});
+
 describe("resume decision", () => {
   it("resumes only on the direct route", () => {
     expect(importContinuation("direct")).toEqual({ continuation: "resume" });
@@ -209,5 +253,50 @@ describe("importing a session", () => {
     const args = readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as { args?: string[] }).find((line) => line.args)?.args ?? [];
     expect(args.join(" ")).toMatch(new RegExp(`--resume[= ]${CLAUDE_ID}`));
     expect(engine.listSessions().find((item) => item.id === thread.id)?.directSession?.sessionId).toBe(CLAUDE_ID);
+  });
+
+  /** Adds lines to the seeded transcripts, as if the agent had said more in a terminal. */
+  function more(home: string, project: string, claudeTokens: number, codexTokens: number): void {
+    appendFileSync(path.join(home, ".claude", "projects", claudeProjectSlug(project), `${CLAUDE_ID}.jsonl`), `\n${JSON.stringify({ type: "assistant", sessionId: CLAUDE_ID, cwd: project,
+      message: { role: "assistant", model: "claude-one", content: [{ type: "text", text: "More" }], usage: { input_tokens: claudeTokens, output_tokens: 0 } } })}\n`);
+    appendFileSync(path.join(home, ".codex", "sessions", "2026", "11", "03", `rollout-2026-11-03T08-00-00-${CODEX_ID}.jsonl`), `\n${JSON.stringify({ type: "event_msg",
+      payload: { type: "token_count", info: { last_token_usage: { total_tokens: codexTokens }, model_context_window: 258_400 } } })}\n`);
+  }
+  /** A turn in another conversation in which Claude said how much `model` holds. */
+  async function reported(engine: CapsuleEngine, projectId: string, model: string, size: number): Promise<void> {
+    const other = await engine.createSession({ projectId, title: "Other" });
+    const at = new Date().toISOString();
+    const run = { id: `run_${model}_${size}`, projectId, sessionId: other.id, agentId: "claude", prompt: "Hello", status: "completed", createdAt: at, updatedAt: at } as Run;
+    engine.repos.insertRun(run);
+    engine.repos.insertRunEvent({ id: `evt_${model}_${size}`, runId: run.id, timestamp: at, type: "usage.context", message: "Agent-reported context usage", data: { context: { source: "agent", used: 1, size }, harnessId: "claude", model } });
+  }
+
+  it("keeps how full a resumed session is with the conversation", async () => {
+    const { engine, projectId, home, project } = await setup({ mock: false });
+    more(home, project, 150_000, 61_000);
+    await reported(engine, projectId, "claude-two", 1_000_000);
+    await reported(engine, projectId, "claude-one", 200_000);
+    const claude = await engine.importSession({ projectId, agent: "claude", nativeSessionId: CLAUDE_ID });
+    expect(claude.origin).toMatchObject({ context: { source: "agent", used: 150_000, size: 200_000 } });
+    const codex = await engine.importSession({ projectId, agent: "codex", nativeSessionId: CODEX_ID });
+    expect(engine.listSessions().find((item) => item.id === codex.id)?.origin).toMatchObject({ context: { used: 61_000, size: 258_400 } });
+  });
+
+  it("does not guess a limit Claude has not reported, or one the session is already past", async () => {
+    const { engine, projectId, home, project } = await setup({ mock: false });
+    more(home, project, 300_000, 61_000);
+    await reported(engine, projectId, "claude-two", 1_000_000);
+    await reported(engine, projectId, "claude-one", 200_000);
+    const thread = await engine.importSession({ projectId, agent: "claude", nativeSessionId: CLAUDE_ID });
+    expect(thread.origin).toMatchObject({ continuation: "resume" });
+    expect(thread.origin).not.toHaveProperty("context");
+  });
+
+  it("keeps no reading for a session that starts afresh", async () => {
+    const { engine, projectId, home, project } = await setup({ mock: true });
+    more(home, project, 150_000, 61_000);
+    const thread = await engine.importSession({ projectId, agent: "codex", nativeSessionId: CODEX_ID });
+    expect(thread.origin).toMatchObject({ continuation: "replay" });
+    expect(thread.origin).not.toHaveProperty("context");
   });
 });

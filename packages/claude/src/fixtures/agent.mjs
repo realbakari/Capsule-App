@@ -48,10 +48,12 @@ const result = (fields) => send({ type: "result", subtype: "success", session_id
  * only in the saved conversation.
  */
 let goal;
-const saveGoal = (fields) => {
+const save = (entry) => {
   const folder = path.join(process.env.CLAUDE_CONFIG_DIR, "projects", process.cwd().replace(/[^a-zA-Z0-9]/g, "-"));
-  appendFileSync(path.join(folder, sessionId + ".jsonl"), JSON.stringify({ type: "attachment", sessionId, timestamp: new Date().toISOString(), attachment: { type: "goal_status", condition: goal, ...fields } }) + "\n");
+  mkdirSync(folder, { recursive: true });
+  appendFileSync(path.join(folder, sessionId + ".jsonl"), JSON.stringify({ sessionId, timestamp: new Date().toISOString(), ...entry }) + "\n");
 };
+const saveGoal = (fields) => save({ type: "attachment", attachment: { type: "goal_status", condition: goal, ...fields } });
 const says = (text, by = model) => send({ type: "assistant", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), message: { id: randomUUID(), role: "assistant", model: by, content: [{ type: "text", text }] } });
 const runGoal = (text) => {
   if (text === "clear") {
@@ -116,7 +118,10 @@ if (scenario === "late-wake") {
     setTimeout(() => result({ origin: { kind: "task-notification" }, num_turns: 2, result: "The build finished." }), 150);
   }, 5);
 }
+/** Claude reads nothing else while it works out its context, so a slow answer holds up whatever was sent after it. */
+let reading = true;
 createInterface({ input: process.stdin }).on("line", (line) => {
+  if (!reading) return;
   const message = JSON.parse(line); log(message);
   if (message.type === "control_request") {
     const type = message.request.subtype;
@@ -137,6 +142,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       if (user) finish();
       open = false;
     }
+    else if (type === "get_context_usage" && scenario === "slow-window") reading = false;
+    else if (type === "get_context_usage" && scenario?.startsWith("small-window")) {
+      respond(message, { totalTokens: 0, maxTokens: model === "two" ? 150000 : 120000, rawMaxTokens: 200000, model, isAutoCompactEnabled: scenario !== "small-window-off" });
+    }
     else if (type === "stop_task") { respond(message); system("background_tasks_changed", { tasks: [] }); }
     else failure(message, "Unsupported control");
   } else if (message.type === "user") {
@@ -148,6 +157,14 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         return;
       }
       steered = message.uuid;
+      // Taken into the turn, or only queued, as Claude saves each. Nothing on the wire says so before the turn ends.
+      if (scenario.startsWith("steer-saved")) {
+        const { content } = message.message;
+        if (content.includes("(read)")) { save({ type: "attachment", uuid: randomUUID(), attachment: { type: "queued_command", prompt: content, source_uuid: message.uuid, commandMode: "prompt" } }); return; }
+        save({ type: "queue-operation", operation: "enqueue", content });
+        if (scenario === "steer-saved-crash") process.exit(1);
+        return;
+      }
       if (scenario === "steer-crash") process.exit(1);
       if (scenario === "steer-fail" || scenario === "steer-fail-on") { open = false; result({ user_message_uuid: user.uuid, is_error: true, result: "Overloaded", ...(scenario === "steer-fail-on" ? { queued_turn_count: 1 } : {}) }); }
       if (scenario === "steer") { open = false; result({ user_message_uuids: [user.uuid, message.uuid], result: `Read: ${message.message.content}` }); }
@@ -259,6 +276,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         content: [{ type: "text", text: "The build finished; checking its log." }, { type: "tool_use", id: "wake-tool", name: "Bash", input: { command: "cat build.log" } }] } });
       wakeRequest = randomUUID();
       send({ type: "control_request", request_id: wakeRequest, request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "cat build.log" }, tool_use_id: "wake-tool" } });
+      return;
+    }
+    if (scenario === "idle-compact") {
+      finish();
+      setTimeout(() => system("compact_boundary", { compact_metadata: { trigger: "auto", pre_tokens: 1235, post_tokens: 300 } }), 60);
       return;
     }
     if (scenario === "exit") { process.exit(1); return; }

@@ -2068,7 +2068,8 @@
 
 .composer-preflight {
   position: relative;
-  z-index: 2;
+  /* Level with the row under it, whose menus and context card open upward over this. */
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 0.45rem;

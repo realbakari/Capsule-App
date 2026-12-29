@@ -25,6 +25,7 @@ import { Teams } from "./teams.js";
 import { SideChats } from "./side-chats.js";
 import { ThreadPauses } from "./thread-pause.js";
 import { BackgroundWork } from "./background-work.js";
+import { keepSteers, unreadSteers } from "./unread-steers.js";
 import type { ReturnedPictures, ToolActivityDetails } from "@capsule/shared";
 import { ToolPictures } from "./tool-pictures.js";
 import { Goals } from "./goals.js";
@@ -34,7 +35,7 @@ import { handoffContext, isSideChat, type HandoffInput, type ImportListing, type
 import type { CommandResult, DiagnosticsResult, UsageSummary } from "@capsule/shared";
 import { COMPOSER_COMMAND_TIMEOUT_MS, DIAGNOSTICS_TIMEOUT_MS, findCheckCommand, runContextCommand } from "./context-commands.js";
 import { ThreadTriage } from "./thread-triage.js";
-import { continuationsAfterRestart, type InterruptedTurn } from "./restart-continuation.js";
+import { continuationsAfterRestart, INTERRUPTED_ERROR, type InterruptedTurn } from "./restart-continuation.js";
 import { parseGitRefName, pullRequestDraft, type GitRefName, type StartPullRequestInput, type WorktreeBases } from "@capsule/shared";
 
 /** How a new worktree conversation's branch starts, when not from the defaults. */
@@ -104,6 +105,7 @@ import {
   turnOutcome,
   type AcpReply,
   type DirectActivity,
+  type SteerReport,
 } from "@capsule/acp";
 import { agentIdForMode, DEFAULT_AGENTS, excludeSystemAgents } from "@capsule/agents";
 import {
@@ -1780,16 +1782,19 @@ export class CapsuleEngine {
       const lastAgent = input.sessionId ? this.repos.listRunOutlines(session.id).find((run) => run.contractId)?.agentId : undefined;
       const switched = Boolean(lastAgent && lastAgent !== harnessId && !resume);
       const switchedFrom = switched ? session.directSession : undefined;
+      const configuration = session.carryOver?.configuration ?? (resumeFailure ? resume?.configuration : undefined);
+      // Before the new session takes the saved one's place, which holds these settings until something else does.
+      const restored = direct && configuration ? await this.direct.reapplyConfiguration(spawned.sessionKey, configuration).catch(async (error: unknown) => {
+        await this.direct.closeAcp(spawned.sessionKey).catch(() => undefined);
+        throw error;
+      }) : undefined;
       session.openclawSessionKey = spawned.sessionKey;
       if (direct && "directSession" in spawned && spawned.directSession) session.directSession = spawned.directSession as Session["directSession"];
       else if (!direct) session.directSession = undefined;
       if (session.directSession && resume?.clearedAt && session.directSession.sessionId === resume.sessionId) {
         session.directSession = { ...session.directSession, clearedAt: resume.clearedAt };
       }
-      const configuration = session.carryOver?.configuration ?? (resumeFailure ? resume?.configuration : undefined);
-      if (direct && configuration && session.directSession) {
-        session.directSession = { ...session.directSession, configuration: await this.direct.reapplyConfiguration(spawned.sessionKey, configuration) };
-      }
+      if (restored && session.directSession) session.directSession = { ...session.directSession, configuration: restored };
       const dropped = direct ? droppedSettings(preset.name, configuration ?? resume?.configuration, session.directSession?.configuration, this.direct.capabilities(spawned.sessionKey)?.configOptions) : undefined;
       if (dropped) this.settingNotices.set(session.id, dropped); else this.settingNotices.delete(session.id);
       // What the next prompt carries stays until a turn carries it; the route and settings are spent.
@@ -3806,7 +3811,8 @@ export class CapsuleEngine {
     const resumeFailure = this.resumeFallbacks.get(session.id);
     if (resumeFailure) {
       this.resumeFallbacks.delete(session.id);
-      this.appendEvent(run.id, "lifecycle", `The saved agent session couldn't be resumed (${resumeFailure.replace(/\.$/, "")}). Started a new agent session${replay?.length && !clears ? "; the earlier conversation was passed along" : ""}.`, {
+      // A session no message ever reached held nothing, so nothing was lost with it.
+      if (reached.some((item) => item.agentId === agentId)) this.appendEvent(run.id, "lifecycle", `The saved agent session couldn't be resumed (${resumeFailure.replace(/\.$/, "")}). Started a new agent session${replay?.length && !clears ? "; the earlier conversation was passed along" : ""}.`, {
         step: "harness", streamKind: "lifecycle", resumeFailed: true,
       });
     }
@@ -4283,6 +4289,7 @@ export class CapsuleEngine {
     if (!approval) throw new Error("That request is no longer waiting. The agent may have moved on.");
     const direct = this.directApprovals.get(approvalId);
     if (direct && decision === "approved_session") throw new Error("This agent can only be allowed once here, not for the whole conversation.");
+    if (decision !== "denied" && approval.details?.unreadable) throw new Error("Capsule can't read what this request asked for. Deny it, then ask the agent to try again.");
     if (decision === "approved_once" && (direct?.canApproveOnce === false || approval.details?.canApproveOnce === false)) {
       throw new Error("This agent did not offer approval once. Deny this request or change the agent's settings outside Capsule.");
     }
@@ -5136,7 +5143,7 @@ export class CapsuleEngine {
           this.patchSession(session, { directSession: { ...session.directSession, sessionId, clearedAt: nowIso() } });
         }
         if (session) {
-          this.backgroundWork.changed(session.id, this.direct.backgroundNames(payload.sessionKey));
+          this.backgroundWork.changed(session.id, this.direct.backgroundNames(payload.sessionKey), this.direct.launchedNames(payload.sessionKey));
           this.events.emit("state", { command: "harness-configuration", sessionId: session.id });
         }
         return;
@@ -5149,26 +5156,23 @@ export class CapsuleEngine {
       }
       if (payload.type === "wake") { this.recordWake(session, payload.wake); return; }
       if (payload.type === "unread") { if (session) this.returnUnread(session.id, payload.texts); return; }
-      if (payload.type === "steers") { if (session) this.keepUnread(session.id, payload.unread); return; }
+      if (payload.type === "steers") { if (session) this.keepUnread(session.id, payload); return; }
       const run = session && this.speakingRun(session.id);
-      if (!run && session && payload.type === "notice" && !payload.notice.waiting) {
-        // Something left going after a reply was declined or changed: that reply's turn says so.
+      if (!run && session && (payload.type === "usage" || payload.type === "compaction" || (payload.type === "notice" && !payload.notice.waiting))) {
+        // Something left going after a reply was declined or changed, or the agent compacted between turns: the last turn says so.
         const last = this.repos.listRunOutlines(session.id).find((item) => item.contractId);
-        if (last) this.recordNotice(last.id, payload.notice);
+        if (!last) return;
+        if (payload.type === "notice") this.recordNotice(last.id, payload.notice);
+        else this.recordContext(last.id, session, payload);
         return;
       }
       if (session && payload.type === "tool" && this.recordLateSubagent(session, run, payload.tool)) return;
       if (!run) { if (payload.type === "permission") payload.request.cancel(); return; }
       if (payload.type === "notice") { this.recordNotice(run.id, payload.notice); return; }
       if (payload.type !== "usage") this.endWaiting(run.id);
-      if (payload.type === "usage") {
-        if (payload.usage.context) this.appendEvent(run.id, "usage.context", "Agent-reported context usage", { context: payload.usage.context });
-        if (payload.usage.turn) this.appendEvent(run.id, "usage.turn", "Agent-reported turn usage", { usage: payload.usage.turn });
-        return;
-      }
-      if (payload.type === "compaction") {
-        this.flushThought(payload.sessionKey);
-        this.appendEvent(run.id, "compaction", "Context compacted", { streamKind: "compaction", ...payload.compaction });
+      if (payload.type === "usage" || payload.type === "compaction") {
+        if (payload.type === "compaction") this.flushThought(payload.sessionKey);
+        this.recordContext(run.id, session!, payload);
         return;
       }
       if (payload.type === "tool") {
@@ -5321,17 +5325,16 @@ export class CapsuleEngine {
   }
 
   /** What the running turn has not read is saved as it changes, because the agent's own copy goes with the agent. */
-  private keepUnread(sessionId: string, unread: readonly string[]): void {
+  private keepUnread(sessionId: string, report: SteerReport): void {
     const key = UNREAD_STEERS + sessionId;
-    if (unread.length) this.repos.setSetting(key, JSON.stringify(unread));
+    if (report.unread.length) this.repos.setSetting(key, keepSteers(report));
     else if (this.repos.getSetting(key) !== undefined) this.repos.deleteSetting(key);
   }
 
   /** Capsule quit before the agent read these, so they go back in the queue as they do after a stop. */
   private recoverUnread(sessionId: string): void {
     try {
-      const saved: unknown = JSON.parse(this.repos.getSetting(UNREAD_STEERS + sessionId) ?? "[]");
-      const texts = Array.isArray(saved) ? saved.filter((text): text is string => typeof text === "string" && Boolean(text.trim())) : [];
+      const texts = unreadSteers(this.repos.getSetting(UNREAD_STEERS + sessionId) ?? "[]");
       if (!texts.length) return;
       this.followUps.returnUnread(sessionId, texts, INTERRUPTED_HOLD);
       this.removeSteers(sessionId, texts);
@@ -5358,6 +5361,14 @@ export class CapsuleEngine {
     if (waiting) this.waitingRuns.add(runId);
     else if (this.repos.listRunEvents(runId).some((event) => event.type === "notice" && event.message === text)) return;
     this.appendEvent(runId, "notice", text, waiting ? { waiting } : {});
+  }
+
+  /** How full the agent's context is, naming the agent: after a switch its number says nothing about the next one. */
+  private recordContext(runId: string, { harnessId }: Session, payload: Extract<DirectActivity, { type: "usage" | "compaction" }>): void {
+    if (payload.type === "compaction") { this.appendEvent(runId, "compaction", "Context compacted", { streamKind: "compaction", ...payload.compaction }); return; }
+    const { context, model, turn } = payload.usage;
+    if (context) this.appendEvent(runId, "usage.context", "Agent-reported context usage", { context, ...(harnessId ? { harnessId } : {}), ...(model ? { model } : {}) });
+    if (turn) this.appendEvent(runId, "usage.turn", "Agent-reported turn usage", { usage: turn });
   }
 
   /** The agent is getting on with it, so the line that said why it waited goes. */
@@ -6029,7 +6040,7 @@ export class CapsuleEngine {
         : owner?.openclawSessionKey ? "gateway" : owner?.carryOver?.route ?? "local";
       this.interruptedTurns.push({ run, route });
       run.status = "cancelled";
-      run.error = run.error ?? "Interrupted when Capsule last quit.";
+      run.error = run.error ?? INTERRUPTED_ERROR;
       run.updatedAt = nowIso();
       run.completedAt = nowIso();
       this.repos.updateRun(run);
@@ -6075,7 +6086,7 @@ export class CapsuleEngine {
     this.interruptedTurns = [];
     if (turns.length === 0) return;
     const continued = new Set<string>();
-    const plan = !this.settings.continueAfterRestart ? [] : continuationsAfterRestart(turns, this.repos.listSessions(), (runId) =>
+    const plan = !this.settings.continueAfterRestart ? [] : continuationsAfterRestart(turns.map((turn) => ({ ...turn, ...this.interruptedCommand(turn.run) })), this.repos.listSessions(), (runId) =>
       this.repos.listMessages(this.repos.getRun(runId)?.sessionId ?? "").find((message) => message.runId === runId && message.role === "user")?.attachments ?? []);
     for (const item of plan) {
       try {
@@ -6086,6 +6097,16 @@ export class CapsuleEngine {
       }
     }
     for (const { run } of turns) if (!continued.has(run.sessionId)) this.teams.interrupted(run);
+  }
+
+  /** Whether a turn cut off by the last quit was a command of the agent's own, and one the quit before it had cut off too. */
+  private interruptedCommand({ id, sessionId, prompt }: InterruptedTurn["run"]): Pick<InterruptedTurn, "command" | "again"> {
+    const project = this.repos.getProject(this.repos.getSession(sessionId)?.projectId ?? "");
+    if (!project) return {};
+    if (!/^\/[\w:-]+(?=\s|$)/u.test(prompt.trim()) || this.commandCall(prompt, project)) return { command: false };
+    const runs = this.repos.listRunOutlines(sessionId);
+    const before = this.repos.getRun(runs[runs.findIndex((run) => run.id === id) + 1]?.id ?? "");
+    return { command: true, again: before?.prompt === prompt && before.error === INTERRUPTED_ERROR };
   }
 
   /*

@@ -8,14 +8,13 @@ import {
   type StatusLineFacts,
   type StatusLineRender,
 } from "@capsule/shared";
-import { contextUsageFromEvents } from "../../lib/context-window";
 import { harnessDisplayName } from "../../lib/harness";
 import { useWorkspace } from "../../lib/workspace";
 import "./status-line.css";
 
 /** What the window already shows about the open thread, gathered for the status line. */
 function useStatusLineFacts(): StatusLineFacts {
-  const { session, git, events, runs, harnesses, harnessStatuses, api } = useWorkspace();
+  const { session, git, events, runs, harnesses, harnessStatuses, contextUsage: context, api } = useWorkspace();
   const [usage, setUsage] = useState<ProviderUsageSnapshot>();
   useEffect(() => {
     if (typeof api.providerUsage !== "function") return undefined;
@@ -30,7 +29,6 @@ function useStatusLineFacts(): StatusLineFacts {
     const facts: StatusLineFacts = {};
     if (git?.isRepo && git.branch) facts.branch = git.branch;
     if (git?.isRepo) facts.changes = git.changed;
-    const context = contextUsageFromEvents(events);
     if (context) facts.context = { used: context.used, size: context.limit };
     for (let index = events.length - 1; index >= 0; index--) {
       const cost = events[index]!.type === "usage.context" ? readReportedContextUsage(events[index]!.data?.context)?.cost : undefined;
@@ -50,7 +48,7 @@ function useStatusLineFacts(): StatusLineFacts {
     const latest = [...runs].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1);
     if (latest) facts.run = latest.status;
     return facts;
-  }, [git, events, runs, session, harnesses, harnessStatuses, usage]);
+  }, [git, events, runs, session, harnesses, harnessStatuses, context, usage]);
 }
 
 const NAMED = new Set(["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"]);

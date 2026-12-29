@@ -17,9 +17,9 @@ import {
   type AgentSignInMethod,
 } from "@capsule/shared";
 
-import { explainDirectFailure, readCliError } from "./errors.js";
+import { AgentAuthRequiredError, explainDirectFailure, readCliError } from "./errors.js";
 import { runOneShot, type OneShotRequest } from "./one-shot.js";
-import { DirectAcpSession, type DirectAcpOptions, type AcpMcpServer, type DirectAcpEvents } from "./session.js";
+import { DirectAcpSession, type DirectAcpOptions, type AcpMcpServer, type DirectAcpEvents, type SteerReport } from "./session.js";
 
 /** Protocol-neutral surface used by the workspace; transports own their wire formats. */
 export type DirectAgentSession = Pick<DirectAcpSession,
@@ -38,6 +38,8 @@ export type DirectAgentSession = Pick<DirectAcpSession,
     readonly reportedSubscriptionUsage?: ProviderSubscriptionUsage;
     /** Tasks the agent still runs between turns, where it reports them. */
     readonly backgroundTasks?: number;
+    /** False while that number may leave something out: the agent has not been asked since its turn, or cannot say. */
+    readonly listsBackground?: boolean;
     /** What each of those is, for the person. */
     readonly backgroundNames?: readonly string[];
     discover?: () => Promise<void>;
@@ -56,7 +58,7 @@ export type DirectActivity =
   /** Messages sent into a turn that was stopped before the agent read them. */
   | { type: "unread"; sessionKey: string; texts: readonly string[] }
   /** Messages sent into the running turn that the agent has not read yet. */
-  | { type: "steers"; sessionKey: string; unread: readonly string[] }
+  | { type: "steers"; sessionKey: string } & SteerReport
   | { type: "text-withdrawn"; sessionKey: string }
   /** The agent's process is gone. */
   | { type: "exit"; sessionKey: string }
@@ -158,6 +160,8 @@ export class DirectAcpHost {
   private readonly sessions = new Map<string, DirectAgentSession>();
   private readonly harnessBySession = new Map<string, HarnessId>();
   private readonly openCalls = new Map<string, Set<string>>();
+  /** Tasks put in the background by an agent that never says when one ends, by the call that began each. */
+  private readonly launches = new Map<string, Map<string, string>>();
   /** Turns agents started themselves, until they end. Neither a prompt nor a setting goes in beside one. */
   private readonly wakes = new Map<string, Promise<void>>();
   private counter = 0;
@@ -304,11 +308,20 @@ export class DirectAcpHost {
   /** Whether closing this agent would cut something off: a turn, or work it left going after one. */
   working(key: string): boolean {
     const session = this.sessions.get(key);
-    return Boolean(session?.busy || session?.backgroundTasks || this.openCalls.get(key)?.size);
+    if (session?.busy || session?.backgroundTasks) return true;
+    // A call can be left open for good, so an agent that lists what it runs is believed over it.
+    const listed = session?.backgroundTasks !== undefined && session.listsBackground !== false;
+    return !listed && Boolean(this.openCalls.get(key)?.size);
   }
   /** How many tasks the agent says it still runs. Zero for one that does not say. */
   backgroundTasks(key: string): number { return this.sessions.get(key)?.backgroundTasks ?? 0; }
   backgroundNames(key: string): readonly string[] { return this.sessions.get(key)?.backgroundNames ?? []; }
+  /** What an agent that does not say what it runs has put in the background. Any of it may be over. */
+  launchedNames(key: string): readonly string[] {
+    const open = this.openCalls.get(key);
+    // Until the call that begins it is answered, nothing has started.
+    return [...this.launches.get(key) ?? []].filter(([id]) => !open?.has(id)).map(([, name]) => name);
+  }
   /** Resolves once the agent is not in a turn it started itself. */
   async whenIdle(key: string): Promise<void> {
     for (let wake = this.wakes.get(key); wake; wake = this.wakes.get(key)) await wake;
@@ -468,8 +481,10 @@ export class DirectAcpHost {
       try {
         await session.setConfig(configId, value);
         kept[configId] = value;
-      } catch {
+      } catch (error) {
         if (this.closing) throw new Error("The direct agent host is shutting down.");
+        // Still accepted, once someone signs in. Skipped, the choice would be lost.
+        if (error instanceof AgentAuthRequiredError) throw error;
       }
     }
     return kept;
@@ -507,6 +522,7 @@ export class DirectAcpHost {
   async cancelAcp(sessionKey: string, _runId?: string): Promise<void> {
     // What was under way ends with the turn. A call that never says so would count as work for good.
     this.openCalls.delete(sessionKey);
+    this.forgetLaunches(sessionKey);
     await this.sessions.get(sessionKey)?.cancel();
   }
 
@@ -518,6 +534,7 @@ export class DirectAcpHost {
       await session?.close();
       this.sessions.delete(sessionKey);
       this.openCalls.delete(sessionKey);
+      this.launches.delete(sessionKey);
       this.harnessBySession.delete(sessionKey);
     } finally {
       // A failed process cleanup must not keep a closed source's quota visible.
@@ -614,9 +631,23 @@ export class DirectAcpHost {
     const open = this.openCalls.get(key) ?? new Set<string>();
     this.openCalls.set(key, open);
     // A delegated background task is answered at once, while it goes on. Unless the agent says when it ends, or reports on it, assume it has not.
-    if (tool.delegation?.background && this.sessions.get(key)?.backgroundTasks === undefined) open.add(`background:${tool.toolCallId}`);
+    if (tool.delegation?.background && this.sessions.get(key)?.backgroundTasks === undefined) {
+      open.add(`background:${tool.toolCallId}`);
+      const launches = this.launches.get(key) ?? new Map<string, string>();
+      this.launches.set(key, launches);
+      if (launches.size < 1024) launches.set(tool.toolCallId, tool.delegation.title ?? "Subagent");
+    }
     if (/^(?:pending|in_progress)$/u.test(tool.status ?? "")) { if (open.size < 1024) open.add(tool.toolCallId); }
-    else if (tool.status) open.delete(tool.toolCallId);
+    else if (tool.status) {
+      open.delete(tool.toolCallId);
+      // One that could not begin leaves nothing behind.
+      if (tool.status === "failed") { open.delete(`background:${tool.toolCallId}`); this.launches.get(key)?.delete(tool.toolCallId); }
+      else if (this.launches.get(key)?.has(tool.toolCallId)) this.emitter.emit("activity", { type: "configuration", sessionKey: key });
+    }
+  }
+
+  private forgetLaunches(key: string): void {
+    if (this.launches.delete(key)) this.emitter.emit("activity", { type: "configuration", sessionKey: key });
   }
 
   private wire(key: string, session: DirectAgentSession): void {
@@ -629,18 +660,20 @@ export class DirectAcpHost {
       this.trackCall(key, tool);
       this.emitter.emit("activity", { type: "tool", sessionKey: key, tool });
     });
+    session.on("call-ended", ({ toolCallId }) => { this.openCalls.get(key)?.delete(toolCallId); });
     session.on("plan", (plan) => this.emitter.emit("activity", { type: "plan", sessionKey: key, plan }));
     session.on("goal", (goal) => this.emitter.emit("activity", { type: "goal", sessionKey: key, goal }));
     session.on("compaction", (compaction) => this.emitter.emit("activity", { type: "compaction", sessionKey: key, compaction }));
     session.on("notice", (notice) => this.emitter.emit("activity", { type: "notice", sessionKey: key, notice }));
     session.on("unread", ({ texts }) => this.emitter.emit("activity", { type: "unread", sessionKey: key, texts }));
-    session.on("steers", ({ unread }) => this.emitter.emit("activity", { type: "steers", sessionKey: key, unread }));
+    session.on("steers", (report) => this.emitter.emit("activity", { type: "steers", sessionKey: key, ...report }));
     session.on("wake", (wake) => {
       const over = () => { if (this.wakes.get(key) === ended) this.wakes.delete(key); };
       const ended: Promise<void> = wake.finished.then(over, over);
       this.wakes.set(key, ended);
       const open = this.openCalls.get(key);
       for (const id of open ?? []) if (id.startsWith("background:")) open!.delete(id);
+      this.forgetLaunches(key);
       // Nobody listening still lets the agent finish; its turn is simply not recorded.
       if (!this.emitter.emit("activity", { type: "wake", sessionKey: key, wake })) wake.finished.catch(() => undefined);
     });
@@ -658,6 +691,7 @@ export class DirectAcpHost {
       const harnessId = this.harnessBySession.get(key);
       this.sessions.delete(key);
       this.openCalls.delete(key);
+      this.launches.delete(key);
       this.harnessBySession.delete(key);
       this.emitter.emit("activity", { type: "exit", sessionKey: key });
       if ("reportedSubscriptionUsage" in session) {

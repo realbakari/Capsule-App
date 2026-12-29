@@ -7,7 +7,7 @@ import { StringDecoder } from "node:string_decoder";
 import type { AcpModelCatalog, DelegationDetails, ApprovalToolDetails, AgentCapabilityReport, ReportedContextUsage, ReportedTurnUsage, AgentPromptBlock, AgentCommand, ReportedGoal, RunTask } from "@capsule/shared";
 import { readAgentCapabilities, readReportedTurnUsage, type ReturnedPictures, type ToolActivityDetails } from "@capsule/shared";
 import { withDeadline } from "./deadline.js";
-import { AcpRpcError, AgentTimeoutError, authRequiredOr, busyOr, readCliError } from "./errors.js";
+import { AcpRpcError, AgentTimeoutError, authRequiredOr, refusedServersOr, settingSignInOr, busyOr, readCliError } from "./errors.js";
 import { FrameReader, MAX_FRAME_BYTES, type OversizedFrame } from "./frames.js";
 import {
   ACP_PROTOCOL_VERSION,
@@ -37,17 +37,24 @@ const CLOSE_GRACE_MS = 3_000;
  * the workspace. What changes is only who carries the messages.
  */
 
+/** Where an agent saves which messages it has read. `ids` are in the order of the messages. */
+export interface SteerTranscript { projects: string; sessionId: string; ids: readonly string[] }
+export interface SteerReport { unread: readonly string[]; transcript?: SteerTranscript }
+
 export interface DirectAcpEvents {
   /** A native adapter's cached subscription observation changed. Not turn usage. */
   "subscription-usage": () => void;
   configuration: () => void;
-  usage: (payload: { context?: ReportedContextUsage; turn?: ReportedTurnUsage }) => void;
+  /** `model` names the one the context's limit belongs to, where the agent says. */
+  usage: (payload: { context?: ReportedContextUsage; model?: string; turn?: ReportedTurnUsage }) => void;
   /** Assistant text as it arrives. */
   text: (payload: { text: string; thought: boolean }) => void;
   /** Finish the current prose segment, not the turn or the coding session. */
   "message-end": () => void;
   /** A tool the agent is running, for the work log. */
   tool: (payload: { title: string; status?: string; kind?: string; toolCallId?: string; delegation?: DelegationDetails; details?: ToolActivityDetails } & ReturnedPictures) => void;
+  /** A call an earlier turn left running is over. It adds nothing to the turn that runs now. */
+  "call-ended": (payload: { toolCallId: string }) => void;
   /** What has arrived of the message being written is not part of the reply: the agent started it again. */
   "text-withdrawn": () => void;
   /** A plan or todo list the agent reported for this turn. */
@@ -85,7 +92,7 @@ export interface DirectAcpEvents {
   /** Messages sent into a turn that was stopped before the agent read them. They were withdrawn, never run. */
   unread: (payload: { texts: readonly string[] }) => void;
   /** The messages sent into this turn that the agent has not read, each time that changes. Empty once the turn is over. */
-  steers: (payload: { unread: readonly string[] }) => void;
+  steers: (payload: SteerReport) => void;
   /** How the agent's goal stands now. Only agents that keep one emit it. */
   goal: (payload: ReportedGoal) => void;
   /** The process ended. */
@@ -323,7 +330,8 @@ export class DirectAcpSession {
       mcpServers: sessionMcpServers(this.options.mcpServers ?? [], capabilities.httpMcp),
     };
     // -32000 here means the account, not the protocol: say so in words the person can act on.
-    const authRequired = (error: unknown) => { throw authRequiredOr(error, this.options.name ?? "The agent"); };
+    const agent = this.options.name ?? "The agent";
+    const authRequired = (error: unknown) => { throw authRequiredOr(error, agent); };
     let created: unknown;
     if (resumeSessionId) {
       if (resumeSessionId.length > 4096) throw new Error("Saved ACP session identity is invalid.");
@@ -335,7 +343,7 @@ export class DirectAcpSession {
       // approvals or messages as activity belonging to the new turn.
       try { created = await this.request(method, { ...setup, sessionId: resumeSessionId }, { timeoutMs: RESUME_TIMEOUT_MS }).catch(authRequired).catch((error: unknown) => { throw busyOr(error); }); }
       finally { this.restoring = false; }
-    } else created = await this.request("session/new", setup).catch(authRequired);
+    } else created = await this.request("session/new", setup).catch((error: unknown) => authRequired(setup.mcpServers.length ? refusedServersOr(error, agent) : error));
     const sessionId = resumeSessionId ?? (created as { sessionId?: unknown })?.sessionId;
     if (typeof sessionId !== "string" || !sessionId || sessionId.length > 4096) {
       throw new Error("The agent started but did not open a session.");
@@ -445,6 +453,9 @@ export class DirectAcpSession {
       if ((confirmed?.type === "boolean" ? confirmed.booleanValue : confirmed?.currentValue) !== value) {
         throw new Error("The agent reports a different value. Its reported setting has been retained.");
       }
+    } catch (error) {
+      // A model can need a sign-in of its own.
+      throw settingSignInOr(error, this.options.name ?? "The agent");
     } finally { this.setting = false; }
   }
 

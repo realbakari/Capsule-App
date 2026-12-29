@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DirectAcpSession } from "./session.js";
+import { AgentAuthRequiredError } from "./errors.js";
 import { PRESET_HARNESSES, readAgentCapabilities, type DirectSessionIdentity } from "@capsule/shared";
 import path from "node:path";
 
@@ -248,6 +249,21 @@ it("resumes past a saved setting the agent no longer accepts and forgets it", as
   } finally { await host.closeAll(); }
 });
 
+it("reports a sign-in that is needed to restore a saved model, instead of dropping the model", async () => {
+  const { close } = stubSession([MODEL_OPTION], async () => { throw new AgentAuthRequiredError("Grok Build"); });
+  const host = new DirectAcpHost();
+  const cwd = path.resolve(".");
+  const resume: DirectSessionIdentity = {
+    sessionId: "saved", cwd, harnessId: "grok",
+    launchSignature: JSON.stringify(PRESET_HARNESSES.find((item) => item.id === "grok")!.acpxCommand),
+    configuration: { "provider-model": "reported-model" },
+  };
+  try {
+    await expect(host.spawnAcpSession({ harnessId: "grok", cwd, resume })).rejects.toBeInstanceOf(AgentAuthRequiredError);
+    expect(close).toHaveBeenCalledOnce();
+  } finally { await host.closeAll(); }
+});
+
 it("puts saved controls on a fresh session model first and drops what it rejects", async () => {
   const order: string[] = [];
   stubSession([MODEL_OPTION], async (id) => {
@@ -408,6 +424,25 @@ describe("signing an agent in through the host", () => {
     expect(logout).toHaveBeenCalledTimes(1);
     expect(close).toHaveBeenCalledTimes(2);
   });
+});
+
+it("believes an agent that lists its background work over a call that never said it ended", () => {
+  const host = new DirectAcpHost();
+  const internal = host as unknown as {
+    sessions: Map<string, { busy: boolean; backgroundTasks: number; listsBackground?: boolean }>;
+    trackCall(key: string, tool: { title: string; toolCallId: string; status: string }): void;
+  };
+  const session: { busy: boolean; backgroundTasks: number; listsBackground?: boolean } = { busy: false, backgroundTasks: 1 };
+  internal.sessions.set("key", session);
+  internal.trackCall("key", { title: "pnpm dev", toolCallId: "1", status: "in_progress" });
+  expect(host.working("key")).toBe(true);
+  session.backgroundTasks = 0;
+  expect(host.working("key")).toBe(false);
+  // While its list has not been read, or cannot be, an open call still counts.
+  session.listsBackground = false;
+  expect(host.working("key")).toBe(true);
+  internal.trackCall("key", { title: "pnpm dev", toolCallId: "1", status: "completed" });
+  expect(host.working("key")).toBe(false);
 });
 
 it("counts a turn, an unfinished call and background tasks as work, and nothing else", () => {

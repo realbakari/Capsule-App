@@ -4,7 +4,7 @@
  * like "usage updated: 87690/200000".
  */
 
-import { readReportedContextUsage, type RunEvent } from "@capsule/shared";
+import { readReportedContextUsage, type Run, type RunEvent, type Session } from "@capsule/shared";
 
 export interface ContextUsage {
   used: number;
@@ -13,18 +13,43 @@ export interface ContextUsage {
   fraction: number;
 }
 
-/** Structured reports are snapshots, never token deltas to add together. */
-export function contextUsageFromEvents(events: readonly RunEvent[]): ContextUsage | undefined {
+/**
+ * The newest reading, if it is `agentId`'s own. Structured reports are
+ * snapshots, never token deltas to add together. Another agent's reading ends
+ * the search: whoever comes after it starts a session of its own, so an older
+ * reading no longer holds either.
+ */
+export function contextUsageFromEvents(events: readonly RunEvent[], agentId?: string, runs: readonly Pick<Run, "id" | "agentId">[] = []): ContextUsage | undefined {
   for (let index = events.length - 1; index >= 0; index--) {
     const event = events[index]!;
-    if (event.type === "usage.context") {
-      const report = readReportedContextUsage(event.data?.context);
-      if (report) return { used: report.used, limit: report.size, fraction: Math.min(1, report.used / report.size) };
-    }
-    const legacy = parseContextUsage(event.message);
-    if (legacy) return legacy;
+    const usage = readUsage(event);
+    if (!usage) continue;
+    // Events saved before the agent was named in them belong to their turn's agent.
+    const reader = typeof event.data?.harnessId === "string" ? event.data.harnessId : runs.find((run) => run.id === event.runId)?.agentId;
+    return agentId && reader && reader !== agentId ? undefined : usage;
   }
   return undefined;
+}
+
+/**
+ * What an imported session held when it was imported, for as long as that is
+ * still so: the agent's own session is the one to continue, and no turn has
+ * ended here. A turn that ends reports for itself, or leaves it unknown.
+ */
+export function importedContextUsage(session: Session | undefined, agentId: string | undefined, runs: readonly Pick<Run, "sessionId" | "status">[]): ContextUsage | undefined {
+  const origin = session?.origin;
+  if (origin?.kind !== "import" || origin.agent !== agentId || session?.directSession?.sessionId !== origin.nativeSessionId) return undefined;
+  if (runs.some((run) => run.sessionId === session.id && run.status === "completed")) return undefined;
+  return fromReport(readReportedContextUsage(origin.context));
+}
+
+function fromReport(report: ReturnType<typeof readReportedContextUsage>): ContextUsage | undefined {
+  return report && { used: report.used, limit: report.size, fraction: Math.min(1, report.used / report.size) };
+}
+
+function readUsage(event: RunEvent): ContextUsage | undefined {
+  const report = event.type === "usage.context" ? readReportedContextUsage(event.data?.context) : undefined;
+  return fromReport(report) ?? parseContextUsage(event.message);
 }
 
 // Tolerant of spacing and an optional colon, since the wording is the

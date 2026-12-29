@@ -21,6 +21,8 @@ export interface ParsedHistory {
   turns: HistoryTurn[];
   turnCount: number;
   lastActivity: string;
+  /** How full its context was at the end, where the log says. Claude Code's names no limit, only the model. */
+  context?: { used: number; size?: number; model?: string };
   /** The agent has put it away, so it cannot be reopened as it is. */
   archived?: true;
   /** Lines that were not JSON or not a shape this parser knows. */
@@ -84,6 +86,18 @@ function typedPrompt(value: string | undefined): string | undefined {
   return trimmed;
 }
 
+function tokens(value: unknown): number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : 0;
+}
+
+/** What one Claude reply was given and wrote. Of a reply made of several requests, only the last says what is held now. */
+function claudeTokens(value: unknown): number {
+  const usage = maybeRecord(value);
+  const requests = Array.isArray(usage?.iterations) ? usage.iterations.map(maybeRecord) : [];
+  const last = requests.filter((item) => item?.type === "message" || item?.type === "fallback_message").at(-1) ?? usage;
+  return tokens(last?.input_tokens) + tokens(last?.cache_creation_input_tokens) + tokens(last?.cache_read_input_tokens) + tokens(last?.output_tokens);
+}
+
 class TurnCollector {
   readonly turns: HistoryTurn[] = [];
   count = 0;
@@ -145,6 +159,8 @@ export const claudeHistory: HistorySource = {
     let id = "";
     let cwd = "";
     let title: string | undefined;
+    let model: string | undefined;
+    let used = 0;
     let skipped = 0;
     return {
       line(raw) {
@@ -155,8 +171,10 @@ export const claudeHistory: HistorySource = {
           title = text(line.customTitle) ?? text(line.summary) ?? title;
           return;
         }
-        if (type !== "user" && type !== "assistant") return;
         if (line.isSidechain === true) return;
+        // One that does not say what it left makes the earlier size wrong, not the new one known.
+        if (type === "system" && line.subtype === "compact_boundary") { used = tokens(maybeRecord(line.compactMetadata)?.postTokens); return; }
+        if (type !== "user" && type !== "assistant") return;
         const message = maybeRecord(line.message);
         if (!message) { skipped++; return; }
         id ||= text(line.sessionId) ?? "";
@@ -169,11 +187,14 @@ export const claudeHistory: HistorySource = {
           if (prompt) collected.prompt(prompt, at);
         } else {
           collected.reply(textBlocks(message.content, ["text"]));
+          // Claude Code writes its own errors as replies that used nothing.
+          const size = line.isApiErrorMessage === true ? 0 : claudeTokens(message.usage);
+          if (size) { used = size; model = text(message.model); }
         }
       },
       result() {
         if (!cwd || collected.count === 0) return undefined;
-        return { nativeSessionId: id || path.basename(file, ".jsonl"), cwd, title, turns: collected.turns, turnCount: collected.count, lastActivity: collected.lastActivity, skipped };
+        return { nativeSessionId: id || path.basename(file, ".jsonl"), cwd, title, turns: collected.turns, turnCount: collected.count, lastActivity: collected.lastActivity, skipped, ...(used ? { context: { used, ...(model ? { model } : {}) } } : {}) };
       },
     };
   },
@@ -198,6 +219,7 @@ export const codexHistory: HistorySource = {
     const finished = new TurnCollector(brief);
     const automations = new ReportedAutomations("Codex");
     let own = false;
+    let context: ParsedHistory["context"];
     let id = "";
     let cwd = "";
     let skipped = 0;
@@ -217,10 +239,17 @@ export const codexHistory: HistorySource = {
           cwd ||= text(payload?.cwd) ?? "";
         } else if (line.type === "turn_context") {
           cwd ||= text(payload?.cwd) ?? "";
+        } else if (line.type === "compacted") {
+          context = undefined;
         } else if (line.type === "event_msg") {
           if (payload?.type === "user_message") {
             const prompt = typedPrompt(text(payload.message));
             if (prompt) collected.prompt(prompt, at);
+          } else if (payload?.type === "token_count") {
+            const info = maybeRecord(payload.info);
+            const used = tokens(maybeRecord(info?.last_token_usage)?.total_tokens);
+            const size = tokens(info?.model_context_window);
+            if (used) context = { used, ...(size ? { size } : {}) };
           } else if (payload?.type === "agent_message") collected.reply(text(payload.message));
           else if (payload?.type === "item_completed" && (!id || !text(payload.thread_id) || payload.thread_id === id)) {
             const item = maybeRecord(payload.item);
@@ -244,7 +273,7 @@ export const codexHistory: HistorySource = {
         // One Codex opened for itself, such as its approval reviewer, is not a conversation of the person's.
         if (own) return undefined;
         if (!id || !cwd || turns.count === 0) return undefined;
-        return { nativeSessionId: id, cwd, turns: turns.turns, turnCount: turns.count, lastActivity: turns.lastActivity, skipped, ...(file.split(path.sep).includes(ARCHIVED_SESSIONS) ? { archived: true as const } : {}) };
+        return { nativeSessionId: id, cwd, turns: turns.turns, turnCount: turns.count, lastActivity: turns.lastActivity, skipped, ...(context ? { context } : {}), ...(file.split(path.sep).includes(ARCHIVED_SESSIONS) ? { archived: true as const } : {}) };
       },
     };
   },

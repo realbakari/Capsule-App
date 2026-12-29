@@ -74,6 +74,24 @@ export async function runDraftAdmissionRegressions(get: () => ReturnType<typeof 
     const command = sent as { content: string; attachments?: unknown[]; skillId?: string } | undefined;
     assert(command?.content === "/compact" && command.attachments?.length === 0 && !command.skillId, "Command consumed draft context");
     assert(get().draft === "Keep this draft" && get().attachments.length === 1 && get().skillId === "keep-skill", "Command dispatch cleared unfinished work");
+    // An imported conversation shows how full its session already is, and its compact offer has something to act on.
+    assert(!get().contextUsage, "A conversation with no reading showed a context size");
+    thread.directSession = { sessionId: "native", harnessId: "codex", cwd: "/fixture", launchSignature: "fixture" };
+    thread.origin = { kind: "import", agent: "codex", nativeSessionId: "native", continuation: "resume", importedAt: thread.createdAt, context: { source: "agent", used: 190_000, size: 200_000 } };
+    await get().refresh();
+    await until(() => get().contextUsage?.used === 190_000 && get().contextUsage?.limit === 200_000);
+    // Claude's and Codex's own sessions take their commands too.
+    sent = undefined; thread.openclawSessionKey = "direct:codex:codex:fixture";
+    await get().refresh(); await get().refreshHarnessStatus(thread.id);
+    await until(() => get().session?.openclawSessionKey === "direct:codex:codex:fixture");
+    assert(await get().runAgentCommand("compact") && (sent as { content: string } | undefined)?.content === "/compact", `A native session refused its own command: ${get().notice}`);
+    // A saved session that is not running is opened again to compact, and takes nothing else it has not listed.
+    sent = undefined; thread.harnessState = "closed";
+    api.harnessStatus = async () => ({ sessionId: thread.id, harnessId: "codex", parsed: {} } as never);
+    await get().refresh();
+    await until(() => get().session?.harnessState === "closed");
+    assert(!await get().runAgentCommand("review") && !sent, "A command the closed agent never listed was sent");
+    assert(await get().runAgentCommand("compact") && (sent as { content: string } | undefined)?.content === "/compact", `A saved session refused to compact: ${get().notice}`);
 
     const setItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function () { throw new DOMException("Quota exceeded", "QuotaExceededError"); };

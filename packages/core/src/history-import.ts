@@ -15,6 +15,7 @@ import {
   type ImportSessionInput,
   type ImportableSession,
   type Project,
+  type ReportedContextUsage,
   type Session,
 } from "@capsule/shared";
 import { historyLines } from "./history-lines.js";
@@ -96,6 +97,7 @@ export class HistoryImport {
     session.harnessId = input.agent;
     session.permissionProfile = this.host.permissionProfile(project);
     const resumes = continuation === "resume" && launchSignature !== undefined;
+    const context = resumes ? this.context(input.agent, parsed.context) : undefined;
     if (resumes) {
       session.directSession = { sessionId: parsed.nativeSessionId, harnessId: input.agent, cwd, launchSignature };
       session.carryOver = { route: "direct" };
@@ -109,6 +111,7 @@ export class HistoryImport {
       continuation: resumes ? "resume" : "replay",
       ...(resumes ? {} : { reason: reason ?? "This agent has no direct mode to reopen the session in." }),
       importedAt: nowIso(),
+      ...(context ? { context } : {}),
     };
     this.host.repos.insertSession(session);
     for (const message of transcript(session.id, parsed)) this.host.repos.insertMessage(message);
@@ -120,6 +123,12 @@ export class HistoryImport {
   private continuation(agent: ImportAgentId, parsed: ParsedHistory): ReturnType<typeof importContinuation> {
     const decision = importContinuation(this.host.route(agent));
     return parsed.archived && decision.continuation === "resume" ? { continuation: "replay", reason: "The agent has archived this session, so it cannot be reopened." } : decision;
+  }
+
+  /** Claude Code's log has no limit, so it is the one Claude last reported for that model. Without one, or past it, how full it is stays unknown. */
+  private context(agent: ImportAgentId, held: ParsedHistory["context"]): ReportedContextUsage | undefined {
+    const size = held?.size ?? (held?.model ? this.host.repos.lastContextSize(agent, held.model) : undefined);
+    return held && size && held.used <= size ? { source: "agent", used: held.used, size } : undefined;
   }
 
   private folder(project: Project): string | undefined {

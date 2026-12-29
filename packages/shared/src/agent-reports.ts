@@ -58,6 +58,8 @@ export interface ApprovalToolDetails {
   url?: string;
   /** The agent asked to go past its sandbox, its own settings say a person must answer, or it did not say what it would change. */
   insists?: boolean;
+  /** The saved request is damaged, so it can only be denied. */
+  unreadable?: boolean;
 }
 
 const text = (value: unknown, limit = 128) => typeof value === "string"

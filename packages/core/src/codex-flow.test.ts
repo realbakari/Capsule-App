@@ -175,3 +175,59 @@ it("reports subagents that finish after the reply, each as a turn of its own, an
   expect([...last]).toEqual([["agent:child-thread", "completed"], ["agent:second-child", "completed"], ["agent:grandchild", "completed"]]);
   for (const message of said) expect(steps(message.runId!)).toEqual([]);
 });
+
+it("counts a command that ends during a later turn as over, and one that still runs as work, with a Codex that cannot list them", async () => {
+  const directory = agentDirectory("capsule-codex-later-");
+  useScriptedAgent("codex", "outlive-later");
+  const engine = engineIn(directory, { autoConnect: true });
+  await engine.start();
+  const project = engine.createProject({ name: "Native protocol fixture", workingDirectory: directory });
+  const { session } = await engine.spawnHarness({ projectId: project.id, harnessId: "codex" });
+  const running: number[] = [];
+  for (const content of ["Start the server", "Start another", "Thanks"]) {
+    const { run } = await engine.sendMessage({ sessionId: session.id, content, agentId: "codex", mode: "chat" });
+    await vi.waitFor(() => expect(engine.getRun(run.id)?.status).toBe("completed"));
+    running.push(engine.backgroundAgents());
+    // What ended belongs to the turn that started it.
+    if (content === "Thanks") expect(JSON.stringify(engine.listRunEvents(run.id))).not.toContain("server-");
+  }
+  expect(running).toEqual([1, 1, 0]);
+});
+
+it.each([["a Codex that lists its commands", "commands-outlive"], ["a Codex that cannot list them", "outlive-unlisted"]])("counts a command that outlives its turn as work only until it ends, with %s", async (_name, scenario) => {
+  const directory = agentDirectory("capsule-codex-outlive-");
+  useScriptedAgent("codex", scenario);
+  const engine = engineIn(directory, { autoConnect: true });
+  await engine.start();
+  const project = engine.createProject({ name: "Native protocol fixture", workingDirectory: directory });
+  const { session } = await engine.spawnHarness({ projectId: project.id, harnessId: "codex" });
+  const { run } = await engine.sendMessage({ sessionId: session.id, content: "Start the server", agentId: "codex", mode: "chat" });
+  await vi.waitFor(() => expect(engine.getRun(run.id)?.status).toBe("completed"));
+  expect(engine.backgroundAgents()).toBe(1);
+  // The list is read again every 5 seconds, and at once when Codex says a command ended.
+  await vi.waitFor(() => expect(engine.backgroundAgents()).toBe(0), 4000);
+  const closed = vi.spyOn(DirectCodexSession.prototype, "close");
+  engine.archiveSession(session.id);
+  await vi.waitFor(() => expect(closed).toHaveBeenCalled());
+});
+
+it("compacts a saved conversation that is not running, whether or not anything was said in Capsule", async () => {
+  const directory = agentDirectory("capsule-codex-compact-");
+  useScriptedAgent("codex", "normal");
+  let engine = engineIn(directory, { autoConnect: true });
+  await engine.start();
+  const project = engine.createProject({ name: "Native protocol fixture", workingDirectory: directory });
+  const { session } = await engine.spawnHarness({ projectId: project.id, harnessId: "codex" });
+  for (let pass = 0; pass < 2; pass++) {
+    await engine.stop();
+    engine = engineIn(directory, { autoConnect: true }); await engine.start();
+    expect(engine.listSessions().find((item) => item.id === session.id)?.harnessState).toBe("closed");
+    const { run } = await engine.sendMessage({ sessionId: session.id, content: "/compact", agentId: "codex", mode: "chat" });
+    await vi.waitFor(() => expect(engine.getRun(run.id)?.completedAt).toBeTruthy());
+    // Said as a message instead, Codex would have answered it.
+    expect(engine.listRunEvents(run.id).filter((event) => event.type === "compaction")).toHaveLength(1);
+    expect(engine.getRun(run.id)?.status).toBe("completed");
+    const next = await engine.sendMessage({ sessionId: session.id, content: "Continue", agentId: "codex", mode: "chat" });
+    await vi.waitFor(() => expect(engine.getRun(next.run.id)?.status).toBe("completed"));
+  }
+});

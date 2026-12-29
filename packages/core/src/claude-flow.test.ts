@@ -78,6 +78,24 @@ async function claudeFixture(scenario: string) {
   };
 }
 
+it("after a crash, returns to the queue only what Claude's own transcript does not show it read", async () => {
+  const f = await claudeFixture("steer-saved");
+  const { engine } = f.state;
+  await engine.sendMessage({ sessionId: f.session.id, content: "Work", agentId: "claude", mode: "chat" });
+  await vi.waitFor(async () => { await engine.steerHarness(f.session.id, "Also the tests (read)"); });
+  await engine.steerHarness(f.session.id, "Leave the migrations alone");
+  const transcript = () => readdirSync(path.join(f.directory, "cli-state", "projects"), { recursive: true }).map(String).filter((name) => name.endsWith(".jsonl"))
+    .map((name) => readFileSync(path.join(f.directory, "cli-state", "projects", name), "utf8")).join("");
+  await vi.waitFor(() => expect(transcript()).toContain("Leave the migrations alone"));
+  // What a crash leaves: the database as it is now, with the turn still open.
+  const copy = path.join(f.directory, "crashed.sqlite");
+  (engine as unknown as { db: { sqlite: { exec(sql: string): void } } }).db.sqlite.exec(`VACUUM INTO '${copy}'`);
+  const reopened = engineIn(path.join(f.directory, "crashed"), { databasePath: copy });
+  await reopened.start();
+  expect(reopened.getFollowUps(f.session.id)).toMatchObject({ queue: [{ content: "Leave the migrations alone" }], held: expect.stringContaining("quit") });
+  expect(reopened.listMessages(f.session.id).map((message) => message.content)).toEqual(["Work", "Also the tests (read)"]);
+});
+
 /** One turn done by an agent that starts a report once `flag` exists, as the next message is being prepared. */
 async function lateWake() {
   const f = await claudeFixture("late-wake");
@@ -297,6 +315,8 @@ it.each(["the window", "a paired device"])("switches agents from %s while the fi
     return engine.listRunEvents(run.id).map((event) => event.message);
   };
   await turn("Remember the word marmalade", "codex");
+  const readers = () => engine.listRunEvents(engine.repos.listRunOutlines(session.id)[0]!.id).filter((event) => event.type === "usage.context").map((event) => event.data?.harnessId);
+  expect(new Set(readers())).toEqual(new Set(["codex"]));
   const closed = vi.spyOn(DirectCodexSession.prototype, "close");
   const model = (await engine.discoverHarness(project.id, "claude", undefined, session.id)).models!.availableModels.at(-1)!.modelId;
   if (from === "the window") await engine.spawnHarness({ projectId: project.id, sessionId: session.id, harnessId: "claude", model });
@@ -304,6 +324,7 @@ it.each(["the window", "a paired device"])("switches agents from %s while the fi
   expect(closed).toHaveBeenCalled();
   expect(thread()).toMatchObject({ harnessId: "claude", modelOverride: model });
   expect(await turn("Which word?", "claude")).toEqual(expect.arrayContaining([expect.stringMatching(/^Carried the earlier conversation/u)]));
+  expect(new Set(readers())).toEqual(new Set(["claude"]));
   expect(thread().openclawSessionKey).toMatch(/^direct:claude:/u);
   const [folder] = readdirSync(path.join(directory, "cli-state", "projects"));
   expect(readFileSync(path.join(directory, "cli-state", "projects", folder!, `${thread().directSession!.sessionId}.jsonl`), "utf8")).toContain("marmalade");
@@ -449,4 +470,37 @@ it.each(["Capsule closes", "the agent closes"])("says once what was left running
   sent.mockRestore();
   expect(texts[0]).toMatch(/will not report back: Watch the build\..*\n\n.*Is it done\?/su);
   expect(texts[1]).not.toContain("Watch the build");
+});
+
+it("records a compaction between turns, and the smaller reading, on the last turn", async () => {
+  const f = await claudeFixture("idle-compact");
+  const { engine } = f.state;
+  const { run } = await engine.sendMessage({ sessionId: f.session.id, content: "Work", agentId: "claude", mode: "chat" });
+  await vi.waitFor(() => expect(engine.getRun(run.id)?.status).toBe("completed"));
+  await vi.waitFor(() => expect(engine.listRunEvents(run.id).filter((event) => event.type === "compaction")).toEqual([expect.objectContaining({ data: expect.objectContaining({ trigger: "auto", tokensBefore: 1235 }) })]));
+  expect(engine.listRunEvents(run.id).filter((event) => event.type === "usage.context").at(-1)?.data).toMatchObject({ context: { used: 300 }, harnessId: "claude" });
+  expect(engine.getRun(run.id)?.status).toBe("completed");
+});
+
+it("does not say a session was lost when the first message was stopped before Claude had it", async () => {
+  const f = await claudeFixture("normal");
+  await f.reopen();
+  const { engine } = f.state;
+  let release!: () => void;
+  const { direct } = engine as unknown as { direct: { whenIdle(key: string): Promise<void>; isRunning(key: string): boolean } };
+  const starting = vi.spyOn(direct, "whenIdle").mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
+  const send = (content: string) => engine.sendMessage({ sessionId: f.session.id, content, agentId: "claude", mode: "chat" });
+  const first = send("First");
+  await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+  const stopped = engine.listActiveRuns()[0]!.id;
+  const stopping = engine.stopRun(stopped);
+  release();
+  await Promise.all([first, stopping]);
+  starting.mockRestore();
+  expect(engine.getRun(stopped)).toMatchObject({ status: "cancelled" });
+  expect(engine.getRun(stopped)?.contractId).toBeFalsy();
+  await engine.closeHarness(f.session.id);
+  const { run } = await send("Second");
+  await vi.waitFor(() => expect(engine.getRun(run.id)?.status).toBe("completed"));
+  expect(engine.listRunEvents(run.id).filter((event) => event.data?.resumeFailed)).toEqual([]);
 });

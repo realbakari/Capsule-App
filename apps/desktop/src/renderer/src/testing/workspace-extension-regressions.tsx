@@ -99,6 +99,19 @@ export async function runWorkspaceExtensionRegressions(host: HTMLElement, base: 
     assert(message.value === "/" && document.activeElement === message, "The commands entry did not open the menu in the message box");
     assert(setAside.length === 1 && setAside[0] === "Keep  here", "Opening the commands dropped the draft");
     assert(document.querySelector('[aria-label="Attach files"]') && document.querySelector('[aria-label="Send message"]'), "Composer hid a primary action");
+    /* Claude's and Codex's own sessions list theirs too, once each, and only for the agent the message goes to. */
+    const offered = () => Array.from(document.querySelectorAll('.suggest-menu [role="option"]'), (option) => option.textContent ?? "");
+    for (const [id, picked] of [["claude", "claude"], ["codex", "codex"], ["claude", "codex"]] as const) {
+      const session = { id: "paste", harnessId: id, harnessState: "waiting", openclawSessionKey: `direct:${id}:${id}:paste` };
+      const status = commandState(["compact", "review"]).paste;
+      root.render(<PasteFixture key={`${id}-${picked}`} base={{ ...commandBase, agentId: picked, session, harnessStatuses: { paste: { ...status, session } }, setAsideDraft: () => true }} />);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      window.dispatchEvent(new CustomEvent(INSERT_COMMAND_EVENT, { detail: { text: "/" } }));
+      await until(() => offered().some((text) => text.includes("/new")));
+      const count = (name: string) => offered().filter((text) => text.startsWith(name)).length;
+      const wanted = id === picked ? 1 : 0;
+      assert(count("/review") === wanted && count("/compact") === wanted, `The menu for a native ${id} session with ${picked} selected listed ${offered().join(" | ")}`);
+    }
 
     const latest = { id: "latest", sessionId: "history-thread", projectId: "history-project", status: "completed", agentId: "codex", prompt: "Latest" } as Run;
     const old = { ...latest, id: "old", prompt: "Earlier review" };

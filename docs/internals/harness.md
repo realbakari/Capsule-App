@@ -45,7 +45,9 @@ process tree behind an npm shim.
   another installation.
 - Config changes are refused during a turn, and one may be pending per process.
   A newer notification wins over a late acknowledgement. Accepted values are
-  saved with the thread and applied again after a resume.
+  saved with the thread and applied again after a resume. One the agent no longer
+  accepts is dropped, and the turn says so. One that needs a sign-in fails the
+  turn as any other sign-in does, and stays saved.
 - Agents that report only the older `modes` or `models` get selectors backed by
   `session/set_mode` and `session/set_model`. Modern options win when both exist.
 - The working folder of a live session cannot change, on either route.
@@ -106,6 +108,12 @@ as `unread`, and the engine moves it back to the queue. `steers` lists what is
 still unread each time that changes. The engine saves it per conversation, so a
 quit or a crash during the turn returns those messages at the next start.
 
+Claude names a message it read only as the turn ends, so one it had read can look
+unread when Claude or Capsule goes first. Before anything goes back to the queue,
+`readSteers` looks for the id Capsule sent in Claude's own transcript: on a
+`queued_command` attachment, or on a user message. One found there stays in the
+conversation. A message Claude only queued is saved without its id.
+
 ### Notices
 
 A session's `notice` says what held a turn up or changed by itself: a retry, a
@@ -138,6 +146,12 @@ its place. An attached skill travels as prompt text on both routes.
 - `/clear` continues under a new session id. The engine saves it with
   `clearedAt`, so a restart resumes the cleared session and a replay starts
   there.
+- **The context limit is the window Claude compacts at, when that is smaller.**
+  `modelUsage` reports only the model's own window. `getContextUsage().maxTokens`
+  is the smaller of that and `autoCompactWindow`. It is read once for each model,
+  after a turn has ended. Claude reads no other message until it has answered, so
+  asking at the start would hold up the first one. A Claude that cannot answer
+  leaves the model's window.
 - A compaction that does not report its size hides the context meter, because the
   old reading would be wrong.
 - **A command is read only at the start of the last text in a message.** A
@@ -192,7 +206,9 @@ its place. An attached skill travels as prompt text on both routes.
   `BackgroundCommands` reads them from `thread/backgroundTerminals/list`, which
   needs the `experimentalApi` capability, and ends them with `terminate`. Stop
   during a turn ends that turn's commands. Stop between turns ends them all. An
-  older Codex refuses the call and is treated as having none.
+  older Codex refuses the call and is treated as having none. The calls it left
+  open count as its work instead, until it reports the same call as ended, in
+  that turn or a later one (`call-ended`).
 - **Codex starts nothing when a subagent ends after the reply.** So its last
   message, up to 32 KB, is recorded as a turn like a Claude wake, without asking
   a model. Only children of the conversation itself report, and not one that was
@@ -202,6 +218,10 @@ its place. An attached skill travels as prompt text on both routes.
 - `hook/completed` warnings become notices, as does the reason a hook stopped a
   turn.
 - Context use comes from the latest snapshot, not from cumulative tokens.
+- **A command can outlive its turn, and nothing need say when it ends.** `working`
+  therefore believes the list of background commands over a call left open. The
+  open call counts only until the list has been read, and for a Codex that has
+  no list. There the late `item/completed` closes it, if no turn is open then.
 - **Codex writes codes in its replies for its own app to draw:** private-use
   markers around a name and a payload, and `::name{…}` lines. `reply-codes.ts` in
   shared puts them into words. The session holds a marker until all of it has
@@ -329,6 +349,17 @@ have no documented local format and cannot be imported.
   path.
 - A direct import resumes the native session. A Gateway import carries the
   transcript, because the Gateway cannot reopen a session from this computer.
+- A resumed import keeps how full the session was in `origin.context`, so the
+  meter shows before a reply. For Claude it is the last reply's usage, or the last
+  compaction's `postTokens` when nothing came after it. Error replies and
+  sidechains are passed over. For Codex it is the last `token_count`, which a
+  later `compacted` line clears.
+- Claude's log names the model but not the limit. The limit depends on the account
+  and settings, so Capsule keeps no table of them. It uses the size Claude last
+  reported for that model (`lastContextSize`), and stores nothing when there is
+  none or the session is already past it.
+- The meter uses `origin.context` only while the native session is still the
+  imported one and no turn has completed in Capsule.
 - A newer Codex log has its messages only in `item_completed` events, which are
   read first. A log whose first `session_meta` names a subagent source is one
   Codex opened for itself, such as its approval reviewer, and is not listed.
@@ -670,10 +701,21 @@ actual reply.
 - **Background work is saved by name as it changes**, in `background_work`. When
   the agent's process ends, or at the next launch, the last turn says what
   stopped, and the next message tells the agent once.
+- **An ACP agent reports that it put a subagent in the background, never that one
+  ended.** Kimi Code does this, for example. The launch is kept by name until the
+  agent reports on its own or the person stops it. When the process ends, the
+  turn says the work may have been cut off, not that it was unfinished. An agent
+  whose call leaves out `run_in_background` or its subagent's type cannot be told
+  from one that waits.
 - Separate assistant messages follow the agent's `messageId`. Without one, a new
   tool call, a permission request or reasoning ends a message. Usage, config and
   background updates do not.
 - A thought becomes a `thinking` event and never a message.
+- A compaction or a usage report with no turn open goes on the last turn, as a
+  late notice does.
+- `usage.context` names its agent in `harnessId`. The meter ignores a reading from
+  any agent but the selected one, and judges an older event by its turn's agent.
+  Claude's also names the `model` its limit belongs to.
 - `usage.context` and `usage.turn` are reported values. They never feed the Usage
   totals, which would count them twice.
 - `ReplyRecorder` keeps a finished reply that cannot be saved and tries again
@@ -681,6 +723,9 @@ actual reply.
   queue. The reply in progress is saved about once a second, so a crash loses
   little.
 - `approval.resolved` is recorded only after the decision reached the agent.
+- A saved request whose details are damaged reads as `unreadable`. It can be denied
+  and never allowed. Any other damaged value on a run or a request reads as absent,
+  so one row cannot stop a launch.
 - An error a person reads names the agent, not its command. The detail is in
   `cause`.
 

@@ -64,6 +64,9 @@ When a Codex subagent finishes after the reply, its answer appears as a new
 reply. If the agent closes before the work is done, the conversation says what
 stopped, and the agent hears it with your next message.
 
+Some agents, such as Kimi, say that they started a subagent in the background but
+not when it ends. For those, the conversation says the work may have been cut off.
+
 Quitting ends this work, and Capsule asks first. **Keep computer awake** in
 **Settings > General** stops the computer from sleeping while it runs.
 
@@ -71,5 +74,7 @@ Quitting ends this work, and Capsule asks first. **Keep computer awake** in
 
 Quitting Capsule stops running turns. With **Continue after a restart** on in
 **Settings > General**, Capsule queues the interrupted prompt again when it
-opens. You can remove it from the queue before it is sent. Turns on a Gateway
+opens. You can remove it from the queue before it is sent. A command of the
+agent's own, such as `/compact`, is queued as you typed it, but not again if
+Capsule quits during it a second time. Turns on a Gateway
 are left alone, because they may still be running.

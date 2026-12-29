@@ -48,10 +48,12 @@ export function readCliError(stderr: string): string | undefined {
   return cleaned || chosen;
 }
 
+const SIGN_IN_NEEDED = /authentication required|not (?:logged|signed) in|please run \/?login|unauthor/i;
+
 /* What to do about it, for the failures worth naming. */
 const GUIDANCE: Array<{ match: RegExp; advise: (name: string) => string }> = [
   {
-    match: /authentication required|not (?:logged|signed) in|please run \/?login|unauthor/i,
+    match: SIGN_IN_NEEDED,
     advise: (name) => `${name} is not signed in. Sign in to it in a terminal, then try again.`,
   },
   {
@@ -126,6 +128,21 @@ export class AgentAuthRequiredError extends Error {
 export function authRequiredOr(error: unknown, agent: string): unknown {
   return error instanceof AcpRpcError && error.code === ACP_AUTH_REQUIRED
     ? new AgentAuthRequiredError(agent, { cause: error.message })
+    : error;
+}
+
+/** The same for a setting, where agents also answer -32000 for a value they refuse. Its words have to say it too. */
+export function settingSignInOr(error: unknown, agent: string): unknown {
+  return error instanceof AcpRpcError && SIGN_IN_NEEDED.test(error.message) ? authRequiredOr(error, agent) : error;
+}
+
+/** JSON-RPC's own code for a request whose fields the other side does not take. */
+const INVALID_PARAMS = -32602;
+
+/** Beside the folder, the MCP servers are all a new session is asked with. An agent that refuses them says only "Invalid params". */
+export function refusedServersOr(error: unknown, agent: string): unknown {
+  return error instanceof AcpRpcError && error.code === INVALID_PARAMS
+    ? new Error(`${agent} would not open a session: ${error.message.replace(/\.$/u, "")}. It may not take one of the MCP servers it was offered. Turn servers off in Settings → Tools (MCP), or update ${agent}, then try again.`, { cause: error })
     : error;
 }
 

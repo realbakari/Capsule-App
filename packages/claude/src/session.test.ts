@@ -86,6 +86,47 @@ it("reports the context window held after each turn, not the turn's summed reque
   } finally { await f.cleanup(); }
 });
 
+it("measures against the window Claude compacts at when that is smaller, for each model it moves to", async () => {
+  const f = setup("small-window");
+  try {
+    await f.session.start();
+    const reported: unknown[] = [];
+    const measured: unknown[] = [];
+    f.session.on("usage", ({ context, model }) => { if (context) { reported.push(context); measured.push([model, context.size]); } });
+    await f.session.prompt("First");
+    await vi.waitFor(() => expect(f.session.reportedContext).toEqual({ source: "agent", used: 1235, size: 120000 }));
+    await f.session.setConfig("model", "two");
+    await f.session.prompt("Second");
+    await vi.waitFor(() => expect(f.session.reportedContext).toEqual({ source: "agent", used: 2235, size: 150000 }));
+    // The conversation shows what was reported last.
+    expect(reported.at(-1)).toEqual({ source: "agent", used: 2235, size: 150000 });
+    await f.session.prompt("Third");
+    expect(f.session.reportedContext).toEqual({ source: "agent", used: 3235, size: 150000 });
+    // Each names the model it is about, so the limit can be known for that model again.
+    expect(new Set(measured.map((item) => (item as [string])[0])).size).toBe(2);
+    expect(measured.every((item) => typeof (item as [unknown])[0] === "string")).toBe(true);
+  } finally { await f.cleanup(); }
+  const off = setup("small-window-off");
+  try {
+    await off.session.start();
+    await off.session.prompt("First");
+    expect(off.session.reportedContext).toEqual({ source: "agent", used: 1235, size: 200000 });
+  } finally { await off.cleanup(); }
+});
+
+it("never holds up the first message, or the first after a model change, to ask what the context holds", async () => {
+  for (const model of [undefined, "two"]) {
+    const f = setup("slow-window");
+    try {
+      await f.session.start();
+      if (model) await f.session.setConfig("model", model);
+      const answered = f.session.prompt("First").then(() => "answered");
+      expect(await Promise.race([answered, new Promise((resolve) => setTimeout(resolve, 3000, "held up"))])).toBe("answered");
+      expect(f.session.reportedContext).toEqual({ source: "agent", used: 1235, size: 200000 });
+    } finally { await f.cleanup(); }
+  }
+});
+
 it("takes an effort for the model it starts with, before any model is chosen", async () => {
   const f = setup("default-model");
   try {
@@ -504,6 +545,23 @@ it.each([["steer-fail", ["Also the tests"]], ["steer-crash", ["Also the tests"]]
     // Claude that goes straight on to it reads it, so it is not sent twice.
     expect(unread).toEqual(expected);
   } finally { await f.cleanup(); }
+});
+
+it("does not hand back a message Claude's own transcript shows it read, when Claude crashes before saying so", async () => {
+  const config = mkdtempSync(path.join(tmpdir(), "capsule-claude-config-"));
+  vi.stubEnv("CLAUDE_CONFIG_DIR", config);
+  const f = setup("steer-saved-crash");
+  try {
+    const unread: string[] = [];
+    f.session.on("unread", ({ texts }) => unread.push(...texts));
+    await f.session.start();
+    const turn = f.session.prompt("Work").catch((error: unknown) => error);
+    await vi.waitFor(() => expect(f.wire()).toContain('"content":"Work"'));
+    await f.session.steer("Also the tests (read)");
+    await f.session.steer("Leave the migrations alone");
+    expect(await turn).toBeInstanceOf(Error);
+    expect(unread).toEqual(["Leave the migrations alone"]);
+  } finally { await f.cleanup(); rmSync(config, { recursive: true, force: true }); }
 });
 
 type Asked = Parameters<DirectAcpEvents["permission"]>[0];

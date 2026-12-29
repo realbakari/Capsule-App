@@ -15,7 +15,7 @@ import { useHandoff } from "../handoff/Handoff";
 import { DictationButton, DictationStatus, useDictation } from "./Dictation";
 import { dictationUnavailableReason } from "../../lib/dictation";
 import { StatusLine } from "../status-line/StatusLine";
-import { agentSwitchNotice, canSteerTurn, harnessDisplayName } from "../../lib/harness";
+import { agentSwitchNotice, canSteerTurn, compactCommandFor, harnessDisplayName } from "../../lib/harness";
 import { AgentModelPicker } from "./AgentModelPicker";
 import { ChoiceRows, sentenceCase } from "./ChoiceRows";
 import { PermissionsMenu, type ApprovalChoice } from "./PermissionsMenu";
@@ -296,7 +296,7 @@ export function Composer({
   const liveHarnessSessionId = agentConnected ? session?.id : undefined;
   const cachedStatus = liveHarnessSessionId ? harnessStatuses[liveHarnessSessionId] : undefined;
   const harnessStatus = cachedStatus?.session.openclawSessionKey === session?.openclawSessionKey ? cachedStatus : undefined;
-  const compactCommand = !harnessLive ? undefined : harnessStatus?.parsed?.availableCommands?.find((command) => /^(compact|context-compact)$/i.test(command.name))?.name;
+  const compactCommand = compactCommandFor({ session, agentId, live: agentConnected, commands: harnessLive ? harnessStatus?.parsed?.availableCommands : undefined });
   const lastMovedAt = messages.length ? Date.parse(messages[messages.length - 1]!.createdAt) : Number.NaN;
   const idleMinutes = Number.isNaN(lastMovedAt) ? undefined : (Date.now() - lastMovedAt) / 60_000;
   /*
@@ -484,8 +484,8 @@ export function Composer({
   const askOnTheSide = useAskOnTheSide();
   const canSetGoal = !readOnlyViewer && !goalUnavailable({ harnessId: capabilityHarness?.id, harnessName: capabilityHarness?.name, runtime: planRoute });
   const canAskOnTheSide = !readOnlyViewer && !newThread;
-  /* Only an agent Capsule runs directly reports its commands; the Gateway route shares no list. */
-  const agentCommands = session?.openclawSessionKey?.startsWith("direct:acp:") && !readOnlyViewer ? harnessStatus?.parsed?.availableCommands : undefined;
+  /* Only an agent Capsule runs directly reports its commands; the Gateway route shares no list. Another agent picked for the next message would not know them. */
+  const agentCommands = harnessLive && session?.openclawSessionKey?.startsWith("direct:") && !readOnlyViewer ? harnessStatus?.parsed?.availableCommands : undefined;
   const agentLabel = harnessDisplayName(harnesses, session?.harnessId, "Agent");
   /* Project commands lead the menu, then Capsule's, then the agent's own; each sits under a heading once there is more than one. */
   function slashItems(): SuggestItem[] {

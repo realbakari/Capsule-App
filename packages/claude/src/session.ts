@@ -5,7 +5,7 @@ import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { query, type Query, type ModelInfo, type SDKMessage, type SDKResultMessage, type SDKUserMessage, type CanUseTool, type HookCallback, type PermissionResult, type PermissionMode, type OnElicitation, type ElicitationResult, type ModelUsage, type SDKAPIRetryMessage, type SDKModelRefusalFallbackMessage, type SDKRateLimitInfo, type FastModeDisabledReason, type FastModeState } from "@anthropic-ai/claude-agent-sdk";
 import { spawnCommand, stopChild } from "@capsule/process";
-import { AgentAuthRequiredError, AgentTimeoutError, withDeadline, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
+import { AgentAuthRequiredError, AgentTimeoutError, withDeadline, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession, type SteerTranscript } from "@capsule/acp";
 import { changeBetween, changeFromHunks, drasticCommand, drasticPowerShell, formatResetTime, mcpElicitationRefusal, permissionSubject, readDelegationDetails, readMcpElicitation, readRequestReason, subagentTitle, type PermissionSubject, type ToolFileChange, readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readClaudeSubscriptionUsage, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ProviderSubscriptionUsage, type ReportedContextUsage, returnedPictures } from "@capsule/shared";
 import { confirmsGoal, goalProgress, localReply, reportedGoal, savedOutcome, type ClaudeGoal } from "./goal.js";
 import { ClaudePlan } from "./plan.js";
@@ -13,7 +13,8 @@ import { ClaudeInput } from "./input.js";
 import { sameRepository } from "./worktree.js";
 import { isClaudeEffort, isClaudePermission, isClaudeTurnMode, MODE_CHOICES, permissionChoices, type ClaudeTurnMode } from "./configuration.js";
 import { claudeMcpServers } from "./mcp.js";
-import { hasSavedSession } from "./saved-session.js";
+import { readSteers } from "./read-steers.js";
+import { configFolder, hasSavedSession } from "./saved-session.js";
 
 const EXIT_PLAN = "ExitPlanMode";
 const SPEED_CHOICES = [{ value: "default", name: "Standard" }, { value: "fast", name: "Fast" }];
@@ -104,6 +105,11 @@ export class DirectClaudeSession implements DirectAgentSession {
   private mode: ClaudeTurnMode = "default";
   private commands?: AgentCommand[];
   private context?: ReportedContextUsage;
+  /** The model `context` was measured for. */
+  private contextModel?: string;
+  /** Where Claude compacts by itself, which the person can set below the model's own window. Unknown until it says. */
+  private compactsAt?: number;
+  private windowAsked = false;
   private turn?: Turn;
   /** What the latest background task reported, naming the turn Claude starts about it. */
   private wakeDetail?: string;
@@ -245,7 +251,7 @@ export class DirectClaudeSession implements DirectAgentSession {
           if (this.mode !== "plan") await this.control(this.connection.setPermissionMode("default"));
           this.permissions = "default";
         }
-        await this.control(this.connection.setModel(value)); this.selectedModel = value; this.effort = undefined;
+        await this.control(this.connection.setModel(value)); this.selectedModel = value; this.effort = undefined; this.forgetWindow();
         // Left on, it would come back by itself with the next model that has it.
         if (this.fast && !next?.supportsFastMode) await this.setFast(false);
       } else if (configId === "effort" && isClaudeEffort(value)) {
@@ -327,7 +333,14 @@ export class DirectClaudeSession implements DirectAgentSession {
 
   /** Which messages still wait, so that a restart during this turn can hand them back. */
   private reportSteers(turn: Turn): void {
-    this.emitter.emit("steers", { unread: [...turn.steers?.values() ?? []].filter((steer) => !steer.read).map((steer) => steer.text) });
+    const waiting = [...turn.steers ?? []].filter(([, steer]) => !steer.read);
+    const transcript = waiting.length ? this.steerTranscript(waiting.map(([uuid]) => uuid)) : undefined;
+    this.emitter.emit("steers", { unread: waiting.map(([, steer]) => steer.text), ...(transcript ? { transcript } : {}) });
+  }
+
+  /** Where Claude saves that it read these, for when the connection ends before it says so. */
+  private steerTranscript(ids: string[]): SteerTranscript | undefined {
+    return this.nativeId ? { projects: path.join(configFolder(this.options.env ?? process.env, this.options.cwd ?? process.cwd()), "projects"), sessionId: this.nativeId, ids } : undefined;
   }
 
   /** Stop means stop: what Claude has not read yet is withdrawn and handed back, never run afterwards. */
@@ -425,9 +438,13 @@ export class DirectClaudeSession implements DirectAgentSession {
     this.cancelApprovals(cutShort); this.streamed.clear(); this.tools.clear();
     if (!turn) return;
     this.emitter.emit("message-end");
-    const unread = [...turn.steers?.values() ?? []].filter((steer) => !steer.read);
+    let waiting = [...turn.steers ?? []].filter(([, steer]) => !steer.read);
+    const reported = waiting.length > 0;
+    const transcript = reported && cutShort && !goesOn ? this.steerTranscript(waiting.map(([uuid]) => uuid)) : undefined;
+    if (transcript) { const read = readSteers(transcript); waiting = waiting.filter(([uuid]) => !read.has(uuid)); }
+    const unread = waiting.map(([, steer]) => steer);
     if (unread.length && cutShort && !goesOn) this.emitter.emit("unread", { texts: unread.map((steer) => steer.text) });
-    if (unread.length) this.emitter.emit("steers", { unread: [] });
+    if (reported) this.emitter.emit("steers", { unread: [] });
     turn.settle();
     if (error) turn.reject(error);
     else turn.resolve({ stopReason });
@@ -596,10 +613,11 @@ export class DirectClaudeSession implements DirectAgentSession {
       const reported = readReportedTurnUsage(this.turnUsage(message));
       // result.usage sums every request in the turn, so it overstates what the window holds.
       const window = turn.request && message.modelUsage[turn.request.model]?.contextWindow;
-      const context = turn.request && readReportedContextUsage({ used: turn.request.tokens, size: window });
+      const context = turn.request && readReportedContextUsage({ used: turn.request.tokens, size: window && Math.min(window, this.compactsAt ?? window) });
       const changed = context && JSON.stringify(context) !== JSON.stringify(this.context);
-      if (changed) this.context = context;
-      this.emitter.emit("usage", { turn: reported, ...(changed ? { context } : {}) });
+      if (changed) { this.context = context; this.contextModel = turn.request?.model; }
+      this.emitter.emit("usage", { turn: reported, ...(changed ? { context, model: this.contextModel } : {}) });
+      if (!this.windowAsked) this.readWindow();
       // A message that came as the turn was ending: Claude goes straight on to it, and so does this turn.
       if (!turn.cancelling && message.subtype === "success" && !message.is_error && message.queued_turn_count && [...turn.steers?.values() ?? []].some((steer) => !steer.read)) {
         this.emitter.emit("message-end"); this.streamed.clear(); this.streamId = undefined; this.speaking = undefined; return;
@@ -647,6 +665,25 @@ export class DirectClaudeSession implements DirectAgentSession {
       : `Claude now works in a worktree of its own, ${path.relative(home, folder).startsWith("..") ? folder : path.relative(home, folder)}. Files and Review still show this conversation's folder.` });
     this.folder = folder;
     return true;
+  }
+
+  private forgetWindow(): void { this.compactsAt = undefined; this.windowAsked = false; }
+
+  /**
+   * Asked once for each model, when a turn has ended. Claude reads nothing else
+   * until it has answered, so asked before a message this would hold that
+   * message up. One that cannot say leaves the model's own window as the limit.
+   */
+  private readWindow(): void {
+    const { connection, selectedModel } = this;
+    this.windowAsked = true;
+    void connection?.getContextUsage({ detail: "summary" }).then(({ maxTokens, isAutoCompactEnabled }) => {
+      if (this.selectedModel !== selectedModel || isAutoCompactEnabled === false || !(maxTokens > 0)) return;
+      this.compactsAt = maxTokens;
+      if (!this.context?.size || this.context.size <= maxTokens) return;
+      this.context = { ...this.context, size: maxTokens };
+      this.emitter.emit("usage", { context: this.context, model: this.contextModel });
+    }).catch(() => undefined);
   }
 
   private async setFast(fast: boolean): Promise<void> {
@@ -828,7 +865,7 @@ export class DirectClaudeSession implements DirectAgentSession {
     if (message.scope === "local" || message.original_model === message.fallback_model) return;
     const row = (model: string) => this.modelRows.find((item) => item.value === model || item.resolvedModel === model);
     const name = (model: string) => row(model)?.displayName ?? model.slice(0, 128);
-    this.selectedModel = row(message.fallback_model)?.value ?? message.fallback_model;
+    this.selectedModel = row(message.fallback_model)?.value ?? message.fallback_model; this.forgetWindow();
     this.emitter.emit("notice", { text: `Claude moved this conversation from ${name(message.original_model)} to ${name(message.fallback_model)} on its own.` });
     this.emitter.emit("configuration");
   }
