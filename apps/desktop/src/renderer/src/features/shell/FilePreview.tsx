@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { lineRange, mediaMimeFromFilename, type FilePreview, type SharedSelection } from "@capsule/shared";
 import { lineSpan, rangeForLine } from "../../lib/line-target";
 import { showNativeContextMenu } from "../../lib/bridge";
@@ -10,6 +10,8 @@ import { useKeptScroll } from "../../lib/kept-scroll";
 import { FindBar } from "./FindBar";
 import { PencilIcon, ExternalLinkIcon } from "./icons";
 import { MarkdownBody } from "../conversation/MarkdownBody";
+import type { LoadImage } from "../conversation/MarkdownImage";
+import { documentFile, documentTarget } from "../../lib/document-links";
 import { useWorkspace } from "../../lib/workspace";
 
 export function FilePreviewView({
@@ -54,7 +56,7 @@ export function FilePreviewView({
   openIn?: ReactNode;
 }) {
   const canEdit = doc.kind === "text" && !doc.truncated && Boolean(doc.revision);
-  const { api, attachContext } = useWorkspace();
+  const { api, projectId, openFile, attachContext } = useWorkspace();
   // A paired device has no file here to stream, so it keeps the sentence.
   const shown = doc.kind === "binary" && Boolean(doc.revision && mediaMimeFromFilename(doc.path)) && api.isDesktop !== false;
   const code = useRef<HTMLElement>(null);
@@ -72,6 +74,22 @@ export function FilePreviewView({
   const source = useRef<HTMLPreElement>(null);
   /* Counts the times a long file's text was replaced by its coloured text, which find's marks pointed into. */
   const [coloured, setColoured] = useState(0);
+  /* A new loader for each document and version of it, so an image that changed is read again. */
+  const loadImage = useMemo<LoadImage | undefined>(() => markdown && projectId && root ? async (path) => {
+    const file = documentFile(path, doc.path, root);
+    if (!file) throw new Error("It is outside this project folder.");
+    const image = await api.previewFile(projectId, file, root);
+    if (image.kind !== "image" || !image.dataUrl) throw new Error(image.detail ?? "Not an image Capsule can show.");
+    return image.dataUrl;
+  } : undefined, [api, projectId, root, markdown, doc.path, doc.revision]);
+  /* The workspace makes this anew on every update; a long document must not be read again for that. */
+  const open = useRef(openFile);
+  open.current = openFile;
+  /* The link goes with the page it is on, so the keyboard's place moves to the preview. */
+  const openLinked = useMemo(() => root ? (path: string) => {
+    pane.current?.focus({ preventScroll: true });
+    open.current(documentTarget(path, doc.path, root), root);
+  } : undefined, [root, doc.path]);
   const [finding, closeFind] = usePaneFind(pane, doc.kind === "text");
   const [query, setQuery] = useState("");
   const [step, setStep] = useState({ at: 0, count: 0 });
@@ -296,7 +314,7 @@ export function FilePreviewView({
         </div>
       ) : rendered ? (
         <article key={`${folder}\n${doc.path}`} className="file-markdown" ref={article} onContextMenu={(event) => void selectionMenu(event)}>
-          <MarkdownBody content={text} />
+          <MarkdownBody content={text} loadImage={loadImage} onOpenFile={openLinked} plainCode />
         </article>
       ) : doc.kind === "text" && !writing ? (
         <pre key={`${folder}\n${doc.path}`} ref={source} className="mono file-preview-code" onContextMenu={(event) => void selectionMenu(event)}>

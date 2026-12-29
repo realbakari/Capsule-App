@@ -29,6 +29,8 @@ interface MarkdownActions {
   onTypeCommand?: (command: string) => void;
   /** The person's own words: every tag shows as it was typed. */
   asTyped?: boolean;
+  /** Inline code is never a file link: in a document it can start from any folder. */
+  plainCode?: boolean;
   inLink?: boolean;
   /** `[x] ` or `[ ] `, for the first line of a task to carry when it is copied. */
   taskText?: string;
@@ -184,7 +186,7 @@ function renderNode(node: MarkdownNode, { taskText, ...actions }: MarkdownAction
     case "inline": return renderNodes(children, actions);
     case "softbreak": return "\n";
     case "hardbreak": return <br />;
-    case "code_inline": return <InlineCode value={token.content} onOpen={actions.onOpenFile} onMenu={actions.onFileMenu} />;
+    case "code_inline": return <InlineCode value={token.content} onOpen={actions.plainCode ? undefined : actions.onOpenFile} onMenu={actions.onFileMenu} />;
     case "fence": return <FencedCode code={token.content} language={token.info.trim().split(/\s+/)[0]} info={token.info} closed={fenceClosed(token.meta)} onTypeCommand={actions.onTypeCommand} />;
     case "code_block": return <FencedCode code={token.content} closed />;
     case "math_inline": return <MathTex tex={token.content} display={token.markup === "$$"} />;
@@ -279,7 +281,7 @@ export function MarkdownBody({ streaming, ...props }: BodyProps & { /** The text
 }
 
 function FinishedBody({ content, ...actions }: BodyProps) {
-  const { githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, onFileMenu, renderText, loadImage, onTypeCommand, asTyped } = actions;
-  const body = useMemo(() => markdownSections(content, { githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, onFileMenu, renderText, loadImage, onTypeCommand, asTyped }), [content, githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, onFileMenu, renderText, loadImage, onTypeCommand, asTyped]);
+  const { githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, onFileMenu, renderText, loadImage, onTypeCommand, asTyped, plainCode } = actions;
+  const body = useMemo(() => markdownSections(content, { githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, onFileMenu, renderText, loadImage, onTypeCommand, asTyped, plainCode }), [content, githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, onFileMenu, renderText, loadImage, onTypeCommand, asTyped, plainCode]);
   return <div className="body">{body}</div>;
 }

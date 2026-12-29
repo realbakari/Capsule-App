@@ -187,6 +187,47 @@ async function runLongFileRegressions(host: HTMLElement, fixture: Record<string,
   host.style.height = ""; host.style.display = "";
 }
 
+/** A Markdown document in Files: its own images show, and its links open files here. */
+async function runDocumentRegressions(host: HTMLElement, fixture: Record<string, unknown>, remount: () => ReturnType<typeof createRoot>) {
+  const read: string[] = [];
+  const asked: { path: string; root?: string }[] = [];
+  const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+  const contents = "# Guide\n\n![Diagram](../images/flow.png)\n\n![Private](../../secret.png)\n\nRead [the setup](./setup.md#install), or [a source line](../src/app.ts:2). Run `src/app.ts`.\n";
+  host.style.width = "800px";
+  const workspace = () => ({ ...fixture, projectId: "files-fixture", clearRequestedFile: () => { window.testWorkspace.requestedFile = undefined; },
+    openFile: (path: string, root?: string) => {
+      asked.push({ path, root });
+      window.testWorkspace = { ...workspace(), requestedFile: { path, root, projectId: "files-fixture", sessionId: "files-thread" } };
+      view.render(<Inspector />);
+    },
+    api: { ...(fixture.api as object), previewFile: async (_project: string, name: string) => {
+      read.push(name);
+      if (name.endsWith(".png")) return { path: name, kind: "image", mime: "image/png", dataUrl: pixel, size: 70, truncated: false };
+      const text = name === "docs/guide.mdx" ? contents : "first line\nsecond line\n";
+      return { path: name, kind: "text", contents: text, revision: "fixture", size: text.length, truncated: false };
+    } } });
+  const view = remount();
+  window.testWorkspace = { ...workspace(), requestedFile: { path: "docs/guide.mdx", root: "/fixture/main", projectId: "files-fixture", sessionId: "files-thread" } };
+  view.render(<Inspector />);
+  const page = () => document.querySelector<HTMLElement>(".file-markdown");
+  await until(() => page()?.querySelector("h3"), "an .mdx file is not shown as Markdown");
+  await until(() => page()!.querySelector(".md-image img"), "a project image in a document is not shown");
+  await until(() => page()!.querySelector(".md-image-card.is-failed")?.textContent?.includes("outside"), "an image outside the folder does not say why it is missing");
+  assert(read.join() === "docs/guide.mdx,images/flow.png", `A document read ${read.join()}`);
+  assert(!page()!.querySelector("button code, code button"), "Inline code in a document became a link");
+  const link = (label: string) => Array.from(document.querySelectorAll<HTMLButtonElement>(".file-markdown .md-file-link")).find((item) => item.textContent === label);
+  link("a source line")!.click();
+  await until(() => document.querySelector('.code-line[data-line="2"]')?.hasAttribute("data-target"), "a link to a line does not show the line");
+  assert(asked[0]?.path === "/fixture/main/src/app.ts:2" && asked[0].root === "/fixture/main", `The link asked for ${JSON.stringify(asked[0])}`);
+  window.testWorkspace = { ...workspace(), requestedFile: { path: "docs/guide.mdx", root: "/fixture/main", projectId: "files-fixture", sessionId: "files-thread" } };
+  view.render(<Inspector />);
+  await until(() => link("the setup"));
+  link("the setup")!.focus();
+  link("the setup")!.click();
+  await until(() => read.at(-1) === "docs/setup.md" && page()?.textContent?.includes("second line"), "a link to another document does not open it");
+  assert(document.activeElement?.classList.contains("file-preview"), "Following a link lost the keyboard's place");
+}
+
 /** A sound, video or PDF is shown from an address main hands out; a paired device, which has none, says so. */
 async function runMediaRegressions(fixture: Record<string, unknown>, remount: () => ReturnType<typeof createRoot>) {
   const asked: string[] = [];
@@ -458,6 +499,7 @@ export async function runFilesRegressions(host: HTMLElement, base: Record<string
     await runLineRevealRegressions(host, fixture, () => { root.unmount(); root = createRoot(host); return root; });
     await runLongFileRegressions(host, fixture, () => { root.unmount(); root = createRoot(host); return root; });
     await runMediaRegressions(fixture, () => { root.unmount(); root = createRoot(host); return root; });
+    await runDocumentRegressions(host, fixture, () => { root.unmount(); root = createRoot(host); return root; });
     await runElsewhereRegressions(host, fixture, () => { root.unmount(); root = createRoot(host); return root; });
   } finally {
     root.unmount();

@@ -713,6 +713,11 @@ its label.
   random address on `capsule-media://` for one file, checks the path again on each request
   and answers ranges, which seeking needs. A PDF opens in its own page and partition with
   no preload, no permissions and no navigation. Paired devices get neither.
+- **A previewed Markdown file reads its own paths** (`document-links.ts`): beside the
+  document, or from the project for a leading slash. Images go through `previewFile`, only
+  from inside the folder. A link opens as a full path, so it is never swapped for a file of
+  the same name elsewhere, and one outside the conversation's folders is refused with a
+  notice. Inline code is not a link there.
 - `CodeLines` keeps line numbers out of the text, so selections, copies and offsets match
   the file.
 - **Follow agent** is off by default and pauses for the turn when the person navigates. It
