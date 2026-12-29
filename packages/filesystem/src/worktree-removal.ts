@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { WorktreeRemoval } from "@capsule/shared";
 import { UNINDEXED_DIRECTORIES } from "./file-index.js";
+import { linksOnTheWay } from "./folder-links.js";
 import { git, repositoryRoot } from "./git-process.js";
 import { operationName, readGitOperation } from "./git-operation.js";
 import { presentSubmodules, submoduleWithOwnCommits } from "./submodules.js";
@@ -29,7 +30,10 @@ async function ignoredEntries(worktree: string): Promise<string[] | undefined> {
   for (const folder of ["", ...await presentSubmodules(worktree)]) {
     const listed = await git(path.join(worktree, folder), ["status", "--porcelain", "-z", "--ignored=matching", "--untracked-files=all", "--ignore-submodules=all", "--no-renames"]);
     if (!listed.ok) return undefined;
-    for (const entry of listed.stdout.split("\0")) if (entry.startsWith("!! ")) found.push(path.posix.join(folder, entry.slice(3)));
+    const names = listed.stdout.split("\0").filter((entry) => entry.startsWith("!! ")).map((entry) => entry.slice(3));
+    // What is behind a link belongs to another folder, and stays there.
+    const links = await linksOnTheWay(path.join(worktree, folder), names.map((name) => name.replace(/\/$/, "")));
+    for (const name of names) if (!links.some((link) => name.startsWith(`${link}/`) && name !== `${link}/`)) found.push(path.posix.join(folder, name));
   }
   return found;
 }

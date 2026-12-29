@@ -8,6 +8,7 @@ import { operationName, readGitOperation } from "./git-operation.js";
 import { CANONICAL_PATCH_FLAGS, parsePorcelain, parseNumstat } from "./git-output.js";
 import { readBoundedFile, readBoundedStart } from "./bounded-read.js";
 import { decodeUtf16, withUtf16Text } from "./utf16-diff.js";
+import { linkRefusal } from "./folder-links.js";
 import { isPathContained } from "./contained-path.js";
 import type { MoveToTrash } from "./worktree-removal.js";
 
@@ -296,6 +297,8 @@ export async function discardFile(workingDirectory: string, relative: string, op
     if (await lstat(path.join(root, name, ".git")).then(() => true, () => false)) {
       return { ok: false, detail: `${name} is a separate Git repository, so Capsule does not delete it. Remove the folder yourself if you no longer need it.` };
     }
+    const linked = await linkRefusal(root, [name]);
+    if (linked) return { ok: false, detail: linked };
     const untracked = await run("ls-files", "--others", "--exclude-standard", "-z", "--", relative);
     // `git rm --cached` leaves a committed file looking new: it is restored, not deleted.
     const committed = (await run("cat-file", "-e", `HEAD:${relative}`)).ok;
@@ -324,7 +327,7 @@ export async function discardFile(workingDirectory: string, relative: string, op
     }
     if (original) {
       // A file written again under the old name is newer work: put back only its index entry.
-      const recreated = await lstat(path.join(root, original)).then(() => true, () => false);
+      const recreated = Boolean(await linkRefusal(root, [original])) || await lstat(path.join(root, original)).then(() => true, () => false);
       const restored = await run("restore", "--staged", ...(recreated ? [] : ["--worktree"]), "--source=HEAD", "--", original);
       if (!restored.ok) return { ok: false, detail: restored.stderr || "Discard failed." };
     }

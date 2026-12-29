@@ -3,6 +3,7 @@ import path from "node:path";
 import type { GitRefName, WorktreeBaseChoice, WorktreeBases } from "@capsule/shared";
 import { CAPSULE_IDENTITY, FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, git, inRepository, repositoryRoot } from "./git-process.js";
 import { captureCheckpoint, deleteCheckpointRef, hasCheckpoint, keepCheckpointSeparately, nestedRepositories, readWorktreeRevision, restoreCheckpoint } from "./checkpoints.js";
+import { cutLinks } from "./folder-links.js";
 import { remoteCommandFailure } from "./remote-errors.js";
 import { fillSubmodules, moveSubmodules, isPlainSubmodule, presentSubmodules } from "./submodules.js";
 import { collectLocalFiles, diskIsFull, FULL_STATUS, localFiles, readRemovalState, trashOneByOne, unfinishedOperation, type MoveToTrash } from "./worktree-removal.js";
@@ -319,11 +320,15 @@ async function takeAway(repository: string, destination: string, local: readonly
     const dirty = await git(destination, FULL_STATUS);
     if (!dirty.ok || dirty.stdout) return { ok: false, detail: `The worktree changed while it was being removed, so it was kept at ${destination}.${await putBack()}` };
   }
+  let putLinksBack: () => Promise<void>;
+  try { putLinksBack = await cutLinks(destination); }
+  catch (error) { return { ok: false, detail: `The worktree was kept at ${destination}. A link in it to another folder could not be taken out: ${error instanceof Error ? error.message : String(error)}${await putBack()}` }; }
   const removed = await git(repository, ["-c", "status.showUntrackedFiles=all", "worktree", "remove", ...(submodules || force ? ["--force"] : []), destination], process.env, FOLDER_WRITE_TIMEOUT);
   let done = `${verb} worktree ${destination}.`;
   if (!removed.ok) {
     const letGo = !(await isRegistered(repository, destination));
     if (!letGo || !(await clearLeftovers(destination, trash))) {
+      await putLinksBack();
       const files = await putBack();
       const why = letGo ? partlyLeft(destination) : removed.stderr || "Could not remove worktree.";
       return { ok: false, detail: `${why}${savedAt ? ` A complete copy is saved at ${savedAt}.` : ""}${files}` };
@@ -378,7 +383,9 @@ export async function setAsideWorktree(repository: string, destination: string, 
     // Something may still have been writing while the snapshot was taken.
     const now = await readWorktreeRevision(destination);
     if (now.tree !== saved.revision.tree || now.head !== saved.revision.head) return { ok: false, detail: `The worktree changed while it was being saved, so it was kept at ${destination}. Try again.` };
-    return takeAway(repository, destination, local, options.trash, "Saved and removed", ref);
+    const taken = await takeAway(repository, destination, local, options.trash, "Saved and removed", ref);
+    const links = saved.revision.linkedFolders ?? [];
+    return taken.ok && links.length ? { ...taken, detail: `${taken.detail} ${links.join(", ")} ${links.length === 1 ? "was a link to another folder" : "were links to other folders"}, which the saved copy does not hold. Make ${links.length === 1 ? "it" : "them"} again after restoring.` } : taken;
   });
 }
 

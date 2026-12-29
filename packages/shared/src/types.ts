@@ -1025,6 +1025,8 @@ export interface WorkspaceRevision {
   unsavedRepositories?: string[];
   /** New files too large for a turn's snapshot, from the repository root. `tree` leaves them out. */
   unsavedFiles?: string[];
+  /** Links to other folders that Git would read as folders, from the repository root. `tree` leaves out what is behind them. */
+  linkedFolders?: string[];
 }
 
 export type VerificationState = "passed" | "failed" | "unverified" | "stale";

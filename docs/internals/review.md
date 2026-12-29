@@ -267,6 +267,8 @@ A worktree starts from a resolved commit. The default is `origin/HEAD`, then
 - If Git lets go of a worktree but cannot empty its folder, the leftovers also
   go to the Trash. They may hold something written since. When the Trash refuses
   them, the removal fails and says what is left, and a later try finishes it.
+- **On Windows, links to folders are taken out first**, because some versions of
+  Git empty the folder a junction leads to. If Git then refuses, they go back.
 
 ## Apply to local
 
@@ -330,6 +332,10 @@ branch or history changes.
 - **A turn's checkpoint leaves out new files over 50 MB**, and the turn names
   them. A tracked file is always saved, whatever its size. Pausing and setting
   aside a worktree save every file, because they remove the folder.
+- **On Windows, a snapshot leaves out what is behind a junction.** Git takes that
+  link for a plain folder and would save files that belong to another one. Links
+  Git knows as links are saved as links. `folder-links.ts` finds the others, and
+  restore, Discard, Reject and Apply to local refuse or skip paths behind one.
 - Index files a crash left behind are removed after an hour.
 - **With `core.filemode` off, staged executable bits are copied into the
   snapshot.** Git reads that bit from the index there, and a fresh index would
@@ -348,6 +354,9 @@ The interface offers files, the conversation, or both. The owner is
 - **Only the paths that differ from the checkpoint are written.** Git runs a
   file it writes through the repository's filters and line-ending rules, so
   writing one the turn never touched could change it.
+- Git gets an index and a tree that hold only those paths. Naming them as
+  pathspecs instead takes far longer in a large repository, because Git compares
+  each with every file.
 - Files go through a private index under a folder lock. The lock covers turns,
   checks, project actions and terminals, in overlapping folders too. It cannot
   cover an outside editor.

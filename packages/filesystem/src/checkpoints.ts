@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { CAPSULE_IDENTITY, FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, git, inRepository, repositoryRoot, snapshotInRepository } from "./git-process.js";
+import { linksGitWouldFollow, linksOnTheWay } from "./folder-links.js";
 import { ignoredByTree } from "./ignored.js";
 import { checkpointGit } from "./checkpoint-retry.js";
 import { copyIndex, earlierRead, keepSnapshotIndex, orLater, OWN_INDEX_SETTINGS, seedFromSnapshot, SnapshotLate, snapshotIndexPath, treeIsWhole } from "./snapshot-index.js";
@@ -191,13 +192,14 @@ async function recordWorktree(cwd: string, place: SnapshotPlace, { also, timeout
   try {
     const committed = trusted && !also.length && !kept ? await cleanTree(cwd, timeout) : undefined;
     if (committed) return { cwd: await fs.realpath(cwd), head, tree: committed };
-    const untracked = kept || skipLarge ? await newFiles(cwd, timeout) : [];
+    const links = await linksGitWouldFollow(cwd, timeout);
+    const untracked = kept || skipLarge ? (await newFiles(cwd, timeout)).filter((name) => !links.some((link) => name.startsWith(`${link}/`))) : [];
     const large = skipLarge ? await largeFiles(cwd, untracked) : [];
     const forced = await forcedPaths(cwd, also);
     if (head) await seed(cwd, head, trusted, env, tempIndex, timeout, kept ? { index: kept, untracked, large, forced } : undefined);
 
     let unsaved: string[];
-    try { unsaved = await orLater(place.gitDir, addEverything(cwd, large, env), timeout, async (done) => { if (done) await keep(); await clear(); }); } catch (error) {
+    try { unsaved = await orLater(place.gitDir, addEverything(cwd, [...large, ...links], env), timeout, async (done) => { if (done) await keep(); await clear(); }); } catch (error) {
       late = error instanceof SnapshotLate;
       throw error;
     }
@@ -218,7 +220,7 @@ async function recordWorktree(cwd: string, place: SnapshotPlace, { also, timeout
     const afterHead = await git(cwd, ["rev-parse", "--verify", "HEAD"]);
     if (head !== (afterHead.ok ? afterHead.stdout.trim() : null)) throw new Error("HEAD changed while recording the workspace. Retry.");
     await keep();
-    return { cwd: await fs.realpath(cwd), head, tree: treeOid, ...(unsaved.length ? { unsavedRepositories: unsaved } : {}), ...(large.length ? { unsavedFiles: await fromRoot(cwd, large) } : {}) };
+    return { cwd: await fs.realpath(cwd), head, tree: treeOid, ...(unsaved.length ? { unsavedRepositories: unsaved } : {}), ...(large.length ? { unsavedFiles: await fromRoot(cwd, large) } : {}), ...(links.length ? { linkedFolders: await fromRoot(cwd, links) } : {}) };
   } finally {
     // Still being written when the read goes on; it is cleared when that ends.
     if (!late) await clear();
@@ -245,10 +247,10 @@ async function seed(cwd: string, head: string, trusted: boolean, env: NodeJS.Pro
 }
 
 /** Records every file, and returns the repositories inside the folder that Git cannot. */
-async function addEverything(cwd: string, large: readonly string[], env: NodeJS.ProcessEnv): Promise<string[]> {
+async function addEverything(cwd: string, leftOut: readonly string[], env: NodeJS.ProcessEnv): Promise<string[]> {
   const unsaved: string[] = [];
   for (;;) {
-    const staged = await checkpointGit(cwd, [...OWN_INDEX_SETTINGS, "add", "-A", "--", ".", ...large.map((name) => `:(exclude,literal)${name}`), ...unsaved.map((name) => `:(top,exclude,literal)${name}`)], env, FOLDER_WRITE_TIMEOUT);
+    const staged = await checkpointGit(cwd, [...OWN_INDEX_SETTINGS, "add", "-A", "--", ".", ...leftOut.map((name) => `:(exclude,literal)${name}`), ...unsaved.map((name) => `:(top,exclude,literal)${name}`)], env, FOLDER_WRITE_TIMEOUT);
     if (staged.ok) return unsaved;
     // A repository with no commit yet stops Git from adding anything at all. Leave out that folder, not the turn.
     const nested = /'(.+?)\/?' does not have a commit checked out/.exec(staged.stderr)?.[1];
@@ -372,7 +374,7 @@ export async function hasCheckpoint(cwd: string, ref: string): Promise<boolean> 
  * removed: ignored files, and repositories of their own inside the folder.
  * Nothing could bring those back. A file the checkpoint's own rules ignore is
  * left too, since .gitignore can differ between the two. So is a new file too
- * large for a snapshot.
+ * large for a snapshot, and what lies behind a link Git takes for a folder.
  */
 export async function restoreCheckpoint(cwd: string, ref: string): Promise<{ ok: boolean; detail: string; }> {
   return inRepository(cwd, async () => {
@@ -410,10 +412,11 @@ export async function restoreCheckpoint(cwd: string, ref: string): Promise<{ ok:
       const missing: TreeEntry[] = [];
       if (restored.ok) for (const entry of plan.to) if (plan.added.has(entry.name) && !(await fs.lstat(path.join(plan.root, entry.name)).catch(() => undefined))) missing.push(entry);
       if (missing.length) restored = await restore([], missing);
-      const { kept, nested } = plan;
+      const { kept, nested, links } = plan;
       const note = kept.length === 0 ? "" : kept.length === 1 ? ` ${kept[0]} is ignored or holds ignored files, so it was left as it is.` : ` ${kept.length} ignored files were left as they are.`;
       const separate = nested.length ? ` ${nested.join(", ")} ${nested.length === 1 ? "is a separate Git repository, so it was" : "are separate Git repositories, so they were"} not restored.` : "";
-      return { ok: restored.ok, detail: restored.ok ? `Restored the folder. Staged changes were left untouched.${note}${separate}${large}` : restored.stderr || "Restore failed; inspect the folder before retrying." };
+      const linked = links.length ? ` ${links.join(", ")} ${links.length === 1 ? "is a link to another folder, so the files behind it were" : "are links to other folders, so the files behind them were"} left as they are.` : "";
+      return { ok: restored.ok, detail: restored.ok ? `Restored the folder. Staged changes were left untouched.${note}${separate}${linked}${large}` : restored.stderr || "Restore failed; inspect the folder before retrying." };
     } catch (error) {
       return { ok: false, detail: error instanceof Error ? error.message : String(error) };
     } finally {
@@ -438,6 +441,8 @@ interface RestoreReach {
   root: string;
   /** Repositories of their own inside the folder. */
   nested: string[];
+  /** Links Git would write through. */
+  links: string[];
   /** Paths left alone because restoring them would destroy something no snapshot holds. */
   kept: string[];
   /** Paths the restore creates. */
@@ -465,11 +470,14 @@ async function planRestore(cwd: string, current: WorkspaceRevision, target: stri
   const prefix = shownPrefix.stdout.replace(/\n$/, "");
   const separate = (name: string) => nested.some((repo) => name === repo || name.startsWith(`${repo}/`));
   // ":<mode> <mode> <object> <object> <status>", then the path it applies to.
-  const changes = differences.flatMap((name, i) => {
+  const differing = differences.flatMap((name, i) => {
     if (i % 2 === 0 || !name.startsWith(prefix) || separate(name)) return [];
     const [fromMode, toMode, fromObject, toObject, status] = differences[i - 1]!.slice(1).split(" ");
     return [{ name, status: status!, from: { mode: fromMode!, object: fromObject!, name }, to: { mode: toMode!, object: toObject!, name } }];
   });
+  // A name that is itself such a link counts, unless Git has it as a link: a file put there would first clear the folder it leads to.
+  const links = await linksOnTheWay(root, differing.map(({ name, from }) => from.mode === "120000" ? name : `${name}/`));
+  const changes = differing.filter(({ name }) => !links.some((link) => name === link || name.startsWith(`${link}/`)));
   const changed = (status: string) => changes.filter((change) => change.status === status).map((change) => change.name);
   const added = changed("A");
   const saved = new Set(added.length ? await read(["ls-tree", "-r", "-z", "--name-only", "--full-tree", current.tree]) : []);
@@ -484,7 +492,7 @@ async function planRestore(cwd: string, current: WorkspaceRevision, target: stri
   // What a folder left in place holds stays with it.
   const written = changes.filter(({ name }) => !left.has(name) && !inside(left, name));
   return {
-    root, nested, kept,
+    root, nested, links, kept,
     added: new Set(written.filter((change) => change.status === "A").map((change) => change.name)),
     from: written.filter((change) => change.status !== "A").map((change) => change.from),
     to: written.filter((change) => change.status !== "D").map((change) => change.to),

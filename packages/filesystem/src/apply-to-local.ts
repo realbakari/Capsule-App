@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { ApplyRecord, ApplyResult } from "@capsule/shared";
 import { gitCommonDir, readWorktreeRevision, refSafe, unsavedInTheWay } from "./checkpoints.js";
+import { linkRefusal } from "./folder-links.js";
 import { CAPSULE_IDENTITY, FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, git, inRepository, repositoryRoot } from "./git-process.js";
 
 /**
@@ -134,6 +135,8 @@ function parseRecord(undoRef: string, message: string): SavedApply | undefined {
  */
 async function restorePaths(checkout: string, tree: string, paths: string[]): Promise<{ ok: boolean; detail: string }> {
   if (paths.length === 0) return { ok: true, detail: "" };
+  const linked = await linkRefusal(checkout, paths);
+  if (linked) return { ok: false, detail: linked };
   const commonDir = await gitCommonDir(checkout);
   const tempIndex = path.join(commonDir, `capsule-apply-restore-index-${randomUUID()}`);
   const pathspec = path.join(commonDir, `capsule-apply-paths-${randomUUID()}`);
@@ -178,6 +181,8 @@ export async function applyWorktreeChanges(input: {
     if (blocker) return { applied: false, files: [], conflicts: [], detail: blocker };
     const changes = await readChangeSet(worktree, checkout);
     if (changes.files.length === 0) return { applied: false, files: [], conflicts: [], detail: "The worktree has no changes to apply." };
+    const linked = await linkRefusal(checkout, changes.paths);
+    if (linked) return { applied: false, files: [], conflicts: [], detail: linked };
 
     const commonDir = await gitCommonDir(checkout);
     const tempIndex = path.join(commonDir, `capsule-apply-index-${randomUUID()}`);
