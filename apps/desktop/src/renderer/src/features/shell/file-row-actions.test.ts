@@ -19,7 +19,8 @@ describe("fileRowMenuItems", () => {
       "Mention in composer",
       "| Open in Code Editor",
       "Reveal in Finder",
-      "| Copy path",
+      "| Copy file",
+      "Copy path",
       "Copy relative path",
     ]);
   });
@@ -35,6 +36,16 @@ describe("fileRowMenuItems", () => {
     expect(reveal("darwin")).toBe("Reveal in Finder");
     expect(reveal("win32")).toBe("Reveal in File Explorer");
     expect(reveal("linux")).toBe("Reveal in file manager");
+  });
+
+  it("copies a file itself only where the system can paste one", () => {
+    const offered = (kind: "file" | "directory", host: boolean, platform?: string) => fileRowMenuItems(kind, { host, platform }).some((item) => item.id === "copy-file");
+    expect(offered("file", true, "darwin")).toBe(true);
+    expect(offered("file", true, "win32")).toBe(true);
+    expect(offered("file", true, "linux")).toBe(false);
+    expect(offered("directory", true, "darwin")).toBe(false);
+    expect(offered("file", false, "darwin")).toBe(false);
+    expect(fileRowMenuItems("file", { host: true, platform: "linux" }).find((item) => item.id === "copy-path")?.separatorBefore).toBe(true);
   });
 
   it("opens with the default app until a favorite is chosen", () => {

@@ -379,6 +379,8 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.openInApp, appId, projectId, sessionId, target) as Promise<void>,
   revealInFolder: (projectId: string, sessionId?: string, target?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.revealInFolder, projectId, sessionId, target) as Promise<void>,
+  copyFile: (projectId: string, sessionId: string | undefined, target: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.copyFile, projectId, sessionId, target) as Promise<void>,
   pickDirectory: () => ipcRenderer.invoke(IPC_CHANNELS.pickDirectory),
   pickFiles: () => ipcRenderer.invoke(IPC_CHANNELS.pickFiles),
   saveClipboardImage: () => ipcRenderer.invoke(IPC_CHANNELS.saveClipboardImage),

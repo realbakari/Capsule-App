@@ -171,7 +171,8 @@ when Capsule quits. Up to four can run at once.
 ## Browse and edit files
 
 Open **Files** in the panel. Right-click a file or folder to open, mention or
-copy its path. Files that Git ignores are dimmed.
+copy its path. **Copy file** copies a file itself, to paste in Finder, File
+Explorer or an email. Files that Git ignores are dimmed.
 
 Edits save automatically. If the file changed on disk while you had unsaved
 text, Capsule asks you to reload or overwrite. If a save fails, the text stays

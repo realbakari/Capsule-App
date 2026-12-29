@@ -811,6 +811,12 @@ action that runs when a worktree is made gets `CAPSULE_PROJECT_DIR` and
 **Open in** (`main/open-in.ts`) asks macOS which apps can open a file. There is no
 list of app names to maintain. It is hidden on paired devices.
 
+**Copy file** (`main/file-clipboard.ts`) puts a file on the clipboard after the same check
+as Open in, that it is inside the conversation's folders. macOS takes a `public.file-url`.
+On Windows, Electron cannot write the system's own list of copied files, so Windows
+PowerShell does, with the path in its environment and never in the command. `copyFile` is a
+write channel, and paired devices are not offered it.
+
 ## Settings
 
 `SETTINGS_TABS` in `SettingsView.tsx` owns the order.

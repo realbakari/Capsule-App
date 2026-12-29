@@ -10,7 +10,7 @@ export interface FileRow {
   kind: FileRowKind;
 }
 
-export type FileRowAction = "preview" | "mention" | "open-in" | "reveal" | "copy-path" | "copy-relative-path";
+export type FileRowAction = "preview" | "mention" | "open-in" | "reveal" | "copy-file" | "copy-path" | "copy-relative-path";
 
 export interface FileRowMenuContext {
   /** False on a paired device: opening in an app and revealing happen on the host. */
@@ -26,18 +26,21 @@ interface RowActionSpec {
   icon?: ActionMenuIcon;
   kinds: readonly FileRowKind[];
   hostOnly?: boolean;
-  separatorBefore?: boolean;
+  platforms?: readonly string[];
+  /** A line is drawn where the group changes. */
+  group: "here" | "elsewhere" | "copy";
 }
 
 const BOTH: readonly FileRowKind[] = ["file", "directory"];
 
 const ROW_ACTIONS: readonly RowActionSpec[] = [
-  { id: "preview", label: () => "Open", icon: "file", kinds: ["file"] },
-  { id: "mention", label: () => "Mention in composer", icon: "message", kinds: BOTH },
-  { id: "open-in", label: (context) => openInLabel(context.favorite), icon: "external", kinds: BOTH, hostOnly: true, separatorBefore: true },
-  { id: "reveal", label: (context) => revealLabel(context.platform), icon: "folder", kinds: BOTH, hostOnly: true },
-  { id: "copy-path", label: () => "Copy path", icon: "copy", kinds: BOTH, separatorBefore: true },
-  { id: "copy-relative-path", label: () => "Copy relative path", kinds: BOTH },
+  { id: "preview", label: () => "Open", icon: "file", kinds: ["file"], group: "here" },
+  { id: "mention", label: () => "Mention in composer", icon: "message", kinds: BOTH, group: "here" },
+  { id: "open-in", label: (context) => openInLabel(context.favorite), icon: "external", kinds: BOTH, hostOnly: true, group: "elsewhere" },
+  { id: "reveal", label: (context) => revealLabel(context.platform), icon: "folder", kinds: BOTH, hostOnly: true, group: "elsewhere" },
+  { id: "copy-file", label: () => "Copy file", icon: "copy", kinds: ["file"], hostOnly: true, platforms: ["darwin", "win32"], group: "copy" },
+  { id: "copy-path", label: () => "Copy path", icon: "copy", kinds: BOTH, group: "copy" },
+  { id: "copy-relative-path", label: () => "Copy relative path", kinds: BOTH, group: "copy" },
 ];
 
 export function revealLabel(platform: string | undefined): string {
@@ -55,14 +58,17 @@ function openInLabel(favorite: string | undefined): string {
 
 export function fileRowMenuItems(kind: FileRowKind, context: FileRowMenuContext): ActionMenuItem[] {
   const items: ActionMenuItem[] = [];
+  let group: RowActionSpec["group"] | undefined;
   for (const spec of ROW_ACTIONS) {
     if (!spec.kinds.includes(kind) || (spec.hostOnly && !context.host)) continue;
+    if (spec.platforms && !spec.platforms.includes(context.platform ?? "")) continue;
     items.push({
       id: spec.id,
       label: spec.label(context),
       icon: spec.icon,
-      separatorBefore: items.length > 0 && spec.separatorBefore ? true : undefined,
+      separatorBefore: group && group !== spec.group ? true : undefined,
     });
+    group = spec.group;
   }
   return items;
 }

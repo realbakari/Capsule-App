@@ -2072,6 +2072,11 @@ function registerIpc(): void {
   handleArgs(IPC_CHANNELS.revealInFolder, [id, optStr, optStr], (projectId: string, sessionId?: string, target?: string) => {
     shell.showItemInFolder(requireEngine().resolveOpenTarget(projectId, sessionId, target));
   });
+  handleArgs(IPC_CHANNELS.copyFile, [id, optStr, str], async (projectId: string, sessionId: string | undefined, target: string) => {
+    const location = requireEngine().resolveOpenTarget(projectId, sessionId, target);
+    const { copyFileToClipboard, runQuietly } = await import("./file-clipboard.js");
+    await copyFileToClipboard(location, { platform: process.platform, writeBuffer: (format, value) => clipboard.writeBuffer(format, value), run: runQuietly });
+  });
   handle(IPC_CHANNELS.pickDirectory, async () => {
     const [folder] = await pickPaths({
       title: "Open folder",
