@@ -184,7 +184,8 @@ worktree threads do not end each other's. It works in the checkout of the
 conversation that started it, one reading at a time. Stop, or deleting the
 thread, pauses that checkout only and makes any late result invalid. What was done about a pull request is kept by its address in
 `prHistory`: a failure is named by its commit, so the same check failing after a
-push is asked about again and the same reading is not. After three requests in a
+push is asked about again and the same reading is not. Checks that read pending
+forget the commit, so a re-run that fails again is a new failure. After three requests in a
 row the watch says so and stops asking until the checks have passed. A required
 check that has not started counts as pending, so it neither resets that count nor
 lets an automatic merge go ahead.

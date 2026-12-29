@@ -279,5 +279,8 @@ it("asks again when a check still fails on a newer commit, stops after three tri
     head = "f"; reading("success"); await tick();
     head = "g"; reading("failure"); await tick();
     expect(send).toHaveBeenCalledTimes(4);
+    // The same commit's checks ran again and failed again: another try, and still only three in a row.
+    for (let round = 0; round < 4; round += 1) { reading("pending"); await tick(); reading("failure"); await tick(); await tick(); }
+    expect(send).toHaveBeenCalledTimes(6);
   } finally { await fixture.dispose(); }
-});
+}, 20_000);

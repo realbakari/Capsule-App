@@ -190,7 +190,8 @@ merge. An agent cannot do any of these through Capsule.
 have Capsule ask the agent to fix failing checks and push, or merge when checks
 pass. Each worktree's pull request is watched on its own, and **Stop** ends the
 watch for that conversation only. When a fix does not work, Capsule asks again,
-up to three times, then says it has stopped. It starts again after the checks
+up to three times, then says it has stopped. A check that is run again and fails
+again on the same commit counts as one of those times. It starts again after the checks
 have passed.
 
 ## On another device

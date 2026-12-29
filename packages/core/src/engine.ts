@@ -6361,6 +6361,8 @@ export class CapsuleEngine {
     this.prHistory.set(pullRequest.url, done);
     // Checks that pass end the row of attempts.
     if (pullRequest.checks === "success") { done.fixes = 0; delete done.fixed; }
+    // Running again: a failure after this is a new one, even on the same commit. It still counts towards the limit.
+    if (pullRequest.checks === "pending") delete done.fixed;
     if (policy.prWatchAndFix && pullRequest.checks === "failure") {
       // The same check failing on a newer commit is a fix that did not work, not one already asked for.
       const failure = pullRequest.headCommit ?? pullRequest.checksSummary ?? "failed";
