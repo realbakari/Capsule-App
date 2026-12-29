@@ -227,14 +227,20 @@ export function commitLabel(commit: ReviewCommit): string {
   return `${promptExcerpt(commit.subject || "No subject")} · ${commit.oid.slice(0, 7)}`;
 }
 
-const TEST_FOLDERS = new Set(["__tests__", "__mocks__", "test", "tests", "spec", "specs", "e2e", "testing"]);
-const TEST_NAME = /(?:[._-](?:test|spec|e2e)s?\.[^.]+$|^test_.+\.py$|_test\.(?:go|py|rb|exs?)$|_spec\.rb$|(?:Tests?|Spec)\.(?:java|kt|swift|cs|scala)$)/;
+const TEST_FOLDER = /^(?:__(?:tests|mocks|snapshots|screenshots|image_snapshots)__|tests?|testing|specs?|e2e(?:-tests)?|integration[_-]tests?|.+\.(?:spec|test)\.[^.]+-snapshots)$/;
+const TEST_NAME = /(?:^(?:setupTests|testFixtures|(?:jest|vitest)\.setup)\.[^.]+$|[._-](?:test|spec|e2e)s?\.[^.]+$|^test_.+\.py$|_test\.(?:go|py|rb|exs?)$|_spec\.rb$|(?:Tests?|Spec)\.(?:java|kt|swift|cs|scala)$)/;
 
 /** Whether a path looks like a test, a fixture folder of tests, or a test helper, by common conventions. */
 export function isTestPath(path: string): boolean {
   const parts = path.split("/");
   const name = parts.pop() ?? "";
-  return parts.some((part) => TEST_FOLDERS.has(part)) || TEST_NAME.test(name);
+  // A build keeps its product code here, so a package or class called spec is part of the product.
+  const product = /\.(?:java|kts?|scala|groovy)$/.test(name) ? parts.findIndex((part, index) => part === "src" && parts[index + 1] === "main") : -1;
+  if (product >= 0) return parts.slice(0, product).some((part) => TEST_FOLDER.test(part));
+  // A written specification is a document.
+  const document = /\.(?:md|mdx|markdown)$/i.test(name);
+  return parts.some((part) => TEST_FOLDER.test(part) && !(document && /^specs?$/.test(part)))
+    || TEST_NAME.test(name) || (name.endsWith(".t") && parts.some((part) => part === "t" || part === "xt"));
 }
 
 /*
