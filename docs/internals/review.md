@@ -95,6 +95,9 @@ request or past turn for the working tree.
 - **A failed commit keeps the message**, and puts back what was staged of the
   chosen files, partly staged ones included. Messages are kept per folder in
   `capsule.commitMessages`, up to 40.
+- **With `commit.cleanup=strip`, a line that starts with the comment character
+  is kept.** Another character marks comments for that one commit, so Git still
+  strips the lines of a hook that asks which one is in use.
 - `commitPlan` reports unmerged files as conflicts and offers no commit.
 - Commit and remote commands each have 10 minutes, because hooks can run a whole
   test suite.

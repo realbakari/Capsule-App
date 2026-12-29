@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import type { GitCommitScope } from "@capsule/shared";
 import { checkoutBranch, COMMIT_TIMEOUT, commitChanges, readGitStatus } from "./git.js";
 import { clearFetchState, commitsSince, fetchRemote, hookFailure, parseTracking, pullCurrentBranch, pushCurrentBranch, REMOTE_TIMEOUT } from "./git-sync.js";
 
@@ -73,6 +74,27 @@ describe("commit", () => {
     expect(result.ok, result.detail).toBe(true);
     expect(committedFiles(root)).toEqual(["a.txt"]);
     expect(git(root, "status", "--porcelain")).toBe("M b.txt");
+  });
+
+  it.each<[string, GitCommitScope]>([["staged", { staged: true }], ["chosen files", { paths: ["b.txt"] }]])("keeps lines that start with the comment character where the repository strips them: %s", async (_, scope) => {
+    const root = repository();
+    git(root, "config", "commit.cleanup", "strip");
+    // What a hook adds for the reader is still stripped.
+    hook(root, "prepare-commit-msg", 'printf "\\n%s Please check the ticket\\n" "$(git config core.commentChar || echo "#")" >> "$1"');
+    writeFileSync(path.join(root, "b.txt"), "changed\n");
+    git(root, "add", "b.txt");
+    const message = "#123 Fix startup\n\n# Why\nIt was slow.\n;wip";
+    expect(await commitChanges(root, message, scope)).toMatchObject({ ok: true });
+    expect(git(root, "log", "-1", "--format=%B")).toBe(message);
+  });
+
+  it("leaves the comment character alone when no line of the message starts with it", async () => {
+    const root = repository();
+    git(root, "config", "commit.cleanup", "strip");
+    hook(root, "prepare-commit-msg", 'printf "\\n# Please check the ticket\\n" >> "$1"');
+    writeFileSync(path.join(root, "b.txt"), "changed\n");
+    expect(await commitChanges(root, "Fix #123", { paths: ["b.txt"] })).toMatchObject({ ok: true });
+    expect(git(root, "log", "-1", "--format=%B")).toBe("Fix #123");
   });
 
   it("refuses a staged commit with nothing staged instead of adding everything", async () => {

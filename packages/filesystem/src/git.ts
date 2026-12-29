@@ -329,6 +329,24 @@ async function renamedFrom(root: string, relative: string): Promise<string | und
 export const COMMIT_TIMEOUT = 10 * 60_000;
 
 /**
+ * Options that keep every line of a message where the repository asks Git to
+ * strip comments (`commit.cleanup=strip`). A line that starts with “#” is one to
+ * Git, though the person wrote it. Another character marks comments for that
+ * commit alone: Git still strips the ones a hook adds after asking it which.
+ */
+async function keepingEveryLine(cwd: string, message: string): Promise<string[]> {
+  if ((await git(cwd, ["config", "--get", "commit.cleanup"])).stdout.trim() !== "strip") return [];
+  const set = (await git(cwd, ["config", "--get-regexp", "^core\\.comment(char|string)$"])).stdout.trim().split("\n").at(-1)!;
+  const mark = set.slice(set.indexOf(" ") + 1).trim() || "#";
+  const lines = message.split(/\r?\n/);
+  const starts = (text: string) => lines.some((line) => line.startsWith(text));
+  // “auto” already picks a character the message does not use.
+  if (mark === "auto" || !starts(mark)) return [];
+  const free = [..."#;@!$%^&|:"].find((character) => !starts(character));
+  return free ? ["-c", `core.commentChar=${free}`] : ["-c", "commit.cleanup=whitespace"];
+}
+
+/**
  * Commits what the caller chose and nothing else. `staged` takes the index
  * exactly as Review left it. `paths` takes every change to those files,
  * untracked ones included, with `git commit --only` semantics: anything else
@@ -347,12 +365,13 @@ export async function commitChanges(
     const timeout = options.timeout ?? COMMIT_TIMEOUT;
     const hooks = await readClientHooks(workingDirectory);
     const hook = hooks.find((name) => name !== "pre-push");
+    const wording = await keepingEveryLine(workingDirectory, text);
     if (!("paths" in scope)) {
       const staged = await git(workingDirectory, ["diff", "--cached", "--quiet"]);
       if (staged.ok) return { ok: false, detail: "Nothing is staged. Choose the files to commit." };
       if (staged.exitCode !== 1) return { ok: false, detail: staged.stderr || "Could not read what is staged." };
       const head = await headCommit(workingDirectory);
-      const result = await gitWaiting(workingDirectory, ["commit", "-m", text], { timeout });
+      const result = await gitWaiting(workingDirectory, [...wording, "commit", "-m", text], { timeout });
       if (result.cancelled) return cancelledCommit(head !== await headCommit(workingDirectory));
       if (result.ok) return { ok: true, detail: result.stdout.trim() || "Committed." };
       return { ok: false, detail: commitFailure(result, hook) };
@@ -367,7 +386,7 @@ export async function commitChanges(
     const added = await named(["add", "-A"], paths);
     if (!added.ok) return { ok: false, detail: added.stderr || "Stage failed; nothing committed." };
     const head = await headCommit(root);
-    const result = await gitWaiting(root, ["--literal-pathspecs", "commit", "--only", "-m", text, ...PATHS_FROM_INPUT], { timeout, input: paths.join("\0") });
+    const result = await gitWaiting(root, ["--literal-pathspecs", ...wording, "commit", "--only", "-m", text, ...PATHS_FROM_INPUT], { timeout, input: paths.join("\0") });
     const landed = result.cancelled && head !== await headCommit(root);
     if (result.ok || landed) {
       // --only runs hooks on a temporary index; a hook's own `git add` reached the commit but not the real index.
