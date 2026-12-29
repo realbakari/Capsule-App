@@ -637,7 +637,7 @@ private struct CommentsBar: View {
             .padding(.leading, 16)
             .padding(.trailing, 10)
             .padding(.vertical, 8)
-            .glassSurface(cornerRadius: 26)
+            .glassSurface(cornerRadius: 26, interactive: false)
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
         }

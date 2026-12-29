@@ -147,6 +147,8 @@ struct ThreadListView: View {
         .background(Color.screen)
         .overlay { emptyState.allowsHitTesting(workspace.threads.isEmpty) }
         .scrollEdgeEffectHidden(true, for: .top)
+        // A heading passing under the search bar would otherwise read through its placeholder.
+        .scrollEdgeEffectStyle(.hard, for: .bottom)
         .safeAreaInset(edge: .top, spacing: 0) { CoveredBanner() }
         .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: workspace.connectionState)
         .searchable(text: $query, isPresented: $searchFocused, prompt: Text("Search titles and messages"))
@@ -1150,7 +1152,7 @@ struct UndoToast: View {
                 .foregroundStyle(Color.unreadDot)
             }
             .padding(.horizontal, 18)
-            .glassSurface(cornerRadius: 22)
+            .glassSurface(cornerRadius: 22, interactive: false)
             .transition(.move(edge: .bottom).combined(with: .opacity))
             .task(id: current.id) {
                 do { try await Task.sleep(for: .seconds(7)) } catch { return }

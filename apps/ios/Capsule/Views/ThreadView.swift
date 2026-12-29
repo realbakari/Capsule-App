@@ -731,7 +731,7 @@ private struct MissingNote: View {
             .foregroundStyle(Color.textMuted)
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
-            .glassSurface(cornerRadius: 20)
+            .glassSurface(cornerRadius: 20, interactive: false)
             .padding(.horizontal, WorkspaceLayout.gutter)
             .padding(.bottom, 8)
             .frame(maxWidth: .infinity)

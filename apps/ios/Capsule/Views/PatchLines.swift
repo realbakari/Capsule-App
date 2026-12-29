@@ -137,7 +137,7 @@ struct PatchLines: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .glassSurface(cornerRadius: 26)
+            .glassSurface(cornerRadius: 26, interactive: false)
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
             .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -156,7 +156,7 @@ struct PatchLines: View {
             }
             .font(.footnote)
             .padding(.leading, 14)
-            .glassSurface(cornerRadius: 22)
+            .glassSurface(cornerRadius: 22, interactive: false)
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
             .transition(.opacity)

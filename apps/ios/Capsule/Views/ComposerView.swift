@@ -607,7 +607,7 @@ struct ComposerView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .glassSurface(cornerRadius: 20)
+        .glassSurface(cornerRadius: 20, interactive: false)
         .accessibilityElement(children: .combine)
     }
 
@@ -736,8 +736,9 @@ struct ErrorStrip: View {
 
 extension View {
     /// Liquid Glass; iOS 26 is the minimum, so there is no fallback branch.
-    func glassSurface(cornerRadius: CGFloat) -> some View {
-        glassEffect(.regular.interactive(), in: .rect(cornerRadius: cornerRadius, style: .continuous))
+    /// Only something to press or type in answers a touch; a notice that did would look like a button.
+    func glassSurface(cornerRadius: CGFloat, interactive: Bool = true) -> some View {
+        glassEffect(.regular.interactive(interactive), in: .rect(cornerRadius: cornerRadius, style: .continuous))
     }
 
     /// A resting card: flat, with a hairline edge.
