@@ -410,6 +410,25 @@ describe("signing an agent in through the host", () => {
   });
 });
 
+it("believes an agent that lists its background work over a call that never said it ended", () => {
+  const host = new DirectAcpHost();
+  const internal = host as unknown as {
+    sessions: Map<string, { busy: boolean; backgroundTasks: number; listsBackground?: boolean }>;
+    trackCall(key: string, tool: { title: string; toolCallId: string; status: string }): void;
+  };
+  const session: { busy: boolean; backgroundTasks: number; listsBackground?: boolean } = { busy: false, backgroundTasks: 1 };
+  internal.sessions.set("key", session);
+  internal.trackCall("key", { title: "pnpm dev", toolCallId: "1", status: "in_progress" });
+  expect(host.working("key")).toBe(true);
+  session.backgroundTasks = 0;
+  expect(host.working("key")).toBe(false);
+  // While its list has not been read, or cannot be, an open call still counts.
+  session.listsBackground = false;
+  expect(host.working("key")).toBe(true);
+  internal.trackCall("key", { title: "pnpm dev", toolCallId: "1", status: "completed" });
+  expect(host.working("key")).toBe(false);
+});
+
 it("counts a turn, an unfinished call and background tasks as work, and nothing else", () => {
   const host = new DirectAcpHost();
   const internal = host as unknown as {

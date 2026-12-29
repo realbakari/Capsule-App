@@ -453,6 +453,7 @@ export class DirectCodexSession implements DirectAgentSession {
   /** Subagents that said they began and have not said they ended. */
   private get working(): Array<[string, Child]> { return this.running ? [...this.children].filter(([, child]) => child.turnId) : []; }
   get backgroundTasks() { return this.backgroundNames.length; }
+  get listsBackground() { return this.commands.listed; }
   get backgroundNames(): readonly string[] { return [...this.working.map(([, child]) => child.name ?? "Subagent"), ...this.commands.names]; }
 
   async cancel(): Promise<void> {
@@ -571,7 +572,12 @@ export class DirectCodexSession implements DirectAgentSession {
       return;
     }
     if (!this.turn) {
-      if (method === "item/completed" && object(params.item).type === "commandExecution") void this.commands.read();
+      const item = object(params.item);
+      if (method === "item/completed" && item.type === "commandExecution") {
+        // An older Codex has no list to show that it ended, so the call it began as is closed here.
+        if (!this.commands.listed) this.emitter.emit("tool", { toolCallId: id(item.id), kind: "execute", title: (text(item.command) ?? "Command").slice(0, 512), status: "completed" });
+        void this.commands.read();
+      }
       return;
     }
     const turnId = id(params.turnId) ?? id(object(params.turn).id);

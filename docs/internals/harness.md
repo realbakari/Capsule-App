@@ -206,6 +206,10 @@ its place. An attached skill travels as prompt text on both routes.
 - `hook/completed` warnings become notices, as does the reason a hook stopped a
   turn.
 - Context use comes from the latest snapshot, not from cumulative tokens.
+- **A command can outlive its turn, and nothing need say when it ends.** `working`
+  therefore believes the list of background commands over a call left open. The
+  open call counts only until the list has been read, and for a Codex that has
+  no list. There the late `item/completed` closes it, if no turn is open then.
 - **Codex writes codes in its replies for its own app to draw:** private-use
   markers around a name and a payload, and `::name{…}` lines. `reply-codes.ts` in
   shared puts them into words. The session holds a marker until all of it has

@@ -15,6 +15,8 @@ export class BackgroundCommands {
   private commands = new Map<string, Command>();
   private timer?: ReturnType<typeof setTimeout>;
   private reading: Promise<void> = Promise.resolve();
+  /** Whether Codex has listed this conversation's commands since they were last asked for. One that cannot never has. */
+  listed = false;
 
   constructor(private readonly transport: CodexTransport, private readonly threads: () => string[],
     private readonly changed: () => void, private readonly everyMs = LOOK_AGAIN_MS) {}
@@ -26,6 +28,7 @@ export class BackgroundCommands {
 
   read(): Promise<void> {
     clearTimeout(this.timer);
+    this.listed = false;
     this.reading = this.reading.then(() => this.readAll()).catch(() => undefined);
     return this.reading;
   }
@@ -47,26 +50,30 @@ export class BackgroundCommands {
   private async readAll(): Promise<void> {
     if (!this.transport.running) return;
     const found = new Map<string, Command>();
-    for (const threadId of this.threads()) {
+    const threads = this.threads();
+    let listed = false;
+    for (const threadId of threads) {
       let cursor: string | undefined;
       for (let page = 0; page < PAGES; page += 1) {
-        const listed = object(await this.transport.request("thread/backgroundTerminals/list", { threadId, ...(cursor ? { cursor } : {}) }).catch((error: unknown) => {
+        const answer = object(await this.transport.request("thread/backgroundTerminals/list", { threadId, ...(cursor ? { cursor } : {}) }).catch((error: unknown) => {
           // An older Codex, or a subagent whose thread has closed.
           if (error instanceof CodexRequestError) return undefined;
           throw error;
         }));
-        for (const row of Array.isArray(listed.data) ? listed.data.map(object) : []) {
+        if (threadId === threads[0] && Array.isArray(answer.data)) listed = true;
+        for (const row of Array.isArray(answer.data) ? answer.data.map(object) : []) {
           if (typeof row.processId !== "string" || !row.processId) continue;
           const line = typeof row.command === "string" ? unwrapShell(row.command).trim().split("\n")[0]! : "";
           found.set(`${threadId}:${row.processId}`, { threadId, processId: row.processId, name: Array.from(line).slice(0, 80).join("") || "Command" });
         }
-        cursor = typeof listed.nextCursor === "string" && listed.nextCursor ? listed.nextCursor : undefined;
+        cursor = typeof answer.nextCursor === "string" && answer.nextCursor ? answer.nextCursor : undefined;
         if (!cursor) break;
       }
     }
     if (!this.transport.running) return;
     const same = found.size === this.commands.size && [...found.keys()].every((key) => this.commands.has(key));
     this.commands = found;
+    this.listed = listed;
     clearTimeout(this.timer);
     if (found.size) { this.timer = setTimeout(() => void this.read(), this.everyMs); this.timer.unref?.(); }
     if (!same) this.changed();

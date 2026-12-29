@@ -38,6 +38,8 @@ export type DirectAgentSession = Pick<DirectAcpSession,
     readonly reportedSubscriptionUsage?: ProviderSubscriptionUsage;
     /** Tasks the agent still runs between turns, where it reports them. */
     readonly backgroundTasks?: number;
+    /** False while that number may leave something out: the agent has not been asked since its turn, or cannot say. */
+    readonly listsBackground?: boolean;
     /** What each of those is, for the person. */
     readonly backgroundNames?: readonly string[];
     discover?: () => Promise<void>;
@@ -304,7 +306,10 @@ export class DirectAcpHost {
   /** Whether closing this agent would cut something off: a turn, or work it left going after one. */
   working(key: string): boolean {
     const session = this.sessions.get(key);
-    return Boolean(session?.busy || session?.backgroundTasks || this.openCalls.get(key)?.size);
+    if (session?.busy || session?.backgroundTasks) return true;
+    // A call can be left open for good, so an agent that lists what it runs is believed over it.
+    const listed = session?.backgroundTasks !== undefined && session.listsBackground !== false;
+    return !listed && Boolean(this.openCalls.get(key)?.size);
   }
   /** How many tasks the agent says it still runs. Zero for one that does not say. */
   backgroundTasks(key: string): number { return this.sessions.get(key)?.backgroundTasks ?? 0; }
