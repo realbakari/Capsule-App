@@ -50,10 +50,11 @@ export function SidebarProjectFilter({ projects, selected, onChange, onClose }: 
       <input ref={search} type="search" aria-label="Find a project" placeholder="Find a project"
         value={query} onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => {
-          if (matches[0] && picksWithEnter(event)) {
-            event.preventDefault();
-            toggle(matches[0].id);
-          }
+          if (!picksWithEnter(event)) return;
+          event.preventDefault();
+          /* With nothing typed there is no first match to mean, so it is Done. */
+          if (!query.trim()) onClose(true);
+          else if (matches[0]) toggle(matches[0].id);
         }} />
     </label>
     <div className="project-filter-options">
