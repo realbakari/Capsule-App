@@ -64,7 +64,7 @@ jobs:
             files: scripts/renderer-regressions.test.mjs scripts/browser-page-regressions.test.mjs scripts/feature-regressions.test.mjs scripts/shell-regressions.test.mjs
             parts: "1,4"
           - name: interface 2
-            files: scripts/renderer-regressions.test.mjs scripts/browser-regressions.test.mjs
+            files: scripts/renderer-regressions.test.mjs scripts/browser-regressions.test.mjs scripts/held-key-regressions.test.mjs
             parts: "2,3"
           - name: files
             files: packages/filesystem packages/process
