@@ -56,3 +56,10 @@ export function harnessReadinessLabel(readiness: HarnessStatus["readiness"]): st
 export function agentSwitchNotice({ from, to, toName }: { from?: string; to: string; toName?: string }): string | undefined {
   return from && toName && from !== to ? `Your next message goes to ${toName}, along with this conversation so far.` : undefined;
 }
+
+/** Why one of the agent's own commands cannot be sent to this conversation, or nothing when it can. */
+export function agentCommandRefusal({ name, session, commands, agentName }: { name: string; session?: SessionRef; commands?: readonly { name: string }[]; agentName: string }): string | undefined {
+  if (!session?.openclawSessionKey?.startsWith("direct:")) return `${agentName} runs through the Gateway here, which doesn't share the agent's commands with Capsule, so /${name} can't run from this menu.`;
+  if (!commands?.some((command) => command.name === name)) return `${agentName} doesn't offer /${name}. Type / to see the commands it does.`;
+  return undefined;
+}

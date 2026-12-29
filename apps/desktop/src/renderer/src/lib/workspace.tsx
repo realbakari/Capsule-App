@@ -37,7 +37,7 @@ import {
   type SetStateAction,
 } from "react";
 import { flushSync } from "react-dom";
-import { canSteerTurn, harnessDisplayName } from "./harness";
+import { agentCommandRefusal, canSteerTurn, harnessDisplayName } from "./harness";
 import {
   addFolderToProject,
   folderBasename,
@@ -3452,13 +3452,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     runAgentCommand: async (name, input = "") => {
       if (api.isDesktop === false) { setNotice("Agent commands can only be sent from the desktop app."); return false; }
       const commands = sessionId ? harnessStatuses[sessionId]?.parsed?.availableCommands : undefined;
-      const agentName = harnessDisplayName(harnesses, session?.harnessId, "This agent");
-      if (!session?.openclawSessionKey?.startsWith("direct:acp:")) {
-        setNotice(`${agentName} runs through the Gateway here, which doesn't share the agent's commands with Capsule, so /${name} can't run from this menu.`); return false;
-      }
-      if (!commands?.some((command) => command.name === name)) {
-        setNotice(`${agentName} doesn't offer /${name}. Type / to see the commands it does.`); return false;
-      }
+      const refusal = agentCommandRefusal({ name, session, commands, agentName: harnessDisplayName(harnesses, session?.harnessId, "This agent") });
+      if (refusal) { setNotice(refusal); return false; }
       if (input.length > 4000 || /[\r\n\0]/.test(input)) { setNotice("Command input must be one line of at most 4,000 characters."); return false; }
       return send(false, `/${name}${input.trim() ? ` ${input.trim()}` : ""}`);
     },

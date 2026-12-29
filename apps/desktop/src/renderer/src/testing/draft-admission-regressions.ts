@@ -74,6 +74,11 @@ export async function runDraftAdmissionRegressions(get: () => ReturnType<typeof 
     const command = sent as { content: string; attachments?: unknown[]; skillId?: string } | undefined;
     assert(command?.content === "/compact" && command.attachments?.length === 0 && !command.skillId, "Command consumed draft context");
     assert(get().draft === "Keep this draft" && get().attachments.length === 1 && get().skillId === "keep-skill", "Command dispatch cleared unfinished work");
+    // Claude's and Codex's own sessions take their commands too.
+    sent = undefined; thread.openclawSessionKey = "direct:codex:codex:fixture";
+    await get().refresh(); await get().refreshHarnessStatus(thread.id);
+    await until(() => get().session?.openclawSessionKey === "direct:codex:codex:fixture");
+    assert(await get().runAgentCommand("compact") && (sent as { content: string } | undefined)?.content === "/compact", `A native session refused its own command: ${get().notice}`);
 
     const setItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function () { throw new DOMException("Quota exceeded", "QuotaExceededError"); };
