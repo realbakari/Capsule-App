@@ -145,13 +145,17 @@ export function Inspector() {
     keyBindings,
   } = useWorkspace();
 
-  const [panelWidth, setPanelWidth] = useState<number>(() => {
+  /* The width the person chose. A smaller window shows less of it, and gives it back when there is room again. */
+  const [chosenWidth, setChosenWidth] = useState<number>(() => {
     try {
       return restorePanelWidth(localStorage.getItem("capsule.inspectorWidth"), PANEL_MIN_WIDTH, PANEL_MAX_WIDTH, PANEL_DEFAULT_WIDTH);
     } catch {
       return PANEL_DEFAULT_WIDTH;
     }
   });
+  const [room, setRoom] = useState(Infinity);
+  const fitted = (width: number, space: number) => fitPanelWidth({ current: width, available: space, min: PANEL_MIN_WIDTH, minContent: CONVERSATION_MIN_WIDTH });
+  const panelWidth = fitted(chosenWidth, room);
   const [isMaximized, setIsMaximized] = useState(false);
   /*
    * Maximising changes the panel's width by a lot, and the width transition
@@ -174,8 +178,8 @@ export function Inspector() {
   const { resizing, startResize } = usePanelResize(inspectorOpen && !isMaximized);
   useEffect(() => {
     // Persist committed React state, never as a side effect of a state updater.
-    try { localStorage.setItem("capsule.inspectorWidth", String(panelWidth)); } catch { /* Optional preference. */ }
-  }, [panelWidth]);
+    try { localStorage.setItem("capsule.inspectorWidth", String(chosenWidth)); } catch { /* Optional preference. */ }
+  }, [chosenWidth]);
   const [showTree, setShowTree] = useState(true);
   const inspectorElement = useRef<HTMLElement>(null);
   const [compactFiles, setCompactFiles] = useState(false);
@@ -601,10 +605,11 @@ export function Inspector() {
 
   const resizeBy = (delta: number) => resizeTo(panelWidth - delta);
   function resizeTo(requested: number) {
-    setPanelWidth((current) => clampPanelWidth({
+    const space = available();
+    setChosenWidth((current) => clampPanelWidth({
       requested,
-      current,
-      available: available(),
+      current: fitted(current, space),
+      available: space,
       min: PANEL_MIN_WIDTH,
       max: PANEL_MAX_WIDTH,
       minContent: CONVERSATION_MIN_WIDTH,
@@ -616,16 +621,7 @@ export function Inspector() {
    * window gets smaller — or when the app opens on a laptop display.
    */
   useEffect(() => {
-    const refit = () => {
-      setPanelWidth((current) =>
-        fitPanelWidth({
-          current,
-          available: available(),
-          min: PANEL_MIN_WIDTH,
-          minContent: CONVERSATION_MIN_WIDTH,
-        }),
-      );
-    };
+    const refit = () => setRoom(available());
     refit();
     window.addEventListener("resize", refit);
     return () => window.removeEventListener("resize", refit);

@@ -337,6 +337,10 @@ export async function runPanelRegressions(host: HTMLElement, base: Record<string
     assert(inspector().style.width === "1080px", `End did not take the panel to its widest: ${inspector().style.width}`);
     edge().dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); await settle();
     assert(inspector().style.width === "520px", "A double-click did not put the panel's width back");
+    // A smaller window takes room from the panel only for as long as it is small.
+    const inWindow = async (width: number) => { root.render(<div className="workspace-body" style={{ width }}><Inspector /></div>); await settle(); window.dispatchEvent(new Event("resize")); await settle(); return inspector().style.width; };
+    const squeezed = await inWindow(900), widened = await inWindow(1600);
+    assert(squeezed === "420px" && widened === "520px" && localStorage.getItem("capsule.inspectorWidth") === "520", `The panel took ${squeezed} of a small window and ${widened} after it, and saved ${localStorage.getItem("capsule.inspectorWidth")}`);
 
     const reviewApi = { ...(window.testWorkspace.api as object), listPullRequests: async () => ({ pullRequests: [] }), gitScopedDiff: async () => ({ patch: "" }) };
     const reviewBase = { ...window.testWorkspace, api: reviewApi, inspectorTab: "changes", projectId: "review-fixture",
