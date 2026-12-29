@@ -33,4 +33,11 @@ describe("settings folder", () => {
     const chosen = path.join(path.sep, "tmp", "dotfiles", "capsule");
     expect(configDirFor({ env: { CAPSULE_CONFIG_DIR: chosen }, home, userData, ownProfile: true })).toBe(chosen);
   });
+
+  it("reads ~ as the home folder, which only a shell would have done", () => {
+    const at = (chosen: string) => configDirFor({ env: { CAPSULE_CONFIG_DIR: chosen }, home, userData, ownProfile: false });
+    expect(at("~/dotfiles/capsule")).toBe(path.join(home, "dotfiles", "capsule"));
+    expect(at("~")).toBe(home);
+    expect(at("~other/capsule")).toBe(path.resolve("~other/capsule"));
+  });
 });
