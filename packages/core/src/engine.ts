@@ -4869,18 +4869,20 @@ export class CapsuleEngine {
     return this.getConfigSnapshot(input.projectId);
   }
 
-  /** Change what the form shows of an automation. Its id, profile and history stay. */
+  /** Change the fields an edit names. The rest stays as its file has it now, along with its id, profile and history. */
   updateAutomation(input: AutomationUpdateInput): void {
     const { entry, root } = this.automationFile(input);
-    const read = automationFromDraft(input.draft);
+    const { change } = input;
+    const sent = automationMessage(entry.automation);
+    const read = automationFromDraft({ name: change.name ?? entry.automation.name, schedule: change.schedule ?? entry.automation.schedule, prompt: change.prompt ?? sent });
     if (!read.ok) throw new Error(read.message);
-    const { name, schedule, prompt, workspace } = read.automation;
+    const { name, schedule, prompt } = read.automation;
     this.config.updateAutomation({ automation: entry.automation, source: entry.source, root, change: {
-      name,
-      schedule,
+      ...(change.name === undefined ? {} : { name }),
+      ...(change.schedule === undefined ? {} : { schedule }),
       // A command left as it was stays a command.
-      ...(prompt === automationMessage(entry.automation) ? {} : { prompt, command: undefined }),
-      ...(entry.projectId ? { workspace } : {}),
+      ...(prompt === sent ? {} : { prompt, command: undefined }),
+      ...(entry.projectId && change.worktree !== undefined ? { workspace: change.worktree ? "worktree" as const : undefined } : {}),
     } });
     this.applyConfigChange();
     this.automations.tick();

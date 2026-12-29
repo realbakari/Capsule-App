@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { automationFromDraft, automationMessage, describeRRule, nextOccurrence, parseRRule, scheduleChoice, scheduleRule, WEEKDAYS, type AutomationView, type ScheduleChoice, type Weekday } from "@capsule/shared";
+import { automationFromDraft, automationMessage, describeRRule, nextOccurrence, parseRRule, scheduleChoice, scheduleRule, WEEKDAYS, type AutomationChange, type AutomationView, type ScheduleChoice, type Weekday } from "@capsule/shared";
 import { PENDING_KIND_LABELS, pendingTrust, settingsFileTarget, sourceChip, sourceFileTarget } from "../../lib/config-view";
 import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
@@ -186,6 +186,18 @@ function choiceOf(when: ScheduleChoice["kind"], time: string, day: Weekday, ever
   }
 }
 
+interface Timing { when: When; time: string; day: Weekday; every: number }
+
+/** A schedule as the form's fields show it. */
+function timingOf(known: ScheduleChoice | undefined, written: boolean): Timing {
+  return {
+    when: known?.kind ?? (written ? "written" : "weekdays"),
+    time: known && "hour" in known ? clock(known.hour, known.minute) : "09:00",
+    day: known?.kind === "weekly" ? known.day : "MO",
+    every: known?.kind === "minutes" ? known.every : 30,
+  };
+}
+
 const clock = (hour: number, minute: number) => `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 
 /** The form behind New automation and Edit: what to send, when, and where its threads go. A new one is on once created. */
@@ -196,14 +208,16 @@ function AutomationForm({ editing, projectName, projectId, onClose, onRemove, op
 }) {
   const { api, git, setConfirm } = useWorkspace();
   const known = editing && scheduleChoice(editing.schedule);
-  const [name, setName] = useState(editing?.name ?? "");
-  const [prompt, setPrompt] = useState(editing ? automationMessage(editing) : "");
-  const [when, setWhen] = useState<When>(known?.kind ?? (editing ? "written" : "weekdays"));
-  const [time, setTime] = useState(known && "hour" in known ? clock(known.hour, known.minute) : "09:00");
-  const [day, setDay] = useState<Weekday>(known?.kind === "weekly" ? known.day : "MO");
-  const [every, setEvery] = useState(known?.kind === "minutes" ? known.every : 30);
+  /* Only what the person changed is kept here. The rest follows the file, which can change while this is open. */
+  const [typed, setTyped] = useState<{ name?: string; prompt?: string; timing?: Timing; worktree?: boolean }>({});
+  const name = typed.name ?? editing?.name ?? "";
+  const prompt = typed.prompt ?? (editing ? automationMessage(editing) : "");
+  const timing = typed.timing ?? timingOf(known, Boolean(editing));
+  const { when, time, day, every } = timing;
+  const worktree = typed.worktree ?? editing?.workspace === "worktree";
+  const type = (change: typeof typed) => setTyped((current) => ({ ...current, ...change }));
+  const setTiming = (change: Partial<Timing>) => type({ timing: { ...timing, ...change } });
   const [where, setWhere] = useState<"user" | "local">(projectId ? "local" : "user");
-  const [worktree, setWorktree] = useState(editing?.workspace === "worktree");
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const first = useRef<HTMLInputElement>(null);
@@ -218,10 +232,14 @@ function AutomationForm({ editing, projectName, projectId, onClose, onRemove, op
     : parsed.ok ? nextOccurrence(parsed.rule, now, now)?.toISOString() : undefined;
   const offerWorktree = where === "local" && (git?.isRepo === true || editing?.workspace === "worktree");
   const draft = { name, schedule, prompt, ...(offerWorktree && worktree ? { workspace: "worktree" as const } : {}) };
+  const change: AutomationChange = editing ? {
+    ...(name !== editing.name ? { name } : {}),
+    ...(prompt !== automationMessage(editing) ? { prompt } : {}),
+    ...(sameSchedule ? {} : { schedule }),
+    ...(worktree !== (editing.workspace === "worktree") ? { worktree } : {}),
+  } : {};
 
-  const touched = editing
-    ? name !== editing.name || prompt !== automationMessage(editing) || !sameSchedule || worktree !== (editing.workspace === "worktree")
-    : Boolean(name.trim() || prompt.trim());
+  const touched = editing ? Object.keys(change).length > 0 : Boolean(name.trim() || prompt.trim());
   const leave = () => {
     if (!touched) { onClose(); return; }
     setConfirm({ title: editing ? "Discard your changes?" : "Discard this automation?", detail: "What you typed here is not saved yet.", confirmLabel: "Discard", danger: true,
@@ -233,7 +251,7 @@ function AutomationForm({ editing, projectName, projectId, onClose, onRemove, op
     if (!read.ok) { setError(read.message); return; }
     setBusy(true);
     setError(undefined);
-    void (editing ? api.automationsUpdate({ key: editing.key, draft, ...(projectId ? { projectId } : {}) })
+    void (editing ? api.automationsUpdate({ key: editing.key, change, ...(projectId ? { projectId } : {}) })
       : api.automationsCreate({ draft, scope: where, ...(where === "local" && projectId ? { projectId } : {}) }))
       .then(onClose, (caught: unknown) => setError(formatUserError(caught)))
       .finally(() => setBusy(false));
@@ -244,18 +262,18 @@ function AutomationForm({ editing, projectName, projectId, onClose, onRemove, op
       onKeyDown={(event) => { if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); leave(); } }}>
       <label>
         <span>Name</span>
-        <input ref={first} type="text" value={name} placeholder="Triage new issues" onChange={(event) => setName(event.target.value)} />
+        <input ref={first} type="text" value={name} placeholder="Triage new issues" onChange={(event) => type({ name: event.target.value })} />
       </label>
       <label>
         <span>Message</span>
         <textarea className="field" rows={3} value={prompt} placeholder="Triage the issues opened since yesterday and list the ones that need me. A /command works too."
-          onChange={(event) => setPrompt(event.target.value)}
+          onChange={(event) => type({ prompt: event.target.value })}
           onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submit(); } }} />
       </label>
       <div className="automation-form-row">
         <label>
           <span>When</span>
-          <select value={when} onChange={(event) => setWhen(event.target.value as When)}>
+          <select value={when} onChange={(event) => setTiming({ when: event.target.value as When })}>
             <option value="weekdays">Weekdays</option>
             <option value="daily">Every day</option>
             <option value="weekly">Every week</option>
@@ -267,7 +285,7 @@ function AutomationForm({ editing, projectName, projectId, onClose, onRemove, op
         {when === "weekly" && (
           <label>
             <span>On</span>
-            <select value={day} onChange={(event) => setDay(event.target.value as Weekday)}>
+            <select value={day} onChange={(event) => setTiming({ day: event.target.value as Weekday })}>
               {WEEKDAYS.map((item) => <option key={item} value={item}>{DAY_NAMES[item]}</option>)}
             </select>
           </label>
@@ -275,13 +293,13 @@ function AutomationForm({ editing, projectName, projectId, onClose, onRemove, op
         {(when === "weekdays" || when === "daily" || when === "weekly") && (
           <label>
             <span>At</span>
-            <input type="time" value={time} required onChange={(event) => setTime(event.target.value)} />
+            <input type="time" value={time} required onChange={(event) => setTiming({ time: event.target.value })} />
           </label>
         )}
         {when === "minutes" && (
           <label>
             <span>Every</span>
-            <select value={every} onChange={(event) => setEvery(Number(event.target.value))}>
+            <select value={every} onChange={(event) => setTiming({ every: Number(event.target.value) })}>
               {[...new Set([5, 10, 15, 30, every])].sort((a, b) => a - b).map((value) => <option key={value} value={value}>{value} minutes</option>)}
             </select>
           </label>
@@ -296,7 +314,7 @@ function AutomationForm({ editing, projectName, projectId, onClose, onRemove, op
       </div>
       {offerWorktree && (
         <label className="automation-form-check">
-          <input type="checkbox" checked={worktree} onChange={(event) => setWorktree(event.target.checked)} />
+          <input type="checkbox" checked={worktree} onChange={(event) => type({ worktree: event.target.checked })} />
           <span>Give each run its own worktree</span>
         </label>
       )}

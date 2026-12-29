@@ -54,6 +54,28 @@ it("pauses by writing enabled to the file that defines it, and adds one written 
   expect(JSON.parse(readFileSync(file, "utf8")).automations).toHaveLength(3);
 });
 
+it("changes only what an edit names, so a change made to the file meanwhile stays", async () => {
+  const f = await fixture({ automations: [{ id: "beat", name: "Beat", schedule: "RRULE:FREQ=HOURLY;BYMINUTE=0", command: "tick" }] });
+  const file = path.join(f.configDir, "settings.json");
+  const saved = (at = file) => JSON.parse(readFileSync(at, "utf8")).automations[0];
+  f.write(file, JSON.stringify({ automations: [{ ...saved(), schedule: "RRULE:FREQ=MINUTELY;INTERVAL=30" }] }));
+  f.engine.reloadConfig();
+  f.engine.updateAutomation({ key: "user:beat", change: { name: "Pulse" } });
+  expect(saved()).toEqual({ id: "beat", name: "Pulse", schedule: "RRULE:FREQ=MINUTELY;INTERVAL=30", command: "tick" });
+  f.engine.updateAutomation({ key: "user:beat", change: { prompt: "Say hello" } });
+  expect(saved()).toEqual({ id: "beat", name: "Pulse", schedule: "RRULE:FREQ=MINUTELY;INTERVAL=30", prompt: "Say hello" });
+  expect(() => f.engine.updateAutomation({ key: "user:beat", change: { name: " " } })).toThrow("Give it a name.");
+
+  const project = f.engine.createProject({ name: "Shop", workingDirectory: temp("capsule-automation-edit-") });
+  f.engine.trustProject(project.id, true);
+  const local = f.engine.createAutomation({ scope: "local", projectId: project.id, draft: { name: "Nightly", schedule: "RRULE:FREQ=HOURLY;BYMINUTE=0", prompt: "Go", workspace: "worktree" } });
+  const key = `${project.id}:nightly`;
+  f.engine.updateAutomation({ key, projectId: project.id, change: { name: "Late" } });
+  expect(saved(local)).toMatchObject({ name: "Late", workspace: "worktree" });
+  f.engine.updateAutomation({ key, projectId: project.id, change: { worktree: false } });
+  expect(saved(local)).not.toHaveProperty("workspace");
+});
+
 it("runs the person's status line command with the thread on stdin and publishes what it printed", async () => {
   const f = await fixture({});
   const script = path.join(f.profile, "line.sh");
