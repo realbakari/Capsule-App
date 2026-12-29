@@ -1217,11 +1217,13 @@ final class Workspace {
             fields["attachments"] = .array(attachments.compactMap { $0.path.map { .object(["path": .string($0)]) } })
         }
         let input = JSONValue.object(fields)
-        let result = try await connection.call("sendMessage", [input], as: SendResult.self)
-        model.apply(message: result.userMessage)
-        model.apply(run: result.run)
-        // A quick turn can end before this answer arrives.
-        if connection === self.connection, result.run.supersedes(latestRuns[model.threadID]) { latestRuns[model.threadID] = result.run }
+        try await model.untilArrived {
+            let result = try await connection.call("sendMessage", [input], as: SendResult.self)
+            model.apply(message: result.userMessage)
+            model.apply(run: result.run)
+            // A quick turn can end before this answer arrives.
+            if connection === self.connection, result.run.supersedes(self.latestRuns[model.threadID]) { self.latestRuns[model.threadID] = result.run }
+        }
     }
 
     /// Changes a message still waiting. The computer refuses if it has gone by then, and nothing is changed.

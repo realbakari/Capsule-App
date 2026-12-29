@@ -182,6 +182,10 @@ one to the scope table must come with its rules.
   missing after it (`ThreadModel.gap`). A computer without `around` sends its
   newest page, and the app pages back as before. `Run.supersedes` keeps a late copy of a turn from
   replacing its finished one.
+- **A message is sent once it has arrived.** The computer answers `sendMessage`
+  only after the agent has started. `ThreadModel.untilArrived` ends the wait when
+  the message shows in the conversation, so the next one can go. A failure after
+  that shows on the turn.
 - **Newer values decode.** Roles and statuses are `OpenEnum`s, so an unknown
   value becomes `unknown`, not a failed list. Unknown event types are ignored.
 - **`Workspace.isMissing` is true only once the lists were read on this

@@ -52,6 +52,41 @@ struct UnconfirmedMessageTests {
         #expect(model.sendError == nil)
     }
 
+    /// The computer answers once the agent has started; the message is in the conversation long before.
+    @Test func theNextMessageNeedNotWaitForTheAgentToStart() async throws {
+        let model = model("Run the tests")
+        defer { forget(model) }
+        let (started, start) = AsyncThrowingStream<Never, any Error>.makeStream()
+        model.willSend("Run the tests", typed: model.draft, files: [], skillID: nil)
+        let sending = Task {
+            try await model.untilArrived { for try await _ in started {} }
+            model.didSend()
+        }
+        await Task.yield()
+        #expect(model.isSending)
+        model.apply(message: said("Run the tests"))
+        try await sending.value
+        #expect(!model.isSending)
+        #expect(model.draft.isEmpty)
+        // The next one is on its way when the first request runs out of time.
+        model.draft = "Then lint"
+        model.willSend("Then lint", typed: model.draft, files: [], skillID: nil)
+        start.finish(throwing: RemoteError.timedOut("sendMessage"))
+        for _ in 0..<5 { await Task.yield() }
+        #expect(model.isSending)
+        #expect(model.unconfirmed?.text == "Then lint")
+        #expect(model.draft == "Then lint")
+        #expect(model.sendError == nil)
+    }
+
+    @Test func aMessageThatNeverArrivedStillFails() async {
+        let model = model("Run the tests")
+        defer { forget(model) }
+        model.willSend("Run the tests", typed: model.draft, files: [], skillID: nil)
+        await #expect(throws: RemoteError.self) { try await model.untilArrived { throw RemoteError(message: "Refused.") } }
+        #expect(model.draft == "Run the tests")
+    }
+
     @Test func itLeavesTheBoxWhenItIsWaitingInTheQueue() {
         let model = model("Then deploy")
         defer { forget(model) }

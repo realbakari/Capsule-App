@@ -89,6 +89,8 @@ final class ThreadModel {
     var answered: [String: AnsweredRequest] = [:]
     /// A message is on its way to the computer.
     var isSending = false
+    /// Ends the wait for the message being sent.
+    @ObservationIgnored private var arrived: (() -> Void)?
     /// Why the last message didn't go, shown over the message box.
     var sendError: String?
 
@@ -131,10 +133,24 @@ final class ThreadModel {
         settleUnconfirmed()
     }
 
+    /// Waits for the message, not for its answer: the computer answers only once the agent has started,
+    /// which can take longer than a request may. A failure after that shows on the turn, with Retry.
+    func untilArrived(_ send: @escaping @MainActor () async throws -> Void) async throws {
+        let (outcome, settle) = AsyncThrowingStream<Never, any Error>.makeStream()
+        arrived = { settle.finish() }
+        Task {
+            do { try await send(); settle.finish() } catch { settle.finish(throwing: error) }
+        }
+        for try await _ in outcome {}
+        arrived = nil
+    }
+
     /// A message nobody answered for turned up in the conversation or its queue: it did arrive.
     private func settleUnconfirmed() {
-        guard !isSending, let sent = unconfirmed,
+        guard let sent = unconfirmed,
               messages.contains(where: sent.matches) || followUps.queue.contains(where: sent.matches) else { return }
+        // Still being sent: whoever sends it clears the box.
+        if isSending { arrived?(); return }
         clear(sent)
         sendError = nil
     }
