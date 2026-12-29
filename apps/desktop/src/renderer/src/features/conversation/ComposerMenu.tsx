@@ -73,7 +73,7 @@ const SPACED_NAME = 80;
 
 /** An `@` whose words go on past a space, which may still be a file's name. The files decide. */
 export function spacedMention(value: string, caret: number): { kind: "file"; query: string; start: number } | undefined {
-  const at = /(^|[\s\p{Ps}"'`])@([^\s@][^@\n]*)$/u.exec(value.slice(0, caret));
+  const at = /(^|[\s\p{Ps}\u201c\u2018"'`])@([^\s@][^@\n]*)$/u.exec(value.slice(0, caret));
   if (!at || !/\s/.test(at[2]!) || at[2]!.length > SPACED_NAME) return undefined;
   return { kind: "file", query: at[2]!, start: at.index + at[1]!.length };
 }
@@ -104,7 +104,7 @@ export function detectTrigger(
     return /[/\\]/.test(word) ? undefined : { kind: "slash", query: slash[2], start };
   }
   // A mention also opens inside brackets and quotes: "(@src/app.ts)".
-  const at = /(^|[\s\p{Ps}"'`])@([^\s]*)$/u.exec(before);
+  const at = /(^|[\s\p{Ps}\u201c\u2018"'`])@([^\s]*)$/u.exec(before);
   if (at?.[1] !== undefined && at[2] !== undefined) {
     return { kind: "file", query: at[2], start: at.index + at[1].length };
   }

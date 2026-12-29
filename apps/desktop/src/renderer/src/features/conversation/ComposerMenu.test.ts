@@ -16,7 +16,12 @@ describe("detectTrigger", () => {
     expect(detectTrigger("see (@src", 9)).toEqual({ kind: "file", query: "src", start: 5 });
     expect(detectTrigger("edit \"@app", 10)).toEqual({ kind: "file", query: "app", start: 6 });
     expect(detectTrigger("[@lib", 5)).toEqual({ kind: "file", query: "lib", start: 1 });
+    for (const mark of ["\u201c", "\u2018"]) {
+      expect(detectTrigger(`edit ${mark}@app`, 10), mark).toEqual({ kind: "file", query: "app", start: 6 });
+      expect(spacedMention(`edit ${mark}@Release no`, 17), mark).toEqual({ kind: "file", query: "Release no", start: 6 });
+    }
     expect(detectTrigger("mail me@host", 12)).toBeUndefined();
+    expect(detectTrigger("it\u2019@s", 5)).toBeUndefined();
   });
 
   it("leaves a pasted path alone, wherever the caret is in it", () => {
