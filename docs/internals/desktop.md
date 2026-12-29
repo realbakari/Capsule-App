@@ -287,6 +287,8 @@ group by recent, project, status or tag.
   substring first. Letters in order, such as `fpv`, rank below every real match.
 - **Find** (`⌘F`) goes to the pane that has focus (`usePaneFind`). It uses the CSS
   Highlight API, because rewriting the DOM would break React and selection.
+- Find in a file begins at the top of what is on screen, or at a draft's cursor. While
+  its match is in view, typing on stays at that match.
 - Find covers only messages that are loaded, and says so. `thread-find.ts` walks
   the same tokens as `MarkdownBody`, and a parity test holds them together.
 - Review searches the parsed diff, because most of it is not on the page.

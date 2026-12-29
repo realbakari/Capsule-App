@@ -51,6 +51,25 @@ export function findRanges(host: Element, query: string): Range[] {
   });
 }
 
+/**
+ * Where a find that was just typed begins: the match it is on while that is on
+ * screen, so typing on does not climb the page, or else the first match at or
+ * below the top of what `scroller` shows. Past the last one it is the first.
+ */
+export function nearestRange(ranges: readonly Range[], scroller: Element, current?: Range): number {
+  const view = scroller.getBoundingClientRect();
+  const box = current?.startContainer.isConnected ? current.getBoundingClientRect() : undefined;
+  const held = box && box.bottom > view.top && box.top < view.bottom ? current : undefined;
+  const reached = (range: Range) => held ? range.compareBoundaryPoints(Range.START_TO_START, held) >= 0 : range.getBoundingClientRect().bottom > view.top;
+  // Matches run down the page, and measuring each of thousands would lay out text that is not drawn yet.
+  let low = 0, high = ranges.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (reached(ranges[middle]!)) high = middle; else low = middle + 1;
+  }
+  return low < ranges.length ? low : 0;
+}
+
 /* The DOM lib this app builds with leaves out the registry's map methods. */
 export interface HighlightRegistry { set(name: string, highlight: Highlight): unknown; delete(name: string): unknown }
 export function highlightRegistry(): HighlightRegistry | undefined {

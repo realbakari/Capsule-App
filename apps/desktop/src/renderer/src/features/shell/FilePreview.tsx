@@ -3,7 +3,7 @@ import { lineRange, mediaMimeFromFilename, type FilePreview, type SharedSelectio
 import { lineSpan, rangeForLine } from "../../lib/line-target";
 import { showNativeContextMenu } from "../../lib/bridge";
 import { findSummary } from "../../lib/browser-find";
-import { findOffsets, findRanges, paintMatches, usePaneFind } from "../../lib/pane-find";
+import { findOffsets, findRanges, nearestRange, paintMatches, usePaneFind } from "../../lib/pane-find";
 import { registerSelectionReader, selectionContext, touchSelectionSurface } from "../../lib/selection-share";
 import { keptOffset } from "../../lib/kept-offset";
 import { useKeptScroll } from "../../lib/kept-scroll";
@@ -101,12 +101,24 @@ export function FilePreviewView({
   useKeptScroll(rendered ? article : source, `${folder}\n${doc.path}\n${rendered ? "page" : "source"}`, Boolean(line), doc.kind === "text" && !writing && text !== "");
   const resume = useRef<number | undefined>(undefined);
   const goToMatch = (next: number) => setStep(({ count }) => ({ at: next, count: count + 1 }));
+  const found = useRef<Range | undefined>(undefined);
+  /* The draft's cursor, read while its field is still there: a find in a draft begins at it. */
+  const draftCursor = useRef(0);
+  if (writing || area.current) draftCursor.current = area.current?.selectionStart ?? 0;
+  const startFind = (next: string) => {
+    setQuery(next);
+    const host = article.current ?? code.current;
+    if (!host?.parentElement) { goToMatch(0); return; }
+    if (editing && !found.current) goToMatch(Math.max(0, findOffsets(text, next).findIndex((offset) => offset >= draftCursor.current)));
+    else goToMatch(nearestRange(findRanges(host, next), article.current ?? host.parentElement, found.current));
+  };
   useEffect(() => {
     const host = article.current ?? code.current;
-    if (!finding || !host) return;
+    if (!finding || !host) { found.current = undefined; return; }
     const ranges = findRanges(host, query);
     setMatches(ranges.length);
     const current = ranges[Math.min(step.at, ranges.length - 1)];
+    found.current = current ?? found.current;
     if (shownStep.current !== step.count) {
       shownStep.current = step.count;
       current?.startContainer.parentElement?.scrollIntoView({ block: "center" });
@@ -270,7 +282,7 @@ export function FilePreviewView({
         ) : null}
       </div>
       {finding ? <FindBar label="Find in this file" asked={finding} query={query} summary={findSummary({ activeMatchOrdinal: at + 1, matches }, query)}
-        onQuery={(next) => { setQuery(next); goToMatch(0); }} onStep={(delta) => goToMatch(matches ? (at + delta + matches) % matches : 0)} onClose={endFind} /> : null}
+        onQuery={startFind} onStep={(delta) => goToMatch(matches ? (at + delta + matches) % matches : 0)} onClose={endFind} /> : null}
       {doc.detail && doc.kind === "text" ? <div className="faint file-editor-note">{doc.detail}</div> : null}
       {line && doc.kind === "text" && !lineSpan(text, line.line) ? (
         <div className="faint file-editor-note">

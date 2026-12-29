@@ -101,6 +101,34 @@ async function findsInAFile(host: HTMLElement) {
     press(find("Find in this file")!, "Enter", true); await settle();
     assert(count() === "2 of 2", `The match before the first is ${count()}`);
     press(find("Find in this file")!, "Escape"); await settle();
+
+    /* A long file: find begins where it is being read, not at its first line. */
+    host.className = "panel-file-preview-pane";
+    host.style.cssText = "display: flex; flex-direction: column; height: 300px";
+    show(false, Array.from({ length: 900 }, (_, index) => `const total${index + 1} = ${index % 2 ? "even" : "odd"};`).join("\n")); await settle();
+    const page = host.querySelector<HTMLElement>(".file-preview-code")!;
+    const line = (number: number) => page.querySelector<HTMLElement>(`.code-line[data-line="${number}"]`)!;
+    line(600).scrollIntoView({ block: "start" }); await settle();
+    assert(page.scrollTop > 1000, "The long file does not scroll in its own box");
+    findInPane(page); await settle();
+    const box = find("Find in this file")!;
+    fill(box, "t"); await settle();
+    const first = Number(count()?.split(" of ")[0]);
+    fill(box, "total"); await settle();
+    const nearest = Number(count()?.split(" of ")[0]);
+    assert(nearest >= 599 && nearest <= 602, `Find began at match ${count()} with line 600 at the top, and ${first} for its first letter`);
+    fill(box, "total601"); await settle();
+    assert(count() === "1 of 1", `Typing on found ${count()}`);
+    fill(box, "even"); await settle();
+    assert(count() === "301 of 450", `Another word began at ${count()}, not at the match in view`);
+    line(1).scrollIntoView({ block: "start" }); await settle();
+    fill(box, "odd"); await settle();
+    assert(count() === "1 of 450", `Find went on from a match scrolled out of view: ${count()}`);
+    line(898).scrollIntoView({ block: "start" }); await settle();
+    fill(box, "total12 "); await settle();
+    assert(count() === "1 of 1", "A match only above the screen was not found");
+    press(box, "Escape"); await settle();
+    host.className = ""; host.style.cssText = "";
     show(true, "draft\nmore draft\n"); await settle();
     findInPane(host.querySelector("textarea")); await settle();
     fill(find("Find in this file")!, "draft"); await settle();
@@ -109,7 +137,12 @@ async function findsInAFile(host: HTMLElement) {
     press(find("Find in this file")!, "Escape"); await settle();
     const area = host.querySelector("textarea")!;
     await until(() => document.activeElement === area && area.selectionStart === 11 && area.selectionEnd === 16, `Closing find left the cursor at ${area.selectionStart}`);
-  } finally { root.unmount(); await settle(); }
+    /* A draft has a cursor, and find begins there. */
+    area.setSelectionRange(8, 8);
+    findInPane(area); await settle();
+    fill(find("Find in this file")!, "draft"); await settle();
+    assert(count() === "2 of 2", `Find in a draft began at ${count()}, not at the cursor`);
+  } finally { host.className = ""; host.style.cssText = ""; root.unmount(); await settle(); }
 }
 
 async function stepsThroughTerminals(host: HTMLElement) {
