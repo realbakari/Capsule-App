@@ -107,6 +107,19 @@ export async function runComposerKeyboardRegressions(host: HTMLElement, base: Re
     key("Enter");
     await until(() => sent.includes("/nothing-matches-this"), "Enter sends when the open menu has nothing to pick");
     clear();
+    // Dozens of installed skills can match one letter; only the best are drawn, as `$` does.
+    const many = Array.from({ length: 120 }, (_, index) => ({ id: `s${index}`, name: `step-${index}`, description: "", status: "installed", source: "Local", requirements: [], permissions: {} }));
+    root.render(<Fixture base={{ ...fixture, skills: many }} />);
+    typeKeys("/step");
+    await until(() => options().includes("/step-0"), "/ lists matching skills");
+    assert(options().length === 40, `A typed / drew ${options().length} skills`);
+    clear();
+    typeKeys("/step-119");
+    await until(() => options()[0] === "/step-119", "a skill past the first 40 is still found by name");
+    clear();
+    root.render(<Fixture base={fixture} />);
+    await until(() => field().value === "", "draft cleared");
+
     typeKeys("costs $5");
     await pause(30);
     assert(!document.querySelector(".suggest-menu"), "An amount of money opened the skill menu");

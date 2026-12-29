@@ -482,6 +482,7 @@ end, permissions.
   the agent reported.
 - On a touch keyboard Return adds a line, and the button sends.
 - `/` leaves a path alone, and `$` leaves money alone: `$5`, `$10-$20`, `$3/1M`, `$5/mo`.
+- `/` and `$` draw the best 40 skills that match. Typing more finds the rest.
 - Text that Capsule inserts goes through `editDraft`, which uses `execCommand`.
   Setting the value would empty the field's undo history.
 

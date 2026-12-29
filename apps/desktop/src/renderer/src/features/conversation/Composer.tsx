@@ -60,7 +60,7 @@ import { pictureFileAsPng } from "../../lib/picture-export";
 import { GoalRow } from "../goal/GoalRow";
 import { QueuedPrompts } from "./QueuedPrompts";
 import { earlierPrompts, recallablePrompts } from "../../lib/prompt-queue";
-import { distinctSkills, searchComposerSkills, skillCommand, skillSource } from "../../lib/composer-skills";
+import { distinctSkills, firstSkills, searchComposerSkills, skillCommand, skillSource } from "../../lib/composer-skills";
 import { composerPlaceholder, RESTING_CHARS, shouldRestComposer, visualLines } from "../../lib/composer-rest";
 import { composerPrimaryAction, PRIMARY_ACTION_LABELS } from "../../lib/composer-primary-action";
 import { openComposerControl } from "../../lib/composer-controls";
@@ -530,7 +530,7 @@ export function Composer({
     }));
     const grouped = own.length || fromAgent.length || builtIn.some((item) => item.group);
     const all = [...own, ...builtIn.map((item) => grouped ? { ...item, group: item.group ?? "Capsule" } : item), ...fromAgent];
-    return rankGrouped(all, trigger.query, (item) => item.label, (item) => item.detail);
+    return firstSkills(rankGrouped(all, trigger.query, (item) => item.label, (item) => item.detail));
   }
 
   const skillItems = useMemo<SuggestItem[]>(
