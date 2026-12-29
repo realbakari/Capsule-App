@@ -46,7 +46,7 @@ import {
   TerminalIcon,
   XIcon,
 } from "../shell/icons";
-import { ComposerMenu, detectTrigger, matchesSpaced, spacedMention, type SuggestItem } from "./ComposerMenu";
+import { ComposerMenu, detectTrigger, listedPath, matchesSpaced, spacedMention, type SuggestItem } from "./ComposerMenu";
 import { StashPanel } from "./StashPanel";
 import { ContextFullNotice, SecretNotice } from "./ComposerNotices";
 import { findSecrets } from "@capsule/shared";
@@ -60,7 +60,7 @@ import { pictureFileAsPng } from "../../lib/picture-export";
 import { GoalRow } from "../goal/GoalRow";
 import { QueuedPrompts } from "./QueuedPrompts";
 import { earlierPrompts, recallablePrompts } from "../../lib/prompt-queue";
-import { distinctSkills, searchComposerSkills, skillCommand, skillSource } from "../../lib/composer-skills";
+import { distinctSkills, firstSkills, searchComposerSkills, skillCommand, skillSource } from "../../lib/composer-skills";
 import { composerPlaceholder, RESTING_CHARS, shouldRestComposer, visualLines } from "../../lib/composer-rest";
 import { composerPrimaryAction, PRIMARY_ACTION_LABELS } from "../../lib/composer-primary-action";
 import { openComposerControl } from "../../lib/composer-controls";
@@ -440,7 +440,7 @@ export function Composer({
     if (none && none.start === spacedStart && spacedQuery.startsWith(none.query)) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      void searchProjectFiles(projectId, spacedQuery.trim(), folderPath).then((entries) => {
+      void searchProjectFiles(projectId, listedPath(spacedQuery).trim(), folderPath).then((entries) => {
         if (cancelled) return;
         const fits = entries.filter((file) => file.type === "file" && matchesSpaced(file.path, spacedQuery));
         noSuchFile.current = fits.length ? undefined : { start: spacedStart, query: spacedQuery };
@@ -461,7 +461,7 @@ export function Composer({
     setFileState("Searching files…");
     setSearchingFiles(true);
     const timer = window.setTimeout(() => {
-      void searchProjectFiles(projectId, searchQuery, folderPath)
+      void searchProjectFiles(projectId, listedPath(searchQuery), folderPath)
         .then((entries) => { if (!cancelled) { setFiles(entries.filter((file) => !file.line)); setFileState("No matching files."); } })
         .catch(() => { if (!cancelled) setFileState("File search failed. Change the query or reopen to retry."); })
         .finally(() => { if (!cancelled) setSearchingFiles(false); });
@@ -530,7 +530,7 @@ export function Composer({
     }));
     const grouped = own.length || fromAgent.length || builtIn.some((item) => item.group);
     const all = [...own, ...builtIn.map((item) => grouped ? { ...item, group: item.group ?? "Capsule" } : item), ...fromAgent];
-    return rankGrouped(all, trigger.query, (item) => item.label, (item) => item.detail);
+    return firstSkills(rankGrouped(all, trigger.query, (item) => item.label, (item) => item.detail));
   }
 
   const skillItems = useMemo<SuggestItem[]>(
@@ -1234,6 +1234,8 @@ export function Composer({
               return;
             }
             if (event.key === "Escape" && stashOpen) { event.preventDefault(); setStashOpen(false); return; }
+            /* Held down, the Enter that took a suggestion would also send. */
+            if (event.key === "Enter" && event.repeat && !event.shiftKey && (returnSends || event.metaKey || event.ctrlKey)) { event.preventDefault(); return; }
             if (items.length > 0) {
               // With Shift these keep their own meaning: select text, or switch Plan.
               if (event.key === "ArrowDown" && !event.shiftKey) {

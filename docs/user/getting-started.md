@@ -30,7 +30,7 @@ A finished reply does not prove that the work is correct. [Review the changes](r
 
 ## Terminal and side panels
 
-Press `⌘J`, or choose **Terminal** in the title bar, for a terminal in the conversation's folder. Hiding it keeps its shells running. Closing a tab ends that shell. The terminal keeps its last 10,000 lines.
+Press `⌘J`, or choose **Terminal** in the title bar, for a terminal in the conversation's folder. In a narrow window it takes the place of the side panel. Hiding it keeps its shells running. Closing a tab ends that shell. The terminal keeps its last 10,000 lines.
 
 | To | Do this |
 | --- | --- |

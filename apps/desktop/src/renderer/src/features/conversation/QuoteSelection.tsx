@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { highlightRegistry } from "../../lib/pane-find";
 import { quoteMarkdown, wholeWords } from "../../lib/quote";
 import { messageRange, writtenHtml, writtenText } from "../../lib/reply-selection";
 import { insertBlock } from "../../lib/terminal-selection";
@@ -7,7 +8,11 @@ import { copyText } from "../share/copy-text";
 import { useAskOnTheSide } from "../side-chat/use-side-chat";
 import "./quote-selection.css";
 
-interface Picked { text: string; quote: string; top: number; left: number }
+interface Picked { text: string; quote: string; range: Range; top: number; left: number }
+
+const MARK = "capsule-comment";
+/** How far over the text the toolbar sits, in pixels. */
+const ABOVE = 40;
 
 /** The selection, when it lies inside a single reply in this transcript. */
 function readSelection(root: HTMLElement): Picked | undefined {
@@ -29,7 +34,7 @@ function readSelection(root: HTMLElement): Picked | undefined {
   const head = wholeWords(before, picked, "").length - picked.length, tail = wholeWords("", picked, after).length - picked.length;
   if (head) whole.setStart(range.startContainer, range.startOffset - head);
   if (tail) whole.setEnd(range.endContainer, range.endOffset + tail);
-  return { text: writtenText(range)?.trim() || text, quote: writtenText(whole)?.trim() || wholeWords(before, picked, after).trim(), top: rect.top, left: rect.left + rect.width / 2 };
+  return { text: writtenText(range)?.trim() || text, quote: writtenText(whole)?.trim() || wholeWords(before, picked, after).trim(), range: whole, top: rect.top, left: rect.left + rect.width / 2 };
 }
 
 /** Copying part of a message keeps what is drawn as something else: paths, list markers, fences, links and formulas. */
@@ -92,11 +97,17 @@ export function QuoteSelection({ scroller }: { scroller: RefObject<HTMLDivElemen
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => { if (!noting.current) setPicked(readSelection(root)); });
     };
-    /* Scrolling moves the text, so the toolbar moves with it, and goes once the text is out of view. */
+    /* Scrolling moves the text, so the toolbar moves with it, and goes once the text is out of view. A comment being written waits at the edge. */
     const follow = () => {
-      if (noting.current) return;
-      const next = readSelection(root);
       const box = root.getBoundingClientRect();
+      if (noting.current) {
+        setPicked((current) => {
+          const rect = current?.range.getBoundingClientRect();
+          return current && rect?.height ? { ...current, top: Math.min(Math.max(rect.top, box.top + ABOVE + 8), box.bottom - 8) } : current;
+        });
+        return;
+      }
+      const next = readSelection(root);
       setPicked(next && next.top > box.top && next.top < box.bottom ? next : undefined);
     };
     /* Escape puts the toolbar away first; the next one reaches the conversation. */
@@ -118,10 +129,19 @@ export function QuoteSelection({ scroller }: { scroller: RefObject<HTMLDivElemen
     };
   }, [scroller]);
 
+  /* Its field has the selection now, so the words the comment is about are marked. */
+  const about = note === undefined ? undefined : picked?.range;
+  useEffect(() => {
+    const registry = highlightRegistry();
+    if (!about || !registry) return undefined;
+    registry.set(MARK, new Highlight(about));
+    return () => { registry.delete(MARK); };
+  }, [about]);
+
   if (!picked) return null;
   const close = () => { document.getSelection()?.removeAllRanges(); setNote(undefined); setPicked(undefined); };
   const quoted = quoteMarkdown(picked.quote);
-  const place = { top: Math.max(8, picked.top - 40), left: Math.min(Math.max(picked.left, 170), window.innerWidth - 170) };
+  const place = { top: Math.max(8, picked.top - ABOVE), left: Math.min(Math.max(picked.left, 170), window.innerWidth - 170) };
 
   if (note !== undefined) return <form className="quote-selection quote-selection-note" style={place}
     onSubmit={(event) => { event.preventDefault(); if (!note.trim()) return; insertIntoComposer(setDraft, `${quoted}\n\n${note.trim()}`); close(); }}

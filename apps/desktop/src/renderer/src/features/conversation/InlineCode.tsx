@@ -1,3 +1,4 @@
+import type { MouseEvent } from "react";
 import { fileKind } from "../../lib/file-kind";
 
 /** Common source files, recognised even when written as a bare name. */
@@ -46,10 +47,13 @@ export function readFileRef(value: string): FileRef | undefined {
   return KNOWN_EXTENSION.test(name) || (line && ANY_EXTENSION.test(name)) ? { path, line, name } : undefined;
 }
 
+/** Two clicks would stop at the first space or slash, and a snippet is copied whole. */
+const selectSnippet = (event: MouseEvent<HTMLElement>) => { document.getSelection()?.selectAllChildren(event.currentTarget); };
+
 export function InlineCode({ value, onOpen, onMenu }: { value: string; onOpen?: (path: string) => void; onMenu?: (path: string, point: { x: number; y: number }) => void }) {
   const ref = readFileRef(value);
   // Too long for a table's column on one line, where it would print over the next.
-  if (!ref) return <code className={value.length > 40 ? "code-long" : undefined}>{value}</code>;
+  if (!ref) return <code className={value.length > 40 ? "code-long" : undefined} onDoubleClick={selectSnippet}>{value}</code>;
   // The line travels with the path, so the preview opens where the reply pointed.
   const target = ref.line ? `${ref.path}:${ref.line}` : ref.path;
   const kind = fileKind(ref.name);
@@ -62,6 +66,7 @@ export function InlineCode({ value, onOpen, onMenu }: { value: string; onOpen?: 
       role={onOpen ? "button" : undefined}
       tabIndex={onOpen ? 0 : undefined}
       onClick={onOpen ? () => onOpen(target) : undefined}
+      onDoubleClick={onOpen ? undefined : selectSnippet}
       onKeyDown={onOpen ? (event) => {
         if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(target); }
       } : undefined}

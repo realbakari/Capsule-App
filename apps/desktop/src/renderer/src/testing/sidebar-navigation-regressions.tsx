@@ -77,8 +77,13 @@ export async function runSidebarNavigationRegressions(host: HTMLElement, base: R
       option.click(); await settle();
     }
     await groupOption("Filter projects…");
-    const picker = document.querySelector<HTMLInputElement>('input[aria-label="Find a project"]')!;
+    let picker = document.querySelector<HTMLInputElement>('input[aria-label="Find a project"]')!;
     assert(picker && document.activeElement === picker, "Opening the project filter did not focus its search");
+    press(picker, "Enter"); await settle();
+    assert(!document.querySelector(".sidebar-project-summary") && row("other"), "Enter with nothing typed picked the first project");
+    await until(() => !picker.isConnected && document.activeElement === groupButton, "Enter with nothing typed did not close the project filter");
+    await groupOption("Filter projects…");
+    picker = document.querySelector<HTMLInputElement>('input[aria-label="Find a project"]')!;
     fill(picker, "alp"); await settle();
     press(picker, "Enter"); await settle();
     assert(sidebarOrder().join() === "asked,renamed", "Project filter left a hidden thread in keyboard navigation");

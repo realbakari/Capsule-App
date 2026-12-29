@@ -61,10 +61,28 @@ export async function runComposerKeyboardRegressions(host: HTMLElement, base: Re
     assert(field().getAttribute("aria-expanded") === "true", "The open / menu is not announced as expanded");
     key("Enter");
     await until(() => field().value === "Say hello to the team", "picking a saved prompt filled the draft");
+    key("Enter", { repeat: true });
+    await pause(30);
+    assert(!sent.length, "The Enter that picked a prompt, held a moment longer, also sent it");
     assert(document.execCommand("undo"), "Undo was refused after a menu pick");
     await until(() => field().value === "/gre", "⌘Z after a menu pick gives back what was typed");
     clear();
     await until(() => field().value === "", "draft cleared");
+
+    // An agent Capsule runs reports its own commands, on its own protocol as well as over ACP. The Gateway shares no list.
+    for (const [route, listed] of [["direct:acp:codex:t", true], ["direct:codex:codex:t", true], ["direct:claude:claude:t", true], ["agent:codex:acp:t", false]] as const) {
+      const session = { id: "commands", projectId: "app", harnessId: "codex", harnessState: "running", openclawSessionKey: route };
+      root.render(<Fixture key={route} base={{ ...fixture, session, sessionId: session.id, agentId: session.harnessId, loadHarnessStatus: async () => {}, refreshHarnessStatus: async () => {},
+        settings: { ...(base.settings as object), composerPrompts: [{ name: "Tidy own", prompt: "Tidy" }] },
+        harnessStatuses: { commands: { session, parsed: { availableCommands: [{ name: "tidy-up", description: "Tidy the notes" }] } } } }} />);
+      await pause(30);
+      typeKeys("/tidy");
+      await until(() => options().includes("/tidy-own"), `${route}: / opens the menu`);
+      assert(options().includes("/tidy-up") === listed, `${route}: the agent's own command is ${listed ? "missing from" : "offered in"} the / menu`);
+      clear();
+    }
+    root.render(<Fixture base={fixture} />);
+    await until(() => field()?.value === "", "composer back");
 
     // A saved prompt can be found without replacing a draft or sending it.
     const restored: string[] = [];
@@ -104,6 +122,19 @@ export async function runComposerKeyboardRegressions(host: HTMLElement, base: Re
     key("Enter");
     await until(() => sent.includes("/nothing-matches-this"), "Enter sends when the open menu has nothing to pick");
     clear();
+    // Dozens of installed skills can match one letter; only the best are drawn, as `$` does.
+    const many = Array.from({ length: 120 }, (_, index) => ({ id: `s${index}`, name: `step-${index}`, description: "", status: "installed", source: "Local", requirements: [], permissions: {} }));
+    root.render(<Fixture base={{ ...fixture, skills: many }} />);
+    typeKeys("/step");
+    await until(() => options().includes("/step-0"), "/ lists matching skills");
+    assert(options().length === 40, `A typed / drew ${options().length} skills`);
+    clear();
+    typeKeys("/step-119");
+    await until(() => options()[0] === "/step-119", "a skill past the first 40 is still found by name");
+    clear();
+    root.render(<Fixture base={fixture} />);
+    await until(() => field().value === "", "draft cleared");
+
     typeKeys("costs $5");
     await pause(30);
     assert(!document.querySelector(".suggest-menu"), "An amount of money opened the skill menu");

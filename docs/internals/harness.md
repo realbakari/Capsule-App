@@ -407,8 +407,11 @@ type. The Gateway route gets none of them.
 - Snapshots enter open shadow roots and same-origin frames. Other frames are
   listed by origin only. Password values are left out.
 - There is no arbitrary JavaScript, upload, debugging port or CDP command. A key
-  press uses fixed packets over a short debugger attachment, because hidden pages
-  have no focus. An existing debugger is never reused.
+  press holds a short debugger attachment as its lock. An existing debugger is
+  never reused. A hidden page gets fixed packets over it, because it has no
+  focus. A page in the panel gets Electron input events instead: a debugger key
+  goes to whatever has the focus in Capsule's own window, so it could reach the
+  person's message or an approval.
 - `readSharedBrowser` is the only browser read for paired devices. It returns
   snapshots the user shared.
 - Limits: 20,000 characters of text, 5,000 nodes, 200 elements, 96 KB a snapshot,
@@ -752,6 +755,9 @@ routes.
   spawn may write that agent's registration, and two writes can race.
 - A candidate that definitely cannot start refuses the whole comparison before
   anything is created. An unknown sign-in state does not block.
+- A candidate is stored with its comparison in one write, before anything is told
+  of it, so it never shows as a conversation of its own while the other worktrees
+  are made.
 - One failure does not stop the others.
 - The project's default agent is put back once all have started.
 - Muse is left out, because it has no worktree to compare.

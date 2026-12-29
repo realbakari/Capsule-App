@@ -65,7 +65,8 @@ Paths that begin with `features/` or `lib/` are under
   until someone opens it. It runs the
   full height beside `.workspace`, with its header in the titlebar's row.
 - The panel is 340 to 1080px wide, 520 by default, and leaves the conversation at
-  least 480. In a window of 1100px or less it floats over the conversation.
+  least 480. In a window of 1100px or less it floats over the conversation, so
+  opening the terminal there closes it, and a terminal under it counts as hidden.
 - A drag to resize belongs to one pointer. Release applies the last position, and
   a cancelled or lost pointer removes the listeners. Without that, a resize could
   continue with no button held.
@@ -159,6 +160,12 @@ Colours, type, corners, control heights, layers and motion all come from
 - **Escape closes only the top layer**, and focus returns to what opened it
   (`lib/focus-return.ts`). While `modalOpen()` is true, global shortcuts and F6 do
   nothing.
+- **A held key is one press.** `ignoreHeldKeys` is installed in `main.tsx` before
+  anything is drawn. It drops a repeated Enter or Escape, except in a terminal or the
+  simulator screen, and except Enter in the text field it was pressed in. A
+  field that picks from a list uses `picksWithEnter`, which also leaves Shift, `⌘` and
+  IME confirmation alone.
+  With nothing typed, Enter closes a searchable menu and keeps its value.
 - F6 moves between regions (`lib/regions.ts`).
 - In a radio row, moving does not choose (`moveRadioFocus`), because choosing
   writes a setting.
@@ -255,6 +262,9 @@ group by recent, project, status or tag.
   worktree is more than a day old.
 - **One list of actions, `features/triage/session-actions.ts`**, feeds the row, its
   menu, the titlebar and the palette. Add an action there.
+- **A row being renamed stays in its section.** `holdThread` keeps the session and run
+  it had when the rename began, so a finished turn or a request does not draw the field
+  again. If the conversation is archived or deleted, the rename ends without saving.
 - `renameSession` never rejects. An empty title or a failed write becomes a notice and
   the old title stays.
 - Back and Forward walk the last 50 places. A place is a project, a conversation and a
@@ -364,7 +374,9 @@ A turn is the prompt, one fold holding the work, and the last reply.
   (`useOpened`).
 - A message animates in once, when it arrives after the conversation loaded.
 - The warning about a pasted key never repeats the key and never blocks sending.
-- Read aloud uses voices on this computer only.
+- Read aloud uses voices on this computer only. Leaving the conversation also drops
+  a reading that was asked for and is still waiting for the whole reply. The first press
+  after launch waits up to two seconds for the voices to be listed, and can be stopped.
 
 ### Scrolling
 
@@ -405,7 +417,8 @@ Everything an agent writes is untrusted.
 
 - **Images from the web never load**, because a request tells the server that the
   reply was read. Local images go through `messageImage`, which reads up to
-  20 MiB and draws a 320 by 180 thumbnail.
+  20 MiB and draws a 320 by 180 thumbnail. A picture attached to a message waits at
+  most three seconds for its thumbnail, then attaches without one.
 - **Raw HTML is never injected.** Mermaid runs in strict mode and KaTeX with
   `trust: false`.
 - **An HTML preview is a sandboxed `srcdoc` frame with `default-src 'none'`.** It
@@ -435,9 +448,11 @@ Everything an agent writes is untrusted.
 - Code in a reply is highlighted up to 20,000 characters and in the file view up to
   400,000, long files when the window is idle. The language is never guessed.
   Diagrams and formulas are drawn once, when their fence closes.
+- A block whose first line names a file shows that name in place of the language
+  (`fence-file.ts`), and a copy keeps the line as it was written.
 - Inline math needs a `$` with no space after it, so prices and shell variables stay text.
 - Inline code becomes a file link only when it ends in a known file extension. Branch
-  names and `owner/repo` pairs stay code.
+  names and `owner/repo` pairs stay code. A double-click selects the whole snippet.
 - **Run in terminal types a command and never presses Return.** It is offered on
   the desktop for a shell block of one line and up to 1,000 characters
   (`terminalCommandFrom`).
@@ -490,7 +505,8 @@ end, permissions.
   direct protocol. It leaves them out while another agent is picked, because the
   next message would go to that one.
 - On a touch keyboard Return adds a line, and the button sends.
-- `/` leaves a path alone, and `$` leaves an amount such as `$5` alone.
+- `/` leaves a path alone, and `$` leaves money alone: `$5`, `$10-$20`, `$3/1M`, `$5/mo`.
+- `/` and `$` draw the best 40 skills that match. Typing more finds the rest.
 - Text that Capsule inserts goes through `editDraft`, which uses `execCommand`.
   Setting the value would empty the field's undo history.
 

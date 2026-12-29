@@ -25,6 +25,8 @@ void app.whenReady().then(async () => {
   const server = createServer((request, response) => {
     response.setHeader("content-type", "text/html");
     response.end(request.url?.startsWith("/panel") ? `<!doctype html><webview src="/editor" partition="capsule-leave-test" style="width:400px;height:300px"></webview>`
+      : request.url?.startsWith("/rename") ? `<!doctype html><input id="rename" value="half a name"><webview src="/form" partition="capsule-press-test" style="display:flex;width:400px;height:300px"></webview>`
+      : request.url?.startsWith("/form") ? "<!doctype html><title>Form</title><form><input aria-label='City'></form><textarea aria-label='Notes'></textarea><button>Go</button>"
       : request.url?.startsWith("/editor") ? "<!doctype html><title>Editor</title><script>addEventListener('beforeunload', (event) => event.preventDefault())</script>" : fixture);
   });
   server.on("upgrade", (request, socket) => {
@@ -154,6 +156,7 @@ void app.whenReady().then(async () => {
     while ((await hiddenPartition.cookies.get({ url })).length && Date.now() < cleanupDeadline) await new Promise((resolve) => setTimeout(resolve, 20));
     assert.equal((await hiddenPartition.cookies.get({ url })).length, 0, "Closed background profile retained cookies");
     await leavesAPageWithUnsavedChanges(url);
+    await worksInThePageAndNotInTheWindow(url);
     console.log("Browser regressions passed: real page actions, isolation, stale refs, screenshots and bounded diagnostics.");
     app.exit(0);
   } catch (error) { console.error(error); app.exit(1); }
@@ -188,5 +191,35 @@ async function leavesAPageWithUnsavedChanges(url: string) {
   seen.leave = true;
   void guest.loadURL(`${url}other`).catch(() => undefined);
   await until(() => seen.asked === 3 && guest.getURL() === `${url}other`, () => `the page did not go although the answer was to leave: ${JSON.stringify(seen)}`);
+  panel.destroy();
+}
+
+/** The person is naming a conversation beside the page an agent works in. The keys are the agent's, and the field is theirs. */
+async function worksInThePageAndNotInTheWindow(url: string) {
+  const panel = new BrowserWindow({ show: false, width: 600, height: 500, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: true, backgroundThrottling: false } });
+  const attached = new Promise<Electron.WebContents>((resolve) => panel.webContents.once("did-attach-webview", (_event, guest) => resolve(guest)));
+  await panel.loadURL(`${url}rename`);
+  const guest = await attached;
+  const until = async (done: () => unknown, what: string) => { const end = Date.now() + 5_000; while (!(await done())) { assert(Date.now() < end, what); await new Promise((resolve) => setTimeout(resolve, 25)); } };
+  await until(() => guest.getTitle() === "Form" && !guest.isLoading(), "the form did not open");
+  const host = (code: string) => panel.webContents.executeJavaScript(code), page = (code: string) => guest.executeJavaScript(code);
+  await host("window.seen = []; for (const type of ['blur', 'keydown', 'keyup', 'input']) rename.addEventListener(type, (event) => seen.push(event.type + ' ' + (event.key ?? ''))); rename.focus(); rename.select(); void 0");
+  await page("window.keys = []; window.sent = 0; addEventListener('keydown', (event) => keys.push(event.key)); addEventListener('submit', (event) => { event.preventDefault(); sent++; }); document.querySelector('button').onclick = () => { window.pressed = (window.pressed ?? 0) + 1; }; void 0");
+  const target: BrowserTarget = { contents: () => guest };
+  const data = (await browserSnapshot(target)).data as { snapshotId: string; elements: Array<{ ref: number; label: string }> };
+  const use = async (tool: string, label: string, extra: object = {}) => {
+    const result = await callBrowserTool(target, tool, { snapshotId: data.snapshotId, ref: data.elements.find((item) => item.label === label)!.ref, ...extra });
+    assert(result.ok, result.detail);
+  };
+  await use("browser_type", "City", { text: "Lisbon" });
+  await use("browser_click", "Go");
+  for (const key of ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Escape", "Tab", "Backspace", "Delete", "Enter"]) await use("browser_press", "City", { key });
+  await use("browser_press", "Notes", { key: "Enter" });
+  await use("browser_press", "Go", { key: "Space" });
+  await until(() => page("pressed === 2"), "the page never got the keys");
+  assert.deepEqual(await host("seen"), [], "an agent's work in the page reached the field beside it");
+  assert.deepEqual(await host("[document.activeElement.id, rename.value]"), ["rename", "half a name"], "an agent's work in the page took the cursor");
+  assert.deepEqual(await page("keys"), ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Escape", "Tab", "Backspace", "Delete", "Enter", "Enter", " "]);
+  assert.deepEqual(await page("[sent, document.querySelector('textarea').value, document.querySelector('input').value]"), [1, "\n", "Lisbo"]);
   panel.destroy();
 }

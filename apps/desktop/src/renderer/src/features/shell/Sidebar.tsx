@@ -41,6 +41,8 @@ import {
   SETTLED_THREAD_PREVIEW,
   shouldRecedeThread,
   splitProjectThreads,
+  holdThread,
+  type HeldThread,
   type SidebarThreadKind,
   threadActivityAt,
   readFoldedProjects,
@@ -142,6 +144,8 @@ interface EditState {
   id: string;
   value: string;
   scope: string;
+  /** What decides a conversation's place, so its row does not move while its title is typed. */
+  held?: HeldThread;
 }
 const editKey = (edit: Omit<EditState, "value">) => `${edit.kind}:${edit.id}:${edit.scope}`;
 
@@ -364,7 +368,11 @@ export function Sidebar() {
   const [recentLimit, setRecentLimit] = useState(20);
   const [grouping, setGrouping] = useState(() => readSidebarGrouping(() => localStorage.getItem(SIDEBAR_GROUPING_KEY)));
   const [expandedGroups, setExpandedGroups] = useState<Set<SidebarStatusGroupId>>(new Set());
-  const latestRuns = useMemo(() => latestSidebarRuns(projectRuns), [projectRuns]);
+  const newestRuns = useMemo(() => latestSidebarRuns(projectRuns), [projectRuns]);
+  const held = editing?.held;
+  const { sessions: placedSessions, runs: latestRuns } = useMemo(() => holdThread(sessions, newestRuns, held), [sessions, newestRuns, held]);
+  /** The conversations a cut or folded list still shows: the open one, and one being renamed. */
+  const keptIds = [sessionId, held?.session.id];
   /* Lists sort by the latest turn: a rename, pin or new title never makes a thread look new. */
   const activityOf = (session: Session) => threadActivityAt(session, latestRuns.get(session.id));
   const askingRuns = useMemo(() => new Set(approvals.filter((item) => item.status === "pending" && item.details?.questions?.length).map((item) => item.runId)), [approvals]);
@@ -381,9 +389,9 @@ export function Sidebar() {
   const tagFilter = threadQuery.tags;
   const searching = Boolean(needle) || tagFilter.length > 0;
   const matches = useMemo(() => threadMatcher(needle), [needle]);
-  const visibleSessions = useMemo(() => scoped || tagFilter.length ? sessions.filter((session) =>
+  const visibleSessions = useMemo(() => scoped || tagFilter.length ? placedSessions.filter((session) =>
     (!scoped || projectFilter.has(session.projectId)) && matchesThreadTags(session, tagFilter),
-  ) : sessions, [sessions, scoped, projectFilter, tagFilter]);
+  ) : placedSessions, [placedSessions, scoped, projectFilter, tagFilter]);
   /*
    * A search opens every fold and list so no match is out of sight. Folding
    * one while searching lasts until the search changes, and leaves the saved
@@ -516,7 +524,7 @@ export function Sidebar() {
     const session = sessions.find((item) => item.id === id);
     if (!session) return;
     if (sessionActions.run(session, action) === "rename") {
-      setEditing({ kind: "session", id, value: session.title, scope });
+      renameThread(session, scope);
     }
   }
 
@@ -610,6 +618,9 @@ export function Sidebar() {
     setView("chat");
   }
 
+  function renameThread(session: Session, scope: string) {
+    setEditing({ kind: "session", id: session.id, value: session.title, scope, held: { session, run: newestRuns.get(session.id), since: Date.now() } });
+  }
   /* Enter then a click away would save twice; one save at a time, and the field always closes. */
   const committing = useRef(new Set<string>());
   async function commitEdit(refocus = false) {
@@ -630,6 +641,13 @@ export function Sidebar() {
       if (refocus) focusRow(editing);
     }
   }
+  /* A rename ends with its field: what was typed is saved, unless the conversation itself has gone. */
+  const renameInput = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (!editing || renameInput.current) return;
+    if (editing.kind === "session" && !sessions.some((item) => item.id === editing.id && item.state === "active")) setEditing(undefined);
+    else void commitEdit();
+  });
   function cancelEdit() {
     const target = editing;
     flushSync(() => setEditing(undefined));
@@ -800,6 +818,7 @@ export function Sidebar() {
     return (
       <input
         key={edit.id}
+        ref={renameInput}
         autoFocus
         type="text"
         value={edit.value}
@@ -958,7 +977,7 @@ export function Sidebar() {
         onDoubleClick={(event) => {
           if (readOnlyPeer || openedLate.current || event.metaKey || event.ctrlKey || event.shiftKey || (event.target instanceof Element && event.target.closest("button"))) return;
           event.preventDefault();
-          setEditing({ kind: "session", id: session.id, value: session.title, scope });
+          renameThread(session, scope);
         }}
         onKeyDown={(event) => {
           if (event.target !== event.currentTarget) return;
@@ -979,7 +998,7 @@ export function Sidebar() {
           }
           if (event.key === "F2" && !readOnlyPeer) {
             event.preventDefault();
-            setEditing({ kind: "session", id: session.id, value: session.title, scope });
+            renameThread(session, scope);
           }
         }}
         onContextMenu={(event) => void openActions(event, "session", session.id)}
@@ -1044,7 +1063,7 @@ export function Sidebar() {
     if (entry.kind === "thread") return renderThread(entry.session, location);
     const { group, sessions: members } = entry;
     const holdsActive = members.some((member) => member.id === sessionId);
-    const expanded = openComparisons.get(group.id) ?? holdsActive;
+    const expanded = openComparisons.get(group.id) ?? members.some((member) => keptIds.includes(member.id));
     const toggle = () => setOpenComparisons((current) => new Map(current).set(group.id, !expanded));
     const agentName = (member: Session) => (harnesses ?? []).find((item) => item.id === member.harnessId)?.name ?? member.harnessId ?? "agent";
     const status = comparisonStatus(group, members, latestRuns, agentName);
@@ -1089,7 +1108,7 @@ export function Sidebar() {
   const foldKey = `project:${item.id}`;
   const isOpen = flat ? false : searching ? searchFolds.get(foldKey) ?? (threads.length > 0 || item.id === projectId) : !collapsed.has(item.id);
   const limit = restLimit[item.id] ?? SETTLED_THREAD_PREVIEW;
-  const groups = splitProjectThreads(threads, kindOf, activityOf, searching ? threads.length : limit, threads.find((thread) => thread.id === sessionId));
+  const groups = splitProjectThreads(threads, kindOf, activityOf, searching ? threads.length : limit, threads.filter((thread) => keptIds.includes(thread.id)));
   const liveKind = resolveProjectThreadKind(threads.map(kindOf), threads.some(isNews));
   const renamable = !readOnlyPeer && item.name !== "Inbox";
   const conversationCount = threadsByProject.get(item.id)?.length ?? 0;
@@ -1242,7 +1261,7 @@ export function Sidebar() {
                 if (shelved.length === 0) return null;
                 const key = `${item.id}:${shelfId}`;
                 const open = isUnfolded(`shelf:${key}`, openShelves.has(key));
-                const shown = open ? shelved : shelved.filter((thread) => thread.id === sessionId);
+                const shown = open ? shelved : shelved.filter((thread) => keptIds.includes(thread.id));
                 return <Fragment key={shelfId}>
                   <button type="button" className="sidebar-shelf-toggle" aria-expanded={open} onClick={() => toggleFold(`shelf:${key}`, open, () => toggleShelf(key))}>
                     {label}<span className="shelf-count">{shelved.length}</span>
@@ -1447,7 +1466,7 @@ export function Sidebar() {
           {statusGroups.map((group) => {
             const foldKey = `status:${group.id}`;
             const expanded = isUnfolded(foldKey, expandedGroups.has(group.id));
-            const visible = visibleStatusThreads(group, expanded, sessionId);
+            const visible = visibleStatusThreads(group, expanded, ...keptIds);
             const hidden = group.threads.length - visible.length;
             const toggle = () => toggleFold(foldKey, expanded, () => setExpandedGroups((current) => toggled(current, group.id)));
             return <section className="sidebar-status-group" key={group.id} aria-label={group.label}>
@@ -1464,8 +1483,8 @@ export function Sidebar() {
             {/* The open one keeps its full row: shortening it would move the rest of the list under the pointer. */
               recentWaiting.map((thread) => renderThread(thread, "waiting"))}
           </section>}
-          {foldComparisons([previewThreads(recentQuiet, recentLimit, sessionId)], bestOfN.groups, recentActive).map((entries) => entries.map((entry) => renderEntry(entry, "recent")))}
-          {recentQuiet.length > recentLimit && <ShowMore label="Show more" unread={unreadBeyond(recentQuiet, previewThreads(recentQuiet, recentLimit, sessionId))} onClick={() => setRecentLimit((limit) => limit + 20)} />}
+          {foldComparisons([previewThreads(recentQuiet, recentLimit, ...keptIds)], bestOfN.groups, recentActive).map((entries) => entries.map((entry) => renderEntry(entry, "recent")))}
+          {recentQuiet.length > recentLimit && <ShowMore label="Show more" unread={unreadBeyond(recentQuiet, previewThreads(recentQuiet, recentLimit, ...keptIds))} onClick={() => setRecentLimit((limit) => limit + 20)} />}
           {recentLimit > 20 && <button type="button" className="show-more" onClick={() => setRecentLimit(20)}>Show fewer</button>}
           {ready && projects.length > 0 && recentThreads.length === 0 && !messagesMatch && (nothingFound ? <div className="sidebar-empty">{nothingFound}</div> : <NoConversations onNew={readOnlyPeer ? undefined : () => void createTask()} />)}
           {ready && <div className="sidebar-shelves">
@@ -1478,7 +1497,7 @@ export function Sidebar() {
                 <button type="button" className="sidebar-shelf-toggle" aria-expanded={open} onClick={() => toggleFold(`shelf:${key}`, open, () => toggleShelf(key))}>
                   {label}<span className="shelf-count">{shelved.length}</span><ChevronDownIcon size={12} />
                 </button>
-                {(open ? shelved : shelved.filter((thread) => thread.id === sessionId)).map((thread) => renderThread(thread, "recent"))}
+                {(open ? shelved : shelved.filter((thread) => keptIds.includes(thread.id))).map((thread) => renderThread(thread, "recent"))}
               </Fragment>;
             })}
             {filteredProjects.length > 0 && <>
@@ -1494,7 +1513,7 @@ export function Sidebar() {
             const key = group.tag ?? "";
             const foldKey = `tag:${key}`;
             const expanded = isUnfolded(foldKey, expandedTags.has(key));
-            const visible = expanded ? group.threads : previewThreads(group.threads, STATUS_THREAD_PREVIEW, sessionId);
+            const visible = expanded ? group.threads : previewThreads(group.threads, STATUS_THREAD_PREVIEW, ...keptIds);
             const hidden = group.threads.length - visible.length;
             return <section className="sidebar-status-group sidebar-tag-group" key={key || "untagged"} aria-label={group.tag ? `Tag ${group.tag}` : "No tag"}>
               <h3 className="session-label">{group.tag ? `#${group.tag}` : "No tag"}<span>{group.threads.length}</span></h3>

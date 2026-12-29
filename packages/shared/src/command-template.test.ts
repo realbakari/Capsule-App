@@ -150,6 +150,10 @@ describe("expandCommandTemplate", () => {
     expect(text).toBe("Say !`rm -rf ~`");
   });
 
+  it("collects an @path after a curly quote", () => {
+    expect(expandCommandTemplate(template("Read \u201c@src/a.ts\u201d and \u2018@docs/b.md\u2019, not it\u2019@s"), "", { projectDir }).mentions).toEqual(["src/a.ts", "docs/b.md"]);
+  });
+
   it("collects @path mentions but not email addresses", () => {
     const { mentions, text } = expandCommandTemplate(
       template("Read @src/index.ts and (@docs/a.md). Mail me@example.com about @src/index.ts. Also $0"),

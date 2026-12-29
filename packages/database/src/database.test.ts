@@ -297,7 +297,7 @@ describe("best-of-N groups on disk", () => {
       INSERT INTO sessions (id, workspace_id, project_id, agent_id, title, mode, state, created_at, updated_at) VALUES ('a', 'ws', 'p', 'codex', 'Fix it · Codex', 'code', 'active', 'x', 'x');`);
     const repos = new CapsuleRepositories(first);
     expect(repos.getSession("a")?.groupId).toBeUndefined();
-    repos.setSessionGroup("a", "grp1");
+    first.sqlite.exec("UPDATE sessions SET group_id = 'grp1' WHERE id = 'a'");
     // A turn writes its thread from an object read before the group was set; the group must survive it.
     repos.updateSession({ ...repos.getSession("a")!, groupId: undefined, title: "Renamed" });
     repos.insertThreadGroup({ id: "grp1", projectId: "p", kind: "best-of-n", prompt: "Fix it", candidates: [{ sessionId: "a", harnessId: "codex", model: "" }], createdAt: "2026-11-01T00:00:00.000Z" });
@@ -326,8 +326,7 @@ describe("deleting a comparison's conversations", () => {
     const repos = new CapsuleRepositories(db);
     const compare = (id: string, projectId: string, sessions: string[]) => {
       for (const session of sessions) {
-        db.sqlite.prepare("INSERT INTO sessions (id, workspace_id, project_id, agent_id, title, mode, state, created_at, updated_at) VALUES (?, 'ws', ?, 'codex', 'Fix it', 'code', 'active', 'x', 'x')").run(session, projectId);
-        repos.setSessionGroup(session, id);
+        db.sqlite.prepare("INSERT INTO sessions (id, workspace_id, project_id, agent_id, title, mode, state, created_at, updated_at, group_id) VALUES (?, 'ws', ?, 'codex', 'Fix it', 'code', 'active', 'x', 'x', ?)").run(session, projectId, id);
       }
       repos.insertThreadGroup({ id, projectId, kind: "best-of-n", prompt: "Fix it", candidates: sessions.map((sessionId) => ({ sessionId, harnessId: "codex", model: "" })), createdAt: "2026-11-01T00:00:00.000Z" });
     };

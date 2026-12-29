@@ -124,6 +124,12 @@ const REPLY = [
   "```ts\nconst a = 1;\nconst b = 2;\n```",
   "| Name | Path |\n| --- | --- |\n| One | `packages/core/src/one.ts` |\n| Two | none |",
   "> A quoted line",
+  "- [ ] Release\n  - Tag it\n  - Post it\n- [x] Announce",
+  "Before the title\n\n### Next steps\n\nAfter the title",
+  "```sh\npnpm install\n```\n\nAfter the code\n\n> Kept words\n\nAfter the quote",
+  "$$\n\\text{area}\n$$\n\nAfter the formula",
+  "```text\nlines of text\n```",
+  "| Last | Table |\n| --- | --- |\n| x | y |",
 ].join("\n\n");
 
 /** What a person selects is what was written: whole paths, markers, fences and addresses. */
@@ -133,14 +139,14 @@ async function copiesWhatWasWritten() {
     await app.open("b");
     const body = await until(() => app.host.querySelector<HTMLElement>('[data-message-id="rich"] .body'), "the reply");
     const find = (text: string) => { const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT); while (walker.nextNode()) { const at = (walker.currentNode as Text).data.indexOf(text); if (at >= 0) return { node: walker.currentNode, at }; } throw new Error(`no “${text}”`); };
-    const copy = (from: string, to: string) => {
-      const start = find(from), end = find(to);
-      document.getSelection()!.setBaseAndExtent(start.node, start.at, end.node, end.at + to.length);
+    const copyRange = (from: Node, at: number, to: Node, end: number) => {
+      document.getSelection()!.setBaseAndExtent(from, at, to, end);
       const data = new DataTransfer();
       const event = new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData: data });
-      start.node.parentElement!.dispatchEvent(event);
+      from.parentElement!.dispatchEvent(event);
       return { text: event.defaultPrevented ? data.getData("text/plain") : undefined, html: data.getData("text/html") };
     };
+    const copy = (from: string, to: string) => { const start = find(from), end = find(to); return copyRange(start.node, start.at, end.node, end.at + to.length); };
     const said = (from: string, to: string, wanted: string) => { const { text } = copy(from, to); assert(text === wanted, `“${from}” to “${to}” copies ${JSON.stringify(text)}`); };
     said("fix is", "more", "fix is in apps/web/src/lib/session.ts:42, see [the guide](https://example.com/guide) for more");
     said("Read", "Done", "3. Read src/index.ts\n4. Run it\n   - with care\n5. Done");
@@ -148,6 +154,21 @@ async function copiesWhatWasWritten() {
     said("Shipped", " b =", "- [ ] Shipped\n\n```ts\nconst a = 1;\nconst b =\n```");
     said("One", "none", "| One | packages/core/src/one.ts |\n| --- | --- |\n| Two | none |");
     said("Two", "quoted line", "| Two | none |\n| --- | --- |\n\n> A quoted line");
+    said("Tag", "Announce", "- Tag it\n- Post it\n- [x] Announce");
+    // A drag past the end of a line reaches the next block and picks none of it.
+    const edge = (from: string, to: string, wanted: string) => {
+      const start = find(from), end = find(to);
+      const { text, html } = copyRange(start.node, start.at, end.node, end.at);
+      assert(text === wanted, `“${from}” up to “${to}” copies ${JSON.stringify(text)}`);
+      assert(!/<(h\d|pre|blockquote|li|p)>\s*<\/\1>/.test(html), `an app that takes formatting gets an empty block: ${html}`);
+    };
+    edge("Before the title", "Next steps", "Before the title");
+    edge("After the title", "pnpm install", "After the title");
+    edge("After the code", "Kept words", "After the code");
+    edge("Announce", "Before the title", "- [x] Announce");
+    edge("After the quote", "area", "After the quote");
+    edge("After the formula", "lines of text", "After the formula");
+    edge("lines of text", "Last", "```text\nlines of text\n```");
     assert(copy(" a =", " b =").text === undefined, "code picked inside one block is changed on its way out");
     const { html } = copy("Read", "Done");
     assert(/^<ol[^>]*><li>.*src\/index\.ts/.test(html) && !/class=|style=|aria/.test(html), `an app that takes formatting gets ${html}`);
@@ -261,6 +282,101 @@ async function sendsWhenTheFileIsReady() {
   } finally { app.close(); }
 }
 
+/** In a window this narrow the side panel lies over the conversation, and with it over the terminal. */
+async function showsTheTerminalOverThePanel() {
+  const app = await openApp(running());
+  try {
+    await app.open("b");
+    assert(matchMedia("(max-width: 1100px)").matches, "this window is too wide for the check");
+    const toggle = (label: string) => app.host.querySelector<HTMLButtonElement>(`.surface-bar [aria-label="${label}"]`)!;
+    const inSight = () => {
+      const dock = Array.from(app.host.querySelectorAll(".terminal-dock")).find((node) => node.getClientRects().length);
+      const box = dock?.getBoundingClientRect();
+      return Boolean(box && dock!.contains(document.elementFromPoint(box.right - 20, box.top + box.height / 2)));
+    };
+    const open = async (label: string) => { toggle(label).click(); await settle(); };
+    await open("Toggle panel");
+    assert(app.host.querySelector(".inspector"), "the panel did not open");
+    await open("Toggle terminal");
+    await until(inSight, "opening the terminal left it behind the panel");
+    // Opened again, the panel covers it. The next press shows the terminal, and the one after hides it.
+    await open("Toggle panel");
+    assert(!inSight() && toggle("Toggle terminal").getAttribute("aria-pressed") === "false", "a covered terminal is shown as open");
+    await open("Toggle terminal");
+    await until(inSight, "a covered terminal was closed instead of shown");
+    await open("Toggle panel");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", code: "KeyJ", metaKey: true, bubbles: true, cancelable: true })); await settle();
+    await until(inSight, "the shortcut closed a covered terminal");
+    await open("Toggle terminal");
+    assert(!Array.from(app.host.querySelectorAll(".terminal-dock")).some((node) => node.getClientRects().length), "the terminal did not close");
+  } finally { app.close(); }
+}
+
+/** A long reply is fetched before it is read out. Leaving, or asking for something else, gives up on it. */
+async function readsOnlyWhereItWasAsked() {
+  const spoken: string[] = [];
+  let arrive: Array<(text: string) => void> = [];
+  let voices = [{ name: "Here", lang: "en-US", localService: true, default: true, voiceURI: "here" }];
+  const engine = Object.assign(new EventTarget(), { getVoices: () => voices, cancel: () => {}, speak: (item: { text: string }) => spoken.push(item.text) });
+  const synth = Object.getOwnPropertyDescriptor(window, "speechSynthesis"), line = window.SpeechSynthesisUtterance;
+  Object.defineProperty(window, "speechSynthesis", { configurable: true, value: engine });
+  window.SpeechSynthesisUtterance = class { constructor(readonly text: string) {} } as unknown as typeof SpeechSynthesisUtterance;
+  const app = await openApp({ ...running(), messages: [fixtureMessage("ask", "b", "user", "Explain", "run-b"), { ...fixtureMessage("long", "b", "assistant", "The start", "run-b"), contentTruncated: true }] },
+    { messageText: () => new Promise<string>((resolve) => { arrive.push(resolve); }) });
+  const ask = async () => {
+    await app.open("b");
+    const reply = await until(() => app.host.querySelector<HTMLElement>('[data-message-id="long"]'), "the reply");
+    reply.querySelector<HTMLButtonElement>('.msg-actions [aria-haspopup="menu"]')!.click(); await settle();
+    const item = await until(() => Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((node) => /Read aloud/.test(node.textContent!)), "no Read aloud");
+    item.click(); await until(() => arrive.length, "the rest was not fetched");
+  };
+  const deliver = async () => { for (const done of arrive) done("The start and the rest."); arrive = []; await settle(); };
+  try {
+    await ask(); await deliver();
+    assert(spoken.length === 1, `it read ${spoken.length} times`);
+    await app.open("a"); await ask(); await app.open("a"); await deliver();
+    assert(spoken.length === 1, "it started to read in another conversation");
+    // The voices are listed a moment after launch. Until then the reply can be stopped as if it were read.
+    const listed = voices; voices = [];
+    await ask(); await deliver();
+    const stop = await until(() => app.host.querySelector<HTMLButtonElement>(".msg-reading"), "a reply waiting for a voice has no Stop");
+    stop.click(); await settle();
+    voices = listed; engine.dispatchEvent(new Event("voiceschanged")); await settle();
+    assert(spoken.length === 1 && !app.host.querySelector(".msg-reading"), "it read a reply that was stopped");
+    voices = []; await ask(); await deliver();
+    voices = listed; engine.dispatchEvent(new Event("voiceschanged"));
+    await until(() => spoken.length === 2 && app.host.querySelector(".msg-reading"), "it did not read once the voices were listed");
+  } finally {
+    app.close();
+    if (synth) Object.defineProperty(window, "speechSynthesis", synth); else delete (window as unknown as Record<string, unknown>).speechSynthesis;
+    window.SpeechSynthesisUtterance = line;
+  }
+}
+
+/** Two clicks take a whole snippet, and a block says which file it is. */
+async function readsCodeAsAWhole() {
+  const app = await openApp({ ...running(), messages: [fixtureMessage("ask", "b", "user", "Show me", "run-b"),
+    fixtureMessage("code", "b", "assistant", 'Run `pnpm install --frozen-lockfile` first.\n\n```ts title="src/lib/app.ts"\nconst a = 1;\n```\n\n```sh\nls\n```', "run-b")] });
+  try {
+    await app.open("b");
+    const body = await until(() => app.host.querySelector<HTMLElement>('[data-message-id="code"] .body'), "the reply");
+    const code = Array.from(body.querySelectorAll("code")).find((node) => node.textContent!.startsWith("pnpm"))!;
+    const box = code.getBoundingClientRect();
+    document.getSelection()!.setBaseAndExtent(code.firstChild!, 5, code.firstChild!, 12);
+    code.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, detail: 2, clientX: box.left + 5, clientY: box.top + 5 }));
+    assert(document.getSelection()!.toString() === "pnpm install --frozen-lockfile", `it took “${document.getSelection()}”`);
+    const names = Array.from(body.querySelectorAll(".msg-code-lang"), (node) => node.textContent);
+    assert(names.join() === "src/lib/app.ts,sh", `the blocks are named ${names.join()}`);
+    const copied = async () => {
+      document.getSelection()!.selectAllChildren(body);
+      const data = new DataTransfer();
+      body.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData: data }));
+      return data.getData("text/plain");
+    };
+    assert((await copied()).includes('```ts title="src/lib/app.ts"\nconst a = 1;\n```'), `it copies ${JSON.stringify(await copied())}`);
+  } finally { app.close(); }
+}
+
 window.runControlRegressions = async () => {
   const failures: string[] = [];
   await each([
@@ -272,6 +388,9 @@ window.runControlRegressions = async () => {
     ["Settings left halfway", keepsASettingLeftHalfway],
     ["Copying part of a reply", copiesWhatWasWritten],
     ["Earlier steps of a long turn", opensEarlierSteps],
+    ["The terminal and the panel", showsTheTerminalOverThePanel],
+    ["Reading aloud", readsOnlyWhereItWasAsked],
+    ["Code as a whole", readsCodeAsAWhole],
   ], failures);
   if (failures.length) throw new Error(`App: ${failures.join(" | ")}`);
   return "App regressions passed";

@@ -333,6 +333,25 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
     }
     assert(statusReads === 1, `A status under another session key was re-read ${statusReads} times instead of once`);
 
+    // The open context card covers what is above the row of controls: the notice that says the same, and attached files.
+    for (const width of [360, 900]) {
+      host.style.width = `${width}px`;
+      render("direct:codex:codex:picker");
+      window.testWorkspace = { ...window.testWorkspace, contextUsage: { used: 95_000, limit: 100_000, fraction: 0.95 }, attachments: [{ path: "/fixture/example.txt", name: "example.txt", size: 12 }] };
+      root.render(<div style={{ paddingTop: 400 }}><Composer key={`card-${width}`} /></div>); await settle();
+      assert(host.querySelector(".composer-preflight") && host.querySelector(".composer-attachments"), `${width}: nothing is above the context ring`);
+      host.querySelector<HTMLButtonElement>(".context-meter-ring")!.click(); await settle();
+      const card = host.querySelector<HTMLElement>(".context-card")!, box = card.getBoundingClientRect();
+      const under: string[] = [];
+      for (let y = box.top + 4; y < box.bottom - 2; y += 6) for (let x = box.left + 4; x < box.right - 2; x += 20) {
+        const top = document.elementFromPoint(x, y);
+        if (top && !card.contains(top)) under.push(top.className);
+      }
+      assert(!under.length, `${width}: the context card is drawn under ${[...new Set(under)].join(", ")}`);
+      assert(box.left >= 0 && box.right <= innerWidth, `${width}: the context card leaves the window`);
+    }
+    host.style.width = "900px";
+
     const before = writes.length;
     render("direct:codex:codex:picker", { isDesktop: false }); await settle();
     trigger().click(); await settle();

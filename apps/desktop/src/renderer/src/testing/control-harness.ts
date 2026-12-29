@@ -40,10 +40,19 @@ export function fill(node: HTMLInputElement | HTMLTextAreaElement | HTMLSelectEl
   node.dispatchEvent(new Event(node instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
 }
 /** A real key press, delivered by the window that runs this page. */
-export async function press(key: "Enter" | "Tab" | " ") {
+export async function press(key: "Enter" | "Escape" | "Tab" | " ") {
   await new Promise<void>((resolve) => {
     window.addEventListener("keyup", () => resolve(), { capture: true, once: true });
     console.log(`press:${key}`);
+  });
+  await settle();
+}
+
+/** A key held down: the press, the repeats the keyboard sends after it, and the release. */
+export async function hold(key: "Enter" | "Escape") {
+  await new Promise<void>((resolve) => {
+    window.addEventListener("keyup", () => resolve(), { capture: true, once: true });
+    console.log(`hold:${key}`);
   });
   await settle();
 }

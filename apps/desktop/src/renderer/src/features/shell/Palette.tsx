@@ -13,6 +13,7 @@ import { CYCLE_FAVORITE_MODEL_EVENT } from "../../lib/turn-mode";
 import { requestClone } from "../../lib/clone-request";
 import { requestNewBoardCard } from "../../lib/board";
 import { requestRunOn } from "../../lib/best-of-n";
+import { panelCovers } from "../../lib/narrow";
 import { currentSelection, NO_SELECTION, selectionContext } from "../../lib/selection-share";
 import { useThreadTriage } from "../../lib/thread-triage";
 import { useToasts } from "../../lib/toasts";
@@ -388,7 +389,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
     const target = project ?? projects[0];
     /* Beside the conversation, so on Settings or the board an open panel is not showing. */
     const inChat = view === "chat";
-    const panelShown = inChat && inspectorOpen, terminalShown = inChat && terminalOpen;
+    const panelShown = inChat && inspectorOpen, terminalShown = inChat && terminalOpen && !(inspectorOpen && panelCovers());
     const showing = (tab: "changes" | "browser" | "side") => panelShown && inspectorTab === tab;
     const togglePanel = (tab: "changes" | "browser" | "side") => { if (showing(tab)) setInspectorOpen(false); else openInspector(tab); };
     const actions: Entry[] = [

@@ -356,14 +356,18 @@ export class CapsuleRepositories {
     this.db.sqlite.prepare("UPDATE sessions SET goal = ? WHERE id = ?").run(goal ? JSON.stringify(goal) : null, sessionId);
   }
 
-  /** Written once, when a comparison creates the thread; turn updates never carry it. */
-  setSessionGroup(sessionId: string, groupId: string): void {
-    this.db.sqlite.prepare("UPDATE sessions SET group_id = ? WHERE id = ?").run(groupId, sessionId);
+  /**
+   * A comparison's conversation and the comparison with it, so neither is read
+   * without the other. The link is written once: turn updates never carry it.
+   */
+  insertCandidate(session: Session, group: ThreadGroup): void {
+    this.transaction(() => { this.insertSession(session); this.insertThreadGroup(group); });
   }
 
+  /** Written again as each of its conversations is made. */
   insertThreadGroup(group: ThreadGroup): void {
     this.db.sqlite
-      .prepare("INSERT INTO thread_groups (id, project_id, kind, prompt, candidates, winner_session_id, decided_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .prepare("INSERT INTO thread_groups (id, project_id, kind, prompt, candidates, winner_session_id, decided_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET candidates = excluded.candidates")
       .run(group.id, group.projectId, group.kind, group.prompt, JSON.stringify(group.candidates), group.winnerSessionId ?? null, group.decidedAt ?? null, group.createdAt);
   }
 

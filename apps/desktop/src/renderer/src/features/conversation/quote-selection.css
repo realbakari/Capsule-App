@@ -32,3 +32,5 @@
 .quote-selection-note { width: 20rem; }
 .quote-selection-note input { flex: 1; min-width: 0; height: var(--control-h-xs); padding-inline: 0.5rem; border: 0; background: transparent; color: var(--text); font: inherit; }
 .quote-selection-note input:focus { outline: none; box-shadow: none; }
+/* The words a comment is about, while its field has the selection. */
+::highlight(capsule-comment) { background-color: color-mix(in srgb, var(--text) 18%, transparent); }

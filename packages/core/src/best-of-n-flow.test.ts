@@ -51,6 +51,32 @@ describe("best-of-N on the mock runtime", { timeout: 60_000 }, () => {
     await vi.waitFor(() => expect(engine.repos.getProject(project.id)?.defaultAgentId).toBe(before?.defaultAgentId));
   });
 
+  it("never shows a candidate outside its comparison while the others are made", async () => {
+    const { engine, project } = await open();
+    const seen: string[][] = [];
+    engine.events.on("state", () => {
+      const groups = new Map(engine.listThreadGroups().map((group) => [group.id, group]));
+      seen.push(engine.listSessions().filter((session) => session.projectId === project.id).map((session) => {
+        const candidate = groups.get(session.groupId ?? "")?.candidates.find((item) => item.sessionId === session.id);
+        return candidate ? `${candidate.harnessId}:${session.modelOverride ?? ""}` : "on its own";
+      }));
+    });
+    const { sessionIds } = await engine.startBestOfN({ projectId: project.id, prompt: "Go", candidates: [{ harnessId: "claude", model: "second-model" }, { harnessId: "codex" }] });
+    expect(new Set(seen.flat())).toEqual(new Set(["claude:second-model", "codex:"]));
+    expect(seen.some((shown) => shown.length === 1)).toBe(true);
+    await settled(engine, sessionIds);
+  });
+
+  it("leaves no comparison behind when a candidate cannot be made", async () => {
+    const { engine, project } = await open();
+    const create = engine.createSession.bind(engine);
+    vi.spyOn(engine, "createSession").mockImplementation(((...args: Parameters<typeof create>) =>
+      args[0].agentId === "codex" ? Promise.reject(new Error("No room for a worktree.")) : create(...args)));
+    await expect(engine.startBestOfN({ projectId: project.id, prompt: "Go", candidates: [{ harnessId: "claude" }, { harnessId: "codex" }] })).rejects.toThrow(/No room/);
+    expect(engine.listSessions().filter((session) => session.projectId === project.id)).toEqual([]);
+    expect(engine.listThreadGroups()).toEqual([]);
+  });
+
   it("refuses a project that is not a Git repository, and makes no threads", async () => {
     const dir = temp("capsule-best-of-n-plain-");
     const engine = engineIn(dir);

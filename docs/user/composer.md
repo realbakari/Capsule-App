@@ -277,6 +277,7 @@ agent, model and folder.
 - **…** beside a reply has **Quote reply**, **Read aloud** and **Copy as plain
   text**.
 - Web links open in the browser panel. `⌥`-click opens your system browser.
+- Double-click inline code to select all of it.
 - **Type in terminal** on a one-line shell block types the command without
   running it.
 
@@ -316,7 +317,8 @@ Claude Code to compact earlier, the ring measures against that limit. For the
 same task, choose **Compact conversation** or type `/compact`. For unrelated
 work, start a new conversation. **Compact conversation** is unavailable when the
 agent does not support it. In a Claude Code or Codex conversation that you
-reopened or imported, you can compact before you send a message.
+reopened or imported, you can compact before you send a message. Another agent
+has to be running first, because only then does it say which commands it has.
 
 ## Pictures from an agent
 

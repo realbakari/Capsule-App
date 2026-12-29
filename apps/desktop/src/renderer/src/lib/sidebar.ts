@@ -140,16 +140,41 @@ export const STATUS_THREAD_PREVIEW = 20;
 /** Shelves stay folded until opened; the selected thread is the one exception. */
 export const SHELF_GROUPS: ReadonlySet<SidebarStatusGroupId> = new Set(["snoozed", "settled"]);
 
-/** A list cut to its first rows still shows the open thread, wherever it falls. */
-export function previewThreads<T extends { id: string }>(threads: readonly T[], limit: number, selectedId?: string): T[] {
-  return threads.filter((thread, index) => index < limit || thread.id === selectedId);
+/** A list cut to its first rows still shows the threads to keep, the open one among them, wherever they fall. */
+export function previewThreads<T extends { id: string }>(threads: readonly T[], limit: number, ...keep: Array<string | undefined>): T[] {
+  return threads.filter((thread, index) => index < limit || keep.includes(thread.id));
 }
 
-export function visibleStatusThreads(group: SidebarStatusGroup, expanded: boolean, selectedId?: string): Session[] {
+export function visibleStatusThreads(group: SidebarStatusGroup, expanded: boolean, ...keep: Array<string | undefined>): Session[] {
   if (expanded || group.id === "attention" || group.id === "working") return group.threads;
-  if (SHELF_GROUPS.has(group.id)) return group.threads.filter((session) => session.id === selectedId);
-  const selectedIndex = group.threads.findIndex((session) => session.id === selectedId);
-  return group.threads.slice(0, Math.max(STATUS_THREAD_PREVIEW, selectedIndex + 1));
+  if (SHELF_GROUPS.has(group.id)) return group.threads.filter((session) => keep.includes(session.id));
+  const lastKept = group.threads.map((session) => keep.includes(session.id)).lastIndexOf(true);
+  return group.threads.slice(0, Math.max(STATUS_THREAD_PREVIEW, lastKept + 1));
+}
+
+/** A conversation being renamed, as it was when that began. */
+export interface HeldThread {
+  session: Session;
+  run?: Run;
+  since: number;
+}
+
+/**
+ * The lists with the renamed conversation where the rename began. Its place
+ * follows from its state, its shelf and its latest turn, and any of them can
+ * change under the title being typed. Once archived or deleted it is let go.
+ */
+export function holdThread(sessions: readonly Session[], runs: Map<string, Run>, held: HeldThread | undefined, now = Date.now()): { sessions: readonly Session[]; runs: Map<string, Run> } {
+  if (!held) return { sessions, runs };
+  const { session, run, since } = held;
+  if (!sessions.some((item) => item.id === session.id && item.state === "active")) return { sessions, runs };
+  /* One that wakes meanwhile sleeps on until the title is done. */
+  const wakes = Date.parse(session.snoozedUntil ?? "");
+  const place = wakes > since && wakes <= now ? { ...session, snoozedUntil: new Date(now + 60_000).toISOString() } : session;
+  const heldRuns = new Map(runs);
+  if (run) heldRuns.set(session.id, run);
+  else heldRuns.delete(session.id);
+  return { sessions: sessions.map((item) => item.id === session.id ? place : item), runs: heldRuns };
 }
 
 export type SidebarThreadKind = "working" | "approval" | "failed" | "ready";
@@ -222,7 +247,7 @@ export function splitProjectThreads<T extends { pinned?: boolean; settledAt?: st
   kindOf: (thread: T) => SidebarThreadKind,
   activityOf: (thread: T) => string,
   preview = SETTLED_THREAD_PREVIEW,
-  selected?: T,
+  keep: readonly T[] = [],
   now = Date.now(),
 ): {
   pinned: T[];
@@ -257,7 +282,7 @@ export function splitProjectThreads<T extends { pinned?: boolean; settledAt?: st
   shelvedSnoozed.sort((left, right) => ((left.snoozedUntil ?? "") < (right.snoozedUntil ?? "") ? -1 : 1));
   settled.sort((left, right) => activityOf(right).localeCompare(activityOf(left)));
   const rest = settled.slice(0, preview);
-  if (selected && settled.includes(selected) && !rest.includes(selected)) rest.push(selected);
+  rest.push(...settled.slice(preview).filter((thread) => keep.includes(thread)));
   return {
     pinned,
     live,

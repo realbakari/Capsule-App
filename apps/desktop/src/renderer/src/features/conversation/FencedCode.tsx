@@ -1,6 +1,7 @@
 import { readMockup } from "@capsule/shared";
 import { ChartBlock } from "./ChartBlock";
 import { CodeBlock } from "./CodeBlock";
+import { fenceFile } from "./fence-file";
 import { MathTex } from "./MathTex";
 import { MermaidBlock } from "./MermaidBlock";
 import { MockupBlock } from "./MockupBlock";
@@ -13,5 +14,8 @@ export function FencedCode({ code, language, info, closed, onTypeCommand }: { co
   const mockup = closed && code.trim() ? readMockup(info) : undefined;
   if (mockup) return <MockupBlock html={code} height={mockup.height} title={mockup.title} />;
   if (kind === "math" && closed && code.trim()) return <MathTex tex={code.trim()} display />;
+  const named = fenceFile(info);
+  // What is in a file is not a command to type.
+  if (named) return <CodeBlock code={code} language={named.language} file={named.file} info={info?.trim()} closed={closed} />;
   return <CodeBlock code={code} language={language} closed={closed} onTypeCommand={onTypeCommand} />;
 }

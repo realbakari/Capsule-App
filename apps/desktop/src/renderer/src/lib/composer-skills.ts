@@ -7,6 +7,15 @@ export function skillSource(skill: Skill): string {
   return skill.packName || skill.source || "Workspace";
 }
 
+/** Installed skills can run to hundreds, and a list this long is already more than anyone reads: typing on narrows it. */
+const SHOWN_SKILLS = 40;
+
+/** What `/` lists, with only the best of its skills. */
+export function firstSkills<T extends { id: string }>(ranked: readonly T[]): T[] {
+  let left = SHOWN_SKILLS;
+  return ranked.filter((item) => !item.id.startsWith("skill-") || (left -= 1) >= 0);
+}
+
 /** The name a skill answers to after `/`. */
 export function skillCommand(skill: Pick<Skill, "name">): string {
   return `/${skill.name.toLowerCase().replace(/\s+/gu, "-")}`;
@@ -29,5 +38,5 @@ export function distinctSkills(skills: readonly Skill[]): Skill[] {
 /** Keep source identity: equally named skills need not contain equal instructions. */
 export function searchComposerSkills(skills: Skill[], query: string): Skill[] {
   const installed = distinctSkills(skills).sort((a, b) => a.name.localeCompare(b.name));
-  return rankMatches(installed, query, (skill) => skill.name, (skill) => `${skill.description} ${skillSource(skill)}`).slice(0, 40);
+  return rankMatches(installed, query, (skill) => skill.name, (skill) => `${skill.description} ${skillSource(skill)}`).slice(0, SHOWN_SKILLS);
 }

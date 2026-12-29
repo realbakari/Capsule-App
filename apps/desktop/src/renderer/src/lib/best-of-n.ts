@@ -45,7 +45,7 @@ export function comparisonStatus(group: ThreadGroup, sessions: readonly Session[
   const working = statuses.filter((status) => !status || ACTIVE.has(status)).length;
   const waiting = statuses.filter((status) => status === "approval_required" || status === "blocked").length;
   const failed = statuses.filter((status) => status === "failed").length;
-  const parts = [`${sessions.length} agents`];
+  const parts = [`${sessions.length} ${sessions.length === 1 ? "agent" : "agents"}`];
   if (working) parts.push(`${working} working`);
   if (waiting) parts.push(`${waiting} need you`);
   if (failed) parts.push(`${failed} failed`);

@@ -389,6 +389,33 @@ async function composer(host: HTMLElement, base: Record<string, unknown>, failur
         assert(!document.querySelector(".quote-selection"), "the toolbar stayed open");
       } finally { root.unmount(); thread.remove(); }
     }],
+    ["Commenting while the reply scrolls", async () => {
+      const thread = document.createElement("div");
+      host.before(thread);
+      thread.style.cssText = "position:fixed;inset:100px 0 auto 0;height:300px;overflow:auto";
+      thread.innerHTML = '<div class="msg assistant" style="padding:200px 0 900px"><p>Use the weekly average here.</p></div>';
+      const { root } = await mount({}, "", <QuoteSelection scroller={{ current: thread as HTMLDivElement }} />);
+      try {
+        const text = thread.querySelector("p")!.firstChild!;
+        const painted = () => Array.from((CSS as unknown as { highlights: { get(name: string): Iterable<Range> | undefined } }).highlights.get("capsule-comment") ?? []).join();
+        document.getSelection()!.setBaseAndExtent(text, 10, text, 20); document.dispatchEvent(new Event("selectionchange")); await settle(); await settle();
+        Array.from(document.querySelectorAll<HTMLButtonElement>(".quote-selection button")).find((button) => button.textContent === "Comment")!.click(); await settle();
+        // Read as set: this page has no stylesheet for the form.
+        const top = () => Number.parseFloat(document.querySelector<HTMLElement>(".quote-selection-note")!.style.top);
+        assert(painted() === "weekly average", `the text a comment is about is not marked: ${JSON.stringify(painted())}`);
+        const start = top();
+        thread.scrollTop = 60;
+        await until(() => Math.abs(top() - (start - 60)) < 1, "the comment did not move with its text");
+        thread.scrollTop = 700;
+        await until(() => top() < start - 100, "the comment stayed where its text had been");
+        assert(top() >= 100 && top() < 360, "the comment left the conversation with its text");
+        thread.scrollTop = 0;
+        await until(() => Math.abs(top() - start) < 1, "the comment did not come back to its text");
+        const note = document.querySelector<HTMLInputElement>(".quote-selection-note input")!;
+        note.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); await settle();
+        assert(!document.querySelector(".quote-selection-note") && !painted(), "the mark outlived the comment");
+      } finally { root.unmount(); thread.remove(); }
+    }],
     ["Saving a queued edit that starts with !", async () => {
       const { root, enter } = await mount({ queuedEdit: { id: "q" } }, "!important: keep the tests");
       try { await enter(); assert(calls.join() === "save", `Enter did ${calls.join() || "nothing"}`); }

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 
 import { ChevronDownIcon } from "./icons";
 import { floatingPlacement, originToward } from "../../lib/floating-placement";
+import { picksWithEnter } from "../../lib/held-keys";
 import { filterMenuOptions } from "../../lib/worktree-base";
 import "./menu-select-search.css";
 
@@ -103,6 +104,8 @@ export function MenuSelect({
       setOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
+      /* These belong to the input method while a word is being composed. */
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === "Escape" || event.key === "Tab") {
         if (event.key === "Escape") event.preventDefault();
         setOpen(false);
@@ -169,11 +172,13 @@ export function MenuSelect({
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   onKeyDown={(event) => {
-                    if (event.key !== "Enter") return;
+                    if (!picksWithEnter(event)) return;
+                    /* With nothing typed there is no first match to mean, so the value stays. */
+                    const typed = Boolean(query.trim());
                     const first = shown.find((item) => !item.disabledReason);
-                    if (!first) return;
+                    if (typed && !first) return;
                     event.preventDefault();
-                    onChange(first.id);
+                    if (typed && first) onChange(first.id);
                     setOpen(false);
                     trigger.current?.focus();
                   }}
