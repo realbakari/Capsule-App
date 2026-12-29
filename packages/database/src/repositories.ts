@@ -63,6 +63,12 @@ function parseJson<T>(value: string | null | undefined, fallback: T): T {
   }
 }
 
+/** What a request asked for. Where that is lost, nobody can tell what allowing it would do, so it can only be denied. */
+function approvalDetails(value: string): NonNullable<ApprovalRequest["details"]> {
+  const details = parseJson<ApprovalRequest["details"] | null>(value, undefined);
+  return details && typeof details === "object" ? details : { locations: [], truncated: true, canApproveOnce: false, insists: true, unreadable: true };
+}
+
 function optional(value: string | undefined | null): string | null {
   return value ? value : null;
 }
@@ -1015,8 +1021,8 @@ export class CapsuleRepositories {
       pictures: string | null; revision: string | null; verification: string | null; hasResult: number | null;
     }>;
     const runs = rows.slice(0, limit).map((row) => ({ ...row, hasResult: Boolean(row.hasResult), turnMode: runTurnMode(row.turnMode), pictures: row.pictures ? parseJson<Run["pictures"]>(row.pictures, undefined) : undefined,
-      revision: row.revision ? JSON.parse(row.revision) : undefined,
-      verification: row.verification ? JSON.parse(row.verification) : undefined,
+      revision: parseJson<Run["revision"]>(row.revision, undefined),
+      verification: parseJson<Run["verification"]>(row.verification, undefined),
     }));
     const last = runs.at(-1);
     return { runs, hasMore: rows.length > limit, ...(last ? { before: { createdAt: last.createdAt, id: last.id } } : {}) };
@@ -1089,7 +1095,7 @@ export class CapsuleRepositories {
                 created_at AS createdAt, updated_at AS updatedAt,
                 completed_at AS completedAt FROM runs ${where} ORDER BY created_at DESC`)
       .all(...values) as Array<Omit<Run, "revision" | "verification" | "pictures"> & { pictures: string | null; revision: string | null; verification: string | null; }>;
-    return rows.map((row) => ({ ...row, turnMode: runTurnMode(row.turnMode), pictures: row.pictures ? parseJson<Run["pictures"]>(row.pictures, undefined) : undefined, revision: row.revision ? JSON.parse(row.revision) : undefined, verification: row.verification ? JSON.parse(row.verification) : undefined }));
+    return rows.map((row) => ({ ...row, turnMode: runTurnMode(row.turnMode), pictures: row.pictures ? parseJson<Run["pictures"]>(row.pictures, undefined) : undefined, revision: parseJson<Run["revision"]>(row.revision, undefined), verification: parseJson<Run["verification"]>(row.verification, undefined) }));
   }
 
   /**
@@ -1106,7 +1112,10 @@ export class CapsuleRepositories {
   /** The data of one kind of event across a conversation's turns, oldest first. */
   listSessionEventData(sessionId: string, type: RunEvent["type"]): Array<Record<string, unknown>> {
     return (this.db.sqlite.prepare("SELECT e.data FROM runs r JOIN run_events e ON e.run_id = r.id WHERE r.session_id = ? AND e.type = ? ORDER BY e.timestamp, e.rowid")
-      .all(sessionId, type) as Array<{ data: string | null }>).flatMap((row) => row.data ? [JSON.parse(row.data) as Record<string, unknown>] : []);
+      .all(sessionId, type) as Array<{ data: string | null }>).flatMap((row) => {
+        const data = parseJson<Record<string, unknown> | undefined>(row.data, undefined);
+        return data ? [data] : [];
+      });
   }
 
   /** One indexed lookup per visible thread, without loading prompts or result JSON. */
@@ -1308,7 +1317,7 @@ export class CapsuleRepositories {
                 reason, status, created_at AS createdAt, resolved_at AS resolvedAt, details
          FROM approvals ${status ? "WHERE status = ?" : ""} ORDER BY created_at DESC`)
       .all(...(status ? [status] : [])) as Array<Omit<ApprovalRequest, "details"> & { details: string | null }>;
-    return rows.map(({ details, ...row }) => ({ ...row, ...(details ? { details: JSON.parse(details) as ApprovalRequest["details"] } : {}) }));
+    return rows.map(({ details, ...row }) => ({ ...row, ...(details ? { details: approvalDetails(details) } : {}) }));
   }
 
   insertArtifact(artifact: Artifact): void {

@@ -4281,6 +4281,7 @@ export class CapsuleEngine {
     if (!approval) throw new Error("That request is no longer waiting. The agent may have moved on.");
     const direct = this.directApprovals.get(approvalId);
     if (direct && decision === "approved_session") throw new Error("This agent can only be allowed once here, not for the whole conversation.");
+    if (decision !== "denied" && approval.details?.unreadable) throw new Error("Capsule can't read what this request asked for. Deny it, then ask the agent to try again.");
     if (decision === "approved_once" && (direct?.canApproveOnce === false || approval.details?.canApproveOnce === false)) {
       throw new Error("This agent did not offer approval once. Deny this request or change the agent's settings outside Capsule.");
     }

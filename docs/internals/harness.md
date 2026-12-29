@@ -693,6 +693,9 @@ actual reply.
   queue. The reply in progress is saved about once a second, so a crash loses
   little.
 - `approval.resolved` is recorded only after the decision reached the agent.
+- A saved request whose details are damaged reads as `unreadable`. It can be denied
+  and never allowed. Any other damaged value on a run or a request reads as absent,
+  so one row cannot stop a launch.
 - An error a person reads names the agent, not its command. The detail is in
   `cause`.
 
