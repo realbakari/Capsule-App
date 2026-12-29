@@ -65,6 +65,7 @@ const LANGUAGE_BY_EXT: Record<string, string> = {
   html: "html",
   htm: "html",
   md: "markdown",
+  mdx: "markdown",
   markdown: "markdown",
   py: "python",
   rb: "ruby",

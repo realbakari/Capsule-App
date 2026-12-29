@@ -59,7 +59,7 @@ export function FilePreviewView({
   const shown = doc.kind === "binary" && Boolean(doc.revision && mediaMimeFromFilename(doc.path)) && api.isDesktop !== false;
   const code = useRef<HTMLElement>(null);
   const article = useRef<HTMLElement>(null);
-  const markdown = doc.kind === "text" && !doc.truncated && /\.(md|markdown)$/i.test(doc.path);
+  const markdown = doc.kind === "text" && !doc.truncated && /\.(mdx?|markdown)$/i.test(doc.path);
   // A new line request always lands in source, including a second jump in the same document.
   const [view, setView] = useState<{ path: string; line: typeof line; rendered: boolean }>();
   const rendered = markdown && !editing && (view?.path === doc.path && view.line === line ? view.rendered : !line);

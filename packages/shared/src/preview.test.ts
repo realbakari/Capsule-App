@@ -12,6 +12,7 @@ describe("file preview kinds", () => {
     expect(previewKindFromFilename("src/engine.ts")).toBe("text");
     expect(languageFromFilename("src/engine.ts")).toBe("ts");
     expect(languageFromFilename("README.md")).toBe("markdown");
+    expect(languageFromFilename("guide.mdx")).toBe("markdown");
     expect(languageFromFilename("Makefile")).toBe("make");
   });
 
