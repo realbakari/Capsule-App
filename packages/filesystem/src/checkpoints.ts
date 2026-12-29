@@ -383,7 +383,6 @@ export async function restoreCheckpoint(cwd: string, ref: string): Promise<{ ok:
     const commonDir = await gitCommonDir(cwd).catch(() => undefined);
     if (!commonDir) return { ok: false, detail: "Could not resolve the Git directory." };
     const tempIndex = path.join(commonDir, `capsule-restore-index-${randomUUID()}`);
-    const pathspec = path.join(commonDir, `capsule-restore-paths-${randomUUID()}`);
     const env = { ...process.env, GIT_INDEX_FILE: tempIndex };
     try {
       const current = await readWorktreeRevision(cwd, [], undefined, true);
@@ -391,21 +390,26 @@ export async function restoreCheckpoint(cwd: string, ref: string): Promise<{ ok:
       if (!target.ok) return { ok: false, detail: target.stderr };
       const large = current.unsavedFiles?.length ? ` ${current.unsavedFiles.join(", ")} ${current.unsavedFiles.length === 1 ? "is" : "are"} too large for a snapshot and stayed as ${current.unsavedFiles.length === 1 ? "it is" : "they are"}.` : "";
       if (current.tree === target.stdout.trim()) return { ok: true, detail: `The folder already matches this turn.${large}` };
-      const seeded = await git(cwd, ["read-tree", current.tree], env);
-      if (!seeded.ok) return { ok: false, detail: seeded.stderr };
       const plan = await planRestore(cwd, current, target.stdout.trim());
-      const excluded = [...plan.nested, ...plan.kept].map((item) => `:(top,exclude,literal)${item}`);
-      const literal = (name: string) => `:(top,literal)${name}`;
-      const run = async (paths: string[]) => {
-        await fs.writeFile(pathspec, paths.join("\0"));
-        return git(cwd, [...WITHOUT_HOOKS, "restore", "--source", ref, "--worktree", `--pathspec-from-file=${pathspec}`, "--pathspec-file-nul"], env, FOLDER_WRITE_TIMEOUT);
+      /** An index holding only these entries, so Git can neither write nor remove anything else. */
+      const hold = async (entries: readonly TreeEntry[]) => {
+        await fs.rm(tempIndex, { force: true });
+        const rows = entries.map((entry) => `${entry.mode} ${entry.object}\t${entry.name}`).join("\0");
+        return git(plan.root, [...OWN_INDEX_SETTINGS, "update-index", "-z", "--index-info"], env, FOLDER_WRITE_TIMEOUT, rows ? `${rows}\0` : "");
       };
       // Only what differs: a checkout rewrites every file it is given, and its filters and line endings can change one the turn never touched.
-      let restored = plan.changed.length ? await run([...plan.changed.map(literal), ...excluded]) : { ok: true, stderr: "" };
+      const restore = async (from: readonly TreeEntry[], to: readonly TreeEntry[]) => {
+        const wanted = await hold(to);
+        const tree = wanted.ok ? await git(plan.root, [...OWN_INDEX_SETTINGS, "write-tree"], env) : wanted;
+        const seeded = tree.ok ? await hold(from) : tree;
+        if (!seeded.ok) return seeded;
+        return git(plan.root, [...WITHOUT_HOOKS, ...OWN_INDEX_SETTINGS, "restore", `--source=${tree.stdout.trim()}`, "--worktree", "--", "."], env, FOLDER_WRITE_TIMEOUT);
+      };
+      let restored = plan.from.length || plan.to.length ? await restore(plan.from, plan.to) : { ok: true, stderr: "" };
       // Where names differ only by case, Git writes the new name and then deletes the old one, which is the same file.
-      const missing: string[] = [];
-      if (restored.ok) for (const name of plan.added) if (!(await fs.lstat(path.join(plan.root, name)).catch(() => undefined))) missing.push(literal(name));
-      if (missing.length) restored = await run(missing);
+      const missing: TreeEntry[] = [];
+      if (restored.ok) for (const entry of plan.to) if (plan.added.has(entry.name) && !(await fs.lstat(path.join(plan.root, entry.name)).catch(() => undefined))) missing.push(entry);
+      if (missing.length) restored = await restore([], missing);
       const { kept, nested } = plan;
       const note = kept.length === 0 ? "" : kept.length === 1 ? ` ${kept[0]} is ignored or holds ignored files, so it was left as it is.` : ` ${kept.length} ignored files were left as they are.`;
       const separate = nested.length ? ` ${nested.join(", ")} ${nested.length === 1 ? "is a separate Git repository, so it was" : "are separate Git repositories, so they were"} not restored.` : "";
@@ -414,7 +418,6 @@ export async function restoreCheckpoint(cwd: string, ref: string): Promise<{ ok:
       return { ok: false, detail: error instanceof Error ? error.message : String(error) };
     } finally {
       await fs.rm(tempIndex, { force: true }).catch(() => undefined);
-      await fs.rm(pathspec, { force: true }).catch(() => undefined);
     }
 
   });
@@ -429,6 +432,8 @@ export async function nestedRepositories(cwd: string, revision: WorkspaceRevisio
   return [...linked.filter((name) => existsSync(path.join(root, name, ".git"))), ...(revision.unsavedRepositories ?? [])];
 }
 
+interface TreeEntry { mode: string; object: string; name: string }
+
 interface RestoreReach {
   root: string;
   /** Repositories of their own inside the folder. */
@@ -436,9 +441,10 @@ interface RestoreReach {
   /** Paths left alone because restoring them would destroy something no snapshot holds. */
   kept: string[];
   /** Paths the restore creates. */
-  added: string[];
-  /** Every path the restore writes or removes, `added` included. */
-  changed: string[];
+  added: ReadonlySet<string>;
+  /** Every path the restore writes or removes: as the folder has it, and as the checkpoint does. */
+  from: TreeEntry[];
+  to: TreeEntry[];
 }
 
 /** What restoring `target` must leave alone. Paths are from the repository root. */
@@ -452,15 +458,19 @@ async function planRestore(cwd: string, current: WorkspaceRevision, target: stri
   const [nested, shownPrefix, differences, head] = await Promise.all([
     nestedRepositories(cwd, current, root),
     git(cwd, ["rev-parse", "--show-prefix"]),
-    read(["diff-tree", "-r", "-z", "--no-renames", "--name-status", current.tree, target]),
+    read(["diff-tree", "-r", "-z", "--no-renames", "--no-abbrev", "--raw", current.tree, target]),
     current.head ? read(["ls-tree", "-r", "-z", "--name-only", "--full-tree", current.head]) : [],
   ]);
   if (!nested || !shownPrefix.ok) throw new Error("Could not compare the folder with that turn.");
   const prefix = shownPrefix.stdout.replace(/\n$/, "");
   const separate = (name: string) => nested.some((repo) => name === repo || name.startsWith(`${repo}/`));
-  // A status, then the path it applies to.
-  const changed = (status?: string) => differences.filter((_, i) => i % 2 === 1 && (!status || differences[i - 1] === status))
-    .filter((name) => name.startsWith(prefix) && !separate(name));
+  // ":<mode> <mode> <object> <object> <status>", then the path it applies to.
+  const changes = differences.flatMap((name, i) => {
+    if (i % 2 === 0 || !name.startsWith(prefix) || separate(name)) return [];
+    const [fromMode, toMode, fromObject, toObject, status] = differences[i - 1]!.slice(1).split(" ");
+    return [{ name, status: status!, from: { mode: fromMode!, object: fromObject!, name }, to: { mode: toMode!, object: toObject!, name } }];
+  });
+  const changed = (status: string) => changes.filter((change) => change.status === status).map((change) => change.name);
   const added = changed("A");
   const saved = new Set(added.length ? await read(["ls-tree", "-r", "-z", "--name-only", "--full-tree", current.tree]) : []);
   const inTheWay = await unsavedInTheWay(root, saved, added);
@@ -472,10 +482,13 @@ async function planRestore(cwd: string, current: WorkspaceRevision, target: stri
   const left = new Set(kept);
   const inside = (folders: ReadonlySet<string>, name: string) => name.split("/").some((_, depth, parts) => depth > 0 && folders.has(parts.slice(0, depth).join("/")));
   // What a folder left in place holds stays with it.
-  const written = (names: string[]) => names.filter((name) => !left.has(name) && !inside(left, name));
-  // A folder a file replaces goes with that one name; Git no longer knows those of the files it held.
-  const replaced = new Set(added);
-  return { root, nested, kept, added: written(added), changed: written(changed()).filter((name) => !inside(replaced, name)) };
+  const written = changes.filter(({ name }) => !left.has(name) && !inside(left, name));
+  return {
+    root, nested, kept,
+    added: new Set(written.filter((change) => change.status === "A").map((change) => change.name)),
+    from: written.filter((change) => change.status !== "A").map((change) => change.from),
+    to: written.filter((change) => change.status !== "D").map((change) => change.to),
+  };
 }
 
 /** Of the files about to be written, those that would replace something on disk that `saved` does not list. */

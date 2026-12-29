@@ -419,6 +419,24 @@ describe("restoreCheckpoint", () => {
     expect(fs.statSync(file("kept.txt")).mtimeMs).toBe(settled.getTime());
   });
 
+  it("follows the project's rules for a file it writes, whether or not those rules changed too", async () => {
+    const dir = repo();
+    const file = (name: string) => path.join(dir, name);
+    fs.writeFileSync(file(".gitattributes"), "*.bat text eol=crlf\n");
+    fs.writeFileSync(file("run.bat"), "one\r\n");
+    git(dir, ["add", "-A"]);
+    git(dir, ["commit", "-qm", "files"]);
+    const ref = checkpointRef("s", 1);
+    await captureCheckpoint(dir, ref);
+    fs.writeFileSync(file("run.bat"), "two\r\n");
+    expect((await restoreCheckpoint(dir, ref)).ok).toBe(true);
+    expect(fs.readFileSync(file("run.bat"), "utf8")).toBe("one\r\n");
+    fs.writeFileSync(file("run.bat"), "three\n");
+    fs.writeFileSync(file(".gitattributes"), "*.bat text eol=lf\n");
+    expect((await restoreCheckpoint(dir, ref)).ok).toBe(true);
+    expect(fs.readFileSync(file("run.bat"), "utf8")).toBe("one\r\n");
+  });
+
   it("restores only the project's folder when the repository is larger", async () => {
     const dir = repo();
     const project = path.join(dir, "app");
@@ -678,6 +696,22 @@ describe("a snapshot of a folder with changes", () => {
     expect(reads()).toBe(1);
     expect(saved.revision?.tree).toBe(readInFull(dir));
     expect(fs.readdirSync(path.join(dir, ".git")).filter((name) => name.startsWith("capsule-"))).toEqual([]);
+  });
+
+  it("saves and restores the newest files while a read that ran out of time goes on", { timeout: 20_000 }, async () => {
+    const { dir, write } = counting({ "a.txt": "one\n", "b.txt": "two\n" }, "sleep 1; ");
+    const [turn, redo] = [checkpointRef("s", 1), checkpointRef("s", 2)];
+    expect((await captureCheckpoint(dir, turn)).ok).toBe(true);
+    write("a.txt", "changed\n");
+    expect(await captureCheckpoint(dir, checkpointRef("s", 3), { timeout: 300 })).toMatchObject({ ok: false });
+    // Written while Git is still reading the folder for the late snapshot.
+    fs.writeFileSync(path.join(dir, "a.txt"), "changed again\n");
+    fs.writeFileSync(path.join(dir, "new.md"), "new\n");
+    expect((await captureCheckpoint(dir, redo)).ok).toBe(true);
+    expect((await restoreCheckpoint(dir, turn)).ok).toBe(true);
+    expect([fs.readFileSync(path.join(dir, "a.txt"), "utf8"), fs.existsSync(path.join(dir, "new.md"))]).toEqual(["one\n", false]);
+    expect((await restoreCheckpoint(dir, redo)).ok).toBe(true);
+    expect([fs.readFileSync(path.join(dir, "a.txt"), "utf8"), fs.readFileSync(path.join(dir, "new.md"), "utf8")]).toEqual(["changed again\n", "new\n"]);
   });
 
   it("starts over when Git has cleaned up a file only an earlier snapshot held", async () => {
