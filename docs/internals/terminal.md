@@ -17,6 +17,18 @@ agent or reads the Gateway.
 The installed file is a short shell script that runs the app's own executable as Node
 with `cli.js`, so there is no second runtime to ship or update.
 
+## Finding the project
+
+- `cli/worktree.ts` matches a folder to a project by its path first. Failing that, it
+  looks for a conversation that works in that folder, then for projects with the same
+  Git common directory. It reads `.git` and `commondir` itself and runs nothing.
+- When several projects match, a terminal asks. `run`, `list`, `open` and `add` name
+  them and stop, because a script must not get one by chance.
+- A match by worktree does not change where a conversation runs. The command says which
+  folder that is, on standard error for `run`, so the answer stays alone on standard output.
+- The app checks the same way before it adds a folder, so a worktree is not added as a
+  second project.
+
 ## Trust boundary
 
 - `terminalCommand` is off by default. Off removes the script, closes the socket and

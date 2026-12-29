@@ -1,18 +1,20 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { Agent, CapsuleSettings, HarnessStatus, Project, Session } from "@capsule/shared";
+import type { Agent, CapsuleSettings, ConfigSnapshot, HarnessStatus, Project, Session } from "@capsule/shared";
 import { HELP, parseArgs, UsageError, type Command } from "./args.js";
 import { Chat } from "./chat.js";
 import { CommandError, reach, type Client } from "./client.js";
 import { layout, panel } from "./conversation.js";
-import { agentChoices, chosenFolder, findAgent, findSession, isFolder, passedOver, projectFor, tilde, usualAgent, type AgentChoice } from "./folder.js";
+import { agentChoices, chosenFolder, findAgent, findSession, isFolder, passedOver, usualAgent, type AgentChoice } from "./folder.js";
 import { KeyReader, type Key } from "./keys.js";
 import { list, status } from "./lists.js";
 import { flow, FLOW_MS } from "./mark.js";
 import { askTheme, colorDepth, palette, type Paint } from "./palette.js";
+import { Picker } from "./picker.js";
 import { EXIT, fullPrompt, runOnce } from "./run.js";
 import { Screen } from "./screen.js";
 import { cleanLine } from "./text.js";
+import { homeOf, isIn, placeNote, severalProjects, tilde, type Home } from "./worktree.js";
 
 /*
  * `capsule`, run from a terminal by the app's own executable as plain Node.
@@ -45,26 +47,42 @@ async function pipedIn(): Promise<string> {
 /** The person's own standard agent and the agents they turned off, from settings. */
 const agentSettings = async (client: Client) => (await client.call<Pick<CapsuleSettings, "defaultAgentId" | "agentOverrides"> | undefined>("getSettings").catch(() => undefined)) ?? {};
 
-interface Where { project: Project; folder: string; session?: Session; agents: AgentChoice[]; agent: AgentChoice; note?: string }
+interface Where { project: Project; folder: string; session?: Session; agents: AgentChoice[]; agent: AgentChoice; note?: string; /** Where it runs, when that is not the folder it was started in. */ place?: string }
 
-/** Which conversation, or which project and agent a new one starts with. `add` decides what to do in a folder Capsule does not know. */
-async function where(client: Client, options: Extract<Command, { kind: "chat" | "run" }>, add: (folder: string) => Promise<Project>): Promise<Where> {
+type Choose = (several: readonly Project[]) => Promise<Project>;
+const tellSeveral: Choose = (several) => Promise.reject(new CommandError(cleanLine(severalProjects(several))));
+const homeFor = (client: Client, projects: readonly Project[], folder: string, choose: Choose = tellSeveral) => homeOf(projects, () => client.call<Session[]>("listSessions"), folder, choose);
+/** The latest conversation of a folder's project. In a worktree of it, one that works there comes first. */
+function latestIn(sessions: readonly Session[], home: Home | undefined, folder: string): Session | undefined {
+  const own = home?.worktree ? sessions.filter((item) => item.workingDirectory && isIn(folder, item.workingDirectory)) : [];
+  return [...(own.length ? own : sessions)].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+}
+/** Whether a new conversation gets a worktree of its own, read the way the app decides it. */
+async function startsWorktree(client: Client, project: Project): Promise<boolean> {
+  const config = await client.call<ConfigSnapshot | undefined>("configGetEffective", project.id).catch(() => undefined);
+  return (project.defaultWorkspaceMode ?? (config?.project ?? config)?.settings.defaultWorkspaceMode) === "worktree";
+}
+
+/** Which conversation, or which project and agent a new one starts with. `add` decides what to do in a folder Capsule does not know, `choose` in one that several projects share. */
+async function where(client: Client, options: Extract<Command, { kind: "chat" | "run" }>, add: (folder: string) => Promise<Project>, choose?: Choose): Promise<Where> {
   const [projects, coding, others, settings] = await Promise.all([client.call<Project[]>("listProjects"), client.call<HarnessStatus[]>("listHarnesses"), client.call<Agent[]>("listAgents"), agentSettings(client)]);
   const agents = agentChoices(coding, others, settings.agentOverrides);
   const folder = chosenFolder(options.folder);
   let session = options.session ? findSession(await client.call<Session[]>("listSessions"), options.session) : undefined;
-  const project = session ? projects.find((item) => item.id === session!.projectId) : projectFor(projects, folder) ?? await add(folder);
+  const home = session ? undefined : await homeFor(client, projects, folder, choose);
+  const project = session ? projects.find((item) => item.id === session!.projectId) : home?.project ?? await add(folder);
   if (!project) throw new CommandError("That conversation’s project is no longer in Capsule.");
   const sessions = (await client.call<Session[]>("listSessions", project.id)).filter((item) => item.state === "active" && !item.temporary);
   if (options.continue) {
-    session = [...sessions].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+    session = latestIn(sessions, home, folder);
     if (!session) throw new CommandError("There is no conversation here to continue yet.");
   }
   if (session && options.agent && findAgent(agents, options.agent).id !== (session.harnessId ?? session.agentId)) throw new CommandError("A conversation keeps its agent. Start a new one to use another.");
   const agent = session ? agents.find((item) => item.id === (session!.harnessId ?? session!.agentId)) ?? agents[0]
     : options.agent ? findAgent(agents, options.agent) : usualAgent(agents, project, sessions, settings.defaultAgentId);
   if (!agent) throw new CommandError("No agent is ready yet. Open Capsule and set one up under Settings, Agents.");
-  return { project, folder: session?.workingDirectory ?? folder, session, agents, agent, note: session || options.agent ? undefined : passedOver(agents, project, agent, settings.defaultAgentId) };
+  const place = home?.worktree ? placeNote(project, folder, session, !session && (options.worktree || await startsWorktree(client, project))) : undefined;
+  return { project, place: place && cleanLine(place), folder: session?.workingDirectory ?? (home?.worktree ? project.workingDirectory : undefined) ?? folder, session, agents, agent, note: session || options.agent ? undefined : passedOver(agents, project, agent, settings.defaultAgentId) };
 }
 
 async function chat(command: Extract<Command, { kind: "chat" }>): Promise<number> {
@@ -106,8 +124,8 @@ async function chat(command: Extract<Command, { kind: "chat" }>): Promise<number
     client = await reach(profile, { events: true, onOpening: opening });
     clearInterval(waiting);
     const connected = client;
-    const place = await where(connected, command, (folder) => askToAdd(connected, folder, screen, paint, (next) => { press = next; }));
-    const conversation = new Chat({ client, project: place.project, folder: place.folder, agents: place.agents, agent: place.agent, note: place.note, model: command.model, worktree: command.worktree, session: place.session, prompt: command.prompt },
+    const place = await where(connected, command, (folder) => askToAdd(connected, folder, screen, paint, (next) => { press = next; }), (several) => askWhich(several, screen, paint, (next) => { press = next; }));
+    const conversation = new Chat({ client, project: place.project, folder: place.folder, agents: place.agents, agent: place.agent, note: place.note, place: place.place, model: command.model, worktree: command.worktree, session: place.session, prompt: command.prompt },
       screen, paint, { still, reconnect: () => reach(profile, { events: true, reconnect: true }) });
     stdout.on("resize", () => conversation.redraw());
     const over = conversation.open();
@@ -152,6 +170,24 @@ async function askToAdd(client: Client, folder: string, screen: Screen, paint: P
   return client.call<Project>("addFolder", folder);
 }
 
+/** Projects that share a repository also share its worktrees, so the person says which one they mean. */
+async function askWhich(several: readonly Project[], screen: Screen, paint: Paint, listen: (press: (key: Key) => void) => void): Promise<Project> {
+  screen.start();
+  let done: (project: Project | undefined) => void = () => {};
+  const chosen = new Promise<Project | undefined>((resolve) => { done = resolve; });
+  const picker = new Picker<Project>({ title: "Which project is this worktree for?", items: several.map((project) => ({ value: project, label: project.name, detail: tilde(project.workingDirectory ?? "") })), empty: "", done: (project) => done(project) });
+  const draw = () => screen.paint(picker.render(screen.columns, screen.rows, paint));
+  const resized = () => { screen.redraw(); draw(); };
+  draw();
+  process.stdout.on("resize", resized);
+  listen((key) => { picker.key(key); draw(); });
+  try {
+    const project = await chosen;
+    if (!project) throw new Declined();
+    return project;
+  } finally { process.stdout.off("resize", resized); }
+}
+
 async function quick<T>(work: (client: Client) => Promise<T>, events = false): Promise<T> {
   const client = await reach(profile, { events, onOpening: () => { if (stderr.isTTY) stderr.write("Opening Capsule.\n"); } });
   try { return await work(client); } finally { client.close(); }
@@ -169,7 +205,7 @@ async function main(): Promise<number> {
       const prompt = fullPrompt(command.prompt, await pipedIn());
       return quick(async (client) => {
         const place = await where(client, command, () => Promise.reject(new UsageError("This folder is not a project in Capsule yet. Add it with: capsule add")));
-        if (place.note) stderr.write(`${place.note}.\n`);
+        for (const note of [place.place, place.note]) if (note) stderr.write(`${note}.\n`);
         return runOnce({ client, ...place, model: command.model, worktree: command.worktree, prompt, json: command.json, wait: command.wait },
           { answer: (text) => stdout.write(text), note: (text) => stderr.write(text) }, (stop) => { process.on("SIGINT", stop); process.on("SIGTERM", stop); });
       }, true);
@@ -179,15 +215,16 @@ async function main(): Promise<number> {
     case "add": {
       const folder = chosenFolder(command.folder);
       const project = await quick((client) => client.call<Project>("addFolder", folder));
-      stdout.write(`${cleanLine(project.name)} is in Capsule. Start with: capsule\n`);
+      const inside = !project.workingDirectory || isIn(folder, project.workingDirectory);
+      stdout.write(`${inside ? `${cleanLine(project.name)} is in Capsule.` : `This folder is a worktree of ${cleanLine(project.name)}, which is in Capsule already.`} Start with: capsule\n`);
       return 0;
     }
     case "open": {
       const folder = command.folder ? chosenFolder(command.folder) : process.cwd();
       await quick(async (client) => {
-        const project = projectFor(await client.call<Project[]>("listProjects"), folder);
-        if (command.folder && !project) throw new CommandError("That folder is not a project in Capsule yet. Add it with: capsule add");
-        const latest = project ? (await client.call<Session[]>("listSessions", project.id)).filter((item) => item.state === "active").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0] : undefined;
+        const home = await homeFor(client, await client.call<Project[]>("listProjects"), folder);
+        if (command.folder && !home) throw new CommandError("That folder is not a project in Capsule yet. Add it with: capsule add");
+        const latest = home ? latestIn((await client.call<Session[]>("listSessions", home.project.id)).filter((item) => item.state === "active"), home, folder) : undefined;
         await client.call("showInApp", latest?.id);
       });
       return 0;

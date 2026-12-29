@@ -1,9 +1,10 @@
 import type { ApprovalRequest, Project, Run, Session } from "@capsule/shared";
 import { sessionItems } from "./chat.js";
-import type { Client } from "./client.js";
-import { isWorking, projectFor, shortId } from "./folder.js";
+import { CommandError, type Client } from "./client.js";
+import { isWorking, shortId } from "./folder.js";
 import type { Paint } from "./palette.js";
 import { ago, cleanLine, pad, truncate, width } from "./text.js";
+import { homeOf, severalProjects } from "./worktree.js";
 
 const read = async (client: Client) => {
   const [projects, sessions, runs, pending] = await Promise.all([client.call<Project[]>("listProjects"), client.call<Session[]>("listSessions"), client.call<Run[]>("listLatestRuns"), client.call<ApprovalRequest[]>("listApprovals", "pending")]);
@@ -25,7 +26,7 @@ function rows(sessions: readonly Session[], runs: readonly Run[], pending: reado
 
 export async function list(client: Client, options: { all: boolean; json: boolean; folder: string; columns: number }, paint: Paint): Promise<string> {
   const { projects, sessions, runs, pending } = await read(client);
-  const here = options.all ? undefined : projectFor(projects, options.folder);
+  const here = options.all ? undefined : (await homeOf(projects, () => client.call<Session[]>("listSessions"), options.folder, (several) => Promise.reject(new CommandError(cleanLine(severalProjects(several))))))?.project;
   const shown = here ? sessions.filter((session) => session.projectId === here.id) : options.all ? sessions : [];
   if (options.json) return JSON.stringify([...shown].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((session) => asJson(session, projects, runs, pending)), null, 2);
   if (!options.all && !here) return "This folder is not a project in Capsule yet. capsule add adds it, and capsule list --all shows every project.";

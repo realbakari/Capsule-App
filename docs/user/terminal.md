@@ -18,6 +18,8 @@ The app does the work, so the command opens Capsule if it is not running. An age
 
 Type a message and press **Enter**. In a folder Capsule does not know, it first asks whether to add it as a project.
 
+A Git worktree of a project counts as that project, so you see its conversations and it is not added a second time. New conversations still run in the project's folder, or in a new worktree if you choose that. Capsule says which when it is not the folder you are in. If the worktree belongs to more than one project, Capsule asks which one you mean.
+
 | Command | What it does |
 | --- | --- |
 | `capsule` | Starts a conversation in this folder |

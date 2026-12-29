@@ -7,7 +7,7 @@ import { CommandError, startedFrom, type Client } from "./client.js";
 import { composer, ends, keys, menu, type MenuItem } from "./composer.js";
 import { choices, diffText, finishedPart, layout, lineCount, notice, panel, part, permission, permissionText, question, reply, shortPath, stepText, steps, turnEnd, unseen, userMessage, type Choice, type Layout, type Reading } from "./conversation.js";
 import { Editor } from "./editor.js";
-import { isWorking, shortId, tilde, type AgentChoice } from "./folder.js";
+import { isWorking, shortId, type AgentChoice } from "./folder.js";
 import type { Key } from "./keys.js";
 import { flow, FLOW_MS, mark, MARK_MS, markColumns } from "./mark.js";
 import type { Paint } from "./palette.js";
@@ -16,6 +16,7 @@ import type { Frame, Screen } from "./screen.js";
 import { side, sideColumns } from "./side.js";
 import { ago, clean, cleanLine, duration, pad, truncate, width, wrap } from "./text.js";
 import { Transcript } from "./transcript.js";
+import { tilde } from "./worktree.js";
 
 export interface ChatStart {
   client: Client;
@@ -25,6 +26,8 @@ export interface ChatStart {
   agent: AgentChoice;
   /** Why it is not the agent someone would expect. */
   note?: string;
+  /** Where it runs, when that is not the folder it was started in. */
+  place?: string;
   model?: string;
   worktree: boolean;
   session?: Session;
@@ -141,7 +144,9 @@ export class Chat {
     this.title();
     this.draw();
     void this.lookAround();
-    if (this.start.note) this.flash(`${this.start.note}. /agent changes it`, 15_000);
+    // The first page keeps it above the message box.
+    const notes = [this.home ? undefined : this.start.place, this.start.note && `${this.start.note}. /agent changes it`].filter(Boolean);
+    if (notes.length) this.flash(notes.join(". "), 15_000);
     if (this.start.prompt) void this.send(this.start.prompt);
     return done;
   }
@@ -952,7 +957,9 @@ export class Chat {
     const at = layout(columns);
     const tight = rows < 14;
     const written = this.writing(at, tight);
-    const foot = [...written.lines, this.below(at), ...(rows >= 24 ? [""] : [])];
+    const told = this.start.place ? wrap(this.start.place, at.inner - 2).map((line) => ends(paint.muted(line), "", at)) : [];
+    if (told.length && !tight) told.push("");
+    const foot = [...told, ...written.lines, this.below(at), ...(rows >= 24 ? [""] : [])];
     const box = Math.max(0, rows - foot.length);
     const kind = rows >= 30 && columns >= 40 ? "large" as const : rows >= 20 && columns >= 30 ? "small" as const : undefined;
     const drawn = kind ? mark(kind, paint, elapsed).map((line) => " ".repeat(Math.floor((columns - markColumns(kind)) / 2)) + line) : [];
@@ -975,7 +982,7 @@ export class Chat {
     lines.splice(box - offered.length, offered.length, ...offered);
     lines.push(...foot);
     const caret = written.cursor!;
-    return { lines: lines.slice(0, rows), cursor: this.recentAt < 0 ? { row: box + caret.row, column: caret.column } : undefined };
+    return { lines: lines.slice(0, rows), cursor: this.recentAt < 0 ? { row: box + told.length + caret.row, column: caret.column } : undefined };
   }
 
   /**

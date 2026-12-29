@@ -4,8 +4,9 @@ import path from "node:path";
 import type { ApprovalRequest, ChatMessage, Project, Run, Session } from "@capsule/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Client } from "./client.js";
-import { agentChoices, findAgent, findSession, passedOver, projectFor, shortId, usualAgent } from "./folder.js";
+import { agentChoices, findAgent, findSession, passedOver, shortId, usualAgent } from "./folder.js";
 import { EXIT, fullPrompt, runOnce } from "./run.js";
+import { projectFor } from "./worktree.js";
 
 const session = { id: "sess_ab12cd34-0000", projectId: "p", agentId: "claude", title: "T", state: "active", updatedAt: "2026-01-01T00:00:00Z" } as unknown as Session;
 const started = { id: "run_1", sessionId: session.id, prompt: "hi", status: "running", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" } as unknown as Run;
