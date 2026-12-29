@@ -478,7 +478,7 @@ end, permissions.
 - The context meter warns at 75 percent and turns critical at 90. It uses numbers
   the agent reported.
 - On a touch keyboard Return adds a line, and the button sends.
-- `/` leaves a path alone, and `$` leaves an amount such as `$5` alone.
+- `/` leaves a path alone, and `$` leaves money alone: `$5`, `$10-$20`, `$3/1M`, `$5/mo`.
 - Text that Capsule inserts goes through `editDraft`, which uses `execCommand`.
   Setting the value would empty the field's undo history.
 

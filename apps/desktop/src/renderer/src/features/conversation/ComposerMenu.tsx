@@ -83,6 +83,10 @@ export function matchesSpaced(path: string, query: string): boolean {
   return path.toLowerCase().includes(query.toLowerCase());
 }
 
+const AMOUNT = "\\.?\\d[\\d,._]*(?:[kmbt]|e\\d+)?\\+?";
+/** $5, $10k, $1,200.50 and $.50, a range such as $10-$20, and a rate such as $5/mo, $3/1M or $3/$15: money, not a skill. */
+const MONEY = new RegExp(`^${AMOUNT}(?:[-–—/]\\$?(?:${AMOUNT})?|/\\p{L}+)*[.,;:!?)]*$`, "iu");
+
 export function detectTrigger(
   value: string,
   caret: number,
@@ -104,8 +108,7 @@ export function detectTrigger(
   const issue = /(^|[\s(])#([\p{L}\d][^\s#]{0,40})$/u.exec(before);
   if (issue?.[1] !== undefined && issue[2] !== undefined) return { kind: "issue", query: issue[2], start: issue.index + issue[1].length };
   const skill = /(^|[\s])\$([^\s]*)$/.exec(before);
-  // $5, $10k, $1,200.50 and $.50 are money, not skills.
-  if (skill?.[1] !== undefined && skill[2] !== undefined && !/^\.?\d[\d,._]*(?:[kmbt]|e\d+)?[.,;:!?)]*$/i.test(skill[2])) {
+  if (skill?.[1] !== undefined && skill[2] !== undefined && !MONEY.test(skill[2])) {
     return { kind: "skill", query: skill[2], start: skill.index + skill[1].length };
   }
 }

@@ -29,7 +29,10 @@ describe("detectTrigger", () => {
 
   it("reads an amount of money as money, not a skill", () => {
     for (const amount of ["$5", "$10k", "$1,200.50", "$.50", "($5)"]) expect(detectTrigger(`costs ${amount}`, 6 + amount.length)).toBeUndefined();
+    for (const price of ["$3/$15", "$3/1M", "$10-$20", "$10–20k", "$5/mo", "$3/$15/month", "$5/mo.", "$1.50/MTok", "$10+"])
+      for (let end = 2; end <= price.length; end += 1) expect(detectTrigger(`at ${price}`, 3 + end), price.slice(0, end)).toBeUndefined();
     expect(detectTrigger("use $3d-model", 13)).toEqual({ kind: "skill", query: "3d-model", start: 4 });
+    expect(detectTrigger("use $5-whys", 11)).toEqual({ kind: "skill", query: "5-whys", start: 4 });
   });
 });
 
