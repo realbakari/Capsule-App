@@ -173,7 +173,9 @@ one to the scope table must come with its rules.
   one read and at most one more after it, however many events arrive.
 - **Backoff.** Retries start at 1.5 s and double to 30 s, with 20% jitter. A
   network change or a return to the foreground pings with 3 s of patience and
-  starts over if nothing answers. An idle socket is pinged every 25 s.
+  starts over if nothing answers. An idle socket is pinged every 25 s. Every
+  attempt opens its own `URLSession`, because one kept across a change of network
+  can hold on to a route that is gone.
 - **Offline copy.** The last 60 messages of the 30 most recent threads are kept
   per host, protected and out of backups. `Pacer` saves at most every 2 s.
 - **Gaps never look complete.** `replaceMessages` keeps earlier pages only when

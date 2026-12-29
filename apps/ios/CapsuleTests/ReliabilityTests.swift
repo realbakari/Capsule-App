@@ -110,6 +110,9 @@ struct RelocationTests {
         await #expect(throws: RemoteError.self) { try await asked.value }
         // Not after the thirty seconds an unanswered request is given.
         #expect(ContinuousClock.now - started < .seconds(5))
+        var again = false
+        for await signal in connection.signals { if case .state(.ready) = signal { again = true; break } }
+        #expect(again)
         await connection.stop()
     }
 }

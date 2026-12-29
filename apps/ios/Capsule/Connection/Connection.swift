@@ -86,7 +86,7 @@ actor Connection {
     private var host: PairedHost
     private let token: String
     private let trust: PinnedTrust
-    private let session: URLSession
+    private var session: URLSession
     private let continuation: AsyncStream<Signal>.Continuation
     nonisolated let signals: AsyncStream<Signal>
 
@@ -180,6 +180,9 @@ actor Connection {
         // With somewhere else to look, a silent address isn't worth a long wait.
         request.timeoutInterval = host.places.count > 1 ? 6 : 15
         if let origin = host.originHeader { request.setValue(origin, forHTTPHeaderField: "origin") }
+        // A new session each time: one kept across a change of network can hold on to a route that is gone.
+        session.finishTasksAndInvalidate()
+        session = trust.makeSession()
         let socket = session.webSocketTask(with: request)
         socket.maximumMessageSize = 32 * 1024 * 1024
         task = socket
