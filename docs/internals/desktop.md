@@ -434,6 +434,8 @@ Everything an agent writes is untrusted.
 - Code in a reply is highlighted up to 20,000 characters and in the file view up to
   400,000, long files when the window is idle. The language is never guessed.
   Diagrams and formulas are drawn once, when their fence closes.
+- A block whose first line names a file shows that name in place of the language
+  (`fence-file.ts`), and a copy keeps the line as it was written.
 - Inline math needs a `$` with no space after it, so prices and shell variables stay text.
 - Inline code becomes a file link only when it ends in a known file extension. Branch
   names and `owner/repo` pairs stay code. A double-click selects the whole snippet.

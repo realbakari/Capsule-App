@@ -277,6 +277,7 @@ agent, model and folder.
 - **…** beside a reply has **Quote reply**, **Read aloud** and **Copy as plain
   text**.
 - Web links open in the browser panel. `⌥`-click opens your system browser.
+- Double-click inline code to select all of it.
 - **Type in terminal** on a one-line shell block types the command without
   running it.
 

@@ -354,6 +354,15 @@ async function readsCodeAsAWhole() {
     document.getSelection()!.setBaseAndExtent(code.firstChild!, 5, code.firstChild!, 12);
     code.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, detail: 2, clientX: box.left + 5, clientY: box.top + 5 }));
     assert(document.getSelection()!.toString() === "pnpm install --frozen-lockfile", `it took “${document.getSelection()}”`);
+    const names = Array.from(body.querySelectorAll(".msg-code-lang"), (node) => node.textContent);
+    assert(names.join() === "src/lib/app.ts,sh", `the blocks are named ${names.join()}`);
+    const copied = async () => {
+      document.getSelection()!.selectAllChildren(body);
+      const data = new DataTransfer();
+      body.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData: data }));
+      return data.getData("text/plain");
+    };
+    assert((await copied()).includes('```ts title="src/lib/app.ts"\nconst a = 1;\n```'), `it copies ${JSON.stringify(await copied())}`);
   } finally { app.close(); }
 }
 

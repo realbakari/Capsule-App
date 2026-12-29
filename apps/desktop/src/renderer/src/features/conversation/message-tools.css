@@ -17,6 +17,10 @@
 .md-table-copy[data-result="failed"] { color: var(--red); }
 @media (hover: none) { .md-table-copy { opacity: 1; } }
 
+/* A block named after a file can have a long path. */
+.msg-code-lang { min-width: 0; overflow-wrap: anywhere; }
+.msg-code-bar .md-diagram-tools { flex-shrink: 0; }
+
 .msg-code-wrap[data-folded="true"] .msg-code {
   max-height: 28rem;
   overflow-y: hidden;

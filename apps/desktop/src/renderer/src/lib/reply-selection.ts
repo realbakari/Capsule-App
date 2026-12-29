@@ -54,7 +54,7 @@ function fence(pre: Element, range: Range): string {
   const text = inline(pre, range).replace(/\n$/, "");
   if (!text.trim()) return "";
   const marks = "`".repeat(Math.max(3, ...Array.from(text.matchAll(/`+/g), ([run]) => run.length + 1)));
-  const language = pre.parentElement?.querySelector(".msg-code-lang")?.textContent?.trim() ?? "";
+  const language = pre.parentElement?.dataset.fence ?? pre.parentElement?.querySelector(".msg-code-lang")?.textContent?.trim() ?? "";
   return `${marks}${language}\n${text}\n${marks}`;
 }
 
