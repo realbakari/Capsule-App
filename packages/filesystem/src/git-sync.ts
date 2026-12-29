@@ -192,6 +192,9 @@ export async function pullCurrentBranch(
     // Fetching waits on the remote and can be stopped. Moving the branch rewrites files, so once that starts it finishes.
     const fetched = await gitWaiting(cwd, ["fetch", fork?.url ?? remoteOf(tracking.upstream, branch), `+refs/heads/${fork?.branch ?? branch}:${upstream}`], { timeout: REMOTE_TIMEOUT });
     if (fetched.cancelled || (fetched.ok && pastCancelling())) return { ok: false, detail: "Pull cancelled. Nothing changed." };
+    if (!fetched.ok && /couldn't find remote ref/i.test(fetched.stderr)) {
+      return { ok: false, detail: `${tracking.upstream} no longer exists on the remote, so there is nothing to pull. It may have been deleted after a merge. Push to publish ${branch} again, or switch to another branch.` };
+    }
     if (!fetched.ok) return { ok: false, detail: remoteCommandFailure(`${fetched.stderr}\n${fetched.stdout}`, "Pull failed. Check the remote branch and your Git setup.") };
     const result = await git(cwd, mode === "rebase" ? ["rebase", "--fork-point", "--no-autostash", upstream] : ["merge", "--ff-only", upstream], process.env, FOLDER_WRITE_TIMEOUT);
     if (result.ok) return { ok: true, detail: mode === "rebase" ? `Rebased onto ${tracking.upstream}.` : `Pulled from ${tracking.upstream}.` };

@@ -344,3 +344,12 @@ describe("a branch whose worktree folder is gone", () => {
     expect(git(root, "worktree", "list", "--porcelain")).toContain("refs/heads/side");
   });
 });
+
+it("names the remote branch that is gone when there is nothing to pull from", async () => {
+  const { work, other } = withRemote();
+  git(work, "checkout", "-q", "-b", "side");
+  git(work, "push", "-q", "-u", "backup", "side");
+  git(other, "push", "-q", "backup", "--delete", "side");
+  const result = await pullCurrentBranch(work, "ff-only");
+  expect(result).toEqual({ ok: false, detail: "backup/side no longer exists on the remote, so there is nothing to pull. It may have been deleted after a merge. Push to publish side again, or switch to another branch." });
+});

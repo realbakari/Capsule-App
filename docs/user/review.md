@@ -118,6 +118,7 @@ Set the style with **Commit instructions** and **Pull request instructions** in
 - **Push** sends your commits. **Publish** does so for a branch that has never
   been pushed.
 - **Pull** appears when the remote has commits you lack. Pull before you push.
+  If the remote branch was deleted, Capsule says so and names it.
 - **Rebase onto** appears when both sides have new commits. If it meets a
   conflict, Capsule stops and leaves your branch as it was.
 
