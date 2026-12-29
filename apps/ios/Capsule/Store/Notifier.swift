@@ -219,22 +219,33 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         deliver(UNNotificationRequest(identifier: id, content: content, trigger: nil))
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification)
-        async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+    /*
+     * Both take iOS's completion handler rather than being `async`. An async one hands back on
+     * whichever thread it ended on, and iOS redraws the app's snapshot in the handler for a tap,
+     * which stops the app anywhere but on the main thread.
+     */
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list, .sound])
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
         let info = response.notification.request.content.userInfo
         let action = response.actionIdentifier
+        let threadID = info[Self.threadKey] as? String
+        let approvalID = info[Self.approvalKey] as? String
         let hostID = (info[Self.hostKey] as? String).flatMap(UUID.init(uuidString:))
-        if action == Self.allowAction || action == Self.denyAction, let approvalID = info[Self.approvalKey] as? String {
-            let decision: Workspace.Decision = action == Self.allowAction ? .once : .deny
-            await answer(approvalID: approvalID, decision: decision, threadID: info[Self.threadKey] as? String, hostID: hostID)
-            return
+        // Called once, below, on the main thread.
+        nonisolated(unsafe) let finished = completionHandler
+        Task { @MainActor in
+            if action == Self.allowAction || action == Self.denyAction, let approvalID {
+                await answer(approvalID: approvalID, decision: action == Self.allowAction ? .once : .deny, threadID: threadID, hostID: hostID)
+            } else if let threadID {
+                onOpenThread?(threadID, hostID)
+            }
+            finished()
         }
-        guard let threadID = info[Self.threadKey] as? String else { return }
-        await MainActor.run { self.onOpenThread?(threadID, hostID) }
     }
 
     private func answer(approvalID: String, decision: Workspace.Decision, threadID: String?, hostID: UUID?) async {

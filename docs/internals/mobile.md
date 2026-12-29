@@ -253,6 +253,9 @@ shown.
 - Turn endings within a second of each other post as one. Approvals post alone,
   because each carries its own answer, and once each (`AnnouncedApprovals`,
   200).
+- `Notifier` uses the delegate methods with completion handlers and calls them on
+  the main thread. The `async` forms finish on another thread, where UIKit stops
+  the app when a notification or its action is tapped.
 - Every notification carries its computer's id, and an answer goes to that
   computer. One that cannot be confirmed says so and is not retried.
 - After a full read, delivered approvals that are no longer pending are cleared.
