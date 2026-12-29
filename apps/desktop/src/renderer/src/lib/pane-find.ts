@@ -51,6 +51,14 @@ export function findRanges(host: Element, query: string): Range[] {
   });
 }
 
+/** Whether a match is above what `view` shows (-1), on it (0) or below it (1). */
+function placeOf(range: Range, view: DOMRect): -1 | 0 | 1 {
+  const against = (box: DOMRect) => box.bottom <= view.top ? -1 : box.top >= view.bottom ? 1 : 0;
+  // A part of a long file that is not drawn has a guessed height, and its lines measure outside it. Its own box is where it is.
+  const part = range.startContainer.parentElement?.closest(".code-chunk");
+  return (part && against(part.getBoundingClientRect())) || against(range.getBoundingClientRect());
+}
+
 /**
  * Where a find that was just typed begins: the match it is on while that is on
  * screen, so typing on does not climb the page, or else the first match at or
@@ -58,9 +66,8 @@ export function findRanges(host: Element, query: string): Range[] {
  */
 export function nearestRange(ranges: readonly Range[], scroller: Element, current?: Range): number {
   const view = scroller.getBoundingClientRect();
-  const box = current?.startContainer.isConnected ? current.getBoundingClientRect() : undefined;
-  const held = box && box.bottom > view.top && box.top < view.bottom ? current : undefined;
-  const reached = (range: Range) => held ? range.compareBoundaryPoints(Range.START_TO_START, held) >= 0 : range.getBoundingClientRect().bottom > view.top;
+  const held = current?.startContainer.isConnected && placeOf(current, view) === 0 ? current : undefined;
+  const reached = (range: Range) => held ? range.compareBoundaryPoints(Range.START_TO_START, held) >= 0 : placeOf(range, view) >= 0;
   // Matches run down the page, and measuring each of thousands would lay out text that is not drawn yet.
   let low = 0, high = ranges.length;
   while (low < high) {

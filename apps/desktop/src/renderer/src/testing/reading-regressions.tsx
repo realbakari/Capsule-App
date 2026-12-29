@@ -174,6 +174,13 @@ async function opensAtALine(host: HTMLElement) {
     const band = page.querySelector(".file-preview-line")!.getBoundingClientRect(), target = page.querySelector("[data-target]")!.getBoundingClientRect();
     assert(Math.abs(band.top - target.top) < 6, `The mark is ${Math.round(band.top - target.top)}px from its line`);
     const rest = async () => { for (let count = 0; count < 8; count++) await settle(); };
+    // The part that ends at line 400 has not been drawn, and its last lines measure as if they were on screen here.
+    show(440); await rest();
+    findInPane(page); await settle();
+    fill(await until(() => find("Find in this file"), "The long file has no find"), "value"); await settle();
+    const began = Number(count()?.split(" of ")[0]);
+    assert(began >= 430 && began <= 440, `Find began at match ${count()} with line 440 on screen`);
+    press(find("Find in this file")!, "Escape"); await settle();
     // Line 410 brings that part on screen, and it pushes the line down as it takes its real height.
     show(410); await rest();
     assert(Math.abs(Number(shown()) - 410) <= 1, `A second link, to line 410, shows line ${shown()}`);
