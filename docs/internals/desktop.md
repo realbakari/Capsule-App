@@ -291,6 +291,10 @@ group by recent, project, status or tag.
   Highlight API, because rewriting the DOM would break React and selection.
 - Find in a file begins at the top of what is on screen, or at a draft's cursor. While
   its match is in view, typing on stays at that match.
+- A long file is drawn 200 lines at a time, and a part not drawn yet has a guessed
+  height. Its lines measure outside it, so its own box says where it is. A jump to a
+  line or match (`centerInFile`) repeats until the parts around it have their real
+  height, and gives way when the reader scrolls.
 - Find covers only messages that are loaded, and says so. `thread-find.ts` walks
   the same tokens as `MarkdownBody`, and a parity test holds them together.
 - Review searches the parsed diff, because most of it is not on the page.

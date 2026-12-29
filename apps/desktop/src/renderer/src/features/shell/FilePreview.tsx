@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { lineRange, mediaMimeFromFilename, type FilePreview, type SharedSelection } from "@capsule/shared";
-import { lineSpan, rangeForLine } from "../../lib/line-target";
+import { centerInFile, lineSpan, rangeForLine } from "../../lib/line-target";
 import { showNativeContextMenu } from "../../lib/bridge";
 import { findSummary } from "../../lib/browser-find";
 import { findOffsets, findRanges, nearestRange, paintMatches, usePaneFind } from "../../lib/pane-find";
@@ -102,6 +102,9 @@ export function FilePreviewView({
   const resume = useRef<number | undefined>(undefined);
   const goToMatch = (next: number) => setStep(({ count }) => ({ at: next, count: count + 1 }));
   const found = useRef<Range | undefined>(undefined);
+  /* Stops the scroll to a match or a line that is still settling, once another begins or the file closes. */
+  const centering = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => centering.current?.(), []);
   /* The draft's cursor, read while its field is still there: a find in a draft begins at it. */
   const draftCursor = useRef(0);
   if (writing || area.current) draftCursor.current = area.current?.selectionStart ?? 0;
@@ -121,7 +124,9 @@ export function FilePreviewView({
     found.current = current ?? found.current;
     if (shownStep.current !== step.count) {
       shownStep.current = step.count;
-      current?.startContainer.parentElement?.scrollIntoView({ block: "center" });
+      centering.current?.();
+      const place = current?.startContainer.parentElement, page = article.current ?? host.parentElement;
+      if (place && page) centering.current = centerInFile(place, page);
     }
     return paintMatches(ranges, current);
   }, [finding, query, step, text, rendered, doc.path, coloured]);
@@ -181,7 +186,11 @@ export function FilePreviewView({
     // The band from the previous request is still drawn for one commit; wait for this one's.
     if (!band || !line || band.for !== line || scrolledFor.current === line) return;
     scrolledFor.current = line;
-    bandRef.current?.scrollIntoView({ block: "center" });
+    centering.current?.();
+    // To the line itself: the band was measured while the part around it still had a guessed height.
+    const target = code.current?.querySelector("[data-target]") ?? bandRef.current;
+    const page = code.current?.parentElement;
+    if (target && page) centering.current = centerInFile(target, page);
   }, [band, line]);
 
   function readSelection(): SharedSelection | undefined {
