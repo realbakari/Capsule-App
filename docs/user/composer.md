@@ -314,7 +314,8 @@ Codex subagent's request is declined at that point, and the turn says so.
 The ring beside Send shows how much of the agent's context is in use. For the
 same task, choose **Compact conversation** or type `/compact`. For unrelated
 work, start a new conversation. **Compact conversation** is unavailable when the
-agent does not support it.
+agent does not support it, and until the agent has started, because only a
+running agent says which commands it has.
 
 ## Pictures from an agent
 
