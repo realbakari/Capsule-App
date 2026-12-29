@@ -1,4 +1,4 @@
-/** Readers for values that arrive unchecked, from a file, an agent or IPC. index.ts exports the three that read a record. */
+/** Readers for values that arrive unchecked, from a file, an agent or IPC. index.ts exports the three that read a record, and withoutApostrophes. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -16,6 +16,9 @@ export function pick<T extends string>(value: string | undefined, allowed: reado
 export function boundedText(value: unknown, max: number): string | undefined {
   return typeof value === "string" && value.length <= max ? value : undefined;
 }
+
+/** Without apostrophes, straight or curly, so "don't" stays one word in a branch or folder name. */
+export const withoutApostrophes = (text: string): string => text.replace(/['\u2018\u2019]/g, "");
 
 export function isDisplayPath(value: unknown): value is string {
   /* eslint-disable-next-line no-control-regex -- Reject paths with display controls. */

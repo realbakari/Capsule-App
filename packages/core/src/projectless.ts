@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { withoutApostrophes } from "@capsule/shared";
 
 export const INBOX_PROJECT_NAME = "Inbox";
 
@@ -13,7 +14,7 @@ export function isInboxProject(project: { name: string }): boolean {
 }
 
 export function slugForTask(title: string): string {
-  const slug = title
+  const slug = withoutApostrophes(title)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")

@@ -27,6 +27,7 @@ describe("projectless task folder", () => {
     expect(existsSync(first)).toBe(true);
     const second = allocateThreadFolder(root, "Review this repo", now);
     expect(second).toBe(path.join(root, "2026-08-26", "review-this-repo-2"));
+    expect(slugForTask("Don't lose the user\u2019s drafts")).toBe("dont-lose-the-users-drafts");
     expect(slugForTask("What should we work on?")).toBe("what-should-we-work-on");
   });
 });

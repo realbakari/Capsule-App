@@ -13,6 +13,7 @@ describe("issueBranchName", () => {
   it("is the number and the first words of the title", () => {
     expect(issueBranchName(issue)).toBe("issue-123-crash-when-the-sidebar-is-resized");
     expect(issueBranchName({ number: 7, title: "Résumé café — naïve" })).toBe("issue-7-resume-cafe-naive");
+    expect(issueBranchName({ number: 8, title: "Don\u2019t lose the user's drafts" })).toBe("issue-8-dont-lose-the-users-drafts");
     expect(issueBranchName({ number: 9, title: "!!!" })).toBe("issue-9");
     expect(issueBranchName({ number: 1, title: "a".repeat(80) }).length).toBeLessThanOrEqual("issue-1-".length + 40);
   });

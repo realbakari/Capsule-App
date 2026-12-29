@@ -47,6 +47,7 @@ describe("commit plan", () => {
 it("suggests a prefixed branch from the subject that does not collide", () => {
   expect(suggestBranch("capsule", "Fix the login cookie!\n\nBody", [])).toBe("capsule/fix-the-login-cookie");
   expect(suggestBranch(undefined, "", [])).toBe("changes");
+  expect(suggestBranch(undefined, "Don't lose the user\u2019s \u2018draft\u2019", [])).toBe("dont-lose-the-users-draft");
   expect(suggestBranch("capsule", "Fix", ["capsule/fix", "capsule/fix-2"])).toBe("capsule/fix-3");
 });
 
