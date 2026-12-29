@@ -12,6 +12,11 @@ describe("repository clone helpers", () => {
     expect(repositoryNameFromUrl("git@github.com:openai/codex.git")).toBe("codex");
   });
 
+  it("names an address that ends in /.git after the folder before it", () => {
+    expect(repositoryNameFromUrl("https://example.com/group/project/.git")).toBe("project");
+    expect(repositoryNameFromUrl("git@example.com:project/.git/")).toBe("project");
+  });
+
   it("places the option terminator before an untrusted URL", () => {
     expect(cloneRepositoryArgs("https://example.com/repo.git", "/tmp/repo")).toEqual([
       "clone",

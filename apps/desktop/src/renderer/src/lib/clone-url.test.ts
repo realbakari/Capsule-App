@@ -37,5 +37,7 @@ describe("cloneFolderName", () => {
     expect(cloneFolderName("git@github.com:owner/repo.git")).toBe("repo");
     expect(cloneFolderName("https://example.com/group/project/")).toBe("project");
     expect(cloneFolderName("https://github.com/owner/repo.git/")).toBe("repo");
+    expect(cloneFolderName("https://example.com/group/project/.git")).toBe("project");
+    expect(cloneFolderName("git@example.com:project/.git/")).toBe("project");
   });
 });
