@@ -34,7 +34,7 @@ import { handoffContext, isSideChat, type HandoffInput, type ImportListing, type
 import type { CommandResult, DiagnosticsResult, UsageSummary } from "@capsule/shared";
 import { COMPOSER_COMMAND_TIMEOUT_MS, DIAGNOSTICS_TIMEOUT_MS, findCheckCommand, runContextCommand } from "./context-commands.js";
 import { ThreadTriage } from "./thread-triage.js";
-import { continuationsAfterRestart, type InterruptedTurn } from "./restart-continuation.js";
+import { continuationsAfterRestart, INTERRUPTED_ERROR, type InterruptedTurn } from "./restart-continuation.js";
 import { parseGitRefName, pullRequestDraft, type GitRefName, type StartPullRequestInput, type WorktreeBases } from "@capsule/shared";
 
 /** How a new worktree conversation's branch starts, when not from the defaults. */
@@ -6030,7 +6030,7 @@ export class CapsuleEngine {
         : owner?.openclawSessionKey ? "gateway" : owner?.carryOver?.route ?? "local";
       this.interruptedTurns.push({ run, route });
       run.status = "cancelled";
-      run.error = run.error ?? "Interrupted when Capsule last quit.";
+      run.error = run.error ?? INTERRUPTED_ERROR;
       run.updatedAt = nowIso();
       run.completedAt = nowIso();
       this.repos.updateRun(run);
@@ -6076,7 +6076,7 @@ export class CapsuleEngine {
     this.interruptedTurns = [];
     if (turns.length === 0) return;
     const continued = new Set<string>();
-    const plan = !this.settings.continueAfterRestart ? [] : continuationsAfterRestart(turns, this.repos.listSessions(), (runId) =>
+    const plan = !this.settings.continueAfterRestart ? [] : continuationsAfterRestart(turns.map((turn) => ({ ...turn, ...this.interruptedCommand(turn.run) })), this.repos.listSessions(), (runId) =>
       this.repos.listMessages(this.repos.getRun(runId)?.sessionId ?? "").find((message) => message.runId === runId && message.role === "user")?.attachments ?? []);
     for (const item of plan) {
       try {
@@ -6087,6 +6087,16 @@ export class CapsuleEngine {
       }
     }
     for (const { run } of turns) if (!continued.has(run.sessionId)) this.teams.interrupted(run);
+  }
+
+  /** Whether a turn cut off by the last quit was a command of the agent's own, and one the quit before it had cut off too. */
+  private interruptedCommand({ id, sessionId, prompt }: InterruptedTurn["run"]): Pick<InterruptedTurn, "command" | "again"> {
+    const project = this.repos.getProject(this.repos.getSession(sessionId)?.projectId ?? "");
+    if (!project) return {};
+    if (!/^\/[\w:-]+(?=\s|$)/u.test(prompt.trim()) || this.commandCall(prompt, project)) return { command: false };
+    const runs = this.repos.listRunOutlines(sessionId);
+    const before = this.repos.getRun(runs[runs.findIndex((run) => run.id === id) + 1]?.id ?? "");
+    return { command: true, again: before?.prompt === prompt && before.error === INTERRUPTED_ERROR };
   }
 
   /*

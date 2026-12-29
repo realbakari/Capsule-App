@@ -71,5 +71,7 @@ Quitting ends this work, and Capsule asks first. **Keep computer awake** in
 
 Quitting Capsule stops running turns. With **Continue after a restart** on in
 **Settings > General**, Capsule queues the interrupted prompt again when it
-opens. You can remove it from the queue before it is sent. Turns on a Gateway
+opens. You can remove it from the queue before it is sent. A command of the
+agent's own, such as `/compact`, is queued as you typed it, but not again if
+Capsule quits during it a second time. Turns on a Gateway
 are left alone, because they may still be running.
