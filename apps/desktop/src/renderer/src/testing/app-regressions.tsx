@@ -124,6 +124,12 @@ const REPLY = [
   "```ts\nconst a = 1;\nconst b = 2;\n```",
   "| Name | Path |\n| --- | --- |\n| One | `packages/core/src/one.ts` |\n| Two | none |",
   "> A quoted line",
+  "- [ ] Release\n  - Tag it\n  - Post it\n- [x] Announce",
+  "Before the title\n\n### Next steps\n\nAfter the title",
+  "```sh\npnpm install\n```\n\nAfter the code\n\n> Kept words\n\nAfter the quote",
+  "$$\n\\text{area}\n$$\n\nAfter the formula",
+  "```text\nlines of text\n```",
+  "| Last | Table |\n| --- | --- |\n| x | y |",
 ].join("\n\n");
 
 /** What a person selects is what was written: whole paths, markers, fences and addresses. */
@@ -133,14 +139,14 @@ async function copiesWhatWasWritten() {
     await app.open("b");
     const body = await until(() => app.host.querySelector<HTMLElement>('[data-message-id="rich"] .body'), "the reply");
     const find = (text: string) => { const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT); while (walker.nextNode()) { const at = (walker.currentNode as Text).data.indexOf(text); if (at >= 0) return { node: walker.currentNode, at }; } throw new Error(`no “${text}”`); };
-    const copy = (from: string, to: string) => {
-      const start = find(from), end = find(to);
-      document.getSelection()!.setBaseAndExtent(start.node, start.at, end.node, end.at + to.length);
+    const copyRange = (from: Node, at: number, to: Node, end: number) => {
+      document.getSelection()!.setBaseAndExtent(from, at, to, end);
       const data = new DataTransfer();
       const event = new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData: data });
-      start.node.parentElement!.dispatchEvent(event);
+      from.parentElement!.dispatchEvent(event);
       return { text: event.defaultPrevented ? data.getData("text/plain") : undefined, html: data.getData("text/html") };
     };
+    const copy = (from: string, to: string) => { const start = find(from), end = find(to); return copyRange(start.node, start.at, end.node, end.at + to.length); };
     const said = (from: string, to: string, wanted: string) => { const { text } = copy(from, to); assert(text === wanted, `“${from}” to “${to}” copies ${JSON.stringify(text)}`); };
     said("fix is", "more", "fix is in apps/web/src/lib/session.ts:42, see [the guide](https://example.com/guide) for more");
     said("Read", "Done", "3. Read src/index.ts\n4. Run it\n   - with care\n5. Done");
@@ -148,6 +154,21 @@ async function copiesWhatWasWritten() {
     said("Shipped", " b =", "- [ ] Shipped\n\n```ts\nconst a = 1;\nconst b =\n```");
     said("One", "none", "| One | packages/core/src/one.ts |\n| --- | --- |\n| Two | none |");
     said("Two", "quoted line", "| Two | none |\n| --- | --- |\n\n> A quoted line");
+    said("Tag", "Announce", "- Tag it\n- Post it\n- [x] Announce");
+    // A drag past the end of a line reaches the next block and picks none of it.
+    const edge = (from: string, to: string, wanted: string) => {
+      const start = find(from), end = find(to);
+      const { text, html } = copyRange(start.node, start.at, end.node, end.at);
+      assert(text === wanted, `“${from}” up to “${to}” copies ${JSON.stringify(text)}`);
+      assert(!/<(h\d|pre|blockquote|li|p)>\s*<\/\1>/.test(html), `an app that takes formatting gets an empty block: ${html}`);
+    };
+    edge("Before the title", "Next steps", "Before the title");
+    edge("After the title", "pnpm install", "After the title");
+    edge("After the code", "Kept words", "After the code");
+    edge("Announce", "Before the title", "- [x] Announce");
+    edge("After the quote", "area", "After the quote");
+    edge("After the formula", "lines of text", "After the formula");
+    edge("lines of text", "Last", "```text\nlines of text\n```");
     assert(copy(" a =", " b =").text === undefined, "code picked inside one block is changed on its way out");
     const { html } = copy("Read", "Done");
     assert(/^<ol[^>]*><li>.*src\/index\.ts/.test(html) && !/class=|style=|aria/.test(html), `an app that takes formatting gets ${html}`);

@@ -19,10 +19,21 @@ function clipped(node: Text, range: Range): string {
   return node.data.slice(from, node === range.endContainer ? range.endOffset : undefined);
 }
 
+/** Whether any of the node is selected, `lists` in it included or not. A drag past the end of a line reaches the next block and takes none of its text. */
+function picks(node: Node, range: Range, lists = true): boolean {
+  if (!range.intersectsNode(node) || (!lists && /^[UO]L$/.test(node.nodeName))) return false;
+  if (node instanceof Element && node.matches(SKIPPED) && !node.closest(".md-math")) return false;
+  if (node instanceof Text) return Boolean(clipped(node, range).trim());
+  if (node.textContent?.trim()) return Array.from(node.childNodes).some((child) => picks(child, range, lists));
+  // One with no words of its own, such as a row of empty cells, is taken whole or not at all.
+  return range.comparePoint(node, 0) === 0 && range.comparePoint(node, node.childNodes.length) === 0;
+}
+
 const mathSource = (node: Element) => node.querySelector("annotation")?.textContent?.trim();
 
 function inline(node: Node, range: Range): string {
   if (!range.intersectsNode(node)) return "";
+  if (node instanceof Element && node.matches(".md-math, .file-chip") && !picks(node, range)) return "";
   if (node instanceof Text) return clipped(node, range);
   if (!(node instanceof Element)) return "";
   // A formula's drawn half is hidden from readers and its source is not, so it is read first.
@@ -37,10 +48,11 @@ function inline(node: Node, range: Range): string {
 }
 
 const indent = (text: string, by: string) => text.split("\n").map((line, index) => index && line ? by + line : line).join("\n");
-const quoted = (text: string) => text.split("\n").map((line) => line ? `> ${line}` : ">").join("\n");
+const quoted = (text: string) => text && text.split("\n").map((line) => line ? `> ${line}` : ">").join("\n");
 
 function fence(pre: Element, range: Range): string {
   const text = inline(pre, range).replace(/\n$/, "");
+  if (!text.trim()) return "";
   const marks = "`".repeat(Math.max(3, ...Array.from(text.matchAll(/`+/g), ([run]) => run.length + 1)));
   const language = pre.parentElement?.querySelector(".msg-code-lang")?.textContent?.trim() ?? "";
   return `${marks}${language}\n${text}\n${marks}`;
@@ -53,6 +65,8 @@ function list(node: Element, range: Range): string {
     const task = item.querySelector(":scope > .md-task-mark")?.getAttribute("aria-label");
     const marker = `${node.nodeName === "OL" ? `${start + index}.` : "-"} `;
     const text = blocks(item, range, "\n");
+    // With only the list under a line picked, that line's own mark and box are not part of it.
+    if (!picks(item, range, false)) return text;
     return text ? `${marker}${task ? task === "Completed" ? "[x] " : "[ ] " : ""}${indent(text, " ".repeat(marker.length))}` : "";
   }).filter(Boolean).join("\n");
 }
@@ -82,14 +96,17 @@ function block(node: Element, range: Range): string {
     case "UL": case "OL": return list(node, range);
     case "BLOCKQUOTE": return quoted(blocks(node, range));
     case "TABLE": {
-      const rows = tableCells(node as HTMLTableElement, "markdown").filter((_, index) => range.intersectsNode((node as HTMLTableElement).rows[index]!));
+      const rows = tableCells(node as HTMLTableElement, "markdown").filter((_, index) => picks((node as HTMLTableElement).rows[index]!, range));
       return cellsToMarkdown(rows);
     }
     case "ASIDE": return node.matches(".md-alert") ? quoted(blocks(node, range)) : blocks(node, range);
   }
   const level = /^H([1-6])$/.exec(node.nodeName)?.[1];
   // A reply's headings are drawn two levels down, under the page's own.
-  if (level) return `${node.matches(".md-h-bold") ? "" : `${"#".repeat(Math.max(1, Number(level) - 2))} `}${inline(node, range).trim()}`;
+  if (level) {
+    const words = inline(node, range).trim();
+    return words && !node.matches(".md-h-bold") ? `${"#".repeat(Math.max(1, Number(level) - 2))} ${words}` : words;
+  }
   return blocks(node, range);
 }
 
@@ -113,6 +130,8 @@ export function writtenHtml(range: Range): string {
   const wrapper = root && /^(?:UL|OL|TABLE|TBODY|TR)$/.test(root.nodeName) ? root : undefined;
   const inside = wrapper ? holder.appendChild(document.createElement(wrapper.nodeName)) : holder;
   inside.append(range.cloneContents());
+  // What the ends only touch is cloned as an empty block.
+  for (const empty of Array.from(holder.querySelectorAll("h1, h2, h3, h4, h5, h6, p, li, pre, blockquote, .md-math"))) if (!empty.textContent?.trim() && !empty.querySelector("img, hr")) empty.remove();
   for (const chip of Array.from(holder.querySelectorAll(".file-chip"))) chip.textContent = chip.getAttribute("title");
   for (const formula of Array.from(holder.querySelectorAll(".md-math"))) formula.textContent = mathSource(formula) ?? "";
   for (const drawn of Array.from(holder.querySelectorAll(SKIPPED))) drawn.remove();
