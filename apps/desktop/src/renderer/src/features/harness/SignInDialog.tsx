@@ -178,7 +178,7 @@ export function SignInDialog({ harness, onClose }: { harness: HarnessStatus; onC
       case "choose":
         return <>
           {phase.note ? <p className="sign-in-status" data-tone="success"><CheckIcon size={14} aria-hidden />{phase.note}</p> : null}
-          {options?.error ? <p className="sign-in-status" title={options.error}>{methods.length
+          {options?.error ? <p className="sign-in-status" role={methods.length ? "status" : "alert"} title={options.error}>{methods.length
             ? `${harness.name} did not list its own sign-in methods, so only its command-line login is offered.`
             : `Capsule couldn't read how ${harness.name} signs in: ${label(options.error, 160)}`}</p> : null}
           {methods.length ? <ul className="sign-in-methods">

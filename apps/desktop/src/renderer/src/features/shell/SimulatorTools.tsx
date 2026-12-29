@@ -56,7 +56,7 @@ export function SimulatorTools({ udid, apps, touchReady, agentAccess, onDetach, 
   return (
     <div className="simulator-tools" role="dialog" aria-label="Simulator tools" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onClose(); } }}>
       <div className="browser-controls-heading"><strong>Tools</strong><button type="button" className="ghost" onClick={onClose}>Close</button></div>
-      {error && <p className="error-text">{error}</p>}
+      {error && <p className="error-text" role="alert">{error}</p>}
 
       <section>
         <h5>Appearance</h5>

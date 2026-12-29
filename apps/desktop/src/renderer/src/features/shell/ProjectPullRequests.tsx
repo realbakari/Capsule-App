@@ -78,7 +78,7 @@ export function ProjectPullRequests({ projectId, projectName }: { projectId: str
     {open && createPortal(
       <div ref={panel} className="project-pulls-popover" style={position} role="dialog" tabIndex={-1} aria-label={`Open pull requests in ${projectName}`}>
         {!items && !error ? <p className="project-pulls-note">Loading pull requests…</p> : null}
-        {error ? <p className="project-pulls-note">{error}</p> : null}
+        {error ? <p className="project-pulls-note" role="alert">{error}</p> : null}
         {items && items.length === 0 && !error ? <p className="project-pulls-note">No open pull requests.</p> : null}
         {items?.map((pullRequest) => {
           const state = pullRequest.isDraft ? { label: "Draft", tone: "draft" } : { label: "Open", tone: "ready" };
