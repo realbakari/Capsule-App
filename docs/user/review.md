@@ -28,7 +28,8 @@ listed only if it saved a [checkpoint](checkpoints.md).
 
 Removed lines start with **−** and added lines with **+**. When a line was
 edited, a bar runs under the words that changed. A line that was mostly rewritten
-has no bars.
+has no bars. A change that lets a file run as a program, or stops that, is named
+beside the file.
 
 The **View** menu puts the old and new code side by side or wraps long lines.
 Drag the panel's left edge to give the code more room. From the keyboard, `Tab`

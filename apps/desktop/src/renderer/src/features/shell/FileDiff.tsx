@@ -1,6 +1,6 @@
 import { displayPrefs } from "../../lib/display-prefs";
 import { Fragment, memo, useLayoutEffect, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { changedWords, splitRows, type DiffFile, type DiffHunk, type DiffLine } from "@capsule/shared";
+import { changedWords, modeChangeText, splitRows, type DiffFile, type DiffHunk, type DiffLine } from "@capsule/shared";
 import { highlight, markRanges } from "../../lib/highlight";
 import { DIFF_PAGE_ROWS, DiffPager } from "./DiffPager";
 import { FileTypeIcon } from "./FileTypeIcon";
@@ -389,6 +389,7 @@ export function FileDiff({
         {file.status !== "modified" ? (
           <span className={`file-diff-status file-diff-status--${file.status}`}>{label}</span>
         ) : null}
+        {file.modeChange ? <span className="file-diff-status">{modeChangeText(file.modeChange)}</span> : null}
         {file.converted ? <span className="file-diff-status file-diff-status--binary" title="A UTF-16 file, converted to be read. Its blocks cannot be kept or rejected one by one.">UTF-16</span> : null}
         {file.binary ? <span className="file-diff-status file-diff-status--binary">Binary</span> : (
           <span className="pr-diff-stat">
@@ -416,7 +417,7 @@ export function FileDiff({
           <p className="faint file-diff-binary">Binary file — no text to show.</p>
         ) : file.hunks.length === 0 ? (
           <p className="faint file-diff-binary">
-            {file.status === "renamed" ? "Renamed with no changes to its contents." : "No changes to show."}
+            {file.status === "renamed" ? "Renamed with no changes to its contents." : file.modeChange ? `${modeChangeText(file.modeChange)}. Its contents did not change.` : "No changes to show."}
           </p>
         ) : (
           <>

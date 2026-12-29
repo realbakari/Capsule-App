@@ -96,6 +96,13 @@ Binary files a/logo.png and b/logo.png differ
     expect(files[0]).toMatchObject({ path: "logo.png", binary: true });
   });
 
+  it("reads a change of mode, alone and beside edits", () => {
+    const files = parseUnifiedDiff("diff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\n"
+      + "diff --git a/b.sh b/b.sh\nold mode 100755\nnew mode 100644\nindex 1111111..2222222\n--- a/b.sh\n+++ b/b.sh\n@@ -1 +1 @@\n-old mode 1\n+new mode 2\n");
+    expect(files[0]).toMatchObject({ path: "run.sh", status: "modified", modeChange: { from: "100644", to: "100755" }, hunks: [] });
+    expect(files[1]).toMatchObject({ modeChange: { from: "100755", to: "100644" }, additions: 1, deletions: 1 });
+  });
+
   it("does not count the no-newline marker as a line", () => {
     const files = parseUnifiedDiff(`diff --git a/x b/x
 --- a/x

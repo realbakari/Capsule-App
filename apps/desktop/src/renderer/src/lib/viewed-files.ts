@@ -29,6 +29,7 @@ export function diffFileHash(file: DiffFile): string {
   feed(file.oldPath ?? "");
   feed(file.path);
   feed(file.binary ? "binary" : "text");
+  if (file.modeChange) feed(`mode:${file.modeChange.from}:${file.modeChange.to}`);
   for (const hunk of file.hunks) {
     feed(hunk.header);
     for (const line of hunk.lines) feed(`${line.kind}:${line.text}`);

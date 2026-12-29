@@ -56,6 +56,17 @@ describe("pull request read controls", () => {
     }
     expect(ask("pending", [{ name: "e2e", state: "pending" }])).toContain("Checks have not all finished.");
   });
+  it("says what a change of mode did, alone and beside edits", () => {
+    const render = (modes: string, rest = "") => renderToStaticMarkup(createElement(FileDiff, { file: parseUnifiedDiff(`diff --git a/run.sh b/run.sh\n${modes}${rest}`)[0]!, split: false, expanded: true }));
+    const alone = render("old mode 100644\nnew mode 100755\n");
+    expect(alone).toContain("Made executable");
+    expect(alone).not.toContain("No changes to show");
+    expect(render("old mode 100755\nnew mode 100644\n")).toContain("No longer executable");
+    expect(render("old mode 100600\nnew mode 100644\n")).toContain("Mode 100600 to 100644");
+    const edited = render("old mode 100644\nnew mode 100755\n", "--- a/run.sh\n+++ b/run.sh\n@@ -1 +1 @@\n-a\n+b\n");
+    expect(edited).toContain("Made executable");
+    expect(edited).toContain('class="file-diff-body');
+  });
   it("honors controlled collapse and expand states for the same diff", () => {
     const file = parseUnifiedDiff("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-old\n+new\n")[0]!;
     const render = (expanded: boolean) => renderToStaticMarkup(createElement(FileDiff, { file, split: false, expanded }));

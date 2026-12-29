@@ -1,4 +1,4 @@
-import { changedLines, summarizeToolRun, toolLabel, type ApprovalRequest, type AgentQuestion, type DiffFile, type Run, type RunTask, type ToolObservation } from "@capsule/shared";
+import { changedLines, modeChangeText, summarizeToolRun, toolLabel, type ApprovalRequest, type AgentQuestion, type DiffFile, type Run, type RunTask, type ToolObservation } from "@capsule/shared";
 import { markdown } from "./markdown.js";
 import type { Paint } from "./palette.js";
 import { clean, cleanLine, duration, reveal, truncate, width, wrap } from "./text.js";
@@ -249,6 +249,7 @@ export function diffText(files: readonly DiffFile[], columns: number, paint: Pai
     if (lines.length) lines.push("", "");
     stops.push({ at: lines.length, name: cleanLine(file.path) });
     lines.push(heading(file, true));
+    if (file.modeChange) lines.push(paint.muted(modeChangeText(file.modeChange)));
     if (file.binary) { lines.push(paint.muted("A binary file")); continue; }
     const size = String(Math.max(1, ...file.hunks.map((hunk) => hunk.lines.reduce((most, line) => Math.max(most, line.newLine ?? line.oldLine ?? 0), 0)))).length;
     for (const [at, hunk] of file.hunks.entries()) {

@@ -44,7 +44,16 @@ export interface DiffFile {
   converted?: true;
   /** The file mode git reported for a created or deleted file, such as `100644`. */
   mode?: string;
+  /** A file that exists on both sides under two modes, such as `100644` and `100755`. */
+  modeChange?: { from: string; to: string };
   hunks: DiffHunk[];
+}
+
+/** What a change of mode did, in the words of someone who runs the file. */
+export function modeChangeText({ from, to }: { from: string; to: string }): string {
+  if (from === "100644" && to === "100755") return "Made executable";
+  if (from === "100755" && to === "100644") return "No longer executable";
+  return `Mode ${from} to ${to}`;
 }
 
 /** `a/src/x.ts` and `b/src/x.ts` — git's prefixes, which are not path. */
@@ -169,6 +178,14 @@ export function parseUnifiedDiff(text: string): DiffFile[] {
       continue;
     }
 
+    if (line.startsWith("old mode ")) {
+      file.modeChange = { from: line.slice("old mode ".length).trim(), to: "" };
+      continue;
+    }
+    if (line.startsWith("new mode ") && file.modeChange) {
+      file.modeChange.to = line.slice("new mode ".length).trim();
+      continue;
+    }
     if (line.startsWith("new file mode ")) {
       file.status = "added";
       file.mode = line.slice("new file mode ".length).trim();
