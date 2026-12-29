@@ -9,6 +9,7 @@ import { OPEN_BRANCH_MENU_EVENT } from "../../lib/git-palette";
 import { changedNames, changesHeadline, gitStanding } from "../../lib/git-plan";
 import { formatUserError } from "../../lib/errors";
 import { formatProjectRoot, sameFolder } from "../../lib/paths";
+import { matchesSearch, namedBy } from "../../lib/menu-search";
 import { useWorkspace } from "../../lib/workspace";
 import { revealLabel } from "./file-row-actions";
 import { withShortcut } from "../../lib/keybindings";
@@ -215,8 +216,7 @@ function BranchRow({ startOpen = false }: { startOpen?: boolean }) {
   if (api.isDesktop === false) {
     return <DetailRow label="Branch"><span className="detail-text">{git.branch}</span></DetailRow>;
   }
-  const needle = query.trim().toLowerCase();
-  const matches = (branch: string) => !needle || branch.toLowerCase().includes(needle);
+  const matches = (branch: string) => matchesSearch(branch, query);
   const local = git.branches.filter(matches);
   const remote = (git.remoteBranches ?? []).filter(matches);
   const created = query.trim() ? applyBranchPrefix(settings?.branchPrefix, query.trim()) : "";
@@ -251,7 +251,7 @@ function BranchRow({ startOpen = false }: { startOpen?: boolean }) {
               if (event.key !== "Enter") return;
               event.preventDefault();
               // The name as typed wins over a longer branch that contains it.
-              const exact = [...local, ...remote].find((branch) => branch.toLowerCase() === needle);
+              const exact = namedBy([...local, ...remote], query);
               const working = exact && elsewhere[exact] ? threadAt(elsewhere[exact]) : undefined;
               if (exact && elsewhere[exact]) {
                 if (!working) return;
@@ -259,7 +259,7 @@ function BranchRow({ startOpen = false }: { startOpen?: boolean }) {
                 setSessionId(working.id);
                 return;
               }
-              const first = exact ?? local.find((branch) => !elsewhere[branch]) ?? remote[0];
+              const first = exact ?? local.find((branch) => !elsewhere[branch] && !missing[branch]) ?? remote[0];
               if (first) choose(first);
               else if (canCreate) create();
             }}

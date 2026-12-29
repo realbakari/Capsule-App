@@ -110,6 +110,8 @@ Colours, type, corners, control heights, layers and motion all come from
   The transcript fades out under it instead.
 - All popovers and menus share one rule at the top of `styles.css`, and a
   regression checks it across themes.
+- `menu-search.ts` decides what a branch menu's search finds. Every branch menu uses
+  it, because Enter on no match creates a branch.
 - `hunk-place.ts` words a hunk's heading (**Lines 20–22**, then the function Git
   found). Git's own `@@` line is only its tooltip. A hunk at the top of a file has
   no heading unless it has controls, and a file's `+0` or `−0` is left out.

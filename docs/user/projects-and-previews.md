@@ -83,6 +83,10 @@ Open **Details** and select the branch to switch or create one. Before the first
 message, you can also use the branch menu under the message box. Capsule does
 not switch branches while a conversation or an action is working in that folder.
 
+Search reads spaces, `-`, `_` and `/` alike, so "fix login" finds `fix-login`.
+**Folder missing** marks a branch whose worktree folder no longer exists. Restore
+the folder, or run `git worktree prune` in the project to use the branch again.
+
 ## Open in another app
 
 Open **Details** and choose an app beside **Open in**. It becomes your

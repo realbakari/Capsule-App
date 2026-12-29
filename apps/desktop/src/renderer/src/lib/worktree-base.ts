@@ -1,4 +1,5 @@
 import type { WorktreeBases } from "@capsule/shared";
+import { matchesSearch } from "./menu-search";
 
 export interface WorktreeBaseOption {
   id: string;
@@ -46,9 +47,8 @@ export function worktreeBaseOptions(bases: WorktreeBases, extra?: string, follow
   return rows;
 }
 
-/** Case-insensitive match on label, detail and group, for any searchable menu. */
+/** Matches on label, detail and group, for any searchable menu. */
 export function filterMenuOptions<T extends { label: string; detail?: string; group?: string }>(options: T[], query: string): T[] {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return options;
-  return options.filter((option) => [option.label, option.detail, option.group].some((text) => text?.toLowerCase().includes(needle)));
+  if (!query.trim()) return options;
+  return options.filter((option) => [option.label, option.detail, option.group].some((text) => text && matchesSearch(text, query)));
 }

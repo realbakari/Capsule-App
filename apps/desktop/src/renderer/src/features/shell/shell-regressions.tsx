@@ -297,6 +297,33 @@ const checks: Record<string, Body> = {
     card.click();
     assert(tabs.join() === "changes", `It opened ${tabs.join()}`);
   },
+  "Searching for a branch reads spaces and dashes alike, and offers one whose folder is gone": async (scope, render) => {
+    const did: string[] = [];
+    const project = { id: "p", name: "Site", workingDirectory: "/work/site" };
+    await render(<ToastProvider><SurfaceBar /></ToastProvider>, {
+      project, projects: [project], keyBindings: [],
+      git: { isRepo: true, available: true, branch: "main", branches: ["fix-login", "fix-login-old", "lost", "main", "taken-name"], files: [], checkedOutElsewhere: { "taken-name": "/work/other" }, missingWorktrees: { lost: "/work/gone" } },
+      checkoutBranch: async (name: string) => { did.push(`switch ${name}`); }, gitCreateBranch: async (name: string) => { did.push(`create ${name}`); },
+    }, { platform: "darwin", listProjectActionRuns: async () => [], redoPoint: async () => null, listOpenInApps: async () => ({ apps: [] }), onOpenInApps: () => () => {} });
+    const search = async (text: string) => {
+      if (!document.querySelector(".branch-menu")) window.dispatchEvent(new Event(OPEN_BRANCH_MENU_EVENT));
+      const field = await until(() => document.querySelector<HTMLInputElement>(".branch-menu-search"), "No branch search");
+      fill(field, text); await settle();
+      return field;
+    };
+    const rows = () => Array.from(document.querySelectorAll(".branch-menu button .mono"), (node) => node.textContent);
+    key(await search("Fix login"), "Enter"); await settle();
+    assert(did.join() === "switch fix-login", `Enter on “Fix login” did: ${did.join()}`);
+    const taken = await search("taken name");
+    assert(rows().includes("taken-name"), `“taken name” found ${rows().join()}`);
+    key(taken, "Enter"); await settle();
+    assert(did.length === 1, `Enter on a branch open elsewhere did: ${did.join()}`);
+    await search("lost");
+    const lost = Array.from(document.querySelectorAll<HTMLButtonElement>(".branch-menu button")).find((node) => node.querySelector(".mono")?.textContent === "lost")!;
+    assert(lost.textContent?.includes("folder missing") && lost.title.includes("/work/gone") && !lost.disabled, `A branch whose folder is gone says “${lost.textContent}”`);
+    lost.click(); await settle();
+    assert(did.at(-1) === "switch lost", "Choosing it did not lead to what to do about it");
+  },
 };
 
 window.runControlRegressions = async () => {
