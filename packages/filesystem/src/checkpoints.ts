@@ -335,14 +335,16 @@ export async function restoreCheckpoint(cwd: string, ref: string): Promise<{ ok:
       if (!seeded.ok) return { ok: false, detail: seeded.stderr };
       const plan = await planRestore(cwd, current, target.stdout.trim());
       const excluded = [...plan.nested, ...plan.kept].map((item) => `:(top,exclude,literal)${item}`);
+      const literal = (name: string) => `:(top,literal)${name}`;
       const run = async (paths: string[]) => {
         await fs.writeFile(pathspec, paths.join("\0"));
         return git(cwd, [...WITHOUT_HOOKS, "restore", "--source", ref, "--worktree", `--pathspec-from-file=${pathspec}`, "--pathspec-file-nul"], env, FOLDER_WRITE_TIMEOUT);
       };
-      let restored = await run([".", ...excluded]);
+      // Only what differs: a checkout rewrites every file it is given, and its filters and line endings can change one the turn never touched.
+      let restored = plan.changed.length ? await run([...plan.changed.map(literal), ...excluded]) : { ok: true, stderr: "" };
       // Where names differ only by case, Git writes the new name and then deletes the old one, which is the same file.
       const missing: string[] = [];
-      if (restored.ok) for (const name of plan.added) if (!(await fs.lstat(path.join(plan.root, name)).catch(() => undefined))) missing.push(`:(top,literal)${name}`);
+      if (restored.ok) for (const name of plan.added) if (!(await fs.lstat(path.join(plan.root, name)).catch(() => undefined))) missing.push(literal(name));
       if (missing.length) restored = await run(missing);
       const { kept, nested } = plan;
       const note = kept.length === 0 ? "" : kept.length === 1 ? ` ${kept[0]} is ignored or holds ignored files, so it was left as it is.` : ` ${kept.length} ignored files were left as they are.`;
@@ -375,6 +377,8 @@ interface RestoreReach {
   kept: string[];
   /** Paths the restore creates. */
   added: string[];
+  /** Every path the restore writes or removes, `added` included. */
+  changed: string[];
 }
 
 /** What restoring `target` must leave alone. Paths are from the repository root. */
@@ -395,7 +399,7 @@ async function planRestore(cwd: string, current: WorkspaceRevision, target: stri
   const prefix = shownPrefix.stdout.replace(/\n$/, "");
   const separate = (name: string) => nested.some((repo) => name === repo || name.startsWith(`${repo}/`));
   // A status, then the path it applies to.
-  const changed = (status: string) => differences.filter((_, i) => i % 2 === 1 && differences[i - 1] === status)
+  const changed = (status?: string) => differences.filter((_, i) => i % 2 === 1 && (!status || differences[i - 1] === status))
     .filter((name) => name.startsWith(prefix) && !separate(name));
   const added = changed("A");
   const saved = new Set(added.length ? await read(["ls-tree", "-r", "-z", "--name-only", "--full-tree", current.tree]) : []);
@@ -404,8 +408,14 @@ async function planRestore(cwd: string, current: WorkspaceRevision, target: stri
   const removed = changed("D");
   const committed = new Set(head);
   const ignoredThen = await ignoredByTree(root, target, removed.filter((name) => !committed.has(name)));
-  const left = new Set(inTheWay);
-  return { root, nested, kept: [...inTheWay, ...ignoredThen], added: added.filter((name) => !left.has(name)) };
+  const kept = [...inTheWay, ...ignoredThen];
+  const left = new Set(kept);
+  const inside = (folders: ReadonlySet<string>, name: string) => name.split("/").some((_, depth, parts) => depth > 0 && folders.has(parts.slice(0, depth).join("/")));
+  // What a folder left in place holds stays with it.
+  const written = (names: string[]) => names.filter((name) => !left.has(name) && !inside(left, name));
+  // A folder a file replaces goes with that one name; Git no longer knows those of the files it held.
+  const replaced = new Set(added);
+  return { root, nested, kept, added: written(added), changed: written(changed()).filter((name) => !inside(replaced, name)) };
 }
 
 /** Of the files about to be written, those that would replace something on disk that `saved` does not list. */

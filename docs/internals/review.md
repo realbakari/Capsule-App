@@ -312,6 +312,9 @@ The interface offers files, the conversation, or both. The owner is
   run is live.
 - **What leaves the conversation and the copy Redo needs are saved in one
   transaction.** If it fails, the files go back and nothing is removed.
+- **Only the paths that differ from the checkpoint are written.** Git runs a
+  file it writes through the repository's filters and line-ending rules, so
+  writing one the turn never touched could change it.
 - Files go through a private index under a folder lock. The lock covers turns,
   checks, project actions and terminals, in overlapping folders too. It cannot
   cover an outside editor.

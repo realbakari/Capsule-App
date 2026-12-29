@@ -328,7 +328,7 @@ describe("restoreCheckpoint", () => {
       fs.writeFileSync(path.join(dir, name, "x.txt"), "later\n");
     }
     fs.writeFileSync(path.join(dir, "data", "local.db"), "rows\n");
-    expect((await restoreCheckpoint(dir, ref)).ok).toBe(true);
+    expect(await restoreCheckpoint(dir, ref)).toEqual({ ok: true, detail: expect.stringContaining("Restored the folder.") });
     expect(fs.readFileSync(path.join(dir, "data", "local.db"), "utf8")).toBe("rows\n");
     expect(fs.readFileSync(path.join(dir, "env"), "utf8")).toBe("SECRET=1\n");
     // A folder holding only saved files gives way.
@@ -391,6 +391,59 @@ describe("restoreCheckpoint", () => {
     expect(restored).toMatchObject({ ok: true, detail: expect.stringContaining("separate Git repositories") });
     expect(fs.readFileSync(path.join(dir, "kept.txt"), "utf8")).toBe("one\n");
     expect(fs.readFileSync(path.join(dir, "other", "inner.txt"), "utf8")).toBe("inner\n");
+  });
+
+  it("writes only the files that differ from the checkpoint", async () => {
+    const dir = repo();
+    const file = (name: string) => path.join(dir, name);
+    const settled = new Date(Date.now() - 60_000);
+    fs.writeFileSync(file(".gitattributes"), "*.local filter=blank\n");
+    git(dir, ["config", "filter.blank.clean", "sed s/secret/hidden/"]);
+    fs.writeFileSync(file("settings.local"), "secret\n");
+    fs.writeFileSync(file("changed [1].txt"), "one\n");
+    git(dir, ["add", "-A"]);
+    git(dir, ["commit", "-qm", "files"]);
+    // Set after the commit, so the folder holds line endings a checkout would not write.
+    git(dir, ["config", "core.autocrlf", "true"]);
+    for (const name of ["kept.txt", "settings.local"]) fs.utimesSync(file(name), settled, settled);
+    const ref = checkpointRef("s", 1);
+    expect((await captureCheckpoint(dir, ref)).ok).toBe(true);
+    fs.writeFileSync(file("changed [1].txt"), "two\n");
+    fs.writeFileSync(file("later.txt"), "new\n");
+
+    expect((await restoreCheckpoint(dir, ref)).ok).toBe(true);
+    expect(fs.readFileSync(file("changed [1].txt"), "utf8")).toBe("one\r\n");
+    expect(fs.existsSync(file("later.txt"))).toBe(false);
+    expect(fs.readFileSync(file("settings.local"), "utf8")).toBe("secret\n");
+    expect(fs.readFileSync(file("kept.txt"), "utf8")).toBe("one\n");
+    expect(fs.statSync(file("kept.txt")).mtimeMs).toBe(settled.getTime());
+  });
+
+  it("restores only the project's folder when the repository is larger", async () => {
+    const dir = repo();
+    const project = path.join(dir, "app");
+    fs.mkdirSync(project);
+    fs.writeFileSync(path.join(project, "a.txt"), "one\n");
+    const ref = checkpointRef("s", 1);
+    await captureCheckpoint(project, ref);
+    fs.writeFileSync(path.join(project, "a.txt"), "two\n");
+    fs.writeFileSync(path.join(dir, "kept.txt"), "outside\n");
+    expect((await restoreCheckpoint(project, ref)).ok).toBe(true);
+    expect(fs.readFileSync(path.join(project, "a.txt"), "utf8")).toBe("one\n");
+    expect(fs.readFileSync(path.join(dir, "kept.txt"), "utf8")).toBe("outside\n");
+  });
+
+  it("restores more files than a command line can name", { timeout: 60_000 }, async () => {
+    const dir = repo();
+    const folder = path.join(dir, "a-folder-with-a-rather-long-name-".repeat(5));
+    fs.mkdirSync(folder);
+    const names = Array.from({ length: 3_000 }, (_, index) => path.join(folder, `${"x".repeat(180)}-${index}.txt`));
+    for (const name of names) fs.writeFileSync(name, "one\n");
+    const ref = checkpointRef("s", 1);
+    await captureCheckpoint(dir, ref);
+    for (const name of names) fs.writeFileSync(name, "two\n");
+    expect(await restoreCheckpoint(dir, ref)).toMatchObject({ ok: true });
+    expect(names.every((name) => fs.readFileSync(name, "utf8") === "one\n")).toBe(true);
   });
 
   it("restores an empty checkpoint before the first commit", async () => {

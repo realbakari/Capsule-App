@@ -13,6 +13,8 @@ until your next message.
 A restore covers files in this folder only. It does not undo what a command did
 elsewhere, such as in a database, in another folder or online.
 
+Only files that differ from that turn are written. The rest are not touched.
+
 1. Stop agents, actions and terminals in the folder, and any other app that is
    changing files there.
 2. Hover over a prompt or reply and open its turn menu, or choose **Restore this
