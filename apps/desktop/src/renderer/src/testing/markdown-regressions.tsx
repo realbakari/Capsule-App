@@ -196,6 +196,15 @@ export async function runMarkdownRegressions(host: HTMLElement) {
     await until(() => block.dataset.wrap === "false");
     assert(getComputedStyle(block).whiteSpace === "pre" && block.scrollWidth > block.clientWidth, "Turning wrap off did not keep the long line whole");
     assert(host.firstElementChild!.scrollWidth <= 321, "An unwrapped block widened the reply instead of scrolling");
+
+    // The bar of a long block stays in view, and no line of code shows above it.
+    root.render(<div style={{ width: 480, height: 260, overflowY: "auto", paddingTop: 20 }}><MarkdownBody content={`\`\`\`text\n${Array.from({ length: 30 }, (_, index) => `line ${index}`).join("\n")}\n\`\`\``} /></div>);
+    await until(() => host.querySelector(".msg-code")?.textContent?.includes("line 29"));
+    const page = host.firstElementChild as HTMLElement; page.scrollTop = 160;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const bar = host.querySelector<HTMLElement>(".msg-code-bar")!, held = bar.getBoundingClientRect(), edge = page.getBoundingClientRect().top;
+    assert(held.top - edge > 8 && held.top - edge < 30, `The bar of a scrolled block is ${held.top - edge}px from the edge`);
+    for (let y = edge + 2; y < held.top; y += 4) assert(document.elementFromPoint(held.left + 24, y)?.closest(".msg-code-bar"), `Code shows ${Math.round(held.top - y)}px above its bar`);
   } finally {
     root.unmount();
     if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
