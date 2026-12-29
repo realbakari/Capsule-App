@@ -238,6 +238,9 @@ A worktree starts from a resolved commit. The default is `origin/HEAD`, then
 
 - `inspectSessionRemoval` lists what would be lost, and `removeWorktree` reads it
   again at the time of removal. Work left uncommitted keeps the worktree.
+- **A merge, rebase, cherry-pick or revert in progress keeps it too**, and it is
+  not set aside. Git holds what a rebase stashed inside the worktree's own data,
+  where neither status nor a snapshot shows it.
 - `endWorkIn` waits up to 5 seconds for work in the folder to finish.
 - **Files Git ignores go to the Trash, never straight to deletion.** They are
   gathered in one folder first. On a full disk there is no room for that folder,

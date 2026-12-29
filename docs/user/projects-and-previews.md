@@ -66,7 +66,8 @@ rebase in progress. A paired device cannot apply.
 
 ### What happens to a worktree when you delete a conversation
 
-Capsule removes a clean worktree and keeps one that has uncommitted changes. See
+Capsule removes a clean worktree and keeps one that has uncommitted changes, or
+a merge or rebase in progress. See
 [What archiving and deleting clean
 up](organizing-conversations.md#what-archiving-and-deleting-clean-up).
 

@@ -5,7 +5,7 @@ import { CAPSULE_IDENTITY, FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, git, inRepositor
 import { captureCheckpoint, deleteCheckpointRef, hasCheckpoint, keepCheckpointSeparately, nestedRepositories, readWorktreeRevision, restoreCheckpoint } from "./checkpoints.js";
 import { remoteCommandFailure } from "./remote-errors.js";
 import { fillSubmodules, moveSubmodules, isPlainSubmodule, presentSubmodules } from "./submodules.js";
-import { collectLocalFiles, diskIsFull, FULL_STATUS, localFiles, readRemovalState, trashOneByOne, type MoveToTrash } from "./worktree-removal.js";
+import { collectLocalFiles, diskIsFull, FULL_STATUS, localFiles, readRemovalState, trashOneByOne, unfinishedOperation, type MoveToTrash } from "./worktree-removal.js";
 
 export interface WorktreeResult {
   ok: boolean;
@@ -345,6 +345,8 @@ export async function setAsideWorktree(repository: string, destination: string, 
         ? { ok: true, detail: `Saved and removed worktree ${destination}.` }
         : { ok: false, detail: `Only part of the worktree is left at ${destination}. A complete copy is saved at ${ref}. Move the folder to the Trash, then try again.` };
     }
+    const unfinished = await unfinishedOperation(destination);
+    if (unfinished) return { ok: false, detail: `The worktree was kept at ${destination}. ${unfinished}` };
     const local = await localFiles(destination);
     if (!local) return { ok: false, detail: `Could not inspect ${destination}.` };
     if (local.length && !options.trash) return { ok: false, detail: `The worktree holds files Git ignores, such as ${local[0]}, so it was kept at ${destination}.` };

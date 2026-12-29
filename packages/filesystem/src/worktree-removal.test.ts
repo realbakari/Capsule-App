@@ -323,3 +323,32 @@ describe.skipIf(process.platform === "win32")("a folder Git let go of but could 
     expect(calls).toContain(destination);
   });
 });
+
+describe("a worktree Git is part-way through something in", () => {
+  /** Stops a rebase at a commit, with an uncommitted edit set aside by Git where no status shows it. */
+  const pausedRebase = async () => {
+    expect((await createWorktree(root, destination, "capsule/one")).ok).toBe(true);
+    write(path.join(destination, "one.txt"), "one\n");
+    commit(destination, "one");
+    write(path.join(destination, "README.md"), "not committed\n");
+    process.env.GIT_SEQUENCE_EDITOR = "sed -i.bak s/^pick/edit/";
+    git(destination, "rebase", "-q", "-i", "--autostash", "HEAD~1");
+    expect(git(destination, "status", "--porcelain")).toBe("");
+  };
+
+  it("is kept, and says why", async () => {
+    await pausedRebase();
+    expect(await readRemovalState(root, destination)).toMatchObject({ keeps: expect.stringContaining("A rebase is in progress") });
+    expect(await removeWorktree(root, destination, { trash })).toMatchObject({ ok: false, detail: expect.stringContaining("rebase") });
+    git(destination, "rebase", "--continue");
+    expect(fs.readFileSync(path.join(destination, "README.md"), "utf8")).toBe("not committed\n");
+  });
+
+  it("is not set aside either", async () => {
+    await pausedRebase();
+    const ref = "refs/capsule/test/set-aside";
+    expect(await setAsideWorktree(root, destination, ref, { trash })).toMatchObject({ ok: false, detail: expect.stringContaining("A rebase is in progress") });
+    expect(git(root, "for-each-ref", ref)).toBe("");
+    expect(fs.existsSync(destination)).toBe(true);
+  });
+});
