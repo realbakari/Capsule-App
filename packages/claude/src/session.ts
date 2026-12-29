@@ -105,6 +105,8 @@ export class DirectClaudeSession implements DirectAgentSession {
   private mode: ClaudeTurnMode = "default";
   private commands?: AgentCommand[];
   private context?: ReportedContextUsage;
+  /** The model `context` was measured for. */
+  private contextModel?: string;
   /** Where Claude compacts by itself, which the person can set below the model's own window. Unknown until it says. */
   private compactsAt?: number;
   private windowAsked = false;
@@ -613,8 +615,8 @@ export class DirectClaudeSession implements DirectAgentSession {
       const window = turn.request && message.modelUsage[turn.request.model]?.contextWindow;
       const context = turn.request && readReportedContextUsage({ used: turn.request.tokens, size: window && Math.min(window, this.compactsAt ?? window) });
       const changed = context && JSON.stringify(context) !== JSON.stringify(this.context);
-      if (changed) this.context = context;
-      this.emitter.emit("usage", { turn: reported, ...(changed ? { context } : {}) });
+      if (changed) { this.context = context; this.contextModel = turn.request?.model; }
+      this.emitter.emit("usage", { turn: reported, ...(changed ? { context, model: this.contextModel } : {}) });
       if (!this.windowAsked) this.readWindow();
       // A message that came as the turn was ending: Claude goes straight on to it, and so does this turn.
       if (!turn.cancelling && message.subtype === "success" && !message.is_error && message.queued_turn_count && [...turn.steers?.values() ?? []].some((steer) => !steer.read)) {
@@ -680,7 +682,7 @@ export class DirectClaudeSession implements DirectAgentSession {
       this.compactsAt = maxTokens;
       if (!this.context?.size || this.context.size <= maxTokens) return;
       this.context = { ...this.context, size: maxTokens };
-      this.emitter.emit("usage", { context: this.context });
+      this.emitter.emit("usage", { context: this.context, model: this.contextModel });
     }).catch(() => undefined);
   }
 

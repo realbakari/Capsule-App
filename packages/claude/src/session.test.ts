@@ -91,7 +91,8 @@ it("measures against the window Claude compacts at when that is smaller, for eac
   try {
     await f.session.start();
     const reported: unknown[] = [];
-    f.session.on("usage", ({ context }) => { if (context) reported.push(context); });
+    const measured: unknown[] = [];
+    f.session.on("usage", ({ context, model }) => { if (context) { reported.push(context); measured.push([model, context.size]); } });
     await f.session.prompt("First");
     await vi.waitFor(() => expect(f.session.reportedContext).toEqual({ source: "agent", used: 1235, size: 120000 }));
     await f.session.setConfig("model", "two");
@@ -101,6 +102,9 @@ it("measures against the window Claude compacts at when that is smaller, for eac
     expect(reported.at(-1)).toEqual({ source: "agent", used: 2235, size: 150000 });
     await f.session.prompt("Third");
     expect(f.session.reportedContext).toEqual({ source: "agent", used: 3235, size: 150000 });
+    // Each names the model it is about, so the limit can be known for that model again.
+    expect(new Set(measured.map((item) => (item as [string])[0])).size).toBe(2);
+    expect(measured.every((item) => typeof (item as [unknown])[0] === "string")).toBe(true);
   } finally { await f.cleanup(); }
   const off = setup("small-window-off");
   try {

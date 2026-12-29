@@ -1,4 +1,5 @@
 import { threadToMarkdown } from "./composer-context.js";
+import type { ReportedContextUsage } from "./agent-reports.js";
 import type { HarnessId } from "./harness.js";
 import type { ChatMessage } from "./types.js";
 
@@ -27,6 +28,8 @@ export type ThreadOrigin =
     /** Why the thread replays rather than resumes; absent on resume. */
     reason?: string;
     importedAt: string;
+    /** How full the agent's session was when it was imported. Holds until a turn ends here. Only on resume. */
+    context?: ReportedContextUsage;
   }
   | {
     kind: "handoff";

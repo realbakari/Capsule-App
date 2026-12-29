@@ -5362,8 +5362,8 @@ export class CapsuleEngine {
   /** How full the agent's context is, naming the agent: after a switch its number says nothing about the next one. */
   private recordContext(runId: string, { harnessId }: Session, payload: Extract<DirectActivity, { type: "usage" | "compaction" }>): void {
     if (payload.type === "compaction") { this.appendEvent(runId, "compaction", "Context compacted", { streamKind: "compaction", ...payload.compaction }); return; }
-    const { context, turn } = payload.usage;
-    if (context) this.appendEvent(runId, "usage.context", "Agent-reported context usage", { context, ...(harnessId ? { harnessId } : {}) });
+    const { context, model, turn } = payload.usage;
+    if (context) this.appendEvent(runId, "usage.context", "Agent-reported context usage", { context, ...(harnessId ? { harnessId } : {}), ...(model ? { model } : {}) });
     if (turn) this.appendEvent(runId, "usage.turn", "Agent-reported turn usage", { usage: turn });
   }
 

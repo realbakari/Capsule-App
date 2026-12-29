@@ -102,7 +102,7 @@ import { OPEN_IN_EVENT, SHOW_SHORTCUTS_EVENT } from "./shortcuts-event";
 import { formatUserError } from "./errors";
 import { loadQueue, queueKey, type QueuedPrompt } from "./prompt-queue";
 import { EMPTY_NAVIGATION, canGoBack as navigationCanGoBack, canGoForward as navigationCanGoForward, goBack as navigationBack, goForward as navigationForward, pruneNavigation, recordNavigation, type NavigationHistory } from "./navigation-history";
-import { contextUsageFromEvents, type ContextUsage } from "./context-window";
+import { contextUsageFromEvents, importedContextUsage, type ContextUsage } from "./context-window";
 import { harnessPreflightReason } from "./harness-preflight";
 import { useToasts } from "./toasts";
 import { requestBrowserCommand } from "./browser-commands";
@@ -3194,9 +3194,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   );
 
   const contextUsage = useMemo(
-    // A choice that is not a coding agent leaves the conversation with the one it has.
-    () => contextUsageFromEvents(events, isHarnessId(agentId) ? agentId : session?.harnessId ?? agentId, runs),
-    [events, agentId, session?.harnessId, runs],
+    () => {
+      // A choice that is not a coding agent leaves the conversation with the one it has.
+      const reader = isHarnessId(agentId) ? agentId : session?.harnessId ?? agentId;
+      return contextUsageFromEvents(events, reader, runs) ?? importedContextUsage(session, reader, runs);
+    },
+    [events, agentId, session, runs],
   );
 
   const steps = useMemo(() => activityFromEvents(events, !activeRun || activeRun.status !== "running", {

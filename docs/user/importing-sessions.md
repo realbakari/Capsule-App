@@ -15,6 +15,8 @@ The dialog tells you which applies before you import:
 - **Resumes the agent's own session.** On this computer, Capsule reopens the session, so the agent remembers everything in it.
 - **Read-only history.** Through a Gateway, or for a session that Codex archived, the original cannot be reopened. Through a Gateway, your next message starts a new session that gets the transcript as context.
 
+A resumed session also brings how full its context is, so the context meter shows at once. If the agent compacted the session last, the meter shows what that left. For Claude Code the limit is the one Claude last reported in Capsule for the same model. Until it has reported one, the meter waits for the first reply.
+
 ## What is copied
 
 Capsule copies the prompts you typed and the reply that ended each turn. Tool calls, output, reasoning and subagent work stay in the agent's own files. Capsule only reads those files and never changes them.

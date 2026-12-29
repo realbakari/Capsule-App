@@ -4,7 +4,7 @@
  * like "usage updated: 87690/200000".
  */
 
-import { readReportedContextUsage, type Run, type RunEvent } from "@capsule/shared";
+import { readReportedContextUsage, type Run, type RunEvent, type Session } from "@capsule/shared";
 
 export interface ContextUsage {
   used: number;
@@ -31,9 +31,25 @@ export function contextUsageFromEvents(events: readonly RunEvent[], agentId?: st
   return undefined;
 }
 
+/**
+ * What an imported session held when it was imported, for as long as that is
+ * still so: the agent's own session is the one to continue, and no turn has
+ * ended here. A turn that ends reports for itself, or leaves it unknown.
+ */
+export function importedContextUsage(session: Session | undefined, agentId: string | undefined, runs: readonly Pick<Run, "sessionId" | "status">[]): ContextUsage | undefined {
+  const origin = session?.origin;
+  if (origin?.kind !== "import" || origin.agent !== agentId || session?.directSession?.sessionId !== origin.nativeSessionId) return undefined;
+  if (runs.some((run) => run.sessionId === session.id && run.status === "completed")) return undefined;
+  return fromReport(readReportedContextUsage(origin.context));
+}
+
+function fromReport(report: ReturnType<typeof readReportedContextUsage>): ContextUsage | undefined {
+  return report && { used: report.used, limit: report.size, fraction: Math.min(1, report.used / report.size) };
+}
+
 function readUsage(event: RunEvent): ContextUsage | undefined {
   const report = event.type === "usage.context" ? readReportedContextUsage(event.data?.context) : undefined;
-  return report ? { used: report.used, limit: report.size, fraction: Math.min(1, report.used / report.size) } : parseContextUsage(event.message);
+  return fromReport(report) ?? parseContextUsage(event.message);
 }
 
 // Tolerant of spacing and an optional colon, since the wording is the

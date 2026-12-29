@@ -1109,6 +1109,14 @@ export class CapsuleRepositories {
       ...(this.db.sqlite.prepare("SELECT 1 FROM run_events WHERE type = 'question.answered' AND instr(data, ?) > 0 LIMIT 1").get(token) ? ["run_events"] : [])];
   }
 
+  /** The context limit an agent last reported for a model, looked for in its latest turns. */
+  lastContextSize(agentId: string, model: string): number | undefined {
+    const row = this.db.sqlite.prepare(`SELECT json_extract(e.data, '$.context.size') AS size
+      FROM (SELECT id FROM runs WHERE agent_id = ? ORDER BY created_at DESC LIMIT 500) r JOIN run_events e ON e.run_id = r.id
+      WHERE e.type = 'usage.context' AND json_extract(e.data, '$.model') = ? ORDER BY e.timestamp DESC, e.rowid DESC LIMIT 1`).get(agentId, model) as { size: unknown } | undefined;
+    return typeof row?.size === "number" && row.size > 0 ? row.size : undefined;
+  }
+
   /** The data of one kind of event across a conversation's turns, oldest first. */
   listSessionEventData(sessionId: string, type: RunEvent["type"]): Array<Record<string, unknown>> {
     return (this.db.sqlite.prepare("SELECT e.data FROM runs r JOIN run_events e ON e.run_id = r.id WHERE r.session_id = ? AND e.type = ? ORDER BY e.timestamp, e.rowid")

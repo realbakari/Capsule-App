@@ -349,6 +349,17 @@ have no documented local format and cannot be imported.
   path.
 - A direct import resumes the native session. A Gateway import carries the
   transcript, because the Gateway cannot reopen a session from this computer.
+- A resumed import keeps how full the session was in `origin.context`, so the
+  meter shows before a reply. For Claude it is the last reply's usage, or the last
+  compaction's `postTokens` when nothing came after it. Error replies and
+  sidechains are passed over. For Codex it is the last `token_count`, which a
+  later `compacted` line clears.
+- Claude's log names the model but not the limit. The limit depends on the account
+  and settings, so Capsule keeps no table of them. It uses the size Claude last
+  reported for that model (`lastContextSize`), and stores nothing when there is
+  none or the session is already past it.
+- The meter uses `origin.context` only while the native session is still the
+  imported one and no turn has completed in Capsule.
 - A newer Codex log has its messages only in `item_completed` events, which are
   read first. A log whose first `session_meta` names a subagent source is one
   Codex opened for itself, such as its approval reviewer, and is not listed.
@@ -704,6 +715,7 @@ actual reply.
   late notice does.
 - `usage.context` names its agent in `harnessId`. The meter ignores a reading from
   any agent but the selected one, and judges an older event by its turn's agent.
+  Claude's also names the `model` its limit belongs to.
 - `usage.context` and `usage.turn` are reported values. They never feed the Usage
   totals, which would count them twice.
 - `ReplyRecorder` keeps a finished reply that cannot be saved and tries again

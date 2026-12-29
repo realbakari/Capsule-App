@@ -45,7 +45,8 @@ export interface DirectAcpEvents {
   /** A native adapter's cached subscription observation changed. Not turn usage. */
   "subscription-usage": () => void;
   configuration: () => void;
-  usage: (payload: { context?: ReportedContextUsage; turn?: ReportedTurnUsage }) => void;
+  /** `model` names the one the context's limit belongs to, where the agent says. */
+  usage: (payload: { context?: ReportedContextUsage; model?: string; turn?: ReportedTurnUsage }) => void;
   /** Assistant text as it arrives. */
   text: (payload: { text: string; thought: boolean }) => void;
   /** Finish the current prose segment, not the turn or the coding session. */
