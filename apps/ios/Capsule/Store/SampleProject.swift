@@ -13,6 +13,8 @@ nonisolated enum SampleProject {
         | `Sources/Forecast` | The forecast screens |
         | `Sources/Dates` | Day boundaries and time zones |
 
+        A day starts at local midnight. [How that is worked out](Sources/Dates/DayBoundary.swift)
+
         Run `swift test` before you open a pull request.
         """),
         ("Sources/Dates/DayBoundary.swift", """

@@ -5,18 +5,22 @@ import SwiftUI
 extension EnvironmentValues {
     /// Whether a file named in the text can be opened from where it's shown.
     @Entry var opensFiles = false
+    /// The Markdown file the text is from: a path in it starts from that file's folder.
+    @Entry var document: String?
 }
 
 struct TextLinks: ViewModifier {
     /// Opens a file the text names; without it, such links do nothing.
     var openFile: ((FileRef) -> Void)? = nil
+    var document: String? = nil
     @State private var stopped: (url: URL, rule: LinkRule)?
 
     func body(content: Content) -> some View {
         content
             .environment(\.opensFiles, openFile != nil)
+            .environment(\.document, document)
             .environment(\.openURL, OpenURLAction { url in
-                if let ref = FileRef(url: url) ?? FileRef(relativeLink: url) {
+                if let ref = FileRef(url: url) ?? document.map({ FileRef(relativeLink: url, in: $0) }) ?? FileRef(relativeLink: url) {
                     openFile?(ref)
                     return openFile == nil ? .discarded : .handled
                 }

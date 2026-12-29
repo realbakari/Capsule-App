@@ -198,6 +198,9 @@ one to the scope table must come with its rules.
   load only threads, latest runs and pending approvals. An off-screen computer
   reads as offline until it answers, because a change at every attempt would
   rebuild an open menu and lose the tap.
+- **Links in a project file.** `TextLinks(document:)` reads a relative link or
+  picture from the file's own folder, as a code host does. A path in a code span
+  starts at the project. One that leads out of the folder says so and stops.
 - **Secrets.** Session tokens stay in the Keychain
   (`AfterFirstUnlockThisDeviceOnly`), never in defaults or the offline copy.
 

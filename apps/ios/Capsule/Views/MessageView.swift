@@ -856,10 +856,15 @@ struct ZoomingImage: UIViewRepresentable {
 struct RemoteImageBlock: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.opensFiles) private var opensFiles
+    @Environment(\.document) private var document
     let alt: String
     let url: String
     @State private var load = false
-    private var file: FileRef? { opensFiles ? FileRef(image: url) : nil }
+    private var file: FileRef? {
+        guard opensFiles, var ref = FileRef(image: url) else { return nil }
+        if let document { ref.path = FileRef.beside(document, ref.path) }
+        return ref
+    }
 
     var body: some View {
         if load, let target = URL(string: url), target.scheme == "https" {

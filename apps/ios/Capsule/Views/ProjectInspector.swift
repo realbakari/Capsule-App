@@ -398,6 +398,9 @@ struct FilePreviewView: View {
     var line: Int? = nil
     /// Formatted unless asked otherwise; a line only exists in the source, so a link to one opens that.
     @State private var renderedChoice: Bool?
+    /// A file this one links to.
+    @State private var linked: OpenedFile?
+    @State private var outside: String?
     private var rendered: Bool { renderedChoice ?? (line == nil) }
 
     private var isMarkdown: Bool { ["md", "mdx", "markdown"].contains((path as NSString).pathExtension.lowercased()) }
@@ -433,7 +436,15 @@ struct FilePreviewView: View {
                                        description: Text(preview.detail ?? String(localized: "Open it on your computer.")))
             }
         }
-        .modifier(TextLinks())
+        .modifier(TextLinks(openFile: openLinked, document: path))
+        .navigationDestination(item: $linked) { file in
+            FilePreviewView(projectID: file.projectID, path: file.ref.path, threadID: threadID, root: file.root, line: file.ref.line)
+        }
+        .alert("Outside this project", isPresented: Binding(get: { outside != nil }, set: { if !$0 { outside = nil } })) {
+            Button("OK", role: .cancel) { outside = nil }
+        } message: {
+            Text("\(outside ?? "") is outside this project, so it can't be opened from your phone.")
+        }
         .background(Color.screen)
         .navigationTitle((path as NSString).lastPathComponent)
         .navigationBarTitleDisplayMode(.inline)
@@ -457,6 +468,18 @@ struct FilePreviewView: View {
                 }
             }
         }
+    }
+}
+
+private extension FilePreviewView {
+    /// A relative path stays in the folder this file was read from. One with a leading slash is a full
+    /// path when it leads into the project, and starts at the project's own folder otherwise.
+    func openLinked(_ ref: FileRef) {
+        let full = ref.path.hasPrefix("/") || ref.path.hasPrefix("~")
+        let found = full ? FileRef.locate(ref.path, ownFolder: root, project: workspace.project(projectID)?.workingDirectory) : nil
+        let path = found?.path ?? (ref.path.hasPrefix("/") ? String(ref.path.dropFirst()) : ref.path)
+        guard !path.hasPrefix("../"), !path.hasPrefix("~") else { outside = ref.path; return }
+        linked = OpenedFile(projectID: projectID, ref: FileRef(path: path, line: ref.line, name: ref.name), root: found.map(\.root) ?? root)
     }
 }
 

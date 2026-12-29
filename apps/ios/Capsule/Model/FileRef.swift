@@ -7,7 +7,7 @@ import Foundation
  * (tmp/) and owner/repo pairs carry one. Same rules as the computer, so a
  * span is a file on both or on neither.
  */
-nonisolated struct FileRef: Equatable, Sendable {
+nonisolated struct FileRef: Hashable, Sendable {
     var path: String
     var line: Int?
     var name: String
@@ -86,6 +86,28 @@ nonisolated struct FileRef: Equatable, Sendable {
         guard url.scheme == nil, url.host() == nil, let ref = Self.read(url.path(percentEncoded: false)) else { return nil }
         let line = url.fragment().flatMap { $0.wholeMatch(of: #/L(\d+).*/#) }.flatMap { Int($0.1) }
         self.init(path: ref.path, line: ref.line ?? line, name: ref.name)
+    }
+
+    /// `[Setup](../setup.md#install)` in the Markdown file at `document`. Any path is a file there,
+    /// since whoever wrote the link meant one; a folder and a heading on the same page are not.
+    init?(relativeLink url: URL, in document: String) {
+        let written = url.path(percentEncoded: false)
+        guard url.scheme == nil, url.host() == nil, !written.isEmpty, !written.hasSuffix("/"),
+              let match = written.wholeMatch(of: Self.location) else { return nil }
+        let line = url.fragment().flatMap { $0.wholeMatch(of: #/L(\d+).*/#) }.flatMap { Int($0.1) }
+        let path = Self.beside(document, String(match.1))
+        self.init(path: path, line: match.2.flatMap { Int($0) } ?? line, name: (path as NSString).lastPathComponent)
+    }
+
+    /// A path written in the file at `document`, from the folder that file is read from. It keeps its
+    /// first `..` when it leads out of there, and a leading slash, which can mean the project or the disk.
+    static func beside(_ document: String, _ path: String) -> String {
+        guard !path.hasPrefix("/"), !path.hasPrefix("~") else { return path }
+        var parts = document.split(separator: "/").dropLast().map(String.init)
+        for part in path.split(separator: "/").map(String.init) where part != "." {
+            if part == "..", let last = parts.last, last != ".." { parts.removeLast() } else { parts.append(part) }
+        }
+        return parts.joined(separator: "/")
     }
 
     /// A picture a reply shows from the project: `![Chart](out/chart.png)`. An address on the web isn't one.

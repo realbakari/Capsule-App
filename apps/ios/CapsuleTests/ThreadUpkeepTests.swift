@@ -77,6 +77,21 @@ struct LinkRuleTests {
         #expect(FileRef(relativeLink: web) == nil)
     }
 
+    @Test(arguments: [("setup.md", "docs/guide/setup.md", nil), ("./a%20b.md#install", "docs/guide/a b.md", nil),
+                      ("../../src/app.ts#L42", "src/app.ts", 42), ("../../src/app.ts:7", "src/app.ts", 7), ("../../LICENSE", "LICENSE", nil),
+                      ("/assets/logo.png", "/assets/logo.png", nil), ("../../../other/a.md", "../other/a.md", nil)] as [(String, String, Int?)])
+    func aLinkInADocumentStartsBesideIt(_ link: String, _ path: String, _ line: Int?) throws {
+        let url = try #require(URL(string: link))
+        let ref = try #require(FileRef(relativeLink: url, in: "docs/guide/start.md"))
+        #expect(ref.path == path && ref.line == line)
+    }
+
+    @Test(arguments: ["#install", "images/", "https://example.com/a.md", "mailto:a@example.com"])
+    func anythingElseInADocumentIsNoFile(_ link: String) throws {
+        let url = try #require(URL(string: link))
+        #expect(FileRef(relativeLink: url, in: "README.md") == nil)
+    }
+
     @Test func aWorktreeComesBeforeTheProject() {
         let own = FileRef.locate("/work/fix/src/a.ts", ownFolder: "/work/fix", project: "/code/app")
         #expect(own?.path == "src/a.ts" && own?.root == "/work/fix")

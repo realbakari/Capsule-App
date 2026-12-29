@@ -674,7 +674,7 @@ struct TranscriptView: View {
 
 private struct JumpRequest: Equatable { let loading: Bool; let messageID: String? }
 
-struct OpenedFile: Identifiable {
+struct OpenedFile: Identifiable, Hashable {
     let projectID: String
     let ref: FileRef
     /// The thread's own folder, when the file is in it.
