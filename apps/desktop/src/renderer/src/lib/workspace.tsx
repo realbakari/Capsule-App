@@ -1506,13 +1506,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   /*
    * Review reads its diff fresh when it opens, but the status beside it was
    * only loaded with the project, so an edit made outside the app showed a
-   * diff next to "Working tree clean". Reload it with Review, and on focus.
+   * diff next to "Working tree clean". Reload it with Review. On focus the
+   * folder may have moved or changed branch meanwhile, whichever panel is open.
    */
   const reviewShowing = inspectorOpen && inspectorTab === "changes";
   useEffect(() => {
-    if (!reviewShowing || !projectId || !selectionExists) return;
-    void loadGit();
-    const onFocus = () => void reloadGit();
+    if (!projectId || !selectionExists) return;
+    if (reviewShowing) void loadGit();
+    const onFocus = () => void (reviewShowing ? reloadGit() : loadGit());
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [reviewShowing, projectId, selectionExists, loadGit, reloadGit]);

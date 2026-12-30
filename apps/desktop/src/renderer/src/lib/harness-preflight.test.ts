@@ -37,8 +37,8 @@ describe("harness preflight", () => {
     expect(harnessPreflightReason({ harness: harness("needs_login"), connected: true, folder: "/x", live: false })).toBe("Codex isn't signed in.");
   });
 
-  it("says when the folder is no longer there, before anything about the agent", () => {
-    expect(harnessPreflightReason({ harness: harness("missing_cli"), connected: true, folder: "/gone", folderMissing: true, live: false })).toBe(FOLDER_MISSING);
+  it.each([false, true])("says when the folder is no longer there, before anything about the agent (attached: %s)", (live) => {
+    expect(harnessPreflightReason({ harness: harness("missing_cli"), connected: true, folder: "/gone", folderMissing: true, live })).toBe(FOLDER_MISSING);
   });
 
   it("asks for a folder before anything else, and never shows the diagnostic detail", () => {

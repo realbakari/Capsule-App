@@ -26,9 +26,11 @@ export function harnessPreflightReason(input: {
   live: boolean;
   session?: SessionRef;
 }): string | undefined {
-  if (!input.harness || input.live) return undefined;
+  if (!input.harness) return undefined;
+  // Before an agent already attached, which would be started again in a folder that is gone.
+  if (input.folder && input.folderMissing) return FOLDER_MISSING;
+  if (input.live) return undefined;
   if (!input.folder) return FOLDER_REQUIRED;
-  if (input.folderMissing) return FOLDER_MISSING;
   const direct = input.session?.directSession?.harnessId === input.harness.id || input.harness.runtimeRoute === "direct";
   if (!direct && (!input.connected || input.harness.readiness === "gateway_offline")) {
     return GATEWAY_CONNECTION_REQUIRED;

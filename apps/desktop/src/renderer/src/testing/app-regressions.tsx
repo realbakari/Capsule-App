@@ -10,6 +10,23 @@ const running = () => ({
   runs: [fixtureRun("run-a", "a", { status: "running", completedAt: undefined, result: undefined }), fixtureRun("run-b", "b")],
 });
 
+/** The folder can move while Capsule is behind another window, and come back the same way. */
+async function noticesAMovedFolder() {
+  let folderMissing = false;
+  const app = await openApp({ sessions: [fixtureSession("a")] }, { gitStatus: async () => ({ available: !folderMissing, folderMissing, isRepo: false }) });
+  const find = () => Array.from(app.host.querySelectorAll("button")).find((button) => button.textContent === "Find folder");
+  try {
+    await app.open("a");
+    assert(!find(), "a folder that is there was called missing");
+    folderMissing = true;
+    window.dispatchEvent(new Event("focus"));
+    await until(find, "a folder that moved was not noticed on coming back");
+    folderMissing = false;
+    window.dispatchEvent(new Event("focus"));
+    await until(() => !find(), "the message stayed after the folder came back");
+  } finally { app.close(); }
+}
+
 async function showsAReplyAsItIsWritten() {
   const app = await openApp(running());
   try {
@@ -384,6 +401,7 @@ async function readsCodeAsAWhole() {
 window.runControlRegressions = async () => {
   const failures: string[] = [];
   await each([
+    ["A project folder that moved", noticesAMovedFolder],
     ["A reply while it is written", showsAReplyAsItIsWritten],
     ["Notes, plan and commands", keepsWorkReadable],
     ["Long words", keepsLongWordsInPlace],
