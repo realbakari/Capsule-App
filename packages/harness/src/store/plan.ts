@@ -36,18 +36,22 @@ export interface HostFacts {
 
 export type ArchiveFormat = "tar" | "zip" | "raw";
 
+export interface Checksum { algorithm: "sha256" | "sha512"; hex: string }
+
 /** Exactly what an install does. Only a plan that can install carries one. */
 export type InstallRecipe =
   | {
       kind: "binary";
       version: string;
       url: string;
-      sha256?: string;
+      checksum?: Checksum;
       archive: ArchiveFormat;
       /** Path of the launch command inside the unpacked download, as segments. */
       entry: string[];
       env: Record<string, string>;
     }
+  /** The program an npm package publishes for this computer; the install looks up which one that is. */
+  | { kind: "standalone"; version: string; packageName: string; env: Record<string, string> }
   | { kind: "npm"; version: string; packageName: string; env: Record<string, string> };
 
 interface PlanBase {
@@ -165,7 +169,7 @@ function binaryOutcome(target: Record<string, unknown>, version: string, plan: P
       kind: "binary",
       version,
       url: url.href,
-      ...(sha256 ? { sha256: sha256.toLowerCase() } : {}),
+      ...(sha256 ? { checksum: { algorithm: "sha256", hex: sha256.toLowerCase() } } : {}),
       archive,
       entry,
       env: stringEnv(target.env),
@@ -174,6 +178,7 @@ function binaryOutcome(target: Record<string, unknown>, version: string, plan: P
 }
 
 function npmOutcome(packageName: string, version: string, env: Record<string, string>, source: AgentPackageSource, host: HostFacts): Outcome {
+  if (source.standalone) return { offer: { version, kind: "binary", source }, recipe: { kind: "standalone", version, packageName, env } };
   const offer: AgentStoreOffer = { version, kind: "npm", source, requires: "node" };
   if (!host.hasNode) return { offer, reason: NEEDS_NODE };
   return { offer, recipe: { kind: "npm", version, packageName, env } };

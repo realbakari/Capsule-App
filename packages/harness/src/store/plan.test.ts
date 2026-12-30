@@ -37,15 +37,18 @@ describe("planAgentStore", () => {
     );
   });
 
-  it("installs Claude Code from its npm package at the latest version", () => {
-    const claude = plan("claude");
-    expect(claude.offer).toEqual({ version: "2.1.0", kind: "npm", source: AGENT_PACKAGE_SOURCES.claude, requires: "node" });
-    expect(claude.recipe).toEqual({ kind: "npm", version: "2.1.0", packageName: "@anthropic-ai/claude-code", env: {} });
+  it("installs an agent published as a program at its latest version, with or without Node", () => {
+    for (const hasNode of [true, false]) {
+      const claude = plan("claude", { ...mac, hasNode });
+      expect(claude.offer).toEqual({ version: "2.1.0", kind: "binary", source: AGENT_PACKAGE_SOURCES.claude });
+      expect(claude.recipe).toEqual({ kind: "standalone", version: "2.1.0", packageName: "@anthropic-ai/claude-code", env: {} });
+      for (const id of ["codex", "grok", "copilot"]) expect(plan(id, { ...mac, hasNode }).recipe?.kind).toBe("standalone");
+    }
   });
 
   it("says Node is needed for npm installs when it is missing, and keeps the offer", () => {
     const noNode = { ...mac, hasNode: false };
-    for (const id of ["claude", "gemini", "qwen"]) {
+    for (const id of ["gemini", "qwen", "qoder"]) {
       const item = plan(id, noNode);
       expect(item.recipe).toBeUndefined();
       expect(item.unavailable).toMatch(/Node\.js/);
@@ -65,7 +68,7 @@ describe("planAgentStore", () => {
   it("prefers the binary when the registry also has an npx package", () => {
     const kilo = plan("kilocode");
     expect(kilo.recipe).toMatchObject({ kind: "binary", archive: "zip", entry: ["kilo"] });
-    expect(kilo.recipe?.kind === "binary" && kilo.recipe.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(kilo.recipe?.kind === "binary" && kilo.recipe.checksum?.hex).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it.each([

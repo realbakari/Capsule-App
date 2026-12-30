@@ -102,6 +102,7 @@ export function createAgentStore(options: AgentStoreOptions): AgentStore {
   const io: StoreIo = {
     agentsDir: options.agentsDir,
     platform: options.platform ?? process.platform,
+    arch: options.host().arch,
     fetch: fetchImpl,
     run: options.run ?? runProcess,
   };

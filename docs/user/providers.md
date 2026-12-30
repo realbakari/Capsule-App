@@ -11,7 +11,9 @@ Capsule runs coding agents that you install and sign in to on this computer. It 
 
 If an agent is not ready when you pick it for a conversation, a line above the message box offers **Install** or **Sign in**, then **Check again**. When a sign-in expires during a turn, choose **Open Agents** on the error to sign in again.
 
-Capsule keeps its own copies in its own folder. If you already have the agent, Capsule runs your copy, marks it **Installed by you** and never removes it. Agents published as npm packages need Node.js on this computer.
+Capsule keeps its own copies in its own folder. If you already have the agent, Capsule runs your copy, marks it **Installed by you** and never removes it. Claude Code, Codex, Grok Build and GitHub Copilot install without anything else. Gemini CLI, Qwen Code and Qoder need Node.js on this computer, and Capsule says so.
+
+Some agents, such as Grok Build and Muse Code, don't tell Capsule whether you are signed in. Setup keeps **Sign in** beside them until one has worked.
 
 **Manage sign-in** opens the same window later. It offers **Sign out** for agents that support it.
 

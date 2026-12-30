@@ -1,13 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
-import { createWriteStream, existsSync } from "node:fs";
+import { createReadStream, createWriteStream, existsSync } from "node:fs";
 import { chmod, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
+import { createBrotliDecompress } from "node:zlib";
 import { spawnCommand } from "@capsule/process";
-import { sanitizeUntrusted, type AgentInstallPhase, type AgentInstallProgress, type AgentManagedInstall } from "@capsule/shared";
-import { isSafeVersion, type AgentPlan, type InstallRecipe } from "./plan.js";
+import { sanitizeUntrusted, maybeRecord, type AgentInstallPhase, type AgentInstallProgress, type AgentManagedInstall } from "@capsule/shared";
+import { isSafeVersion, type AgentPlan, type Checksum, type InstallRecipe } from "./plan.js";
 import { renderShim, shimFileName } from "./shim.js";
 
 /** A failure whose message is already a sentence the user can read. */
@@ -31,6 +32,7 @@ export type Runner = (
 export interface StoreIo {
   agentsDir: string;
   platform: NodeJS.Platform;
+  arch: string;
   fetch: typeof fetch;
   run: Runner;
 }
@@ -92,6 +94,7 @@ async function writeAtomic(file: string, content: string, mode: number): Promise
 async function download(
   url: string,
   file: string,
+  algorithm: Checksum["algorithm"],
   fetchImpl: typeof fetch,
   onBytes: (received: number, total: number | undefined) => void,
 ): Promise<string> {
@@ -109,7 +112,7 @@ async function download(
     }
     if (!response.ok || !response.body) throw new StoreError(`The download failed (HTTP ${response.status}).`);
     const total = Number(response.headers.get("content-length")) || undefined;
-    const hash = createHash("sha256");
+    const hash = createHash(algorithm);
     let received = 0;
     await pipeline(
       Readable.fromWeb(response.body as unknown as NodeReadableStream<Uint8Array>),
@@ -134,8 +137,45 @@ async function download(
   }
 }
 
+const NPM_REGISTRY = "https://registry.npmjs.org";
+
+/** The build an npm package publishes for this computer, listed as an optional dependency named for it. */
+async function publishedBuild({ plan, platform, arch, fetch: fetchImpl }: InstallRequest, packageName: string, version: string): Promise<{ url: string; checksum: Checksum }> {
+  const manifest = async (name: string, at: string) => {
+    const response = await fetchImpl(`${NPM_REGISTRY}/${name.replace("/", "%2f")}/${at}`, { signal: AbortSignal.timeout(STALL_MS) }).catch(() => undefined);
+    if (!response?.ok) throw new StoreError(`Capsule couldn't look up the ${plan.name} download. Check your connection, then try again.`);
+    return maybeRecord(await response.json()) ?? {};
+  };
+  const builds = Object.entries(maybeRecord((await manifest(packageName, version)).optionalDependencies) ?? {});
+  const [name, spec] = builds.find(([key]) => key === `${packageName}-${platform}-${arch}`) ?? [];
+  if (!name || typeof spec !== "string") throw new StoreError(`${plan.name} has no build for this computer.`);
+  // An alias, `npm:<package>@<version>`, keeps every build under the main package's own name.
+  const alias = spec.startsWith(`npm:${packageName}@`);
+  const dist = maybeRecord((await manifest(alias ? packageName : name, alias ? spec.slice(`npm:${packageName}@`.length) : spec)).dist);
+  const sha512 = /^sha512-([A-Za-z0-9+/]{86}==)$/.exec(String(dist?.integrity))?.[1];
+  if (typeof dist?.tarball !== "string" || !dist.tarball.startsWith(`${NPM_REGISTRY}/`) || !sha512) {
+    throw new StoreError(`The ${plan.name} download has no published checksum, so Capsule won't install it.`);
+  }
+  return { url: dist.tarball, checksum: { algorithm: "sha512", hex: Buffer.from(sha512, "base64").toString("hex") } };
+}
+
+/** Where the program is in an unpacked build, as segments. One that ships compressed is unpacked beside itself. */
+async function findProgram(payload: string, program: string): Promise<string[] | undefined> {
+  const files = await readdir(payload, { recursive: true });
+  const found = files.find((file) => path.basename(file) === program);
+  if (found) return found.split(path.sep);
+  const compressed = files.find((file) => path.basename(file) === `${program}.br`);
+  if (!compressed) return undefined;
+  const file = path.join(payload, compressed);
+  await pipeline(createReadStream(file), createBrotliDecompress(), createWriteStream(file.slice(0, -".br".length)));
+  await rm(file);
+  return compressed.slice(0, -".br".length).split(path.sep);
+}
+
 interface InstallState {
   request: InstallRequest;
+  /** What is being installed. A standalone build becomes an ordinary download once it is looked up. */
+  recipe: InstallRecipe;
   staging: string;
   payload: string;
   downloadFile: string;
@@ -149,20 +189,27 @@ interface InstallState {
  */
 const PIPELINE: Record<InstallRecipe["kind"], AgentInstallPhase[]> = {
   binary: ["resolving", "downloading", "verifying", "extracting", "linking"],
+  standalone: ["resolving", "downloading", "verifying", "extracting", "linking"],
   npm: ["resolving", "installing", "linking"],
 };
+
+type BinaryRecipe = Extract<InstallRecipe, { kind: "binary" }>;
 
 const STEPS: Record<AgentInstallPhase, (state: InstallState) => Promise<void>> = {
   async resolving(state) {
     await rm(state.staging, { recursive: true, force: true });
     await mkdir(state.payload, { recursive: true });
+    const { recipe } = state;
+    if (recipe.kind !== "standalone") return;
+    const { version, env } = recipe;
+    state.recipe = { kind: "binary", version, env, archive: "tar", entry: [], ...await publishedBuild(state.request, recipe.packageName, version) };
   },
 
   async downloading(state) {
     const { plan, report } = state.request;
-    const recipe = plan.recipe as Extract<InstallRecipe, { kind: "binary" }>;
+    const recipe = state.recipe as BinaryRecipe;
     let lastReport = 0;
-    state.digest = await download(recipe.url, state.downloadFile, state.request.fetch, (received, total) => {
+    state.digest = await download(recipe.url, state.downloadFile, recipe.checksum?.algorithm ?? "sha256", state.request.fetch, (received, total) => {
       const now = Date.now();
       if (now - lastReport < 150 && received !== total) return;
       lastReport = now;
@@ -172,15 +219,15 @@ const STEPS: Record<AgentInstallPhase, (state: InstallState) => Promise<void>> =
 
   async verifying(state) {
     const { plan } = state.request;
-    const recipe = plan.recipe as Extract<InstallRecipe, { kind: "binary" }>;
-    if (recipe.sha256 && recipe.sha256 !== state.digest) {
+    const { checksum } = state.recipe as BinaryRecipe;
+    if (checksum && checksum.hex !== state.digest) {
       throw new StoreError(`The ${plan.name} download didn't match its published checksum, so Capsule didn't install it.`);
     }
   },
 
   async extracting(state) {
     const { plan, platform, run } = state.request;
-    const recipe = plan.recipe as Extract<InstallRecipe, { kind: "binary" }>;
+    const recipe = state.recipe as BinaryRecipe;
     if (recipe.archive === "raw") {
       const target = path.join(state.payload, ...recipe.entry);
       await mkdir(path.dirname(target), { recursive: true });
@@ -194,11 +241,16 @@ const STEPS: Record<AgentInstallPhase, (state: InstallState) => Promise<void>> =
     const result = await run(file, args, { timeoutMs: UNPACK_TIMEOUT_MS });
     await rm(state.downloadFile, { force: true });
     if (result.code !== 0) throw new StoreError(`Capsule couldn't unpack the ${plan.name} download. ${lastLine(result.stderr)}`.trim());
+    if (recipe.entry.length) return;
+    const program = platform === "win32" ? `${plan.command}.exe` : plan.command;
+    const entry = await findProgram(state.payload, program);
+    if (!entry) throw new StoreError(`The ${plan.name} download doesn't contain \`${program}\`.`);
+    state.recipe = { ...recipe, entry };
   },
 
   async installing(state) {
     const { plan, run, npmPath, nodeDir } = state.request;
-    const recipe = plan.recipe as Extract<InstallRecipe, { kind: "npm" }>;
+    const recipe = state.recipe as Extract<InstallRecipe, { kind: "npm" }>;
     if (!npmPath) throw new StoreError(`${plan.name} needs Node.js. Install it from nodejs.org, then try again.`);
     // npm's launcher is `#!/usr/bin/env node`; an app started from the Dock may not have node on PATH.
     const searchPath = [path.dirname(npmPath), nodeDir, process.env.PATH].filter(Boolean).join(path.delimiter);
@@ -212,7 +264,7 @@ const STEPS: Record<AgentInstallPhase, (state: InstallState) => Promise<void>> =
 
   async linking(state) {
     const { plan, agentsDir, platform, nodeDir } = state.request;
-    const { recipe } = plan;
+    const recipe = state.recipe as Exclude<InstallRecipe, { kind: "standalone" }>;
     const relative = recipe.kind === "binary" ? recipe.entry : ["node_modules", ".bin", shimFileName(plan.command, platform)];
     if (!existsSync(path.join(state.payload, ...relative))) {
       throw new StoreError(
@@ -250,6 +302,7 @@ export async function installAgent(request: InstallRequest): Promise<StoreManife
   const staging = storePaths(request.agentsDir, plan.storeKey).staging;
   const state: InstallState = {
     request,
+    recipe: plan.recipe,
     staging,
     payload: path.join(staging, "payload"),
     downloadFile: path.join(staging, "download"),

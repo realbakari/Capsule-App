@@ -661,6 +661,10 @@ what the store can install, from the ACP registry or the vendor's npm package.
 
 - A registry binary is used only when its command matches the preset's. `uvx`
   entries are not supported.
+- A source marked `standalone` is an npm package that only launches a program published
+  for each kind of computer, as an optional dependency named `<package>-<platform>-<arch>`.
+  Capsule fetches that program from the npm registry, so Node.js is not needed. It is
+  refused without a matching sha512. A program that ships as `.br` is unpacked.
 - Installs are staged and verified against the registry's sha256 when it gives
   one, under `<userData>/agents`. npm runs with an argument list, never a shell.
 - Older versions stay until the next launch, because a conversation may still run

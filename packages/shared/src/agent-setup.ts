@@ -9,12 +9,17 @@ import type { HarnessId } from "./harness.js";
  * as they are, and a copy the user installed themselves always wins.
  */
 
-/** Where Capsule can fetch an agent from when the user asks it to install one. */
-export type AgentPackageSource =
+/**
+ * Where Capsule can fetch an agent from when the user asks it to install one.
+ * `standalone`: its npm package is a launcher for a program published for each
+ * kind of computer, so Capsule fetches that program and Node.js is not needed.
+ */
+export type AgentPackageSource = { standalone?: true } & (
   /** An entry in the ACP agent registry. */
   | { kind: "registry"; registryId: string; /** What the download calls the program, when that is not the command the preset launches. */ programs?: readonly string[] }
   /** The vendor's own CLI package, for agents the registry carries only as an adapter. */
-  | { kind: "npm"; packageName: string };
+  | { kind: "npm"; packageName: string }
+);
 
 /*
  * The presets the store can install, and from where. A preset is here only
@@ -23,10 +28,10 @@ export type AgentPackageSource =
  * direct launch command run only through the Gateway and are absent.
  */
 export const AGENT_PACKAGE_SOURCES: Partial<Record<HarnessId, AgentPackageSource>> = {
-  claude: { kind: "npm", packageName: "@anthropic-ai/claude-code" },
-  codex: { kind: "npm", packageName: "@openai/codex" },
-  grok: { kind: "registry", registryId: "grok-build" },
-  copilot: { kind: "registry", registryId: "github-copilot-cli" },
+  claude: { kind: "npm", packageName: "@anthropic-ai/claude-code", standalone: true },
+  codex: { kind: "npm", packageName: "@openai/codex", standalone: true },
+  grok: { kind: "registry", registryId: "grok-build", standalone: true },
+  copilot: { kind: "registry", registryId: "github-copilot-cli", standalone: true },
   cursor: { kind: "registry", registryId: "cursor" },
   antigravity: { kind: "registry", registryId: "antigravity-acp", programs: ["antigravity", "cli_windows_x64", "cli_windows_arm64"] },
   gemini: { kind: "registry", registryId: "gemini" },

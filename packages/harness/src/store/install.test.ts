@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { brotliCompressSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AgentInstallProgress } from "@capsule/shared";
 import { installAgent, readManifest, removeOldVersions, runProcess, StoreError, uninstallAgent, type InstallablePlan, type Runner } from "./install.js";
@@ -33,12 +34,12 @@ function rawPlan(version: string, sha256?: string): InstallablePlan {
     command: "kimi",
     storeKey: "kimi",
     offer: { version, kind: "binary", source: { kind: "registry", registryId: "kimi" } },
-    recipe: { kind: "binary", version, url: "https://example.test/kimi", archive: "raw", entry: ["kimi"], env: { KIMI_MODE: "acp" }, ...(sha256 ? { sha256 } : {}) },
+    recipe: { kind: "binary", version, url: "https://example.test/kimi", archive: "raw", entry: ["kimi"], env: { KIMI_MODE: "acp" }, ...(sha256 ? { checksum: { algorithm: "sha256", hex: sha256 } } : {}) },
   };
 }
 
 function install(plan: InstallablePlan, fetchImpl: typeof fetch, run: Runner = runProcess) {
-  return installAgent({ agentsDir, platform: process.platform, fetch: fetchImpl, run, plan, report: (item) => progress.push(item) });
+  return installAgent({ agentsDir, platform: process.platform, arch: process.arch, fetch: fetchImpl, run, plan, report: (item) => progress.push(item) });
 }
 
 function runShim(command: string, arg: string): string {
@@ -114,6 +115,58 @@ describe("installAgent", () => {
     await expect(install(plan, serve(readFileSync(tarball)))).rejects.toThrow("The Kimi CLI download doesn't contain `missing`.");
   });
 
+  describe("a program published for each kind of computer", () => {
+    const plan = (command: string): InstallablePlan => ({
+      ...rawPlan("3.0.0"), command, recipe: { kind: "standalone", version: "3.0.0", packageName: "@maker/agent", env: {} },
+    });
+    const build = `@maker/agent-${process.platform}-${process.arch}`;
+
+    /** A package registry holding one build. `spec` is how the main package names it. */
+    function registry(file: string, bytes: Uint8Array | string, { spec = "3.0.0", integrity }: { spec?: string; integrity?: string } = {}) {
+      const src = path.join(root, "src");
+      mkdirSync(path.join(src, "package", path.dirname(file)), { recursive: true });
+      writeFileSync(path.join(src, "package", file), bytes);
+      spawnSync("tar", ["-czf", path.join(root, "build.tgz"), "-C", src, "package"]);
+      const tarball = readFileSync(path.join(root, "build.tgz"));
+      const asked: string[] = [];
+      const fetchImpl: typeof fetch = async (url) => {
+        asked.push(String(url).replace("https://registry.npmjs.org/", ""));
+        if (String(url).endsWith(".tgz")) return new Response(new Uint8Array(tarball));
+        return Response.json({
+          optionalDependencies: { "@maker/agent-other-cpu": "3.0.0", [build]: spec },
+          dist: { tarball: "https://registry.npmjs.org/build.tgz", integrity: integrity ?? `sha512-${createHash("sha512").update(tarball).digest("base64")}` },
+        });
+      };
+      return { fetchImpl, asked };
+    }
+
+    it("fetches this computer's build and runs it, with nothing else installed", async () => {
+      const { fetchImpl, asked } = registry("vendor/bin/agent", SCRIPT);
+      expect(await install(plan("agent"), fetchImpl)).toMatchObject({ version: "3.0.0", kind: "binary" });
+      expect(asked).toEqual(["@maker%2fagent/3.0.0", `${build.replace("/", "%2f")}/3.0.0`, "build.tgz"]);
+      expect(runShim("agent", "hi")).toBe("agent hi");
+    });
+
+    it("follows a build published as a version of the main package", async () => {
+      const { fetchImpl, asked } = registry("agent", SCRIPT, { spec: "npm:@maker/agent@3.0.0-mac" });
+      await install(plan("agent"), fetchImpl);
+      expect(asked[1]).toBe("@maker%2fagent/3.0.0-mac");
+    });
+
+    it("unpacks a program that ships compressed", async () => {
+      await install(plan("agent"), registry("bin/agent.br", brotliCompressSync(SCRIPT)).fetchImpl);
+      expect(runShim("agent", "hi")).toBe("agent hi");
+    });
+
+    it("refuses a build with no checksum, a wrong one, or for another computer", async () => {
+      await expect(install(plan("agent"), registry("agent", SCRIPT, { integrity: "" }).fetchImpl)).rejects.toThrow("no published checksum");
+      const wrong = `sha512-${createHash("sha512").update("other").digest("base64")}`;
+      await expect(install(plan("agent"), registry("agent", SCRIPT, { integrity: wrong }).fetchImpl)).rejects.toThrow("didn't match its published checksum");
+      await expect(install(plan("agent"), async () => Response.json({ optionalDependencies: {} }))).rejects.toThrow("Kimi CLI has no build for this computer.");
+      expect(existsSync(path.join(agentsDir, "bin"))).toBe(false);
+    });
+  });
+
   describe("npm", () => {
     const npmPlan: InstallablePlan = {
       harnessId: "gemini",
@@ -140,7 +193,7 @@ describe("installAgent", () => {
 
     it("installs the pinned package with npm argv and links its bin", async () => {
       const { run, calls } = fakeNpm("gemini");
-      await installAgent({ agentsDir, platform: process.platform, fetch, run, plan: npmPlan, report: (item) => progress.push(item), npmPath: "/opt/node/bin/npm", nodeDir: "/opt/node/bin" });
+      await installAgent({ agentsDir, platform: process.platform, arch: process.arch, fetch, run, plan: npmPlan, report: (item) => progress.push(item), npmPath: "/opt/node/bin/npm", nodeDir: "/opt/node/bin" });
       expect(calls).toEqual([
         ["/opt/node/bin/npm", "install", "--prefix", path.join(agentsDir, ".staging", "gemini", "payload"), "--no-audit", "--no-fund", "--loglevel=error", "@google/gemini-cli@0.68.0"],
       ]);
@@ -152,7 +205,7 @@ describe("installAgent", () => {
     it("fails clearly when the package has no bin by the preset's name", async () => {
       const { run } = fakeNpm("gemini-cli");
       await expect(
-        installAgent({ agentsDir, platform: process.platform, fetch, run, plan: npmPlan, report: () => undefined, npmPath: "/opt/node/bin/npm" }),
+        installAgent({ agentsDir, platform: process.platform, arch: process.arch, fetch, run, plan: npmPlan, report: () => undefined, npmPath: "/opt/node/bin/npm" }),
       ).rejects.toThrow("The @google/gemini-cli package doesn't provide a `gemini` command, so Capsule can't launch it.");
       expect(existsSync(path.join(agentsDir, "gemini"))).toBe(false);
     });
@@ -160,7 +213,7 @@ describe("installAgent", () => {
     it("passes npm's own error through as one line", async () => {
       const run: Runner = async () => ({ code: 1, stderr: "npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/nope\n" });
       await expect(
-        installAgent({ agentsDir, platform: process.platform, fetch, run, plan: npmPlan, report: () => undefined, npmPath: "/opt/node/bin/npm" }),
+        installAgent({ agentsDir, platform: process.platform, arch: process.arch, fetch, run, plan: npmPlan, report: () => undefined, npmPath: "/opt/node/bin/npm" }),
       ).rejects.toThrow("npm couldn't install Gemini CLI. npm error 404 Not Found - GET https://registry.npmjs.org/nope");
     });
   });
@@ -224,6 +277,6 @@ describe("createAgentStore", () => {
     release();
     await expect(first).rejects.toThrow("OpenCode download didn't match its published checksum");
     expect(progress.at(-1)).toMatchObject({ harnessId: "opencode", phase: "failed" });
-    await expect(agents.install("claude")).rejects.toThrow(/Node\.js/);
+    await expect(agents.install("qwen")).rejects.toThrow(/Node\.js/);
   });
 });
