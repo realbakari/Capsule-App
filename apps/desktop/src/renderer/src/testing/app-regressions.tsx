@@ -355,8 +355,13 @@ async function readsOnlyWhereItWasAsked() {
   const ask = async () => {
     await app.open("b");
     const reply = await until(() => app.host.querySelector<HTMLElement>('[data-message-id="long"]'), "the reply");
+    // Any of these closes an open menu. On a hosted Mac one sometimes does, so a failure says which.
+    const saw = new Set<string>(), closers = ["scroll", "resize", "blur"], note = (event: Event) => { if (event.type === "scroll" || event.target === window) saw.add(event.type); };
+    closers.forEach((name) => window.addEventListener(name, note, true));
     reply.querySelector<HTMLButtonElement>('.msg-actions [aria-haspopup="menu"]')!.click(); await settle();
-    const item = await until(() => Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((node) => /Read aloud/.test(node.textContent!)), "no Read aloud");
+    const item = await until(() => Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((node) => /Read aloud/.test(node.textContent!)), "no Read aloud")
+      .catch((error: Error) => { throw new Error(`the page saw ${[...saw].join(", ") || "nothing"}; ${error.message}`); })
+      .finally(() => closers.forEach((name) => window.removeEventListener(name, note, true)));
     item.click(); await until(() => arrive.length, "the rest was not fetched");
   };
   const deliver = async () => { for (const done of arrive) done("The start and the rest."); arrive = []; await settle(); };
