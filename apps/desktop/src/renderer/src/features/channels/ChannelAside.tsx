@@ -103,18 +103,20 @@ function Quiet({ children }: { children: ReactNode }) {
   return <div className="channel-scroll"><p className="channel-quiet">{children}</p></div>;
 }
 
+const placeOf = (node: HTMLElement) => ({ top: node.scrollTop, box: node.clientHeight });
+
 /** Keeps the end in view as messages arrive, unless the person has scrolled up to read. `left` is the last message there was when they did. */
 export function useFollowedEnd(last: number | undefined) {
   const ref = useRef<HTMLDivElement>(null);
   const following = useRef(true);
-  const from = useRef(0);
+  const from = useRef({ top: 0, box: 0 });
   const [left, setLeft] = useState<number>();
   const empty = last === undefined;
   useLayoutEffect(() => {
     const node = ref.current, content = node?.firstElementChild;
     if (!node || !content) return undefined;
     /* Also as what is there grows, such as when a turn's changes are read. */
-    const follow = () => { if (following.current) node.scrollTop = node.scrollHeight; };
+    const follow = () => { if (following.current) node.scrollTop = node.scrollHeight; from.current = placeOf(node); };
     follow();
     const sizes = new ResizeObserver(follow);
     sizes.observe(content);
@@ -125,10 +127,12 @@ export function useFollowedEnd(last: number | undefined) {
   const onScroll = () => {
     const node = ref.current;
     if (!node) return;
-    /* Only going up lets go of the end: what is there can grow before this is told of the last scroll. */
-    if (node.scrollHeight - node.scrollTop - node.clientHeight < 48) following.current = true;
-    else if (node.scrollTop < from.current) following.current = false;
-    from.current = node.scrollTop;
+    const was = from.current, now = placeOf(node), below = node.scrollHeight - now.top;
+    /* Only the person going up lets go of the end. What is there can grow before this is told of the last scroll.
+       The page itself moves up a feed that got shorter, to the end of the box it had. */
+    if (below - now.box < 48) following.current = true;
+    else if (now.top < was.top && below - was.box > 1) following.current = false;
+    from.current = now;
     setLeft((known) => following.current ? undefined : known ?? last);
   };
   return { feed: { ref, onScroll }, left, toEnd };

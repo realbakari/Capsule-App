@@ -175,7 +175,12 @@ export async function runChannelRegressions(host: HTMLElement) {
 
     // Reading back lets go of the end, and one press returns to it.
     const feed = host.querySelector<HTMLElement>(".channel-feed")!;
+    // The box can shrink before the feed is told that what is in it got shorter, which moved it up.
+    const content = feed.firstElementChild as HTMLElement;
+    feed.style.maxHeight = "20rem"; content.style.paddingBottom = "20rem"; await settle();
     feed.scrollTop = feed.scrollHeight; await settle();
+    content.style.paddingBottom = "";
+    await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
     feed.style.maxHeight = "12rem"; await until(() => feed.scrollHeight - feed.scrollTop - feed.clientHeight < 2, "The feed did not keep its end in view");
     assert(!host.querySelector(".channel-latest"), "The end is offered to someone who is there");
     feed.scrollTop = 0; await until(() => host.querySelector(".channel-latest")?.textContent === "Latest", "There is no way back to the end");
