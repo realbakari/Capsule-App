@@ -54,7 +54,8 @@ the **Plan** chip to turn plan mode off.
 
 Hover over the chip to see whether the plan is enforced. **Asked, not enforced**
 means that the agent has no plan mode Capsule can switch on, so it could still
-change files.
+change files. **Edits blocked, commands are not** means that the agent stops its
+own edits, but a command it runs could still change files.
 
 **Settings > Agents > Plan mode** starts new conversations in Plan and lists the
 models saved for each mode. To save the current model for a mode, choose

@@ -5,6 +5,7 @@ import {
   findPlanOption,
   modelFavoriteKey,
   modeModelFor,
+  needsPlanInstruction,
   nextFavoriteModel,
   normalizeFavoriteModels,
   normalizeModeModels,
@@ -27,11 +28,17 @@ describe("planModeSupport", () => {
     ["claude", "gateway", [mode(["default", "plan"])], "Enforced by Claude Code", true],
     ["claude", "gateway", [], "Asked, not enforced", false],
     ["muse", "direct", [], "Asked, not enforced", false],
+    ["opencode", "direct", [mode(["build", "plan"])], "Edits blocked, commands are not", false],
   ] as const)("%s on %s with %j options says %s", (harnessId, route, options, label, enforced) => {
     const names: Record<string, string> = { claude: "Claude Code", codex: "Codex", gemini: "Gemini CLI", muse: "Muse" };
     const support = planModeSupport({ harnessId, harnessName: names[harnessId], route, options, reported: Boolean(options) });
     expect(support.label).toBe(label);
     expect(support.enforced).toBe(enforced);
+  });
+
+  it("also asks for a plan where the agent's own mode leaves commands free", () => {
+    expect(needsPlanInstruction(planModeSupport({ harnessId: "opencode", route: "direct", options: [mode(["build", "plan"])], reported: true }))).toBe(true);
+    expect(needsPlanInstruction(planModeSupport({ harnessId: "gemini", route: "direct", options: [mode(["default", "plan"])], reported: true }))).toBe(false);
   });
 
   it("tells a pending report from a known absence", () => {

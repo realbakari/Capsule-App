@@ -43,6 +43,9 @@ export const NATIVE_PLAN_MODES: Partial<Record<HarnessId, { enforcement: PlanEnf
   },
 };
 
+/** Agents whose own plan mode blocks edits but not what a command writes. */
+const PLANS_WITHOUT_COMMANDS: ReadonlySet<string> = new Set<HarnessId>(["opencode"]);
+
 export type PlanRoute = "direct" | "gateway" | "mock";
 
 export type PlanCarrier =
@@ -107,11 +110,12 @@ export function planModeSupport(input: {
   const found = findPlanOption(input.options);
   if (found) {
     const enforcement = native?.enforcement ?? "agent";
+    const partly = PLANS_WITHOUT_COMMANDS.has(input.harnessId ?? "");
     return {
-      carrier: { kind: "agent-mode", optionId: found.option.id, planValue: found.planValue, enforcement, instruction: native?.instruction ?? false },
-      enforced: true,
-      label: enforcement === "read-only" ? `Read-only, enforced by ${name}` : `Enforced by ${name}`,
-      detail: native?.detail ?? (input.route === "gateway"
+      carrier: { kind: "agent-mode", optionId: found.option.id, planValue: found.planValue, enforcement, instruction: native?.instruction ?? partly },
+      enforced: !partly,
+      label: partly ? "Edits blocked, commands are not" : enforcement === "read-only" ? `Read-only, enforced by ${name}` : `Enforced by ${name}`,
+      detail: partly ? `${name} has a plan mode that blocks its edit tools, but a command it runs could still change files. Capsule also asks it to plan rather than act.` : native?.detail ?? (input.route === "gateway"
         ? `${name} reports its own plan mode. Capsule switches it on through the Gateway before each plan turn and back for Act.`
         : `${name} reports its own plan mode. Capsule switches it on before each plan turn and back for Act.`),
     };
