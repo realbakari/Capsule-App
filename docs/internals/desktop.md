@@ -404,6 +404,11 @@ A turn is the prompt, one fold holding the work, and the last reply.
 - Rows are keyed by conversation and by stable ids, so an old position cannot move a
   different conversation. Loading older messages keeps the line being read in place.
 - When paging back drops newer rows, live replies stay in storage until **Latest**, which
+- A page of messages begins at the prompt that opened its first turn (`fromTurnStart`).
+  A page cut inside a turn would change that turn's height once the rest arrived.
+- While a reply streams, `streamingBlocks` holds back a last line that is only a list,
+  heading or quote marker, and a table header with no divider yet, since each would be
+  drawn as something else a moment later.
   replaces the window only after its read succeeds.
 - Long jumps use the scripted `glideScroll`. A native smooth scroll cannot be
   cancelled when the person takes over.

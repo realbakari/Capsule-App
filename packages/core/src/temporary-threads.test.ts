@@ -169,3 +169,15 @@ it("removes a message from a temporary thread", () => scratch(async (engine, pro
   engine.repos.deleteMessage("msg-steer");
   expect(engine.listMessages(thread.id)).toEqual([]);
 }));
+
+it("begins a page at the message that opened its first turn, whatever the page size cuts through", () => scratch(async (engine, projectId) => {
+  const thread = await engine.createSession({ projectId });
+  const roles = ["user", "assistant", "assistant", "user", "assistant", "assistant", "assistant"] as const;
+  roles.forEach((role, index) => engine.repos.insertMessage({ id: `m-${index}`, sessionId: thread.id, role, content: "x", createdAt: `2026-11-01T00:00:0${index}.000Z` }));
+  const page = (limit: number, before?: number) => {
+    const { messages, hasMore } = engine.listMessagePage(thread.id, { limit, ...(before === undefined ? {} : { before: { id: `m-${before}`, createdAt: `2026-11-01T00:00:0${before}.000Z` } }) });
+    return [messages.map((message) => Number(message.id.slice(2))), hasMore];
+  };
+  expect(page(2)).toEqual([[3, 4, 5, 6], true]);
+  expect(page(1, 3)).toEqual([[0, 1, 2], false]);
+}));

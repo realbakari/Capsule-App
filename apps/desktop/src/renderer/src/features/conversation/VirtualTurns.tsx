@@ -112,8 +112,11 @@ export function VirtualTurns({ turns, scroller, stick, following: followingNow, 
     return true;
   };
   const announceRestore = useRef(onRestore);
+  const loaded = turns.length > 0;
+  // A turn no longer among those loaded cannot be gone back to, so the thread opens at its end like any other.
+  if (loaded && restoring.current && !turns.some((turn) => turn.id === restoring.current!.id)) restoring.current = previous.current = undefined;
+  useEffect(() => { if (loaded && restoring.current) announceRestore.current?.(); }, [loaded]);
   useEffect(() => {
-    if (restoring.current) announceRestore.current?.();
     // Leaving the thread records where it was left, following or not.
     return () => {
       const { restoreKey: key, stick: following } = live.current;

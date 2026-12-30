@@ -3434,13 +3434,27 @@ export class CapsuleEngine {
       const page = this.repos.listMessagesAround(sessionId, options.around, earlier + 1, limit - earlier - 1);
       if (page) {
         const hasMore = page.findIndex((message) => message.id === options.around) > earlier;
-        return { messages: hasMore ? page.slice(1) : page, hasMore };
+        return this.fromTurnStart(sessionId, limit, { messages: hasMore ? page.slice(1) : page, hasMore });
       }
     }
     const rows = this.repos.listMessagesBefore(sessionId, limit + 1, options?.before);
     const hasMore = rows.length > limit;
     // The extra row is the oldest one; drop it from the front.
-    return { messages: hasMore ? rows.slice(1) : rows, hasMore };
+    return this.fromTurnStart(sessionId, limit, { messages: hasMore ? rows.slice(1) : rows, hasMore });
+  }
+
+  /**
+   * A page that began inside a turn would show it without its prompt, and
+   * change it under the reader once the rest arrived. It reaches back to that
+   * prompt instead, unless the turn is longer than several pages.
+   */
+  private fromTurnStart(sessionId: string, limit: number, page: MessagePage): MessagePage {
+    const [first] = page.messages;
+    const opens = (message: ChatMessage) => message.role === "user" && message.kind !== "steer";
+    if (!page.hasMore || !first || opens(first)) return page;
+    const earlier = this.repos.listMessagesBefore(sessionId, limit * 4 + 1, first);
+    const at = earlier.map(opens).lastIndexOf(true);
+    return at < 0 ? page : { messages: [...earlier.slice(at), ...page.messages], hasMore: at > 0 };
   }
 
   getFollowUps(sessionId: string): FollowUps {
