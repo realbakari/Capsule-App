@@ -3,7 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import { checkRun } from "./run-verification.js";
 import { FolderActivity, foldersOverlap } from "./folder-activity.js";
-import { directAttachmentProblem, isAgentCommand, trimMessage, mcpDelivery, notesForAgent, TEAM_WAKE_OPEN, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type ToolStatus, type VerificationResult, withoutApostrophes } from "@capsule/shared";
+import { directAttachmentProblem, isAgentCommand, trimMessage, mcpDelivery, notesForAgent, ownToolKind, readableToolName, TEAM_WAKE_OPEN, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type ToolStatus, type VerificationResult, withoutApostrophes } from "@capsule/shared";
 import { ACTIVE_RUN_STATUSES, ENDED_RUN_STATUSES, requestedTool, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
 import { cleanReply, localTimings, TextBudget, OUTPUT_LIMIT_ERROR, foldText, searchSessionTitles, searchTerms } from "@capsule/shared";
 import type { FollowUpOp, FollowUps } from "@capsule/shared";
@@ -5181,7 +5181,9 @@ export class CapsuleEngine {
       if (payload.type === "tool") {
         this.flushThought(payload.sessionKey);
         const tool = this.keepPictures(run.id, session!, payload.tool);
-        this.appendEvent(run.id, "tool", tool.title, { ...tool });
+        // A paired phone shows this name. The title stays as hooks match it.
+        const plainName = readableToolName(tool.title, payload.tool.status, tool.details?.input);
+        this.appendEvent(run.id, "tool", tool.title, { ...tool, ...(plainName === tool.title ? {} : { plainName, kind: ownToolKind(tool.title) ?? payload.tool.kind }) });
         this.watchCommand(run.id, session!, tool);
         this.observeToolCall(session!, run, tool);
         return;

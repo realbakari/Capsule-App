@@ -40,16 +40,32 @@ export async function runActivityRegressions(host: HTMLElement) {
     renderTool(tool);
     (await until(() => host.querySelector<HTMLButtonElement>(".activity-step-toggle"), "A step on its own was not drawn as itself")).click();
     assert(!host.querySelector("pre") && !host.querySelector(".inline-activity-toggle"), "A step on its own was counted, or mounted its output unopened");
-    const output = await until(() => host.querySelector<HTMLElement>('[aria-label="Output preview"]'), "Tool output did not open");
-    assert(host.querySelector('[aria-label="Command preview"] .tok-str')?.textContent === "'checking'", "Shell input lost syntax highlighting");
+    const output = await until(() => host.querySelector<HTMLElement>('[data-part="output"] pre'), "Tool output did not open");
+    assert(host.querySelector('[data-part="command"] pre .tok-str')?.textContent === "'checking'", "Shell input lost syntax highlighting");
     assert(output.textContent?.includes("<script>example</script>") && !host.querySelector("script"), "Tool output was interpreted as markup");
     assert(host.scrollWidth <= host.clientWidth + 1, "Expanded activity overflowed the narrow transcript");
-    assert(getComputedStyle(output).overscrollBehaviorY === "contain", "Nested tool output can scroll the conversation at its edge");
+    const scrolls = () => Array.from(host.querySelectorAll<HTMLElement>(".activity-step-body, .activity-step-body *")).some((item) => /auto|scroll/.test(getComputedStyle(item).overflowY));
+    assert(!scrolls(), "A step's output scrolls inside the conversation");
     host.querySelector<HTMLButtonElement>(".activity-file")!.click();
     assert(opened === "src/example.ts", "Reported file did not open through the workspace handler");
     renderTool({ ...tool, status: "completed", details: { ...tool.details, output: "Finished" } });
-    await until(() => host.querySelector('[aria-label="Output preview"]')?.textContent === "Finished", "Finished output was not shown");
-    assert(host.querySelector('[aria-label="Output preview"]') === output && output.textContent === "Finished", "Tool completion remounted or collapsed the open output");
+    await until(() => host.querySelector('[data-part="output"] pre')?.textContent === "Finished", "Finished output was not shown");
+    assert(host.querySelector('[data-part="output"] pre') === output && output.textContent === "Finished", "Tool completion remounted or collapsed the open output");
+    // A long output shows one end of itself: the end of one that failed. The rest opens in place, with what was not kept said between.
+    const lines = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => `line ${from + index}`).join("\n");
+    const seen = () => { const box = host.querySelector(".activity-part-text[data-cut]")!.getBoundingClientRect(); return Array.from(host.querySelectorAll('[data-part="output"] pre')).map((pre) => { const { top, bottom } = pre.getBoundingClientRect(); return bottom > box.top && top < box.bottom; }); };
+    const long = { ...tool.details, output: lines(1, 12), outputTail: lines(400, 439), omittedLines: 387, truncated: true };
+    renderTool({ ...tool, status: "completed", details: long });
+    const more = await until(() => host.querySelector<HTMLButtonElement>(".activity-part-more"), "A long output could not be opened");
+    assert(more.textContent === "Show all 52 lines" && seen()[0] && more.getAttribute("aria-expanded") === "false", `A long output did not start at its start: ${more.textContent}`);
+    renderTool({ ...tool, status: "failed", details: { ...long, exitCode: 1 } });
+    await until(() => host.querySelector('[data-cut="start"]'), "A failed step hid its reason");
+    assert(!seen()[0] && seen()[1], "A failed step did not show the end of its output");
+    host.querySelector<HTMLButtonElement>(".activity-part-more")!.click();
+    await until(() => !host.querySelector("[data-cut]"), "Show all left the output cut");
+    assert(host.querySelector(".activity-tool-gap")?.textContent === "387 lines not kept" && !scrolls(), "The gap in the output was not named");
+    renderTool({ ...tool, status: "completed", details: { input: "true" } });
+    await until(() => host.querySelector(".activity-part-empty")?.textContent === "No output", "A command that printed nothing did not say so");
     host.querySelector<HTMLButtonElement>(".activity-step-toggle")!.click();
     await until(() => !host.querySelector("pre"), "Collapsing a tool retained its output DOM");
     const both = (current?: string) => root.render(<InlineActivity tools={[{ ...tool, id: "first", status: "completed" }, { ...tool, id: "second", status: "completed" }, tool]} current={current} run={{ id: "run", status: "running" } as Run} />);
@@ -63,7 +79,7 @@ export async function runActivityRegressions(host: HTMLElement) {
     await until(() => host.querySelector(".activity-step-static")?.textContent?.includes("Run checks again") && !host.querySelector(".activity-step button"), "Empty tool details still offered an expansion");
     renderTool(tool);
     (await until(() => host.querySelector<HTMLButtonElement>(".activity-step button"), "A later tool result offered no expansion")).click();
-    await until(() => host.querySelector('[aria-label="Output preview"]'), "A later tool result could not be expanded");
+    await until(() => host.querySelector('[data-part="output"] pre'), "A later tool result could not be expanded");
   } finally {
     root.unmount();
     window.capsule = previousApi;

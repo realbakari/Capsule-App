@@ -15,6 +15,11 @@ describe("summarizeToolRun", () => {
     expect(summarizeToolRun([step("read", ["a.ts"]), step("read", ["a.ts"]), step("read")])).toBe("Read 2 files");
   });
 
+  it("says a new file was created", () => {
+    const created = { ...step("edit", ["b.ts"]), details: { locations: ["b.ts"], changes: [{ status: "added" }] } };
+    expect(summarizeToolRun([step("edit", ["a.ts"]), created])).toBe("Edited 1 file, created 1 file");
+  });
+
   it("keeps failures beside the kind of work that failed", () => {
     expect(summarizeToolRun([step("execute"), step("execute", undefined, "failed"), step("edit", ["a.ts"])]))
       .toBe("Ran 2 commands (1 failed), edited 1 file");

@@ -1,10 +1,11 @@
 import { useOpened } from "../../lib/opened";
 import { TurnPictures } from "./TurnPictures";
 import { displayPrefs } from "../../lib/display-prefs";
-import { useMemo, type ComponentType, type SVGProps } from "react";
+import { useId, useMemo, useState, type ComponentType, type SVGProps } from "react";
 import { changedLines, ENDED_RUN_STATUSES, parseUnifiedDiff, summarizeToolRun, unwrapShell, type DiffFile, type Run, type ToolFileChange } from "@capsule/shared";
 import { toolKindOrder, toolLabel, toolObservationState, type ToolKind, type ToolObservation } from "../../lib/turn-timeline";
 import {
+  ChevronDownIcon,
   ChevronRightIcon,
   ArrowRightIcon,
   DiffIcon,
@@ -35,6 +36,7 @@ const KIND_ICON: Record<ToolKind, Glyph> = {
   execute: TerminalIcon,
   think: SparkIcon,
   fetch: GlobeIcon,
+  browse: GlobeIcon,
   todo: ListTodoIcon,
   delegate: CpuIcon,
   other: WrenchIcon,
@@ -138,32 +140,44 @@ function ToolStep({ tool, runId, rowKey, state, root, onOpenFile }: { tool: Tool
 export function ToolBody({ tool, runId, root, onOpenFile }: { tool: ToolObservation; /** The turn it is a step of, which its pictures are read by. */ runId?: string; /** The folder the turn worked in, which every path in it is read from. */ root?: string; onOpenFile?: (path: string) => void }) {
   const details = tool.details;
   // The change itself says more than the texts the edit was given, or the sentence that says it worked.
-  if (details?.changes?.length && tool.status !== "failed") return <div className="activity-step-body activity-changes">
+  if (details?.changes?.length && tool.status !== "failed") return <div className={`activity-step-body activity-changes${details.changes.length === 1 ? " activity-step-card" : ""}`}>
     {details.changes.map((change, index) => <StepChange key={`${index}:${change.path}`} change={change} root={root} alone={details.changes!.length === 1} onOpenFile={onOpenFile} />)}
     {details.truncated && <p className="muted">This step changed more files than are listed here.</p>}
   </div>;
-  return <div className="activity-step-body">
-    {details?.input && <ToolText label={tool.command ? "Command" : "Input"} text={tool.command ? unwrapShell(details.input) : details.input} language={tool.command ? "shell" : undefined} />}
-    {details?.output && <ToolText label="Output" text={details.output} tail={details.outputTail} omitted={details.omittedLines} />}
-    {runId && details?.pictures?.length ? <TurnPictures runId={runId} pictures={details.pictures} /> : null}
-    {details?.missedPictures ? <p className="muted">{details.missedPictures === 1 ? "A picture this step returned could not be kept." : `${details.missedPictures} pictures this step returned could not be kept.`}</p> : null}
-    {details?.locations?.length ? <div className="activity-step-files" aria-label="Reported files">{details.locations.map((path, index) =>
+  const failed = tool.status === "failed" || Boolean(details?.exitCode);
+  const notes = [
+    details?.missedPictures ? details.missedPictures === 1 ? "A picture this step returned could not be kept." : `${details.missedPictures} pictures this step returned could not be kept.` : "",
+    details?.truncated && !details.omittedLines ? "Shortened. Only what is shown is kept and copied." : "",
+    tool.allowed ? tool.allowed === "session" ? "You allowed this for the conversation." : "You allowed this." : "",
+  ].filter(Boolean);
+  // A command that ended without a word says so; a frame that just stops would look cut off.
+  const silent = tool.command && tool.status === "completed" && !details?.output && !details?.pictures?.length;
+  return <div className="activity-step-body activity-step-card">
+    {details?.input && <ToolText label={tool.command ? "Command" : inputLabel(tool)} text={tool.command ? unwrapShell(details.input) : details.input} language={tool.command ? "shell" : undefined} />}
+    {details?.output && <ToolText label="Output" text={details.output} tail={details.outputTail} omitted={details.omittedLines} fromEnd={failed} />}
+    {silent && <p className="activity-part-empty">No output</p>}
+    {runId && details?.pictures?.length ? <div className="activity-part"><TurnPictures runId={runId} pictures={details.pictures} /></div> : null}
+    {details?.locations?.length ? <div className="activity-part activity-step-files" aria-label="Reported files">{details.locations.map((path, index) =>
       onOpenFile ? <button type="button" className="activity-file" key={`${index}:${path}`} title={path} onClick={() => onOpenFile(path)}><FileIcon size={13} />{path}</button>
         : <span key={`${index}:${path}`}>{path}</span>)}</div> : null}
-    {details?.outputTail !== undefined && details.omittedLines ? <p className="muted">Showing the first {lineCount(details.output)} and last {lineCount(details.outputTail)} lines of the output. Only these are kept and copied.</p>
-      : details?.truncated && <p className="muted">Preview shortened. Only the displayed text is copied.</p>}
-    {tool.allowed ? <p className="muted">{tool.allowed === "session" ? "You allowed this for the conversation." : "You allowed this."}</p> : null}
+    {notes.length > 0 && <p className="activity-part-note">{notes.join(" ")}</p>}
   </div>;
+}
+
+/** What a step that is no command was given. */
+function inputLabel(tool: ToolObservation): string {
+  if (/^https?:\/\/\S+$/u.test(tool.details?.input?.trim() ?? "")) return "Address";
+  return tool.kind === "search" ? "Search" : "Input";
 }
 
 function StepChange({ change, root, alone, onOpenFile }: { change: ToolFileChange; root?: string; alone: boolean; onOpenFile?: (path: string) => void }) {
   const file = useMemo(() => changeAsDiff(change, root), [change, root]);
   return <>
+    {alone && <div className="activity-part activity-step-files">{onOpenFile && change.status !== "deleted"
+      ? <button type="button" className="activity-file" title={change.path} onClick={() => onOpenFile(change.path)}><FileIcon size={13} />{file.path}</button> : <span>{file.path}</span>}</div>}
     <FileDiff file={file} split={false} defaultOpen={false} headless={alone} headerActions={onOpenFile && change.status !== "deleted"
       ? <button type="button" className="icon-btn" aria-label={`Open ${file.path}`} title="Open file" onClick={() => onOpenFile(change.path)}><FileIcon size={13} /></button> : undefined} />
-    {alone && <div className="activity-step-files">{onOpenFile && change.status !== "deleted"
-      ? <button type="button" className="activity-file" title={change.path} onClick={() => onOpenFile(change.path)}><FileIcon size={13} />{file.path}</button> : <span>{file.path}</span>}</div>}
-    {change.cut && <p className="muted">Only the start of this change is kept here. Review shows all of it.</p>}
+    {change.cut && <p className={alone ? "activity-part-note" : "muted"}>Only the start of this change is kept here. Review shows all of it.</p>}
   </>;
 }
 
@@ -177,17 +191,30 @@ export function changeAsDiff(change: ToolFileChange, root?: string): DiffFile {
   };
 }
 
-function lineCount(text: string | undefined): number {
-  return text ? text.replace(/\n$/u, "").split("\n").length : 0;
-}
+/** What fits without asking: about as much as a glance takes in. */
+const SHOWN_LINES = 14, SHOWN_CHARS = 1_600;
 
-function ToolText({ label, text, language, tail, omitted }: { label: string; text: string; language?: string; tail?: string; omitted?: number }) {
-  const gap = tail !== undefined && omitted ? `… ${omitted.toLocaleString()} ${omitted === 1 ? "line" : "lines"} not kept …` : undefined;
-  return <div className="activity-tool-text" data-part={label.toLowerCase()}>
-    <CopyButton text={gap ? `${text}\n${gap}\n${tail}` : text} label={`Copy ${label.toLowerCase()} preview`} />
-    <pre tabIndex={0} aria-label={`${label} preview`} data-shell={language === "shell" ? "true" : undefined}>
-      {language === "shell" ? <span className="shell-prompt" aria-hidden>$ </span> : null}{highlight(text, language)}
-      {gap ? <><span className="activity-tool-gap">{`\n${gap}\n`}</span>{highlight(tail!, language)}</> : null}
-    </pre>
-  </div>;
+/**
+ * One labelled part of a step's frame. A long one shows one end of itself: the
+ * start, or for a step that failed the end, where the reason is. The rest opens
+ * in place, so nothing here scrolls inside the conversation.
+ */
+function ToolText({ label, text, language, tail, omitted, fromEnd = false }: { label: string; text: string; language?: string; tail?: string; omitted?: number; fromEnd?: boolean }) {
+  const [all, setAll] = useState(false);
+  const id = useId();
+  const head = text.replace(/\s+$/u, ""), end = tail?.replace(/\s+$/u, "");
+  const gap = end !== undefined && omitted ? `${omitted.toLocaleString()} ${omitted === 1 ? "line" : "lines"} not kept` : undefined;
+  const lines = head.split("\n").length + (gap ? end!.split("\n").length : 0);
+  const long = lines > SHOWN_LINES || head.length + (end?.length ?? 0) > SHOWN_CHARS;
+  const more = long && <button type="button" className="activity-part-more" aria-expanded={all} aria-controls={id} onClick={() => setAll((value) => !value)}>
+    {all ? "Show less" : lines > SHOWN_LINES ? `Show all ${lines} lines` : "Show all"}<ChevronDownIcon size={12} className={all ? "open" : ""} aria-hidden /></button>;
+  return <section className="activity-part activity-tool-text" data-part={label.toLowerCase()} aria-label={label}>
+    <header><span>{label}</span><CopyButton text={gap ? `${head}\n… ${gap} …\n${end}` : head} label={`Copy ${label.toLowerCase()}`} /></header>
+    {fromEnd && !all && more}
+    <div id={id} className="activity-part-text" data-cut={long && !all ? fromEnd ? "start" : "end" : undefined}>
+      <pre data-shell={language === "shell" ? "true" : undefined}>{language === "shell" ? <span className="shell-prompt" aria-hidden>$ </span> : null}{highlight(head, language)}</pre>
+      {gap ? <><p className="activity-tool-gap">{gap}</p><pre>{highlight(end!, language)}</pre></> : null}
+    </div>
+    {(all || !fromEnd) && more}
+  </section>;
 }

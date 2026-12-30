@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { backgroundLabel, delegationTime, quietMinutes, stepSummary, workingAgents } from "./live-status";
+import { backgroundLabel, delegationTime, quietMinutes, stepSummary, stepUnderWay, workingAgents } from "./live-status";
 
 it("mentions silence only after a minute, and never without a time", () => {
   const at = "2026-05-01T10:00:00.000Z";
@@ -34,4 +34,10 @@ it("times a subagent to its end, or to now while it still works, and never guess
   expect(delegationTime({ ...task, status: "completed", background: true }, true, now)).toBe("1m 30s");
   expect(delegationTime({ ...task, startedAt: undefined }, true, now)).toBeUndefined();
   expect(delegationTime({ ...task, startedAt: "soon" }, true, now)).toBeUndefined();
+});
+it("tells the step that takes time, not a read called along with it", () => {
+  const command = { kind: "execute" }, read = { kind: "read" };
+  expect(stepUnderWay([command, read])).toBe(command);
+  expect(stepUnderWay([read])).toBe(read);
+  expect(stepUnderWay([])).toBeUndefined();
 });

@@ -1,6 +1,6 @@
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { clearInterval, setInterval, setTimeout } from "node:timers";
@@ -262,6 +262,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       }
       send({ type: "assistant", session_id: sessionId, parent_tool_use_id: "spawn", uuid: randomUUID(), message: { id: "child", role: "assistant", model, content: [{ type: "text", text: "Child prose" }, { type: "tool_use", id: "child-read", name: "Read", input: { file_path: "/work/a.ts" } }] } });
       system("task_progress", { task_id: "agent-1", tool_use_id: "spawn", description: "Review the diff", usage: { total_tokens: 700, tool_uses: 1, duration_ms: 5 } });
+      if (scenario === "helpers-late") {
+        send({ type: "user", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), message: { role: "user", content: [{ type: "tool_result", tool_use_id: "spawn", content: "Working in the background." }] } });
+        finish(); setTimeout(() => system("task_notification", { task_id: "agent-1", status: "completed", output_file: "", summary: "Reviewed", usage: { total_tokens: 900, tool_uses: 2, duration_ms: 9 } }), 30); return;
+      }
       if (scenario === "helpers-fail") { system("task_notification", { task_id: "agent-1", tool_use_id: "spawn", status: "failed", output_file: "", summary: "Out of memory", usage: { total_tokens: 700, tool_uses: 1, duration_ms: 5 } }); finish(); return; }
       send({ type: "user", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), message: { role: "user", content: [{ type: "tool_result", tool_use_id: "spawn", content: "No problems." }] } });
       turns += 1;
@@ -314,6 +318,13 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       send({ type: "user", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), tool_use_result: { filePath: "/work/a.ts", oldString: "one", newString: "two",
         structuredPatch: [{ oldStart: 3, oldLines: 2, newStart: 3, newLines: 2, lines: [" same", "-one", "+two"] }] },
       message: { role: "user", content: [{ type: "tool_result", tool_use_id: "edit", content: "The file /work/a.ts has been updated." }] } });
+      finish();
+    } else if (scenario === "long-output") {
+      const file = `${process.cwd()}/saved.txt`, output = Array.from({ length: 5000 }, (_, line) => `line ${line}`).join("\n");
+      writeFileSync(file, output);
+      send({ type: "assistant", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), message: { id: "tool-call", role: "assistant", model, content: [{ type: "tool_use", id: "bash", name: "Bash", input: { command: "pnpm test" } }] } });
+      send({ type: "user", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), tool_use_result: { stdout: output.slice(0, 30000), stderr: "", interrupted: false, persistedOutputPath: file, persistedOutputSize: output.length },
+        message: { role: "user", content: [{ type: "tool_result", tool_use_id: "bash", content: `<persisted-output>\nOutput too large. Full output saved to: ${file}\n</persisted-output>` }] } });
       finish();
     } else if (scenario === "work") {
       send({ type: "assistant", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), message: { id: "tool-call", role: "assistant", model,

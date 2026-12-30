@@ -1056,6 +1056,18 @@ struct ToolStepNameTests {
         #expect(step.sentence == "Ran git status --short")
     }
 
+    /// The title is a name for programs, so the computer says in words what the step does.
+    @Test func aStepIsShownByThePlainNameTheComputerSends() {
+        func update(_ id: String, _ status: String, _ name: String) -> RunEvent {
+            RunEvent(id: id, runId: "r", sessionId: nil, timestamp: id, type: "tool", message: "mcp__capsule-browser__browser_view",
+                     data: .object(["toolCallId": .string("a"), "title": .string("mcp__capsule-browser__browser_view"), "status": .string(status), "plainName": .string(name)]))
+        }
+        let step = ToolStep.fold([update("1", "in_progress", "Changing the page"), update("2", "completed", "Changed the page")]).first
+        #expect(step?.sentence == "Changed the page")
+        #expect(step?.command == "Changed the page")
+        #expect(step?.kind == nil)
+    }
+
     @Test func aRealTitleIsKept() {
         var step = ToolStep(id: "2", title: "npm test", kind: "execute", state: .done, startedAt: "2026-11-17T00:00:00Z")
         step.input = "something else"

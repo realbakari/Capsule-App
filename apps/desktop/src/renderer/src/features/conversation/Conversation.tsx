@@ -13,7 +13,7 @@ import { plainText } from "../../lib/spoken-text";
 import { askToRead, canReadAloud, readAloud, stopReading, useReading } from "../../lib/read-aloud";
 import { dayBreaks, dayLabel } from "../../lib/day-dividers";
 import { delegatedTasks, type DelegatedTask } from "@capsule/shared";
-import { quietMinutes, workingAgents } from "../../lib/live-status";
+import { quietMinutes, workingAgents, stepUnderWay } from "../../lib/live-status";
 import { AlertTriangleIcon, ChevronDownIcon, ChevronRightIcon, CpuIcon, DiffIcon, FileIcon, GoalIcon, HistoryIcon, SparkIcon, TerminalIcon, UsersIcon, VolumeIcon, XIcon } from "../shell/icons";
 import { RunElapsed } from "./RunElapsed";
 import { ThreadFind } from "./ThreadFind";
@@ -601,7 +601,7 @@ export function Conversation() {
   // A pending card already explains the pause. Stop recovery must remain reachable.
   const showClock = activeRun && (stoppingRunIds?.includes(activeRun.id) || !threadRequests.some(request => request.runId === activeRun.id));
   const currentTool = useMemo(() => activeRun && activeTurnId && !stoppingRunIds?.includes(activeRun.id)
-    ? transcripts.get(activeTurnId)?.rows.flatMap((row) => row.kind === "activity" ? row.tools : []).findLast((tool) => tool.kind !== "delegate" && toolObservationState(tool, activeRun) === "Running")
+    ? stepUnderWay(transcripts.get(activeTurnId)?.rows.flatMap((row) => row.kind === "activity" ? row.tools : []).filter((tool) => tool.kind !== "delegate" && toolObservationState(tool, activeRun) === "Running") ?? [])
     : undefined, [activeRun, activeTurnId, stoppingRunIds, transcripts]);
   const inlineTools = !!activeTurnId && transcripts.get(activeTurnId)?.hasActivity;
   // The rows in the reply already show the turn's work, so live activity has one

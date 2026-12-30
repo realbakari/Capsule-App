@@ -9,6 +9,8 @@ nonisolated struct ToolStep: Identifiable, Equatable {
     }
     let id: String
     var title: String
+    /// What the computer calls a step whose title is a name for programs.
+    var plainName: String? = nil
     var kind: String?
     var state: State
     /// What the tool was given, when it differs from the title.
@@ -54,6 +56,7 @@ nonisolated struct ToolStep: Identifiable, Equatable {
             }()
             step.state = state
             if step.kind == nil { step.kind = event.data?["kind"]?.string }
+            if let name = event.data?["plainName"]?.string, !name.isEmpty { step.plainName = name }
             if let title = event.data?["title"]?.string, !title.isEmpty, step.title.isEmpty { step.title = title }
             if let details = event.data?["details"] {
                 if let input = details["input"]?.string, !input.isEmpty { step.input = input }
@@ -73,7 +76,7 @@ nonisolated struct ToolStep: Identifiable, Equatable {
         }
         return order.compactMap { key in
             guard var step = steps[key] else { return nil }
-            if step.kind == nil { step.kind = inferKind(step.title) }
+            if step.kind == nil, step.plainName == nil { step.kind = inferKind(step.title) }
             step.allowed = allowed.contains(key)
             return step
         }
@@ -119,6 +122,7 @@ nonisolated struct ToolStep: Identifiable, Equatable {
 
     /// The command itself. A step titled only by its tool ("Bash") is named by the command it ran.
     var command: String {
+        if let plainName { return plainName }
         let named = Self.commandTitle(fullTitle)
         let toolOnly = ["bash", "shell", "terminal", "execute", "run", "command"].contains(named.lowercased())
         // "WebSearch" is named by what it looked for, as "Bash" is by what it ran.
@@ -205,6 +209,7 @@ nonisolated struct ToolStep: Identifiable, Equatable {
 
     /// "Ran npm test" — a verb for the kind, so a collapsed live row reads as a sentence.
     var sentence: String {
+        if let plainName { return plainName }
         if let purpose { return purpose }
         let verb: String = switch kind {
         case "execute": state == .running ? String(localized: "Running") : String(localized: "Ran")
@@ -756,7 +761,7 @@ private struct StepRow: View {
 
     /// The input differs from what the header already names.
     private var showsInput: Bool {
-        step.input.map { step.purpose != nil || ($0 != step.title && ToolStep.unwrapShell($0) != step.command) } ?? false
+        step.input.map { step.plainName != nil || step.purpose != nil || ($0 != step.title && ToolStep.unwrapShell($0) != step.command) } ?? false
     }
 
     private var hasDetail: Bool { step.output != nil || showsInput || step.allowed || step.hasPictures || step.changes.contains { !$0.lines.isEmpty } }

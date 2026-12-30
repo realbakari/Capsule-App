@@ -1,12 +1,12 @@
 import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { realpathSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { query, type Query, type ModelInfo, type SDKMessage, type SDKResultMessage, type SDKUserMessage, type CanUseTool, type HookCallback, type PermissionResult, type PermissionMode, type OnElicitation, type ElicitationResult, type ModelUsage, type SDKAPIRetryMessage, type SDKModelRefusalFallbackMessage, type SDKRateLimitInfo, type FastModeDisabledReason, type FastModeState } from "@anthropic-ai/claude-agent-sdk";
 import { spawnCommand, stopChild } from "@capsule/process";
 import { AgentAuthRequiredError, AgentTimeoutError, withDeadline, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession, type SteerTranscript } from "@capsule/acp";
-import { changeBetween, changeFromHunks, isAgentCommand, drasticCommand, drasticPowerShell, formatResetTime, mcpElicitationRefusal, permissionSubject, readDelegationDetails, sanitizeDisplayText, readMcpElicitation, readRequestReason, subagentTitle, type PermissionSubject, type ToolFileChange, readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readClaudeSubscriptionUsage, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ProviderSubscriptionUsage, type ReportedContextUsage, returnedPictures } from "@capsule/shared";
+import { changeBetween, changeFromHunks, isAgentCommand, drasticCommand, drasticPowerShell, formatResetTime, mcpElicitationRefusal, ownToolLabel, permissionSubject, readableToolName, readDelegationDetails, sanitizeDisplayText, readMcpElicitation, readRequestReason, subagentTitle, type PermissionSubject, type ToolFileChange, readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readClaudeSubscriptionUsage, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ProviderSubscriptionUsage, type ReportedContextUsage, returnedPictures } from "@capsule/shared";
 import { confirmsGoal, goalProgress, localReply, reportedGoal, savedOutcome, type ClaudeGoal } from "./goal.js";
 import { ClaudePlan } from "./plan.js";
 import { ClaudeInput } from "./input.js";
@@ -122,7 +122,7 @@ export class DirectClaudeSession implements DirectAgentSession {
   private stderr = "";
   private readonly approvals = new Set<{ cancel(): void; outlives: boolean }>();
   /** Subagents by the id Claude gives each: what they are, and the call that started them. */
-  private readonly helpers = new Map<string, { name?: string; call?: string }>();
+  private readonly helpers = new Map<string, { name?: string; call?: string; title?: string }>();
   /** Everything this session has used, as Claude counts it up. Unknown until it says, for a resumed conversation. */
   private spent?: ReturnType<typeof totalUsage>;
   private subscriptionUsage?: ProviderSubscriptionUsage;
@@ -504,14 +504,14 @@ export class DirectClaudeSession implements DirectAgentSession {
     if (message.type === "system" && message.subtype === "task_notification") {
       if (this.background.delete(message.task_id)) this.emitter.emit("configuration");
       this.wakeDetail = message.summary || undefined;
-      const call = message.tool_use_id ?? this.helpers.get(message.task_id)?.call;
-      this.helperStep(call, { totalTokens: message.usage?.total_tokens, finished: true, ...(message.status === "completed" ? {} : { error: message.summary }) }, message.status === "completed" ? "completed" : "failed");
+      const helper = this.helpers.get(message.task_id);
+      this.helperStep(message.tool_use_id ?? helper?.call, { totalTokens: message.usage?.total_tokens, finished: true, ...(message.status === "completed" ? {} : { error: message.summary }) }, message.status === "completed" ? "completed" : "failed", helper?.title);
       return;
     }
     if (message.type === "system" && message.subtype === "task_started") {
       if (message.subagent_type || message.task_type === "local_agent") {
         this.helped = true;
-        remember(this.helpers, message.task_id, { name: message.subagent_type, call: message.tool_use_id });
+        remember(this.helpers, message.task_id, { name: message.subagent_type, call: message.tool_use_id, title: this.tools.get(message.tool_use_id ?? "") });
         // Claude can put one in the background without being asked to; its call then ends before it does.
         if (message.is_backgrounded) this.helperStep(message.tool_use_id, { background: true });
       }
@@ -521,7 +521,7 @@ export class DirectClaudeSession implements DirectAgentSession {
     // Claude refused this itself. The person was never asked, so they are told.
     if (message.type === "system" && message.subtype === "permission_denied" && message.decision_reason_type === "classifier") {
       const why = message.decision_reason?.replace(/\s+/gu, " ").trim().slice(0, 300);
-      this.emitter.emit("notice", { text: `Claude's own review blocked ${message.tool_name}${why ? `: ${why}` : "."}` });
+      this.emitter.emit("notice", { text: `Claude's own review blocked ${readableToolName(message.tool_name)}${why ? `: ${why}` : "."}` });
       return;
     }
     if (message.type === "system" && message.subtype === "api_retry") { this.emitter.emit("notice", { text: retryNotice(message), waiting: true }); return; }
@@ -584,7 +584,7 @@ export class DirectClaudeSession implements DirectAgentSession {
           this.plan.call(block.id, block.name, block.input);
           if (block.name === EXIT_PLAN) continue;
           const delegation = block.name === "Task" || block.name === "Agent" ? readDelegationDetails({ rawInput: { subagent_type: "general-purpose", ...(block.input as object) } }) : undefined;
-          this.emitter.emit("tool", { toolCallId: block.id, title: block.name, status: "in_progress", ...(delegation ? { delegation } : {}), details: readToolActivityDetails({ rawInput: block.input, locations: namedFiles(block.input) }) });
+          this.emitter.emit("tool", { toolCallId: block.id, title: block.name, kind: TOOL_KINDS[block.name], status: "in_progress", ...(delegation ? { delegation } : {}), details: readToolActivityDetails({ rawInput: block.input, locations: namedFiles(block.input) }) });
           if (block.name === "TodoWrite" && block.input && typeof block.input === "object" && "todos" in block.input) {
             const entries = readPlanEntries(block.input.todos); if (entries) this.emitter.emit("plan", { entries });
           }
@@ -596,7 +596,8 @@ export class DirectClaudeSession implements DirectAgentSession {
       this.emitter.emit("message-end");
     } else if (message.type === "user" && Array.isArray(message.message.content)) {
       // The structured result belongs to the message, so it can only be told apart when the message answers one call.
-      const written = message.message.content.filter((block) => block.type === "tool_result").length === 1 ? fileChanges(message.tool_use_result) : undefined;
+      const alone = message.message.content.filter((block) => block.type === "tool_result").length === 1;
+      const written = alone ? fileChanges(message.tool_use_result) : undefined;
       for (const block of message.message.content) if (block.type === "tool_result" && this.tools.get(block.tool_use_id) !== EXIT_PLAN) {
         const text = typeof block.content === "string" ? block.content : block.content?.filter((row) => row.type === "text").map((row) => row.text).join("\n");
         const entries = this.plan.result(block.tool_use_id, Boolean(block.is_error), text, message.tool_use_result);
@@ -604,8 +605,8 @@ export class DirectClaudeSession implements DirectAgentSession {
         const pictures = returnedPictures(block.content);
         // A failed shell command's result opens with "Exit code N"; the status belongs on the row, not in the output.
         const exit = SHELLS.has(this.tools.get(block.tool_use_id) ?? "") && block.is_error ? /^Exit code (\d+)\n?/u.exec(text ?? "") : null;
-        const output = exit ? text!.slice(exit[0].length) : text;
-        this.emitter.emit("tool", { toolCallId: block.tool_use_id, title: this.tools.get(block.tool_use_id) ?? "Tool result", status: block.is_error ? "failed" : "completed", ...(pictures.length ? { pictures } : {}), details: readToolActivityDetails({ ...(written && !block.is_error ? { changes: written } : { rawOutput: output }), ...(exit ? { exitCode: Number(exit[1]) } : {}) }) });
+        const output = (alone ? savedOutput(message.tool_use_result) : undefined) ?? (exit ? text!.slice(exit[0].length) : text);
+        this.emitter.emit("tool", { toolCallId: block.tool_use_id, title: this.tools.get(block.tool_use_id) ?? "Tool result", kind: TOOL_KINDS[this.tools.get(block.tool_use_id) ?? ""], status: block.is_error ? "failed" : "completed", ...(pictures.length ? { pictures } : {}), details: readToolActivityDetails({ ...(written && !block.is_error ? { changes: written } : { rawOutput: output }), ...(exit ? { exitCode: Number(exit[1]) } : {}) }) });
       }
     } else if (message.type === "result") {
       this.noteSpeed(message.fast_mode_state, message.fast_mode_disabled_reason);
@@ -842,9 +843,9 @@ export class DirectClaudeSession implements DirectAgentSession {
     });
   };
 
-  /** Where a subagent is, on the row of the call that started it. */
-  private helperStep(call: string | undefined, { step, totalTokens, error, finished, background }: { step?: string; totalTokens?: number; error?: string; finished?: boolean; background?: boolean }, status?: "completed" | "failed"): void {
-    const title = call && this.tools.get(call);
+  /** Where a subagent is, on the row of the call that started it. `started` is that call's title, for one that outlived its turn. */
+  private helperStep(call: string | undefined, { step, totalTokens, error, finished, background }: { step?: string; totalTokens?: number; error?: string; finished?: boolean; background?: boolean }, status?: "completed" | "failed", started?: string): void {
+    const title = call && (this.tools.get(call) ?? started);
     if (!title || (!step && totalTokens === undefined && !status && !background)) return;
     this.emitter.emit("tool", { toolCallId: call, title, ...(status ? { status } : {}),
       delegation: { ...(step ? { step } : {}), ...(totalTokens !== undefined ? { totalTokens } : {}), ...(error ? { error: error.slice(0, 300) } : {}), ...(finished ? { finished } : {}), ...(background ? { background } : {}) } });
@@ -897,7 +898,8 @@ function totalUsage(models: Record<string, ModelUsage>) {
 /** "Read src/a.ts", from the tool a subagent called and the first line of what it was given. */
 function helperStep(name: string, input: unknown): string {
   const given = input && typeof input === "object" ? namedFiles(input)[0] ?? readableInput(input as Record<string, unknown>).split("\n")[0] : undefined;
-  return `${name}${given && given !== "{}" ? ` ${given}` : ""}`.slice(0, 160);
+  const own = ownToolLabel(name, undefined, given);
+  return (own ?? `${readableToolName(name)}${given && given !== "{}" ? ` ${given}` : ""}`).slice(0, 160);
 }
 
 const RETRY_REASONS: Readonly<Record<string, string>> = { overloaded: "Claude is overloaded.", rate_limit: "Claude is getting too many requests.", server_error: "Claude's service had a problem." };
@@ -914,6 +916,14 @@ function fileChanges(value: unknown): ToolFileChange[] | undefined {
   return [changeFromHunks(result.filePath, result.structuredPatch)];
 }
 
+/** A command's whole output, when it was so long that Claude was only told where it is. */
+function savedOutput(value: unknown): string | undefined {
+  const { stdout, persistedOutputPath: file, persistedOutputSize: size } = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  if (typeof stdout !== "string" || typeof file !== "string") return undefined;
+  try { if (typeof size === "number" && size <= 2_000_000) return readFileSync(file, "utf8"); } catch { /* What Claude passed on is shown. */ }
+  return `${stdout}\n[The rest is in ${file}]`;
+}
+
 /** The messages Claude says this frame answers. */
 function echoedPrompts(message: SDKMessage): string[] {
   if (message.type !== "result" && message.type !== "assistant" && message.type !== "stream_event") return [];
@@ -925,10 +935,10 @@ const REQUEST_KINDS: Readonly<Record<string, string>> = {
   Bash: "execute", PowerShell: "execute", Edit: "edit", MultiEdit: "edit", Write: "edit", NotebookEdit: "edit", WebFetch: "fetch", WebSearch: "search",
 };
 
-/** The request as permission rules read it. Looking at files asks a person like any other request, but a rule can name it. */
-const RULE_KINDS: Readonly<Record<string, string>> = { ...REQUEST_KINDS, Read: "read", NotebookRead: "read", Glob: "search", Grep: "search", LS: "search" };
+/** The same for its steps and for permission rules. Looking at files asks a person like any other request, but a rule can name it. */
+const TOOL_KINDS: Readonly<Record<string, string>> = { ...REQUEST_KINDS, Read: "read", NotebookRead: "read", Glob: "search", Grep: "search", LS: "search" };
 function ruleSubject(name: string, input: Record<string, unknown>, blockedPath: string | undefined): PermissionSubject {
-  return permissionSubject({ kind: RULE_KINDS[name], title: name, rawInput: input, locations: blockedPath ? [blockedPath] : [] });
+  return permissionSubject({ kind: TOOL_KINDS[name], title: name, rawInput: input, locations: blockedPath ? [blockedPath] : [] });
 }
 
 /** The command or address in full. One too long to keep whole is left out rather than cut. */

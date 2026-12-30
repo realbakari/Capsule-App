@@ -630,6 +630,29 @@ it("says why a subagent failed", async () => {
   } finally { await f.cleanup(); }
 });
 
+it("reports a subagent that finishes after the reply on the row that started it", async () => {
+  const f = setup("helpers-late");
+  try {
+    const tools: Array<Parameters<DirectAcpEvents["tool"]>[0]> = [];
+    f.session.on("tool", (tool) => tools.push(tool));
+    await f.session.start(); await f.session.prompt("Review it");
+    await vi.waitFor(() => expect(tools.at(-1)).toMatchObject({ toolCallId: "spawn", title: "Agent", status: "completed", delegation: { totalTokens: 900, finished: true } }));
+  } finally { await f.cleanup(); }
+});
+
+it("shows both ends of output so long that Claude saved it to a file", async () => {
+  const f = setup("long-output");
+  try {
+    const tools: Array<Parameters<DirectAcpEvents["tool"]>[0]> = [];
+    f.session.on("tool", (tool) => tools.push(tool));
+    await f.session.start(); await f.session.prompt("Test it");
+    const details = tools.at(-1)!.details!;
+    expect(details.output).toMatch(/^line 0\n/);
+    expect(details.outputTail).toMatch(/\nline 4999$/);
+    expect(details.omittedLines).toBeGreaterThan(4000);
+  } finally { await f.cleanup(); }
+});
+
 it("says a limit once, as why the turn failed", async () => {
   const f = setup("limited");
   try {

@@ -46,7 +46,7 @@ enum Icons {
         case "edit": "pencil.line"
         case "read": "doc.text.magnifyingglass"
         case "search": "magnifyingglass"
-        case "fetch": "globe"
+        case "fetch", "browse": "globe"
         case "think": "sparkle"
         case "delete": "trash"
         case "move": "arrow.right.doc.on.clipboard"

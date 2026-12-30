@@ -61,3 +61,8 @@ it("says what was done to an automation, and never a program's name for a step",
   expect(toolLabel({ title: "subAgentActivity", status: "completed" })).toBe("Subagent");
   expect(toolLabel({ title: "constructor", status: "completed" })).toBe("constructor");
 });
+
+it("takes an agent's word for what a step did over its name", () => {
+  expect(read({ title: "Grep", kind: "search", status: "in_progress" }, { title: "Grep", kind: "search", status: "completed" })).toMatchObject({ kind: "search", command: false });
+  expect(read({ title: "grep -r total src" })).toMatchObject({ kind: "execute", command: true });
+});

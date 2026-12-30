@@ -90,8 +90,8 @@ function Turn({ run, tasks, partial, active, onShow }: { run: Run; tasks: Delega
 
 interface Past { tasks: DelegatedTask[]; partial?: boolean; error?: string }
 
-/** The subagents of earlier turns, read one turn at a time and kept, since a finished turn does not change. */
-function useEarlierTurns(runs: readonly Run[], attempt: number): ReadonlyMap<string, Past> {
+/** The subagents of earlier turns, read one turn at a time and kept. A turn with one still at work is read again when `background` changes. */
+function useEarlierTurns(runs: readonly Run[], attempt: number, background: string): ReadonlyMap<string, Past> {
   const { api } = useWorkspace();
   const [read, setRead] = useState<ReadonlyMap<string, Past>>(new Map());
   const known = useRef(read);
@@ -104,7 +104,7 @@ function useEarlierTurns(runs: readonly Run[], attempt: number): ReadonlyMap<str
     void (async () => {
       for (const run of wanted.current) {
         const before = known.current.get(run.id);
-        if (before && !before.error) continue;
+        if (before && !before.error && !before.tasks.some((task) => taskState(task, false).look === "unknown")) continue;
         let past: Past;
         try {
           let events: RunEvent[] = [];
@@ -121,7 +121,7 @@ function useEarlierTurns(runs: readonly Run[], attempt: number): ReadonlyMap<str
       }
     })();
     return () => { current = false; };
-  }, [api, key, attempt]);
+  }, [api, key, attempt, background]);
   return read;
 }
 
@@ -142,13 +142,14 @@ function Subagents() {
   const [attempt, setAttempt] = useState(0);
   const [latest, ...older] = turns;
   const earlier = older.slice(0, reach);
-  const past = useEarlierTurns(earlier, attempt);
+  const working = session ? harnessStatuses?.[session.id]?.parsed?.background ?? [] : [];
+  const past = useEarlierTurns(earlier, attempt, working.join("\n"));
   const latestTasks = useMemo(() => latest ? delegatedTasks(latest, events) : [], [latest, events]);
   const load = latest && eventLoad?.runId === latest.id ? eventLoad : undefined;
 
   /* What the agent says is still going, whichever turn began it. This turn's own tasks have their rows. */
   const own = new Set(latestTasks.flatMap((task) => [task.title, task.role]));
-  const background = session ? (harnessStatuses?.[session.id]?.parsed?.background ?? []).filter((title) => !own.has(title)) : [];
+  const background = working.filter((title) => !own.has(title));
 
   const groups = [
     ...(latest && latestTasks.length ? [{ run: latest, tasks: latestTasks, active: live(latest), partial: events.some((event) => event.runId === latest.id && Boolean(event.data?.earlierEvents)) }] : []),

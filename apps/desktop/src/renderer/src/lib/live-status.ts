@@ -11,6 +11,11 @@ export function quietMinutes(lastEventAt: string | undefined, now: number): numb
   return quiet >= QUIET_AFTER_MS ? Math.floor(quiet / 60_000) : undefined;
 }
 
+/** The step to tell while several run: the newest that takes time. Claude calls a batch at once, and a read beside a command is over in no time. */
+export function stepUnderWay<T extends { kind: string }>(running: readonly T[]): T | undefined {
+  return running.findLast((tool) => tool.kind !== "read" && tool.kind !== "search") ?? running.at(-1);
+}
+
 /** Subagents still at work, for the status line; a finished one is already in the turn's log. */
 export function workingAgents(tasks: readonly DelegatedTask[]): DelegatedTask[] {
   // One sent to the background is reported done as soon as it starts.

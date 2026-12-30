@@ -49,6 +49,7 @@ export * from "./tool-pictures.js";
 export * from "./tool-changes.js";
 export * from "./tool-run-summary.js";
 export * from "./tool-step.js";
+export * from "./own-tools.js";
 export * from "./prompt-index.js";
 export * from "./follow-agent.js";
 export * from "./agent-tasks.js";

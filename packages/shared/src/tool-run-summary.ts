@@ -1,11 +1,11 @@
 /** What a tool call did, as ACP names it. Anything else is "other". */
-export type ToolKind = "read" | "edit" | "delete" | "move" | "switch_mode" | "search" | "execute" | "think" | "fetch" | "todo" | "delegate" | "other";
+export type ToolKind = "read" | "edit" | "delete" | "move" | "switch_mode" | "search" | "execute" | "think" | "fetch" | "todo" | "delegate" | "browse" | "other";
 
 /** The part of a tool call a run summary needs. A transcript's own observations fit this shape. */
 export interface ToolRunStep {
   kind: ToolKind;
   status: string;
-  details?: { locations?: readonly string[] };
+  details?: { locations?: readonly string[]; changes?: readonly { status?: string }[] };
 }
 
 /*
@@ -13,14 +13,16 @@ export interface ToolRunStep {
  * them, and fall back to one per call when it did not, so a read of the same
  * file twice is one file read and an unlabelled read still counts.
  */
-const PHRASES: Record<ToolKind, { counts: "files" | "calls"; say: (count: number) => string }> = {
+const PHRASES: Record<ToolKind | "create", { counts: "files" | "calls"; say: (count: number) => string }> = {
   read: { counts: "files", say: (n) => `read ${n} file${n === 1 ? "" : "s"}` },
   edit: { counts: "files", say: (n) => `edited ${n} file${n === 1 ? "" : "s"}` },
+  create: { counts: "files", say: (n) => `created ${n} file${n === 1 ? "" : "s"}` },
   delete: { counts: "files", say: (n) => `deleted ${n} file${n === 1 ? "" : "s"}` },
   move: { counts: "files", say: (n) => `moved ${n} file${n === 1 ? "" : "s"}` },
   search: { counts: "calls", say: (n) => n === 1 ? "searched once" : `searched ${n} times` },
   execute: { counts: "calls", say: (n) => `ran ${n} command${n === 1 ? "" : "s"}` },
   fetch: { counts: "calls", say: (n) => `fetched ${n} page${n === 1 ? "" : "s"}` },
+  browse: { counts: "calls", say: (n) => `took ${n} step${n === 1 ? "" : "s"} in the browser` },
   think: { counts: "calls", say: (n) => n === 1 ? "thought it through" : `thought ${n} times` },
   todo: { counts: "calls", say: (n) => n === 1 ? "updated the plan" : `updated the plan ${n} times` },
   delegate: { counts: "calls", say: (n) => `handed ${n === 1 ? "a task to a subagent" : `${n} tasks to subagents`}` },
@@ -34,10 +36,11 @@ const PHRASES: Record<ToolKind, { counts: "files" | "calls"; say: (count: number
  * failure is named beside the kind of work that failed, never dropped.
  */
 export function summarizeToolRun(steps: readonly ToolRunStep[]): string {
-  const groups = new Map<ToolKind, { calls: number; failed: number; denied: number; paths: Set<string>; unlabelled: number }>();
+  const groups = new Map<ToolKind | "create", { calls: number; failed: number; denied: number; paths: Set<string>; unlabelled: number }>();
   for (const step of steps) {
-    const group = groups.get(step.kind) ?? { calls: 0, failed: 0, denied: 0, paths: new Set<string>(), unlabelled: 0 };
-    groups.set(step.kind, group);
+    const kind = step.kind === "edit" && step.details?.changes?.length && step.details.changes.every((change) => change.status === "added") ? "create" : step.kind;
+    const group = groups.get(kind) ?? { calls: 0, failed: 0, denied: 0, paths: new Set<string>(), unlabelled: 0 };
+    groups.set(kind, group);
     group.calls += 1;
     if (step.status === "failed") group.failed += 1;
     if (step.status === "denied") group.denied += 1;

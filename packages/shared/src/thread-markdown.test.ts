@@ -82,6 +82,8 @@ describe("threadExportMarkdown", () => {
       event("1", "r1", "tool", { toolCallId: "a", title: "Read src/login.ts", kind: "read", status: "in_progress" }),
       event("2", "r1", "tool", { toolCallId: "a", status: "completed" }),
       event("3", "r1", "tool", { toolCallId: "b", title: "pnpm test", kind: "execute", status: "failed" }),
+      event("6", "r1", "tool", { toolCallId: "d", title: "mcp__capsule-browser__browser_click", status: "completed" }),
+      event("7", "r1", "tool", { toolCallId: "e", title: "mcp__tracker__create_issue", status: "completed" }),
       event("4", "r1", "status", {}, "Thinking"),
       event("5", "other", "tool", { toolCallId: "c", title: "Not this turn" }),
     ];
@@ -92,10 +94,12 @@ describe("threadExportMarkdown", () => {
       "Added one test.
 
       <details>
-      <summary>2 tool calls (1 failed)</summary>
+      <summary>4 tool calls (1 failed)</summary>
 
       - \`Read src/login.ts\`
       - \`pnpm test\` — failed
+      - \`Clicked in the page\`
+      - \`tracker: create issue\`
 
       </details>
 

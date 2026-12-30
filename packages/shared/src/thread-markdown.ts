@@ -1,5 +1,6 @@
 import type { ChatMessage, Run, RunEvent, Session, TurnDiffResult } from "./types.js";
 import { finalMessages } from "./composer-context.js";
+import { readableToolName } from "./tool-step.js";
 
 /*
  * A thread as a Markdown document someone can paste into an issue or keep.
@@ -102,7 +103,7 @@ function turnExtras(run: Run, answered: boolean, options: ThreadMarkdownInput): 
         "<details>",
         `<summary>${summary}</summary>`,
         "",
-        ...tools.map((tool) => `- ${inlineCode(tool.title)}${tool.status === "failed" ? " — failed" : ""}`),
+        ...tools.map((tool) => `- ${inlineCode(readableToolName(tool.title, tool.status))}${tool.status === "failed" ? " — failed" : ""}`),
         "",
         "</details>",
       ].join("\n"));

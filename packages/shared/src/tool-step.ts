@@ -1,6 +1,7 @@
 import { commandTitle, insideShell } from "./command-title.js";
 import { mergeDelegation, type DelegationDetails } from "./delegation.js";
 import { readToolActivityDetails, type ToolActivityDetails } from "./tool-activity.js";
+import { ownToolKind, ownToolLabel } from "./own-tools.js";
 import { toolKindFrom, type ToolKind } from "./tool-run-summary.js";
 
 /**
@@ -60,12 +61,20 @@ const TENSES: Record<string, [doing: string, done: string]> = {
 /** Titles that only name the tool that ran a command. */
 const SHELL_TITLE = /^(?:bash|powershell|shell|terminal|execute|exec|run|command)$/iu;
 
+/** A tool's name without the form programs call it by: `mcp__tracker__create_issue` is "tracker: create issue". */
+export function readableToolName(title: string, status?: string, input?: string): string {
+  const server = /^mcp__(.+?)__(.+)$/u.exec(title);
+  return ownToolLabel(title, status, input) ?? (server ? `${server[1]!.replace(/_/gu, " ")}: ${server[2]!.replace(/[_-]+/gu, " ")}` : title);
+}
+
 /** What a row says: what the agent said it was for, else the command itself, or the tool with the file, page or words it was given. */
 export function toolLabel({ title, details, status, delegation, command }: Pick<ToolObservation, "title" | "details" | "delegation"> & { status?: ToolObservation["status"]; command?: boolean }): string {
   if (delegation) {
     const name = delegation.title ?? delegation.role ?? title;
     return status === "failed" && delegation.error ? `${name}: ${delegation.error}` : name;
   }
+  const own = ownToolLabel(title, status, details?.input);
+  if (own) return own;
   if (details?.purpose) return details.purpose;
   const given = details?.input?.split("\n").find((line) => line.trim())?.trim();
   const input = details?.input?.trim();
@@ -76,8 +85,7 @@ export function toolLabel({ title, details, status, delegation, command }: Pick<
     const whole = input?.replace(/`+/gu, "").replace(/\s+/gu, " ") ?? "", cut = insideShell(title).trim();
     return commandTitle(input && (whole.startsWith(title) || (cut && whole.startsWith(cut))) ? input : title);
   }
-  const server = /^mcp__(.+?)__(.+)$/u.exec(title);
-  if (server) return `${server[1]!.replace(/_/gu, " ")}: ${server[2]!.replace(/[_-]+/gu, " ")}`;
+  if (title.startsWith("mcp__")) return readableToolName(title);
   // Any longer title already says what it is about.
   if (!/^[\w-]+$/u.test(title) && !Object.hasOwn(PLAIN_TITLE, title)) return title;
   const files = new Set(details?.changes?.map((change) => change.path) ?? details?.locations).size;
@@ -99,8 +107,9 @@ export function readToolStep(data: Record<string, unknown>, event: { id: string;
       : /^(in_progress|running)$/u.test(status) ? "running"
         : status === "pending" ? "waiting" : previous?.status ?? "reported";
   const command = data.kind === "execute" || stream === "command" || previous?.command === true
-    || /^(execute|run|ran|exec|bash|powershell|shell|sh|git|gh|ls|rg|grep)\b/iu.test(title);
-  const inferred = toolKindFrom(data.kind, title, command);
+    // Only a guess from the title, for an agent that does not say.
+    || data.kind === undefined && /^(execute|run|ran|exec|bash|powershell|shell|sh|git|gh|ls|rg|grep)\b/iu.test(title);
+  const inferred = ownToolKind(title) ?? toolKindFrom(data.kind, title, command);
   const next = readToolActivityDetails(data);
   const delegation = mergeDelegation(previous?.delegation, data.delegation);
   // A tail from an earlier snapshot must not hang off a later head.
