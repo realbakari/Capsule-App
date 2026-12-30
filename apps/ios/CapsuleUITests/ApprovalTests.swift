@@ -154,6 +154,8 @@ nonisolated final class ApprovalTests: XCTestCase {
         let app = launch("-CapsuleOpen", "sample-thread-docs")
         let menu = app.buttons["Add to message"]
         XCTAssertTrue(menu.waitForExistence(timeout: 20))
+        // The conversation slides in over the list, and a tap during the slide goes nowhere.
+        XCTAssertTrue(app.searchFields.firstMatch.waitForNonExistence(timeout: 5))
         menu.tap()
         let skill = app.buttons["Skill"]
         XCTAssertTrue(skill.waitForExistence(timeout: 5))
@@ -196,8 +198,11 @@ nonisolated final class ApprovalTests: XCTestCase {
             app.terminate()
         }
         app.launch()
+        // The list has the same button. Until it has gone, the conversation is still sliding in and takes no taps.
+        XCTAssertTrue(app.buttons["Stop the running turn"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.searchFields.firstMatch.waitForNonExistence(timeout: 20))
         let allow = app.buttons["Allow once"]
-        XCTAssertTrue(allow.waitForExistence(timeout: 20))
+        XCTAssertTrue(allow.waitForExistence(timeout: 5))
         // The card ignores taps for its first 0.6 s.
         Thread.sleep(forTimeInterval: 1)
         allow.tap()
@@ -213,23 +218,13 @@ nonisolated final class ApprovalTests: XCTestCase {
         add(shot)
     }
 
-    /// The app keeps a draft on purpose, so one from an earlier run can still be in the box.
-    @MainActor private func empty(_ box: XCUIElement) {
-        guard let left = box.value as? String, !left.isEmpty, left != box.placeholderValue else { return }
-        // Select All needs a hardware keyboard the simulator may not have, so put the cursor at the end and delete back.
-        box.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.9)).tap()
-        box.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: left.count))
-        let now = box.value as? String ?? ""
-        XCTAssertTrue(now.isEmpty || now == box.placeholderValue, "An earlier draft is still in the box: \(now)")
-    }
-
     @MainActor func testChangeAQueuedMessage() {
-        let app = launch("-CapsuleOpen", "sample-thread-tests")
+        // The app keeps a draft on purpose, so one from an earlier run would still be in the box.
+        let app = launch("-CapsuleOpen", "sample-thread-tests", "-draft.sample-thread-tests", "")
         func box() -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Message' AND (elementType == %d OR elementType == %d)",
                                                                                           XCUIElement.ElementType.textView.rawValue, XCUIElement.ElementType.textField.rawValue)).firstMatch }
         XCTAssertTrue(box().waitForExistence(timeout: 20))
         box().tap()
-        empty(box())
         box().typeText("Then update the notes")
         // It would go into the running turn; held down, the button offers the queue instead.
         app.buttons["Send into this turn"].press(forDuration: 1.2)
@@ -255,18 +250,18 @@ nonisolated final class ApprovalTests: XCTestCase {
     }
 
     @MainActor func testPointAtAFile() {
-        let app = launch("-CapsuleOpen", "sample-thread-weather")
+        // The app keeps a draft on purpose, so one from an earlier run would still be in the box.
+        let app = launch("-CapsuleOpen", "sample-thread-weather", "-draft.sample-thread-weather", "")
         let box = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Message' AND (elementType == %d OR elementType == %d)",
                                                                        XCUIElement.ElementType.textView.rawValue, XCUIElement.ElementType.textField.rawValue)).firstMatch
         XCTAssertTrue(box.waitForExistence(timeout: 20))
         box.tap()
-        empty(box)
         box.typeText("Look at @hourly")
         let file = app.buttons["Sources/Forecast/HourlyChart.swift"]
         XCTAssertTrue(file.waitForExistence(timeout: 5))
         keep(app, "Files after an at sign")
         file.tap()
-        XCTAssertEqual((box.value as? String)?.trimmingCharacters(in: .whitespaces), "Look at @Sources/Forecast/HourlyChart.swift")
         XCTAssertTrue(file.waitForNonExistence(timeout: 5))
+        XCTAssertEqual((box.value as? String)?.trimmingCharacters(in: .whitespaces), "Look at @Sources/Forecast/HourlyChart.swift")
     }
 }
