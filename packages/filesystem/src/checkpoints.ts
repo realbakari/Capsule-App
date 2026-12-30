@@ -256,11 +256,14 @@ async function seed(cwd: string, place: RepositoryFolder, head: string, trusted:
   if (!seeded.ok) throw new Error(seeded.stderr || "read-tree failed.");
 }
 
+/** Windows cannot open a file by this name, which `> NUL` in a Unix-style shell leaves behind, and one stops Git from adding any. */
+const UNREADABLE = process.platform === "win32" ? [":(exclude,icase,glob)**/nul"] : [];
+
 /** Records every file, and returns the repositories inside the folder that Git cannot. */
 async function addEverything(cwd: string, leftOut: readonly string[], env: NodeJS.ProcessEnv): Promise<string[]> {
   const unsaved: string[] = [];
   for (;;) {
-    const staged = await checkpointGit(cwd, [...OWN_INDEX_SETTINGS, "add", "-A", "--", ".", ...leftOut.map((name) => `:(exclude,literal)${name}`), ...unsaved.map((name) => `:(top,exclude,literal)${name}`)], env, FOLDER_WRITE_TIMEOUT);
+    const staged = await checkpointGit(cwd, [...OWN_INDEX_SETTINGS, "add", "-A", "--", ".", ...UNREADABLE, ...leftOut.map((name) => `:(exclude,literal)${name}`), ...unsaved.map((name) => `:(top,exclude,literal)${name}`)], env, FOLDER_WRITE_TIMEOUT);
     if (staged.ok) return unsaved;
     // A repository with no commit yet stops Git from adding anything at all. Leave out that folder, not the turn.
     const nested = /'(.+?)\/?' does not have a commit checked out/.exec(staged.stderr)?.[1];
