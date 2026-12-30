@@ -1308,7 +1308,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
           showToast({
             key: `browser-access:${owner}`, tone: "info", timeoutMs: 0,
             title: "The agent wants to use the browser",
-            detail: "Allowing opens this conversation's Browser panel. Access ends when you switch conversations or close the panel.",
+            detail: "Allowing opens this conversation's Browser panel. Access ends when you switch conversations or close the panel. To stop being asked, let agents use their own page in Settings › General.",
             action: { label: "Allow", run: () => { openInspector("browser"); requestBrowserCommand({ type: "allow-agent" }); } },
           });
         }

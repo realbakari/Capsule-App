@@ -285,6 +285,10 @@
       "type": "boolean",
       "description": "Let direct agents use a simulator attached in the thread's panel. User settings only."
     },
+    "agentBrowserPage": {
+      "type": "boolean",
+      "description": "Let direct agents open a private browser page of their own without asking. User settings only."
+    },
     "autoResumeOnLimit": {
       "type": "boolean",
       "description": "Resume a turn stopped by a usage limit when the limit resets. User settings only."

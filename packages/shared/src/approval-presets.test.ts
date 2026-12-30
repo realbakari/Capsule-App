@@ -118,6 +118,14 @@ describe("direct approval decisions", () => {
     expect([tool("default", "tracker/read_notes"), tool("default", "capsule-browser/open"), tool("default", "capsule-team/other"), tool("default", "capsule-team/list_team", { insists: true })]).toEqual(["ask", "ask", "ask", "ask"]);
   });
 
+  it("leaves the browser to the grant the person gives it, except for changes while planning", () => {
+    const tool = (profile: string, name: string, more = {}) => directApprovalDecision(profile, { kind: "other", locations: [], ownTool: `capsule-browser/${name}`, ...more }, root);
+    for (const name of ["browser_navigate", "browser_snapshot", "browser_click", "browser_type"]) expect([tool("default", name), tool("strict", name)]).toEqual(["allow", "allow"]);
+    expect(["browser_navigate", "browser_screenshot", "browser_click", "browser_type"].map((name) => tool("default", name, { planning: true }))).toEqual(["allow", "allow", "ask", "ask"]);
+    // The agent's own settings say a person must answer.
+    expect(tool("default", "browser_click", { insists: true })).toBe("ask");
+  });
+
   it("asks under Auto for an edit that names no file, or with no workspace", () => {
     expect(directApprovalDecision("default", { kind: "edit", locations: [] }, root)).toBe("ask");
     expect(directApprovalDecision("default", { kind: "read", locations: ["/work/app/a.ts"] }, undefined)).toBe("ask");

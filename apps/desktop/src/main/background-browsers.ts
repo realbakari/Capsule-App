@@ -1,11 +1,13 @@
 import { BrowserWindow, type Event } from "electron";
 import { randomUUID } from "node:crypto";
-import type { BackgroundBrowserCommand, BackgroundBrowserView } from "@capsule/shared";
-import { boundedBrowserOperation, browserScreenshot, readNavigableUrl, type BrowserTarget } from "./browser-tools";
+import { browserDevice, type BackgroundBrowserCommand, type BackgroundBrowserView } from "@capsule/shared";
+import { emulateAppearance, emulateDevice } from "./browser-view";
+import { browserScreenshot, openPage, readNavigableUrl, type BrowserTarget } from "./browser-tools";
 import { secureBrowserSession } from "./browser-security";
 import { observeBrowser } from "./browser-diagnostics";
 
 const MAX_PAGES = 4;
+const WIDTH = 1024, HEIGHT = 768;
 const LIFETIME_MS = 30 * 60_000;
 interface Page {
   window: BrowserWindow;
@@ -13,6 +15,8 @@ interface Page {
   timer: ReturnType<typeof setTimeout>;
   agentAllowed: boolean;
   agentGeneration: number;
+  /** The agent opened it for itself, under the setting that lets it. It ends with the agent, or with the setting. */
+  own?: boolean;
   harnessId?: string;
   remoteShared: boolean;
   error?: string;
@@ -25,6 +29,8 @@ interface Page {
 export class BackgroundBrowsers {
   private readonly pages = new Map<string, Page>();
 
+  constructor(private readonly ownAllowed: () => boolean = () => false) {}
+
   has(owner: string): boolean { return this.pages.has(owner); }
   get size(): number { return this.pages.size; }
 
@@ -36,7 +42,7 @@ export class BackgroundBrowsers {
       if (this.pages.size >= MAX_PAGES) throw new Error("At most four background pages can run. Close one first.");
       const { url, detail } = readNavigableUrl(command.url);
       if (!url) throw new Error(detail);
-      const window = new BrowserWindow({ show: false, width: 1024, height: 768, webPreferences: {
+      const window = new BrowserWindow({ show: false, width: WIDTH, height: HEIGHT, useContentSize: true, webPreferences: {
         partition: `capsule-background:${randomUUID()}`, sandbox: true, contextIsolation: true,
         nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false,
         webSecurity: true, allowRunningInsecureContent: false, backgroundThrottling: false, disableDialogs: true,
@@ -44,7 +50,12 @@ export class BackgroundBrowsers {
       const partition = window.webContents.session;
       secureBrowserSession(partition);
       observeBrowser(window.webContents);
-      window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+      window.webContents.setAudioMuted(true);
+      // There is one page, so what would open in a tab of its own opens here.
+      window.webContents.setWindowOpenHandler(({ url: opened }) => {
+        if (readNavigableUrl(opened).url) void window.loadURL(opened).catch(() => { /* Its diagnostics say why. */ });
+        return { action: "deny" };
+      });
       window.webContents.on("will-prevent-unload", (event) => event.preventDefault());
       const guardNavigation = (event: Event, destination: string) => { if (!readNavigableUrl(destination).url) event.preventDefault(); };
       window.webContents.on("will-navigate", guardNavigation);
@@ -72,11 +83,8 @@ export class BackgroundBrowsers {
       window.webContents.on("render-process-gone", () => { entry.error = "The page process stopped. Close this page and start it again."; entry.cached = undefined; entry.epoch++; });
       this.pages.set(owner, entry);
       page = entry;
-      try { await boundedBrowserOperation(window.loadURL(url)); }
-      catch (failure) {
-        if (!window.isDestroyed()) window.webContents.stop();
-        entry.error = failure instanceof Error ? failure.message : String(failure);
-      }
+      try { await openPage(window.webContents, url); }
+      catch (failure) { entry.error = failure instanceof Error ? failure.message : String(failure); }
     } else {
       if (!page || page.window.isDestroyed()) throw new Error("No background page is running for this conversation.");
       if (command.kind === "agent") {
@@ -92,11 +100,27 @@ export class BackgroundBrowsers {
     return this.inspect(owner, false);
   }
 
+  /** A page the agent opens for itself. Another conversation's own page, the oldest, makes room when all are taken. */
+  async openOwn(owner: string, harnessId: string, url: string): Promise<BrowserTarget> {
+    if (!this.ownAllowed()) throw new Error("Agents may not open their own page. The person can allow it in Settings.");
+    if (this.pages.size >= MAX_PAGES) {
+      const oldest = [...this.pages].find(([, page]) => page.own && !page.remoteShared);
+      if (oldest) this.close(oldest[0]);
+    }
+    await this.control(owner, { kind: "start", url });
+    const page = this.pages.get(owner);
+    if (!page) throw new Error("The page closed while it was opening.");
+    page.own = true;
+    await this.control(owner, { kind: "agent", allowed: true }, harnessId);
+    if (page.error) throw new Error(page.error);
+    return this.target(owner, harnessId)!;
+  }
+
   target(owner: string, harnessId: string): BrowserTarget | undefined {
     const page = this.pages.get(owner);
     if (!page) return undefined;
     const check = () => {
-      if (this.pages.get(owner) !== page || page.window.isDestroyed() || !page.agentAllowed || page.harnessId !== harnessId) {
+      if (this.pages.get(owner) !== page || page.window.isDestroyed() || !page.agentAllowed || page.harnessId !== harnessId || (page.own && !this.ownAllowed())) {
         throw new Error("Background page access is off for this agent. Enable it in this conversation's Browser panel.");
       }
     };
@@ -109,7 +133,16 @@ export class BackgroundBrowsers {
           check();
           if (generation !== page.agentGeneration) throw new Error("Background page access changed during this operation. Retry with the current grant.");
         };
-        return { check: checkLease, contents: () => { checkLease(); return page.window.webContents; } };
+        return {
+          check: checkLease, contents: () => { checkLease(); return page.window.webContents; },
+          view: async ({ device, appearance }) => {
+            checkLease();
+            const { webContents } = page.window, size = browserDevice(device);
+            if (size) { emulateDevice(webContents, size.id); page.window.setContentSize(size.width ?? WIDTH, size.height ?? HEIGHT); }
+            if (appearance) await emulateAppearance(webContents, appearance);
+            page.epoch++; page.cached = undefined;
+          },
+        };
       },
     };
   }
@@ -150,8 +183,11 @@ export class BackgroundBrowsers {
     this.pages.delete(owner); clearTimeout(page.timer); page.epoch++;
     if (!page.window.isDestroyed()) page.window.destroy();
   }
+  /** Agents may no longer open pages of their own, so the ones they have go too. */
+  closeOwn(): void { for (const [owner, page] of [...this.pages]) if (page.own) this.close(owner); }
   revokeAgent(owner: string): void {
     const page = this.pages.get(owner);
+    if (page?.own) { this.close(owner); return; }
     if (page) { page.agentAllowed = false; page.harnessId = undefined; page.agentGeneration++; page.epoch++; page.cached = undefined; }
   }
   closeAll(): void { for (const owner of this.pages.keys()) this.close(owner); }

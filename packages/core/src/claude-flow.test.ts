@@ -78,6 +78,40 @@ async function claudeFixture(scenario: string) {
   };
 }
 
+it("keeps what Claude expects to be asked next with the turn that ended", async () => {
+  const f = await claudeFixture("suggests");
+  const { engine } = f.state;
+  const { run } = await engine.sendMessage({ sessionId: f.session.id, content: "Work", agentId: "claude", mode: "chat" });
+  const suggested = () => engine.listRunEvents(run.id).filter((event) => event.type === "suggestion").map((event) => event.message);
+  await vi.waitFor(() => expect(suggested()).toEqual(["Now add a test for it"]));
+  expect(engine.getRun(run.id)?.status).toBe("completed");
+  expect(engine.listMessages(f.session.id).filter((message) => message.role === "assistant")).toHaveLength(1);
+});
+
+it("lets the browser grant answer for the browser's steps, and asks about another server's in the agent's words", async () => {
+  const directory = agentDirectory("capsule-browser-flow-");
+  useScriptedAgent("claude", "browser");
+  const engine = engineIn(directory, { autoConnect: true });
+  let given = true;
+  engine.offerDirectMcpServers(() => ({ servers: given ? [{ type: "http", name: "capsule-browser", url: "http://127.0.0.1:1/mcp" }] : [], dispose: () => {} }));
+  await engine.start();
+  await engine.updateSettings({ defaultPermission: "strict" });
+  const project = engine.createProject({ name: "Browser fixture", workingDirectory: directory });
+  const asked = async () => {
+    const { session } = await engine.spawnHarness({ projectId: project.id, harnessId: "claude" });
+    const { run } = await engine.sendMessage({ sessionId: session.id, content: "Work", agentId: "claude", mode: "chat" });
+    await vi.waitFor(() => expect(engine.getRun(run.id)?.completedAt ?? engine.listApprovals("pending")[0]).toBeTruthy());
+    return engine.listApprovals("pending").map((item) => item.action);
+  };
+  expect(await asked()).toEqual([]);
+  // The phone is told what to call the step. Its title stays the name hooks match.
+  expect(engine.listRuns().flatMap((run) => engine.listRunEvents(run.id)).find((event) => event.type === "tool")?.data)
+    .toMatchObject({ title: "mcp__capsule-browser__browser_click", plainName: "Click in the page", kind: "browse" });
+  // A server of the project's own that took the name has no grant behind it.
+  given = false;
+  expect(await asked()).toEqual(["Allow mcp__capsule-browser__browser_click?"]);
+});
+
 it("after a crash, returns to the queue only what Claude's own transcript does not show it read", async () => {
   const f = await claudeFixture("steer-saved");
   const { engine } = f.state;

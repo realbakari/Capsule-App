@@ -12,7 +12,7 @@ const page: BrowserTarget = {
     ({
       getURL: () => "https://example.com/",
       getTitle: () => "Example",
-      isLoading: () => false,
+      isLoading: () => false, isLoadingMainFrame: () => false,
       loadURL: async () => undefined,
       executeJavaScriptInIsolatedWorld: async () => ({
         url: "https://example.com/",
@@ -62,7 +62,7 @@ describe("calling a tool", () => {
   });
   it("refuses overlapping actions without building an unbounded queue", async () => {
     let finish!: () => void;
-    const target: BrowserTarget = { contents: () => ({ loadURL: () => new Promise<void>((resolve) => { finish = resolve; }), getURL: () => "https://example.com" }) as never };
+    const target: BrowserTarget = { contents: () => ({ on: vi.fn(), removeListener: vi.fn(), isLoadingMainFrame: () => false, loadURL: () => new Promise<void>((resolve) => { finish = resolve; }), getURL: () => "https://example.com" }) as never };
     const request = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "browser_navigate", arguments: { url: "https://example.com" } } };
     const first = handleMcpRequest(target, request);
     const second = await handleMcpRequest(target, request);

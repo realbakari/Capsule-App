@@ -3,7 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import { checkRun } from "./run-verification.js";
 import { FolderActivity, foldersOverlap } from "./folder-activity.js";
-import { directAttachmentProblem, isAgentCommand, trimMessage, mcpDelivery, notesForAgent, ownToolKind, readableToolName, TEAM_WAKE_OPEN, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type ToolStatus, type VerificationResult, withoutApostrophes } from "@capsule/shared";
+import { directAttachmentProblem, isAgentCommand, trimMessage, mcpDelivery, notesForAgent, ownToolKind, ownToolQuestion, readableToolName, TEAM_WAKE_OPEN, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type ToolStatus, type VerificationResult, withoutApostrophes } from "@capsule/shared";
 import { ACTIVE_RUN_STATUSES, ENDED_RUN_STATUSES, requestedTool, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
 import { cleanReply, localTimings, TextBudget, OUTPUT_LIMIT_ERROR, foldText, searchSessionTitles, searchTerms } from "@capsule/shared";
 import type { FollowUpOp, FollowUps } from "@capsule/shared";
@@ -5421,6 +5421,11 @@ export class CapsuleEngine {
     timer.unref?.();
   }
 
+  /** The tool, when its server is one Capsule gave this agent and not another that took the name. */
+  private ownTool<T extends { server: string }>(session: Session, tool: T | undefined): T | undefined {
+    return tool && this.ownServers.get(session.id)?.has(tool.server) && this.direct.usesOfferedServer(session.openclawSessionKey ?? "", tool.server) ? tool : undefined;
+  }
+
   /** The thread's approval preset answering a request no rule or hook decided. */
   private presetAllows(session: Session, run: Run, request: Extract<DirectActivity, { type: "permission" }>["request"]): boolean {
     // Read now, not as it was when the request arrived: a hook may have taken
@@ -5429,11 +5434,11 @@ export class CapsuleEngine {
     const project = this.repos.getProject(session.projectId);
     const workspace = project ? this.workingDirectoryFor(project, session.id) : undefined;
     const { kind, locations = [], command, url, insists, subject } = request.details ?? {};
-    const mcp = subject?.mcp;
-    const ownTool = mcp && this.ownServers.get(session.id)?.has(mcp.server) && this.direct.usesOfferedServer(session.openclawSessionKey ?? "", mcp.server) ? `${mcp.server}/${mcp.tool}` : undefined;
+    const own = this.ownTool(session, subject?.mcp);
+    const ownTool = own && `${own.server}/${own.tool}`;
     const ask = { kind, locations, command, url, insists, planning: run.turnMode === "plan", ownTool };
     if (request.canApproveOnce === false || directApprovalDecision(profile, ask, workspace) !== "allow") return false;
-    this.appendEvent(run.id, "approval.auto", `Allowed under ${approvalPreset(profile).label}: ${request.title}`, {
+    this.appendEvent(run.id, "approval.auto", `Allowed under ${approvalPreset(profile).label}: ${ownToolQuestion(own) ?? request.title}`, {
       preset: approvalPreset(profile).id, kind, locations, ...(command ? { command } : {}),
     });
     request.allow();
@@ -5444,7 +5449,7 @@ export class CapsuleEngine {
     const asked = request.details?.questions;
     const approval: ApprovalRequest = {
       id: createId("approval"), runId: run.id, agentId: run.agentId,
-      agentName: session?.harnessId ?? run.agentId, action: request.title,
+      agentName: session?.harnessId ?? run.agentId, action: ownToolQuestion(session && this.ownTool(session, request.details?.subject?.mcp)) ?? request.title,
       target: asked?.length ? asked[0]!.question : request.details?.locations.join("\n") || TARGET_NOT_REPORTED,
       reason: note ?? request.details?.reason ?? (asked?.length ? "The agent is waiting for your answer." : "The agent is waiting for your approval."),
       details: request.details,

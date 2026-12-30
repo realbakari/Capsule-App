@@ -1,5 +1,4 @@
 import type { WebContents } from "electron";
-import { browserDevice } from "@capsule/shared";
 import { boundedBrowserOperation } from "./browser-tools";
 
 export interface ElementRect { x: number; y: number; width: number; height: number }
@@ -24,22 +23,4 @@ export async function captureElement(contents: WebContents, rect: unknown): Prom
   if (!clip) return undefined;
   const image = await boundedBrowserOperation(contents.capturePage(clip));
   return image.isEmpty() ? undefined : image.toPNG();
-}
-
-/** Responsive turns emulation off; every other device fixes the page size, pixel ratio and screen mode. */
-export function emulateDevice(contents: WebContents, id: unknown): void {
-  const device = browserDevice(id);
-  if (!device) throw new Error("Choose Responsive, iPhone, iPad or Desktop.");
-  if (!device.width || !device.height) {
-    contents.disableDeviceEmulation();
-    return;
-  }
-  contents.enableDeviceEmulation({
-    screenPosition: device.mobile ? "mobile" : "desktop",
-    screenSize: { width: device.width, height: device.height },
-    viewPosition: { x: 0, y: 0 },
-    viewSize: { width: device.width, height: device.height },
-    deviceScaleFactor: device.scale ?? 0,
-    scale: 1,
-  });
 }

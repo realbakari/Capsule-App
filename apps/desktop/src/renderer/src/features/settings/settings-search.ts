@@ -81,6 +81,7 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
   { title: "Menu bar", section: "general", heading: "System", key: "showMenuBarExtra", keywords: ["tray", "status bar", "extra"] },
   { title: "Voice", section: "general", keywords: ["dictation", "dictate", "microphone", "speech", "speech recognition", "talk", "language"] },
   { title: "Resume after usage limits", section: "general", heading: "Conversations", key: "autoResumeOnLimit", keywords: ["usage limit", "rate limit", "reset", "resume", "quota", "auto-resume"] },
+  { title: "Agents use their own browser page", section: "general", heading: "System", key: "agentBrowserPage", keywords: ["browser", "web", "page", "background", "allow", "permission", "preview"] },
   { title: "Agent simulator access", section: "general", heading: "System", key: "agentSimulatorAccess", keywords: ["ios", "simulator", "device", "xcode", "touch", "attach"] },
   { title: "Process monitor", section: "diagnostics", keywords: ["cpu", "memory", "processes", "pid", "slow"] },
   { title: "Permission rules", section: "agents", keywords: ["allow", "deny", "ask", "approval", "always allow"] },

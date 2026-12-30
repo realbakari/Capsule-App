@@ -402,20 +402,39 @@ type. The Gateway route gets none of them.
 - Background pages are hidden windows, one per thread, four in all, for 30
   minutes. Each has its own non-persistent storage. The foreground browser shares
   its cookies between threads, so a thread is not a private profile.
+- **The grant is the question.** `presetAnswer` allows `capsule-browser` under Auto
+  and Ask, since every call already needs the grant. Actions still ask while
+  planning, and a call the agent insists on asking about still asks. Only
+  Capsule's own server counts: a server that takes its name is treated as unknown.
+- With `agentBrowserPage` on (off by default), a thread with no granted page gets a
+  hidden one of its own. It counts towards the four. When there is no room, the
+  oldest such page that nobody shares makes way. Turning it off closes them.
 - An action needs the latest snapshot and a live element. Removed, covered,
   disabled and credential fields fail.
+- `openPage` is the one way an agent's page opens. It follows a page that sends
+  itself on, reports the server's error status, and after 30 seconds stops what is
+  still missing and uses the page as it is. A script waits for a page to finish,
+  so one that never does would otherwise block every tool.
+- A hidden page is muted, and a link that wants a new tab opens in that page.
+- A click is the full pointer and mouse sequence, sent inside the page. A native
+  mouse press in the panel takes the cursor out of Capsule's window, and could
+  move the person's focus mid-sentence. Only hovering moves a real pointer.
 - Snapshots enter open shadow roots and same-origin frames. Other frames are
-  listed by origin only. Password values are left out.
-- There is no arbitrary JavaScript, upload, debugging port or CDP command. A key
-  press holds a short debugger attachment as its lock. An existing debugger is
-  never reused. A hidden page gets fixed packets over it, because it has no
-  focus. A page in the panel gets Electron input events instead: a debugger key
-  goes to whatever has the focus in Capsule's own window, so it could reach the
-  person's message or an approval.
+  listed by origin only. Password, card and one-time-code values are left out.
+- `browser_evaluate` runs only on pages this computer serves: `localhost`,
+  `*.localhost`, `127.0.0.0/8` and `[::1]`. There is no script for any other page,
+  and no upload, dialog answer, debugging port or CDP command.
+- A key press holds a short debugger attachment as its lock. The only attachment
+  it shares is Capsule's own, held while a page's appearance is forced. A hidden
+  page gets fixed packets over it, because it has no focus. A page in the panel
+  gets Electron input events instead: a debugger key goes to whatever has the
+  focus in Capsule's own window, so it could reach the person's message or an
+  approval.
 - `readSharedBrowser` is the only browser read for paired devices. It returns
   snapshots the user shared.
 - Limits: 20,000 characters of text, 5,000 nodes, 200 elements, 96 KB a snapshot,
   screenshots of 1.5 MB and 1,280 pixels, 80 diagnostics a page.
+  Diagnostics list failed requests by method, address without its query, and status.
 
 ### Simulator tools
 

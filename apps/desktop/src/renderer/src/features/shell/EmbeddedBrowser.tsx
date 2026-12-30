@@ -10,7 +10,7 @@ import { useCallback, useContext, useEffect, useRef, useState, type CSSPropertie
 import { createPortal } from "react-dom";
 import { InspectorHeadSlot } from "./inspector-slot";
 import type { LocalServer } from "@capsule/shared";
-import { BROWSER_DEVICES, browserDevice, browserDeviceLabel, elementToMarkdown, harnessCapabilities, resolvedContext, type BrowserDeviceId } from "@capsule/shared";
+import { BROWSER_APPEARANCES, BROWSER_DEVICES, browserAppearance, browserDevice, browserDeviceLabel, elementToMarkdown, harnessCapabilities, resolvedContext, type BrowserAppearance, type BrowserDeviceId } from "@capsule/shared";
 import { CANCEL_PICKER_SCRIPT, elementPickerScript, readInspectedElement } from "./browser-inspect";
 import { BROWSER_COMMAND_EVENT, takeBrowserCommand } from "../../lib/browser-commands";
 import { BackgroundBrowser } from "./BackgroundBrowser";
@@ -198,6 +198,7 @@ export function EmbeddedBrowser({
   const patchTab = useCallback((id: string, patch: Partial<BrowserTab>) => setTabs((current) => current.map((tab) => tab.id === id ? { ...tab, ...patch } : tab)), []);
   const headSlot = useContext(InspectorHeadSlot);
   const [deviceId, setDeviceId] = useState<BrowserDeviceId>("responsive");
+  const [appearance, setAppearance] = useState<BrowserAppearance>("system");
   const [deviceMenuOpen, setDeviceMenuOpen] = useState(false);
   const [frameSize, setFrameSize] = useState<{ width: number; height: number }>();
   const frameObserver = useRef<ResizeObserver | undefined>(undefined);
@@ -244,10 +245,15 @@ export function EmbeddedBrowser({
     if (!desktopBrowser) return;
     const open = () => setFinding(true);
     const off = api.on?.("state", (payload: unknown) => {
-      const message = payload as { command?: string; webContentsId?: number; url?: string; background?: boolean; name?: string };
+      const message = payload as { command?: string; webContentsId?: number; url?: string; background?: boolean; name?: string; device?: string; appearance?: string };
       if (message.webContentsId === undefined || message.webContentsId !== mountedView?.getWebContentsId?.()) return;
       if (message.command === "browser-find") open();
       if (message.command === "browser-open-tab" && message.url) openLinkRef.current(message.url, message.background === true);
+      if (message.command === "browser-view") {
+        const size = browserDevice(message.device), theme = browserAppearance(message.appearance);
+        if (size) setDeviceId(size.id);
+        if (theme) setAppearance(theme);
+      }
       if (message.command === "browser-stayed") stayedRef.current();
       if (message.command === "browser-permission-refused" && message.name) refusedRef.current(message.name);
       if (message.command === "browser-download-blocked") showBlockedRef.current(message.name);
@@ -640,9 +646,9 @@ export function EmbeddedBrowser({
   /* Emulation lives on the guest, so it is reapplied whenever the guest is replaced. */
   useEffect(() => {
     if (!mountedView || !ready || !canInspect) return;
-    void api.emulateBrowserDevice(mountedView.getWebContentsId(), deviceId).catch((error: unknown) =>
-      showToast(`Could not change the device size: ${formatUserError(error)}`, "error"));
-  }, [api, mountedView, ready, deviceId, canInspect]);
+    void api.emulateBrowserDevice(mountedView.getWebContentsId(), deviceId, appearance).catch((error: unknown) =>
+      showToast(`Could not change how the page is shown: ${formatUserError(error)}`, "error"));
+  }, [api, mountedView, ready, deviceId, appearance, canInspect]);
   const observeFrame = useCallback((frame: HTMLDivElement | null) => {
     frameObserver.current?.disconnect();
     if (!frame) return;
@@ -668,6 +674,7 @@ export function EmbeddedBrowser({
       const command = takeBrowserCommand();
       if (!command) return;
       if (command.type === "device") chooseDevice(command.device);
+      else if (command.type === "appearance") setAppearance(command.appearance);
       else if (command.type === "allow-agent") allowAgentRef.current();
       else if (ready) void pickRef.current();
       else showToast("Open a page in the browser first, then inspect it.");
@@ -786,7 +793,7 @@ export function EmbeddedBrowser({
           <button
             className={`preview-chrome-btn browser-device-btn ${deviceMenuOpen ? "active" : ""}`}
             type="button"
-            aria-label={`Device size: ${browserDeviceLabel(device, frameSize)}`}
+            aria-label={`Device size: ${browserDeviceLabel(device, frameSize)}${appearance === "system" ? "" : `, ${appearance} appearance`}`}
             aria-haspopup="menu"
             aria-expanded={deviceMenuOpen}
             title={browserDeviceLabel(device, frameSize)}
@@ -794,9 +801,10 @@ export function EmbeddedBrowser({
           >
             <SmartphoneIcon size={14} />
             {device.width ? <span className="browser-device-size">{device.width}×{device.height}</span> : null}
+            {appearance === "system" ? null : <span className="browser-device-size">{appearance === "dark" ? "Dark" : "Light"}</span>}
           </button>
           {deviceMenuOpen && (
-            <div className="preview-more-menu browser-device-menu" role="menu" aria-label="Device size">
+            <div className="preview-more-menu browser-device-menu" role="menu" aria-label="Device size and appearance">
               {BROWSER_DEVICES.map((item) => (
                 <button key={item.id} type="button" role="menuitemradio" aria-checked={item.id === deviceId}
                   className="preview-menu-item browser-device-item" onClick={() => chooseDevice(item.id)}>
@@ -804,6 +812,15 @@ export function EmbeddedBrowser({
                   <small>{item.width ? `${item.width} × ${item.height} @${item.scale}x` : "Fills the panel"}</small>
                 </button>
               ))}
+              <div className="browser-appearance" role="group" aria-label="Appearance">
+                {BROWSER_APPEARANCES.map((item) => (
+                  <button key={item.id} type="button" role="menuitemradio" aria-checked={item.id === appearance}
+                    className="preview-menu-item browser-device-item" onClick={() => { setDeviceMenuOpen(false); setAppearance(item.id); }}>
+                    <span>{item.label}</span>
+                    {item.id === "system" ? <small>As this computer</small> : null}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
         </div>}
@@ -1024,7 +1041,8 @@ export function EmbeddedBrowser({
             src={guestUrl}
             partition="persist:capsule-browser"
             {...guestAttributes}
-            webpreferences="contextIsolation=true,nodeIntegration=false,sandbox=true"
+            /* A page with no background of its own is white, as in any browser. Clear, its dark text was black on black in a picture. */
+            webpreferences="contextIsolation=true,nodeIntegration=false,sandbox=true,transparent=no"
           />
         </div>
       ) : (

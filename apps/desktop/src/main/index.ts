@@ -61,6 +61,7 @@ import { isDirectSessionKey } from "@capsule/acp";
 import { mergePath, readLoginShellEnvironment, SHELL_FIRST } from "@capsule/harness";
 import electronUpdater from "electron-updater";
 import { watchPageMessages, type BrowserTarget } from "./browser-tools";
+import { emulateAppearance, emulateDevice, pageView } from "./browser-view";
 import { appMenuTemplate } from "./app-menu";
 import { externalLinkTarget, isAppDocument } from "./app-navigation";
 import { readContentSearch } from "./content-search-options";
@@ -318,9 +319,20 @@ export const browserTarget: BrowserTarget = {
       desktopEvents.toWindow(IPC_EVENTS.state, { command: "open-browser", url, threadId: owner });
     });
   },
+  // The panel makes the change, so that its own controls say what the page is shown at.
+  view: async (change) => {
+    const contents = browserTarget.contents();
+    if (!contents) throw new Error("Open a page with browser_navigate first.");
+    desktopWindow.send(IPC_EVENTS.state, { command: "browser-view", webContentsId: contents.id, ...change });
+    const shown = () => { const now = pageView(contents); return (!change.device || now.device === change.device) && (!change.appearance || now.appearance === change.appearance); };
+    for (const deadline = Date.now() + 3_000; !contents.isDestroyed() && !shown();) {
+      if (Date.now() > deadline) throw new Error("The Browser panel did not change the page's size or theme. Check that it is open.");
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+  },
 };
 
-const backgroundBrowsers = new BackgroundBrowsers();
+const backgroundBrowsers = new BackgroundBrowsers(() => engine?.getSettings().agentBrowserPage === true);
 /* One ask per thread per half minute: an agent retrying a refused tool should not stack notices. */
 const browserAsks = new Map<string, number>();
 const browserAccess = new BrowserAccess(browserTarget, (owner, harnessId) => backgroundBrowsers.target(owner, harnessId), (owner) => {
@@ -329,7 +341,7 @@ const browserAccess = new BrowserAccess(browserTarget, (owner, harnessId) => bac
   browserAsks.set(owner, now);
   // Only this computer can grant it, so only this computer is asked.
   desktopEvents.toWindow(IPC_EVENTS.state, { command: "browser-access-requested", threadId: owner });
-});
+}, { allowed: () => engine?.getSettings().agentBrowserPage === true, open: (owner, harnessId, url) => backgroundBrowsers.openOwn(owner, harnessId, url) });
 
 /** The window's document is gone, and its Browser panel with it: nothing is left showing the grant. */
 function endBrowserSession(): void {
@@ -1287,6 +1299,7 @@ function applyMenuBar(settings?: CapsuleSettings): void {
 
 async function applyDesktopSettings(settings?: CapsuleSettings): Promise<void> {
   analytics?.setConsent(settings?.analyticsEnabled === true);
+  if (!settings?.agentBrowserPage) backgroundBrowsers.closeOwn();
   // A throwaway startup fixture must not change this Mac's login item,
   // power state, menu-bar preference, or remote-access listener.
   if (process.env.CAPSULE_SMOKE_TEST) return;
@@ -2213,10 +2226,10 @@ function registerIpc(): void {
     const { saveImageAttachment } = await import("./image-attachments.js");
     return saveImageAttachment(path.join(app.getPath("userData"), "attachments"), png);
   });
-  handle(IPC_CHANNELS.emulateBrowserDevice, async (id, device) => {
+  handle(IPC_CHANNELS.emulateBrowserDevice, async (id, device, appearance) => {
     const guest = openGuest(id);
-    const { emulateDevice } = await import("./browser-inspect.js");
     emulateDevice(guest, device);
+    await emulateAppearance(guest, appearance ?? "system");
     return true;
   });
   // Kept under userData rather than a temp folder: a prompt can be stashed and

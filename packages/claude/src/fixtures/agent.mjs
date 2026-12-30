@@ -301,6 +301,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       if (!hook) { finish(); return; }
       send({ type: "control_request", request_id: hookRequest = randomUUID(), request: { subtype: "hook_callback", callback_id: hook.hookCallbackIds[0], tool_use_id: "tool",
         input: { hook_event_name: "PreToolUse", session_id: sessionId, transcript_path: "", cwd: process.cwd(), tool_name, tool_use_id: "tool", tool_input: input } } });
+    } else if (scenario === "browser") {
+      request = randomUUID();
+      send({ type: "assistant", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), message: { id: "click", role: "assistant", model,
+        content: [{ type: "tool_use", id: "tool", name: "mcp__capsule-browser__browser_click", input: { snapshotId: "s", ref: 1 } }] } });
+      send({ type: "control_request", request_id: request, request: { subtype: "can_use_tool", tool_name: "mcp__capsule-browser__browser_click", input: { snapshotId: "s", ref: 1 }, tool_use_id: "tool" } });
     } else if (scenario === "board") {
       request = randomUUID();
       send({ type: "control_request", request_id: request, request: { subtype: "can_use_tool", tool_name: "mcp__capsule-team__post_message", input: { text: "Done" }, tool_use_id: "tool" } });

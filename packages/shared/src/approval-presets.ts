@@ -128,6 +128,15 @@ export interface PermissionAsk {
 const OWN_READS = new Set(["capsule-team/list_team", "capsule-team/read_messages", "capsule-notes/read_notes"]);
 const OWN_WRITES = new Set(["capsule-team/post_message", "capsule-notes/remember"]);
 
+/**
+ * The person allows the browser for one conversation, in its panel, and that
+ * covers reading, clicking and typing there. The browser refuses every call
+ * without it, so asking about each step would ask the same thing again.
+ */
+const OWN_BROWSER = /^capsule-browser\/browser_[a-z]+$/u;
+/** These may change something on the page's own site, so a turn that only plans still asks. */
+const BROWSER_ACTIONS = new Set(["click", "type", "select", "press", "drag", "evaluate"].map((action) => `capsule-browser/browser_${action}`));
+
 const READ_KINDS = new Set(["read", "search", "think"]);
 const EDIT_KINDS = new Set(["edit", "move"]);
 
@@ -148,6 +157,7 @@ export function directApprovalDecision(
   if (ask.insists) return "ask";
   // Reading what Capsule already holds is neither an edit nor a command, so Ask has nothing to ask.
   if (ask.ownTool && OWN_READS.has(ask.ownTool)) return "allow";
+  if (ask.ownTool && OWN_BROWSER.test(ask.ownTool) && !(ask.planning && BROWSER_ACTIONS.has(ask.ownTool))) return "allow";
   if (preset === "strict") return "ask";
   if (ask.ownTool && OWN_WRITES.has(ask.ownTool)) return "allow";
   if (!workspaceRoot || !ask.kind) return "ask";

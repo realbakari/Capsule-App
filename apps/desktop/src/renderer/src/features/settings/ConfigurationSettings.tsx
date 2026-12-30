@@ -348,6 +348,9 @@ export function DesktopCard({ settings, onPatch }: SectionProps) {
       <SettingRow label="Download updates automatically" setting="autoDownloadUpdates" hint="Capsule restarts to install only when you ask, after running work finishes.">
         <Switch checked={settings.autoDownloadUpdates} label="Download updates automatically" onChange={(autoDownloadUpdates) => onPatch({ autoDownloadUpdates })} />
       </SettingRow>
+      <SettingRow label="Agents use their own browser page" setting="agentBrowserPage" hint="An agent on this computer can open web pages without asking you first. Its page is separate and has none of your sign-ins. The page in your Browser panel still needs your permission.">
+        <Switch checked={settings.agentBrowserPage} label="Agents use their own browser page" onChange={(agentBrowserPage) => onPatch({ agentBrowserPage })} />
+      </SettingRow>
       <AdvancedRows>
         <SettingRow label="Agent simulator access" setting="agentSimulatorAccess" hint="Let an agent on this computer see and drive the iOS Simulator attached in a conversation's Simulator panel.">
           <Switch checked={settings.agentSimulatorAccess} label="Agent simulator access" onChange={(agentSimulatorAccess) => onPatch({ agentSimulatorAccess })} />

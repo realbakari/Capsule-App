@@ -11,6 +11,8 @@ export class BrowserAccess {
     private readonly background?: (owner: string, harnessId: string) => BrowserTarget | undefined,
     /** Told when an agent is refused, so the window can offer the grant where the person is looking. */
     private readonly refused?: (owner: string) => void,
+    /** A private page the agent may open for itself, when the person has turned that on. */
+    private readonly own?: { allowed(): boolean; open(owner: string, harnessId: string, url: string): Promise<BrowserTarget> },
   ) {}
 
   select(owner: string | undefined): void {
@@ -35,9 +37,12 @@ export class BrowserAccess {
 
   target(owner: string, harnessId = ""): BrowserTarget {
     const background = () => this.background?.(owner, harnessId);
+    // The page the person lets this agent use comes first. Without one, the agent has its own, or none.
+    const usesOwn = () => !background() && !(owner === this.owner && this.allowed) && this.own?.allowed() === true;
     const check = () => {
       const page = background();
       if (page) { page.check?.(); return; }
+      if (usesOwn()) return;
       if (owner !== this.owner || !this.allowed) {
         this.refused?.(owner);
         throw new Error("Browser access is off for this conversation. Capsule has asked the user to allow it: they can press Allow on the notice, or open the Browser panel, press the shield button and choose Allow agent control. Switching threads or closing the panel ends access.");
@@ -47,6 +52,14 @@ export class BrowserAccess {
       acquire: () => {
         const source = background();
         if (source) return source.acquire?.() ?? source;
+        if (usesOwn()) {
+          let page: BrowserTarget | undefined;
+          const lease = () => { if (page) page.check?.(); else check(); };
+          return {
+            check: lease, contents: () => { lease(); return page?.contents(); },
+            open: async (url) => { lease(); page = await this.own!.open(owner, harnessId, url); return page.contents(); },
+          };
+        }
         const generation = this.generation;
         let contents = this.browser.contents();
         const checkLease = () => {
@@ -58,6 +71,7 @@ export class BrowserAccess {
         return {
           check: checkLease,
           contents: () => { checkLease(); return contents; },
+          ...(this.browser.view ? { view: (change) => { checkLease(); return this.browser.view!(change); } } : {}),
           open: async (url) => {
             checkLease();
             contents = await this.browser.open?.(url, owner);
@@ -67,7 +81,7 @@ export class BrowserAccess {
         };
       },
       check,
-      contents: () => { check(); return (background() ?? this.browser).contents(); },
+      contents: () => { check(); return usesOwn() ? undefined : (background() ?? this.browser).contents(); },
       open: async (url) => {
         check();
         const page = await this.browser.open?.(url, owner);

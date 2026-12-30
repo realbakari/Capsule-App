@@ -399,8 +399,8 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.clearBrowserData, webContentsId, kind),
   captureBrowserElement: (webContentsId: number, rect: { x: number; y: number; width: number; height: number }): Promise<string | undefined> =>
     ipcRenderer.invoke(IPC_CHANNELS.captureBrowserElement, webContentsId, rect),
-  emulateBrowserDevice: (webContentsId: number, device: string) =>
-    ipcRenderer.invoke(IPC_CHANNELS.emulateBrowserDevice, webContentsId, device),
+  emulateBrowserDevice: (webContentsId: number, device: string, appearance: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.emulateBrowserDevice, webContentsId, device, appearance),
   /** Opens a page on this computer whose certificate was just refused. Only a person chooses this. */
   allowBrowserCertificate: (id: number, address: string): Promise<boolean> => ipcRenderer.invoke(IPC_CHANNELS.allowBrowserCertificate, id, address),
   copyBrowserScreenshot: (webContentsId: number) =>

@@ -147,6 +147,7 @@ export const DEFAULT_CAPSULE_SETTINGS: CapsuleSettings = {
   keepAwakeWhileRunning: true,
   autoDownloadUpdates: true,
   agentSimulatorAccess: true,
+  agentBrowserPage: false,
   autoResumeOnLimit: false,
   continueAfterRestart: false,
   archiveInactiveAfter: "never",
@@ -208,6 +209,7 @@ export const SETTINGS_SECTION_KEYS: Record<string, ReadonlyArray<keyof CapsuleSe
     "notificationSound",
     "inAppNotifications",
     "agentSimulatorAccess",
+    "agentBrowserPage",
     "autoResumeOnLimit",
     "continueAfterRestart",
     "archiveInactiveAfter",
@@ -329,6 +331,8 @@ export interface CapsuleSettings {
   longCommandSeconds: number;
   /** Direct agents may use a simulator the user attached in that thread's panel. */
   agentSimulatorAccess: boolean;
+  /** Direct agents may open a private browser page of their own without asking. It has none of the person's sign-ins. */
+  agentBrowserPage: boolean;
   /** When a turn stops on a usage limit that names a reset time, resume it then without asking. */
   autoResumeOnLimit: boolean;
   /** After a quit or crash mid-turn, queue that turn's prompt again in direct-route threads. */
@@ -611,6 +615,7 @@ export function normalizeCapsuleSettings(input: Partial<CapsuleSettings> = {}): 
       ? input.longCommandSeconds!
       : DEFAULT_CAPSULE_SETTINGS.longCommandSeconds,
     agentSimulatorAccess: flag(input.agentSimulatorAccess, DEFAULT_CAPSULE_SETTINGS.agentSimulatorAccess),
+    agentBrowserPage: flag(input.agentBrowserPage, DEFAULT_CAPSULE_SETTINGS.agentBrowserPage),
     autoResumeOnLimit: flag(input.autoResumeOnLimit, DEFAULT_CAPSULE_SETTINGS.autoResumeOnLimit),
     continueAfterRestart: flag(input.continueAfterRestart, DEFAULT_CAPSULE_SETTINGS.continueAfterRestart),
     bounceDockOnAttention: flag(

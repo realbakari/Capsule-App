@@ -132,6 +132,8 @@ Simulator](simulator.md).
 
 - **Device size** switches between **Responsive**, **iPhone**, **iPad** and
   **Desktop**. It does not emulate touch.
+- **Appearance**, in the same menu, shows the page in **Light** or **Dark**
+  without changing Capsule's theme. **System** goes back.
 - **Inspect element** attaches the element you select to your message, with its
   selector, HTML, styles and a screenshot.
 - **Capture screenshot** copies the page as an image. Choose **Attach to
@@ -149,14 +151,25 @@ All browser pages in Capsule share cookies. **Clear cookies and site data** in
 
 ### Let an agent use the page
 
-An agent running on this computer can read, click and type in the page if you
-allow it. Open **Agent control** (the shield) and choose **Allow agent
-control**, or choose **Allow** when the agent asks.
+An agent running on this computer can use the page if you allow it. Open **Agent
+control** (the shield) and choose **Allow agent control**, or choose **Allow**
+when the agent asks. That is the only question: Capsule does not ask again for
+each click, except while the agent is planning.
+
+The agent can read the page, click, hover, drag, type, choose from lists, press
+keys, scroll, go back and forward, and take screenshots. It can also change the
+page's size and appearance. On pages served by this computer it can run a script
+to check something.
 
 This gives the agent access to what is visible, including pages you are signed
 in to. Access ends when you turn it off, switch conversations or close or hide
-the browser. Capsule does not let agents enter passwords, upload files or
-download files in the browser.
+the browser. Agents cannot enter passwords, card numbers or one-time codes,
+upload or download files, or answer a page's alerts.
+
+To let agents work without your page, turn on **Agents use their own browser
+page** in **Settings › General**. Each conversation then gets a hidden page with
+none of your sign-ins, and nothing to allow first. It is off until you turn it
+on.
 
 Gateway agents do not get these tools. Their browser access depends on the
 Gateway.

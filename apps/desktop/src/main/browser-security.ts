@@ -1,4 +1,5 @@
 import type { Session, WebContents } from "electron";
+import { observeRequests } from "./browser-diagnostics";
 
 const configured = new WeakSet<Session>();
 
@@ -30,6 +31,7 @@ export interface VisibleBrowser {
 export function secureBrowserSession(session: Session, visible?: VisibleBrowser): void {
   if (configured.has(session)) return;
   configured.add(session);
+  observeRequests(session);
   session.setPermissionRequestHandler((guest, permission, callback, details) => {
     const allowed = Boolean(visible) && VISIBLE_PAGE.has(permission);
     callback(allowed);

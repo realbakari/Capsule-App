@@ -8,6 +8,15 @@
 
 export type BrowserDeviceId = "responsive" | "iphone" | "ipad" | "desktop";
 
+/** The theme a page is told the person prefers. */
+export type BrowserAppearance = "system" | "light" | "dark";
+export const BROWSER_APPEARANCES: readonly { id: BrowserAppearance; label: string }[] = [
+  { id: "system", label: "System" }, { id: "light", label: "Light" }, { id: "dark", label: "Dark" },
+];
+export function browserAppearance(id: unknown): BrowserAppearance | undefined {
+  return BROWSER_APPEARANCES.find((item) => item.id === id)?.id;
+}
+
 export interface BrowserDevice {
   id: BrowserDeviceId;
   label: string;

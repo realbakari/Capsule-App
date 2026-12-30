@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { ACTIVE_RUN_STATUSES, APPROVAL_PRESETS, approvalPreset, BROWSER_DEVICES, DIFF_SCOPES, initPrompt, parseThreadQuery, threadShelf, type AppearanceTheme, type DiffScope, type Session, type UpdateCheck } from "@capsule/shared";
+import { ACTIVE_RUN_STATUSES, APPROVAL_PRESETS, approvalPreset, BROWSER_APPEARANCES, BROWSER_DEVICES, DIFF_SCOPES, initPrompt, parseThreadQuery, threadShelf, type AppearanceTheme, type DiffScope, type Session, type UpdateCheck } from "@capsule/shared";
 import { requestBrowserCommand } from "../../lib/browser-commands";
 import { chooseReview } from "../../lib/review-scope";
 import { requestPluginIntent } from "../plugins/plugin-intent";
@@ -308,6 +308,10 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
       ...BROWSER_DEVICES.map((device): Entry => ({
         id: `browser-device-${device.id}`, label: `Browser size: ${device.label}`, detail: device.width ? `${device.width} × ${device.height} at ${device.scale}x` : "Fill the panel", group: "Workspace", icon: icon(SmartphoneIcon),
         searchOnly: true, disabledReason: desktopOnly, run: () => { openInspector("browser"); requestBrowserCommand({ type: "device", device: device.id }); },
+      })),
+      ...BROWSER_APPEARANCES.map((item): Entry => ({
+        id: `browser-appearance-${item.id}`, label: `Browser appearance: ${item.label}`, detail: item.id === "system" ? "As this computer" : `Show pages in ${item.id} mode`, group: "Workspace", icon: icon(SmartphoneIcon), keywords: "theme dark light mode",
+        searchOnly: true, disabledReason: desktopOnly, run: () => { openInspector("browser"); requestBrowserCommand({ type: "appearance", appearance: item.id }); },
       })),
       ...APPROVAL_PRESETS.map((preset): Entry => ({
         id: `approvals-${preset.label.toLowerCase()}`, label: `Approvals: ${preset.label}`, detail: preset.summary, group: "Actions", icon: icon(ShieldIcon), keywords: "permissions", searchOnly: true,

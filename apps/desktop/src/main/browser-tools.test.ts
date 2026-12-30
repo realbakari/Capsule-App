@@ -24,7 +24,8 @@ function page(overrides: Record<string, unknown> = {}): BrowserTarget {
       sendCommand: vi.fn(async () => ({})), on: vi.fn(), removeListener: vi.fn() },
     getURL: () => "https://example.com/a",
     getTitle: () => "Example",
-    isLoading: () => false,
+    isLoading: () => false, isLoadingMainFrame: () => false,
+    on: vi.fn(), removeListener: vi.fn(),
     loadURL: async () => undefined,
     executeJavaScriptInIsolatedWorld: async () => ({
       url: "https://example.com/a",
