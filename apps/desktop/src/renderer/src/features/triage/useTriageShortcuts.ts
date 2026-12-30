@@ -33,8 +33,9 @@ export function useTriageShortcuts() {
     const onCommand = (event: Event) => {
       const id = (event as CustomEvent<{ id?: string }>).detail?.id;
       if (id === "reopen-panel") { window.dispatchEvent(new CustomEvent(REOPEN_PANEL_EVENT)); return; }
-      if (id !== "settle-and-next" && id !== "mark-unread") return;
       const { triage: actions, sessionId: current, view: shown } = live.current;
+      if (id === "next-waiting") { actions.openNext(shown === "chat" ? current : undefined); return; }
+      if (id !== "settle-and-next" && id !== "mark-unread") return;
       if (!current || shown !== "chat" || !actions.writable) return;
       if (id === "settle-and-next") void actions.settle(current, { advance: true });
       else void actions.markUnread(current);

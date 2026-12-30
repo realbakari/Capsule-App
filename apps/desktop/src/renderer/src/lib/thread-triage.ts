@@ -14,12 +14,11 @@ type RunSummary = Pick<Run, "status" | "createdAt" | "completedAt" | "updatedAt"
  * in each. Shelved threads are not next. Nothing waiting returns undefined and
  * the caller stays put rather than jumping somewhere arbitrary.
  */
-export function nextTriageThread(
+export function waitingThreads(
   sessions: readonly Session[],
   latest: ReadonlyMap<string, RunSummary>,
-  currentId: string | undefined,
   now = Date.now(),
-): Session | undefined {
+): Session[] {
   const rank = (session: Session): number | undefined => {
     const run = latest.get(session.id);
     if (run?.status === "approval_required" || run?.status === "blocked") return 0;
@@ -27,15 +26,16 @@ export function nextTriageThread(
     if (isThreadUnread(session, run)) return run?.status === "failed" ? 2 : 1;
     return undefined;
   };
-  let best: { session: Session; rank: number; at: string } | undefined;
-  for (const session of sessions) {
-    if (session.id === currentId || session.state !== "active") continue;
-    const value = rank(session);
-    if (value === undefined) continue;
-    const at = threadActivityAt(session, latest.get(session.id));
-    if (!best || value < best.rank || (value === best.rank && at > best.at)) best = { session, rank: value, at };
-  }
-  return best?.session;
+  return sessions.flatMap((session) => {
+    const value = session.state === "active" ? rank(session) : undefined;
+    return value === undefined ? [] : [{ session, value, at: threadActivityAt(session, latest.get(session.id)) }];
+  }).sort((a, b) => a.value - b.value || b.at.localeCompare(a.at)).map(({ session }) => session);
+}
+
+/** The one after the open thread, so asking again goes through all that wait. */
+export function afterThread(waiting: readonly Session[], openId: string | undefined): Session | undefined {
+  const next = waiting[(waiting.findIndex((session) => session.id === openId) + 1) % waiting.length];
+  return next?.id === openId ? undefined : next;
 }
 
 /** `compact` drops "Tomorrow" for its weekday, for a sidebar row's narrow meta column. */
@@ -77,7 +77,7 @@ export function useThreadTriage() {
   }, [setProjectId, setView]);
 
   const settle = useCallback(async (id: string, options: { advance?: boolean } = {}) => {
-    const next = options.advance ? nextTriageThread(sessions, latest, id) : undefined;
+    const next = options.advance ? waitingThreads(sessions, latest).find((session) => session.id !== id) : undefined;
     if (!(await apply(id, { kind: "settle" }))) return;
     toasts.show({
       key: `triage:${id}`,
@@ -88,6 +88,12 @@ export function useThreadTriage() {
     });
     if (next) open(next);
   }, [apply, latest, open, sessions, titleOf, toasts]);
+
+  const openNext = useCallback((from: string | undefined) => {
+    const next = afterThread(waitingThreads(sessions, latest), from);
+    if (next) open(next);
+    else toasts.show({ key: "triage:none", title: "Nothing else is waiting for you." });
+  }, [latest, open, sessions, toasts]);
 
   const snooze = useCallback(async (id: string, until: Date | string) => {
     const iso = typeof until === "string" ? until : until.toISOString();
@@ -105,6 +111,7 @@ export function useThreadTriage() {
     writable,
     latest,
     settle,
+    openNext,
     unsettle: (id: string) => apply(id, { kind: "unsettle" }),
     snooze,
     wake: (id: string) => apply(id, { kind: "wake" }),

@@ -68,6 +68,7 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
   { id: "history-back", label: "Back", group: "Go to", description: "To the conversation you were in before.", context: "global", keys: "cmd+[" },
   { id: "history-forward", label: "Forward", group: "Go to", context: "global", keys: "cmd+]" },
   ...JUMP_COMMANDS,
+  { id: "next-waiting", label: "Next conversation waiting for you", group: "Go to", description: "Requests first, then replies you have not read.", context: "global", keys: "cmd+shift+a" },
   { id: "settle-and-next", label: "Settle and go to next", group: "Go to", description: "Settles this conversation and opens the next one waiting for you.", context: "global", keys: "cmd+e" },
   { id: "find-in-thread", label: "Find in conversation", group: "Conversation", description: "In the Browser panel, an open file, Review or a terminal, finds there instead; in the Files list, searches it.", context: "global", keys: "cmd+f" },
   { id: "jump-to-prompt", label: "Jump to a prompt", group: "Conversation", context: "global", keys: "cmd+shift+j" },

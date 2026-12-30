@@ -448,6 +448,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
       ...workflowEntries(),
       ...gitEntries(),
       { id: "board", label: "Board", group: "Go to", icon: icon(ColumnsIcon), keywords: "tasks cards", run: () => setView("board") },
+      { id: "next-waiting", label: "Next conversation waiting for you", group: "Go to", icon: icon(MessageSquareIcon), command: "next-waiting", keywords: "attention unread approval question", run: () => triage.openNext(session?.id) },
       { id: "chat", label: "Open conversation", group: "Go to", icon: icon(MessageSquareIcon), run: () => setView("chat") },
       { id: "channels", label: "Channels", group: "Go to", icon: icon(HashIcon), keywords: "agents together team", run: () => setView("channels") },
       ...channels.filter(({ channel }) => !channel.endedAt).map(({ channel }) => ({ id: `channel-${channel.id}`, label: `#${channel.name}`, group: "Go to", icon: icon(HashIcon), keywords: `channel ${channel.goal}`, run: () => openChannel(channel.id) })),

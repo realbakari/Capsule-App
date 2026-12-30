@@ -9,7 +9,8 @@ unread** in its menu, or press `⇧⌘U`, to come back to it later.
 its project. Its agent starting a new turn brings it back, or choose **Return to
 active**.
 
-`⌘E` settles the open conversation and opens the next one that needs you. On the
+`⇧⌘A` opens the next conversation waiting for you, requests before unread
+replies. `⌘E` settles the open conversation and opens the next one that needs you. On the
 [board](board.md), a settled conversation is **Done**, so cards that wait for it
 can start.
 

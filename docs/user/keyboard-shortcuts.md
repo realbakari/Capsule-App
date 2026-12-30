@@ -26,6 +26,7 @@ as `Alt` and `⇧` as `Shift`.
 | Next or previous conversation in the sidebar | `⌃Tab`, `⌃⇧Tab` |
 | One of the first nine conversations in the sidebar | `⌘1` to `⌘9` |
 | Back or forward | `⌘[`, `⌘]` |
+| Next conversation waiting for you | `⇧⌘A` |
 | Settle and go to the next conversation waiting for you | `⌘E` |
 | Mark unread | `⇧⌘U` |
 | Undo the latest archive, settle or snooze while its notice shows | `⌘Z` |
