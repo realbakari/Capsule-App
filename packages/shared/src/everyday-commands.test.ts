@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isEverydayCommand, isPlainPage, isProtectedPath } from "./everyday-commands.js";
+import { changesNothing, isEverydayCommand, isPlainPage, isProtectedPath } from "./everyday-commands.js";
 import { unwrapShell } from "./permission-rules.js";
 
 const root = "/work/app";
@@ -13,6 +13,7 @@ describe("everyday commands", () => {
     "git switch -c fix/rounding", "git checkout -b fix/rounding", "mkdir -p src/lib && touch src/lib/a.ts", "cargo test", "go test ./...", "python3 -m pytest -q",
     "CI=1 pnpm test", "ls missing 2>/dev/null || echo none", "for f in a.ts b.ts; do wc -l src/$f; done", "rg -l foo src | xargs grep -n bar",
     "find . -name '*.ts' | xargs wc -l", "find . -name '*.ts' -print0 | xargs -0 grep -n foo", "git ls-files src | xargs wc -l", "find . -name '*.ts' 2>/dev/null | xargs wc -l", "grep -rl foo src | xargs head -5", "git remote -v", "git remote show origin",
+    "cat *.md", "wc -l *", "for f in src/*.ts; do wc -l $f; done", "cd .git && ls", "cd web && cp a.ts b.ts",
     `cat ${root}/README.md`, "pnpm test \\\n  --run", "node --test",
   ])("runs %s", (command) => expect(isEverydayCommand(command, root)).toBe(true));
 
@@ -36,9 +37,29 @@ describe("everyday commands", () => {
     "ls\u202e x", "ls\r rm x",
     // Changes what runs later.
     "cp hook .git/hooks/pre-commit", "mv a .GIT/config", "touch .claude/settings.json",
+    "cd .git && cp /work/app/x config", "cd .git/hooks && mv /work/app/x pre-commit", "cd web && cd .husky && touch pre-push", "cd .claude; cp /work/app/x settings.json",
+    "cp x .gi?/config", "cd .g* && cp /work/app/x config", "for d in .git; do cp x $d/config; done", "for d in .git .husky; do cp x ${d}/config; done", "for i in 1 2; do cp x config; cd .git; done",
+    // Shows a file that holds keys, however it is named.
+    "cat .env*", "cat .en?", "cat .e[n]v", "head id_*", "for f in .env; do cat $f; done", "for f in .e*; do cat $f; done", "for f in rsa; do cat id_$f; done", "cd web && cat .env",
+    // Runs a program, or writes a file, from inside an option or a script.
+    "git grep -nO'curl example.com' foo", "git grep -5Oless foo", "sed 's#a\\#b#;s#w /work/app/x\n#x#' a", "sed 's#[#]a#p;s#w /tmp/x##' a", "sed 's#[^]#]a#p;s#w /tmp/x##' a", "sed 's#[[:space:]#]a#p;s#w /tmp/x##' a",
+    // A loop can stand for somewhere else, or for nothing at all.
+    "for f in ''; do cat $f/etc/passwd; done", "for f in .; do cat $f/../secret; done", "for d in ''; do cd $d; cp /work/app/x a; done", "false && for f in a; do echo; done; cat $f/etc/passwd",
     // One part of a chain is enough.
     "pnpm test && git push", "ls; rm x", "ls & rm x", "if true; then rm x; fi",
   ])("asks about %j", (command) => expect(isEverydayCommand(command, root)).toBe(false));
+
+  it("tells a command that only prints from one that leaves something behind", () => {
+    for (const command of ["ls -la && git log --oneline | head -5", "rg foo src", "cd web && cat a.ts 2>/dev/null", "git diff HEAD~1", "git --no-pager log", "git -C web status", "CI=1 ls", "rg '=>' src", "for f in a b; do cat $f; done"]) expect(changesNothing(command, root), command).toBe(true);
+    for (const command of ["pnpm test", "touch a", "git add -A", "git switch main", "ls; mkdir a", "cat .env", "rm a", ""]) expect(changesNothing(command, root), command).toBe(false);
+  });
+
+  it("reads ordinary replacements, and a long row of stars at once", () => {
+    for (const command of ["sed 's/a\\/b/c/g' a.ts", "sed 's/[a-z]*x/y/;s/^[[:space:]]*//' a.ts"]) expect(isEverydayCommand(command, root), command).toBe(true);
+    const started = performance.now();
+    expect(isEverydayCommand(`echo "${"*".repeat(60)} Build ${"*d".repeat(500)}"`, root)).toBe(true);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
 
   it("reads a workspace that is itself inside a protected folder from its own root", () => {
     expect(isProtectedPath("/work/app/.capsule/worktrees/a/src/a.ts", "/work/app/.capsule/worktrees/a")).toBe(false);

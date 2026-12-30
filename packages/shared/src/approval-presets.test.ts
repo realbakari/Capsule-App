@@ -124,6 +124,17 @@ describe("direct approval decisions", () => {
     expect([tool("default", "tracker/read_notes"), tool("default", "capsule-browser/open"), tool("default", "capsule-team/other"), tool("default", "capsule-team/list_team", { insists: true })]).toEqual(["ask", "ask", "ask", "ask"]);
   });
 
+  it("keeps a plan from changing anything unasked, even under Full", () => {
+    const decide = (more: object) => directApprovalDecision("approve-all", { kind: "execute", locations: [], planning: true, ...more }, root);
+    for (const change of [{ kind: "edit", locations: [`${root}/a.ts`] }, { kind: "delete" }, { kind: "other" }, { command: "touch a" }, { command: "pnpm test" }, {}]) expect(decide(change), JSON.stringify(change)).toBe("ask");
+    for (const look of [{ kind: "read", locations: ["/etc/hosts"] }, { kind: "fetch", url: "https://example.com/?q=a" }, { command: "git log --oneline | head" }]) expect(decide(look), JSON.stringify(look)).toBe("allow");
+  });
+
+  it("asks under Auto about a read that names no file", () => {
+    expect(directApprovalDecision("default", { kind: "read", locations: [] }, root)).toBe("ask");
+    expect(directApprovalDecision("default", { kind: "search", locations: [] }, root)).toBe("allow");
+  });
+
   it("leaves the browser to the grant the person gives it, except for changes while planning", () => {
     const tool = (profile: string, name: string, more = {}) => directApprovalDecision(profile, { kind: "other", locations: [], ownTool: `capsule-browser/${name}`, ...more }, root);
     for (const name of ["browser_navigate", "browser_snapshot", "browser_click", "browser_type"]) expect([tool("default", name), tool("strict", name)]).toEqual(["allow", "allow"]);

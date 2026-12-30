@@ -442,6 +442,10 @@ interface PrHistory { projectId: string; fixed?: string; fixes: number; merge?: 
 const PR_FIX_LIMIT = 3;
 const prWatchKey = (projectId: string, cwd: string) => `${projectId}:${cwd}`;
 
+/** A rule that lets files be changed was not written about a turn that is only to plan. */
+const changesPlanned = (run: Run | undefined, parts: readonly PermissionSubject[]) =>
+  run?.turnMode === "plan" && parts.some(({ kind }) => kind === "edit" || kind === "delete" || kind === "move");
+
 export class CapsuleEngine {
   readonly events = new EventEmitter();
   readonly db: CapsuleDatabase;
@@ -5529,16 +5533,17 @@ export class CapsuleEngine {
     const profile = (this.repos.getSession(session.id) ?? session).permissionProfile ?? this.settings.defaultPermission;
     const project = this.repos.getProject(session.projectId);
     const workspace = project ? this.workingDirectoryFor(project, session.id) : undefined;
-    const { kind, command, url, insists, subject } = request.details ?? {};
+    const { kind, command, url, insists, subject, parts } = request.details ?? {};
+    const commands = kind === "execute" && parts ? parts.map((part) => part.command) : [command];
     // A link inside the project can lead out of it, so what counts is where each path really ends.
-    const locations = (request.details?.locations ?? []).map((location) => {
+    const locations = [...new Set([...request.details?.locations ?? [], ...subject?.paths ?? []])].map((location) => {
       const target = workspace && path.resolve(workspace, location);
       return target && isPathContained(workspace, target) && !isPathContained(folderKey(workspace), folderKey(target)) ? folderKey(target) : location;
     });
     const own = this.ownTool(session, subject?.mcp);
     const ownTool = own && `${own.server}/${own.tool}`;
-    const ask = { kind, locations, command, url, insists, planning: run.turnMode === "plan", ownTool };
-    if (request.canApproveOnce === false || directApprovalDecision(profile, ask, workspace) !== "allow") return false;
+    const ask = { kind, locations, url, insists, planning: run.turnMode === "plan", ownTool };
+    if (request.canApproveOnce === false || commands.some((command) => directApprovalDecision(profile, { ...ask, command }, workspace) !== "allow")) return false;
     this.appendEvent(run.id, "approval.auto", `Allowed under ${approvalPreset(profile).label}: ${ownToolQuestion(own) ?? request.title}`, {
       preset: approvalPreset(profile).id, kind, locations, ...(command ? { command } : {}),
     });
@@ -5621,8 +5626,9 @@ export class CapsuleEngine {
    */
   private decidePermissionRequest(session: Session, run: Run, asked: PermissionSubject | readonly PermissionSubject[], route: "direct" | "gateway", personOnly = false): Settled | Promise<Settled> {
     const project = this.requireProject(session.projectId);
-    const subject = "kind" in asked ? asked : asked[0]!;
-    const answer = decideRequest(asked, this.config.extended(project.workingDirectory), this.hooks, { ...this.requestContext(session, project, route), personOnly });
+    const parts = "kind" in asked ? [asked] : asked;
+    const subject = parts[0]!;
+    const answer = decideRequest(parts, this.config.extended(project.workingDirectory), this.hooks, { ...this.requestContext(session, project, route), personOnly: personOnly || changesPlanned(run, parts) });
     const record = (settled: PermissionAnswer): Settled => {
       if (settled.audit) this.appendEvent(run.id, "approval.auto", settled.audit, { decision: settled.decision, request: subject.title, kind: subject.kind });
       if (settled.decision !== "ask") return { decision: settled.decision };
@@ -6358,7 +6364,8 @@ export class CapsuleEngine {
       if (direct && !this.directApprovals.has(approval.id)) continue;
       const project = this.repos.getProject(session.projectId);
       if (!project) continue;
-      const ruling = rulingFor(parts ?? [subject], this.config.extended(project.workingDirectory), this.requestContext(session, project, direct ? "direct" : "gateway"));
+      const ruling = rulingFor(parts ?? [subject], this.config.extended(project.workingDirectory),
+        { ...this.requestContext(session, project, direct ? "direct" : "gateway"), personOnly: changesPlanned(this.repos.getRun(approval.runId), parts ?? [subject]) });
       if (ruling.decision !== "allow" && ruling.decision !== "deny") continue;
       this.appendEvent(approval.runId, "approval.auto", describeDecision(ruling, homedir()), { decision: ruling.decision, request: subject.title, kind: subject.kind });
       void this.resolveApproval(approval.id, ruling.decision === "allow" ? "approved_once" : "denied")

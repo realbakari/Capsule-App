@@ -44,6 +44,8 @@ export interface PermissionSubject {
   paths: string[];
   url?: string;
   mcp?: { server: string; tool: string };
+  /** The agent asked for something here that could not be read, so a rule that denies or asks may cover it. */
+  unread?: boolean;
 }
 
 export interface PermissionContext {
@@ -130,6 +132,9 @@ export function decidePermission(
     return result.ok ? [{ entry, rule: result.rule }] : [];
   });
   for (const list of ["deny", "ask", "allow"] as const) {
+    // What a rule holds back may be in there, so the person looks.
+    const held = list === "allow" && subject.unread && parsed.find(({ entry, rule }) => entry.list !== "allow" && rule.kind === subject.kind);
+    if (held) return { decision: "ask", rule: held.rule.text, source: held.entry.source };
     const mode = list === "allow" ? "all" : "any";
     const hit = parsed.find(({ entry, rule }) => entry.list === list && ruleMatches(rule, subject, context, mode));
     if (hit) return { decision: list, rule: hit.rule.text, source: hit.entry.source };
@@ -291,12 +296,32 @@ const PATH_FIELDS = ["path", "file_path", "filePath", "notebook_path", "abs_path
 /** Longer than this, a command is not matched at all, so a clipped copy can never be what an allow rule saw. */
 const MAX_COMMAND_LENGTH = 4096;
 
+const isStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string");
+const shellWord = (word: string) => /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, "'\\''")}'`;
+
+/** A command can come with its arguments beside it. Anything else beside it could change what runs, so then it is not read. */
+function listedItem(item: unknown, field: string): unknown {
+  if (typeof item === "string") return item;
+  const { [field]: value, args, ...rest } = (item ?? {}) as Record<string, unknown>;
+  if (field !== "command") return value;
+  if (typeof value !== "string" || !value || Object.keys(rest).length) return undefined;
+  return args === undefined ? value : isStrings(args) ? [value, ...args.map(shellWord)].join(" ") : undefined;
+}
+
+/** The strings in a list an agent hands over, as such or in a field of each item. Undefined unless every one can be read. */
+export function listedInput(value: unknown, field: string): string[] | undefined {
+  if (!Array.isArray(value) || !value.length || value.length > 64) return undefined;
+  const items = value.map((item: unknown) => listedItem(item, field));
+  return items.every((item): item is string => typeof item === "string" && Boolean(item)) ? items : undefined;
+}
+
 /**
  * The request in rule terms. Agents describe a tool call differently; this
  * reads the ACP `kind`, the command from `rawInput.command` (a string or an
  * argv array) or the title, paths from `locations` and the usual `rawInput`
  * path fields, the URL from `rawInput.url`, and an MCP tool from a
- * `mcp__server__tool` title.
+ * `mcp__server__tool` title. Some agents send `commands`, `files` or `requests`
+ * instead, each a list.
  */
 export function permissionSubject(call: PermissionToolCall): PermissionSubject {
   const title = (call.title ?? "").trim().slice(0, MAX_COMMAND_LENGTH + 1);
@@ -311,11 +336,18 @@ export function permissionSubject(call: PermissionToolCall): PermissionSubject {
   for (const location of call.locations ?? []) addPath(location);
   for (const field of PATH_FIELDS) addPath(input[field]);
   if (Array.isArray(input.paths)) for (const item of input.paths.slice(0, 64)) addPath(item);
+  const files = listedInput(input.files, "path");
+  for (const path of files ?? []) addPath(path);
   const command = kind === "execute" ? commandOf(input, title) : undefined;
-  const url = typeof input.url === "string" && input.url.length <= MAX_COMMAND_LENGTH ? input.url : undefined;
+  const pages = listedInput(input.requests, "url");
+  const page = input.url ?? (pages?.length === 1 ? pages[0] : undefined);
+  const url = typeof page === "string" && page.length <= MAX_COMMAND_LENGTH ? page : undefined;
+  // Said in a way, or at a length, that no rule can be held against.
+  const unread = kind === "execute" ? command === undefined : (input.files !== undefined && !files) || (input.requests !== undefined && !url);
   return {
     kind,
     title,
+    ...(unread ? { unread } : {}),
     ...(command !== undefined ? { command } : {}),
     paths: [...paths],
     ...(url ? { url } : {}),
@@ -323,12 +355,22 @@ export function permissionSubject(call: PermissionToolCall): PermissionSubject {
   };
 }
 
+/** Each command or page of a request that has several, since each one stands by itself. */
+export function permissionParts(call: PermissionToolCall): PermissionSubject[] | undefined {
+  const input = (call.rawInput ?? {}) as { commands?: unknown; requests?: unknown };
+  const [list, field] = call.kind === "execute" ? [input.commands, "command"] : call.kind === "fetch" ? [input.requests, "url"] : [];
+  const items = field && listedInput(list, field);
+  return items && items.length > 1 ? items.map((item) => permissionSubject({ ...call, rawInput: { [field]: item } })) : undefined;
+}
+
 function commandOf(input: Record<string, unknown>, title: string): string | undefined {
-  const raw = input.command ?? input.cmd;
+  const listed = listedInput(input.commands, "command");
+  // Several are read one by one, by permissionParts. The title may hold only the first of them, or part of it.
+  const raw = input.command ?? input.cmd ?? (input.commands === undefined ? undefined : listed?.length === 1 ? listed[0] : "");
   const text = typeof raw === "string"
     ? raw
-    : Array.isArray(raw) && raw.length > 0 && raw.every((item) => typeof item === "string")
-      ? argvCommand(raw as string[])
+    : isStrings(raw) && raw.length > 0
+      ? argvCommand(raw)
       : title.replace(/^`+|`+$/g, "");
   const command = text.trim();
   return command && command.length <= MAX_COMMAND_LENGTH ? command : undefined;
@@ -373,7 +415,7 @@ function argvCommand(argv: string[]): string {
   const [file, flag, script] = argv;
   const shell = file?.split("/").pop() ?? "";
   if (argv.length === 3 && SHELLS.has(shell) && flag && /^-l?c$/.test(flag) && script !== undefined) return script;
-  return argv.map((word) => (/^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, "'\\''")}'`)).join(" ");
+  return argv.map(shellWord).join(" ");
 }
 
 /** Commands whose second word only names a group, so the third says what is done. */

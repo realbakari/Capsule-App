@@ -1,4 +1,4 @@
-import { permissionSubject, readAgentCommands, readDelegationDetails, readPlanEntries, readReportedContextUsage, sanitizeUntrusted, unwrapShell, type AgentCommand, type AcpModelCatalog, type DelegationDetails, type ApprovalToolDetails, type ReportedContextUsage, type RunTask } from "@capsule/shared";
+import { listedInput, permissionParts, permissionSubject, readAgentCommands, readDelegationDetails, readPlanEntries, readReportedContextUsage, sanitizeUntrusted, unwrapShell, type AgentCommand, type AcpModelCatalog, type DelegationDetails, type ApprovalToolDetails, type ReportedContextUsage, type RunTask } from "@capsule/shared";
 import { readAgentCapabilities, readToolActivityDetails, returnedPictures, type ReturnedPicture, safeAgentEnv, type ToolActivityDetails, type AcpConfigOption } from "@capsule/shared";
 
 import { readSessionInfo, startedSession } from "./extensions.js";
@@ -298,11 +298,24 @@ export function readPermissionRequest(params: unknown): PermissionRequest | unde
     for (const key of ["command", "path", "filePath", "url", "description"]) {
       if (typeof input[key] === "string") pieces.push(`${key}: ${excerpt(input[key], 4096)}`);
     }
+    for (const [list, key] of [["commands", "command"], ["files", "path"], ["requests", "url"]] as const) {
+      const items = listedInput(input[list], key);
+      if (!items && input[list] !== undefined) truncated = true;
+      for (const item of items ?? []) pieces.push(`${key}: ${excerpt(item, 4096)}`);
+    }
   }
   const preview = pieces.join("\n\n");
   const title = typeof tool?.title === "string" ? sanitizeUntrusted(tool.title.slice(0, 512)) : "Run a tool";
   // ACP has no request for a question, so Antigravity asks as a tool named this way, with the answers as its options.
   const asks = typeof tool?.toolCallId === "string" && tool.toolCallId.startsWith("interaction_");
+  const call = {
+    kind: typeof tool?.kind === "string" ? tool.kind : undefined,
+    // Past the command limit, so a title too long to read whole is never matched as a command.
+    title: typeof tool?.title === "string" ? tool.title.slice(0, 4097) : undefined,
+    rawInput: tool?.rawInput,
+    locations,
+  };
+  const parts = permissionParts(call);
   return {
     sessionId: typeof record.sessionId === "string" ? record.sessionId : undefined,
     title,
@@ -315,13 +328,8 @@ export function readPermissionRequest(params: unknown): PermissionRequest | unde
       truncated: truncated || preview.length > 8192 || (Array.isArray(tool?.content) && tool.content.length > 8),
       canApproveOnce: chooseOption(options, "allow") !== undefined,
       ...exactOperation(tool?.rawInput),
-      subject: permissionSubject({
-        kind: typeof tool?.kind === "string" ? tool.kind : undefined,
-        // Past the command limit, so a title too long to read whole is never matched as a command.
-        title: typeof tool?.title === "string" ? tool.title.slice(0, 4097) : undefined,
-        rawInput: tool?.rawInput,
-        locations,
-      }),
+      subject: permissionSubject(call),
+      ...(parts ? { parts } : {}),
     },
   };
 }
@@ -330,7 +338,7 @@ export function readPermissionRequest(params: unknown): PermissionRequest | unde
 function exactOperation(rawInput: unknown): { command?: string; url?: string } {
   const input = rawInput && typeof rawInput === "object" ? rawInput as Record<string, unknown> : {};
   const { command, url } = permissionSubject({ kind: "execute", rawInput });
-  return { ...(command && (input.command ?? input.cmd) !== undefined ? { command: unwrapShell(command) } : {}), ...(url ? { url } : {}) };
+  return { ...(command && (input.command ?? input.cmd ?? input.commands) !== undefined ? { command: unwrapShell(command) } : {}), ...(url ? { url } : {}) };
 }
 
 /**

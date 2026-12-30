@@ -178,6 +178,14 @@ describe("readPermissionRequest", () => {
       toolCall: { kind: "execute", title: "Run", rawInput: { command } } });
     expect(long?.details.subject?.command).toBeUndefined();
   });
+  it("shows every command of a request that runs several, and has each one judged", () => {
+    const details = readPermissionRequest({ options: [{ optionId: "a", name: "Allow", kind: "allow_once" }],
+      toolCall: { toolCallId: "t", kind: "execute", title: "run_commands: ls", rawInput: { commands: ["ls", "git push"] } } })?.details;
+    expect(details?.parts?.map((part) => part.command)).toEqual(["ls", "git push"]);
+    expect(details?.command).toBeUndefined();
+    expect(details?.preview).toBe("command: ls\n\ncommand: git push");
+  });
+
   it("reads Antigravity's question as a question, not a permission", () => {
     const ask = (toolCallId: string) => readPermissionRequest({ options: [{ optionId: "0", name: "SQLite", kind: "allow_once" }, { optionId: "1", name: "Postgres", kind: "allow_once" }],
       toolCall: { toolCallId, title: "Which database?" } })?.details.questions;

@@ -43,12 +43,14 @@ function afterOptions(args: readonly string[], alone: readonly string[], withVal
   return args.slice(index);
 }
 
+const gitCommand = (args: readonly string[]) => afterOptions(args, ["--no-pager", "-P"], ["-C"]);
+
 function git(args: readonly string[]): boolean {
-  const rest = afterOptions(args, ["--no-pager", "-P"], ["-C"]);
+  const rest = gitCommand(args);
   if (!rest?.length) return false;
   const [name, ...more] = rest as [string, ...string[]];
   // Each of these writes a file or runs another program.
-  if (has(more, "--output", "--ext-diff", "--textconv", "--open-files-in-pager", "--exec", "--upload-pack") || more.some((arg) => arg.startsWith("-O"))) return false;
+  if (has(more, "--output", "--ext-diff", "--textconv", "--open-files-in-pager", "--exec", "--upload-pack") || more.some((arg) => arg.startsWith("-O") || (name === "grep" && /^-[^-]*O/u.test(arg)))) return false;
   switch (name) {
     case "status": case "log": case "diff": case "show": case "blame": case "rev-parse": case "ls-files": case "ls-tree": case "describe": case "shortlog": case "grep":
     case "cat-file": case "merge-base": case "name-rev": case "rev-list": case "add": return true;
@@ -79,8 +81,11 @@ function tool(args: readonly string[]): boolean {
   return name !== undefined && PACKAGE_TOOLS.has(name);
 }
 
-/** `1,20p`, `/start/,/end/p` and plain replacements. Other scripts can write files or run commands. */
-const SED = /^\s*(?:(?:\d+|\$|\/[^/]*\/)(?:,(?:\d+|\$|\/[^/]*\/))?\s*[pd]|s(\W)(?:(?!\1).)*\1(?:(?!\1).)*\1[gpI\d]*)\s*$/u;
+/**
+ * `1,20p`, `/start/,/end/p` and plain replacements. Other scripts can write files or run commands, so where a
+ * part ends has to be certain: an escaped delimiter does not end it, and one inside brackets does not for every sed.
+ */
+const SED = /^ *(?:(?:\d+|\$|\/[^/[\\]*\/)(?:,(?:\d+|\$|\/[^/[\\]*\/))? *[pd]|s([^\w\s\\[])(?:\\.|\[(?!\^?\])\^?(?:\[:\w+:\]|(?!\1)[^\][\\])+\]|(?!\1)[^[\\])*\1(?:\\.|(?!\1)[^\\])*\1[gpI\d]*) *$/u;
 
 /**
  * Whether a command prints only names of files it found. `xargs` reads what
@@ -123,7 +128,7 @@ function everyday(program: string, args: readonly string[], named: boolean, sour
     case "file": return !letters(args, "C");
     case "sed": {
       const rest = afterOptions(args, ["-n", "-E", "-r"], []);
-      return rest?.[0] !== undefined && rest[0].split(";").every((part) => SED.test(part)) && !rest.slice(1).some((arg) => arg.startsWith("-"));
+      return rest?.[0] !== undefined && !rest[0].includes("\n") && rest[0].split(";").every((part) => SED.test(part)) && !rest.slice(1).some((arg) => arg.startsWith("-"));
     }
     case "xargs": {
       const rest = afterOptions(args, ["-0", "-r"], ["-n", "-I", "-P"]);
@@ -171,50 +176,112 @@ export function isSecretPath(path: string): boolean {
   return /^\.env(?:\..+)?$|^\.(?:netrc|pgpass)$|^id_(?:rsa|dsa|ecdsa|ed25519)$|\.(?:pem|p12|pfx|key)$/u.test(name);
 }
 
+/** One name for each kind of file those two rules cover, to hold a pattern against. */
+const GUARDED = [".git", ".claude", ".codex", ".capsule", ".husky", ".vscode", ".idea", ".mcp.json", ".env", ".env.local", ".netrc", ".pgpass", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"];
+
+/** Follows every place in the name the signs could have reached, so a long row of stars costs no more than its length. */
+function couldStandFor(signs: readonly string[], name: string): boolean {
+  let reached = new Set([0]);
+  for (const sign of signs) {
+    const from = [...reached];
+    reached = new Set(sign === "*" ? from.flatMap((at) => Array.from({ length: name.length - at + 1 }, (_, more) => at + more))
+      : from.filter((at) => at < name.length && (sign === "?" || sign.startsWith("[") || sign === name[at])).map((at) => at + 1));
+  }
+  return reached.has(name.length);
+}
+
+/** Whether a pattern such as `.env*` could stand for a guarded file. A `*` alone means every ordinary file, and no pattern finds a dot it does not name. */
+function couldBeGuarded(path: string): boolean {
+  return path.split("/").some((part) => {
+    if (/^\*+$/u.test(part) || !/[*?[]/u.test(part)) return false;
+    const signs = part.toLowerCase().match(/\[[^\]]*\]?|[^[]/gu)!;
+    return GUARDED.some((name) => (!name.startsWith(".") || part.startsWith(".")) && couldStandFor(signs, name));
+  });
+}
+
 /** A shell's own reading of a word can leave the folder where its text does not. */
 function slippery(word: Word): boolean {
   return /(?:^|\/)\.+[*?[]/u.test(word.text) || word.variables.length > 1 || (word.variables.length === 1 && /\.\$|\$(?:\w+|\{\w+\})\.{1,2}(?:\/|$)/u.test(word.text));
 }
 
 export function isEverydayCommand(command: string, root: string): boolean {
+  return everydaySteps(command, root) !== undefined;
+}
+
+type Step = { program: string; args: string[] };
+
+/** Each program an everyday command runs, or nothing when it is not one. */
+function everydaySteps(command: string, root: string): Step[] | undefined {
   // eslint-disable-next-line no-control-regex -- Refuse text that does not read the way it runs.
-  if (!root.startsWith("/") || /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/u.test(command)) return false;
+  if (!root.startsWith("/") || /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/u.test(command)) return undefined;
   // A line carried on by a backslash is one line, unless the backslash is itself escaped.
-  if (/\\\\\n/u.test(command)) return false;
+  if (/\\\\\n/u.test(command)) return undefined;
   const { segments, piped, opaque } = splitCommand(command.replace(/\\\n/gu, ""));
-  if (opaque || !segments.length) return false;
-  const known = new Set<string>();
-  return segments.every((segment, index) => {
+  if (opaque || !segments.length) return undefined;
+  const steps: Step[] = [];
+  /** What each loop's variable stands for, and the loops this step is inside. Outside its loop a variable may never have been set. */
+  const known = new Map<string, string[]>();
+  const loops: Array<string | undefined> = [];
+  // Inside a protected folder a plain name is a protected file. In a loop the `cd` can come after the write.
+  let entersProtected = false;
+  let writes = false;
+  const all = segments.every((segment, index) => {
     const read = words(segment.replace(/(?<=\s|^)(?:\d*>&\d+|\d*>\s*\/dev\/null|<\s*\/dev\/null)(?=\s|$)/gu, " "));
     if (!read) return false;
     let list = read;
-    while (list[0] && !list[0].quoted && ["if", "then", "elif", "else", "while", "do", "!", "time"].includes(list[0].text)) list = list.slice(1);
-    if (!list.length || (list.length === 1 && ["done", "fi"].includes(list[0]!.text))) return true;
+    while (list[0] && !list[0].quoted && ["if", "then", "elif", "else", "while", "do", "!", "time"].includes(list[0].text)) {
+      if (list[0].text === "while") loops.push(undefined);
+      list = list.slice(1);
+    }
+    if (!list.length || (list.length === 1 && ["done", "fi"].includes(list[0]!.text))) {
+      if (list[0]?.text === "done") loops.pop();
+      return true;
+    }
     if (list[0]!.text === "for") {
       const [, name, word, ...values] = list;
-      if (!name || !/^[A-Za-z_]\w*$/u.test(name.text) || word?.text !== "in" || values.some((value) => value.variables.length || slippery(value) || /\s/u.test(value.text) || !staysInside(value.text, root))) return false;
-      known.add(name.text);
+      if (!name || !/^[A-Za-z_]\w*$/u.test(name.text) || word?.text !== "in" || values.some((value) => !value.text || value.variables.length || slippery(value) || /\s/u.test(value.text) || !staysInside(value.text, root))) return false;
+      known.set(name.text, [...known.get(name.text) ?? [], ...values.map((value) => value.text)]);
+      loops.push(name.text);
       return true;
     }
     while (list[0] && HARMLESS_SETTING.test(list[0].text) && !list[0].variables.length) list = list.slice(1);
     const [program, ...rest] = list;
-    if (!program || program.variables.length || rest.some((word) => word.variables.some((name) => !known.has(name)))) return false;
+    if (!program || program.variables.length || rest.some((word) => word.variables.some((name) => !loops.includes(name)))) return false;
     if (rest.some(slippery)) return false;
     const args = rest.map((word) => word.text);
     // A search pattern or a sed script can start with a slash and is not a path.
     const script = ["grep", "egrep", "fgrep", "rg", "sed"].includes(program.text) && !letters(args, "ef") && !has(args, "--regexp", "--file", "--files", "--expression", "--type-list")
       ? rest.findIndex((word) => !word.text.startsWith("-")) : -1;
-    if (args.some((arg, index) => !(index === script && rest[index]!.quoted) && !staysInside(arg, root))) return false;
-    if (args.some((arg, index) => index !== script && isSecretPath(arg))) return false;
-    if (WRITES.has(program.text) && args.some((arg) => isProtectedPath(arg, root) || arg === "/dev/null")) return false;
+    /** What an argument can stand for, with a loop's variable read as each of its values. */
+    const readings = ({ text, variables: [name] }: Word) => name === undefined ? [text]
+      : known.get(name)!.map((value) => text.replaceAll(`\${${name}}`, () => value).replaceAll(`$${name}`, () => value));
+    if (rest.some((word, index) => !(index === script && word.quoted) && readings(word).some((text) => !staysInside(text, root)))) return false;
+    const paths = rest.filter((_word, index) => index !== script).flatMap(readings);
+    if (paths.some((path) => isSecretPath(path) || couldBeGuarded(path))) return false;
+    const guarded = paths.some((path) => isProtectedPath(path, root));
+    if (WRITES.has(program.text)) {
+      if (guarded || args.includes("/dev/null")) return false;
+      writes = true;
+    } else if (program.text === "cd" && guarded) entersProtected = true;
+    steps.push({ program: program.text, args });
     return everyday(program.text, args, rest.every((word) => !word.variables.length), piped.has(index) ? segments[index - 1] : undefined);
   });
+  return all && !(entersProtected && writes) ? steps : undefined;
+}
+
+/** Programs that only print, in the forms `everyday` accepts. */
+const PRINTS = new Set([...LOOK, "cd", "rg", "find", "fd", "sort", "uniq", "date", "tree", "file", "sed", "xargs"]);
+const GIT_PRINTS = new Set(["status", "log", "diff", "show", "blame", "rev-parse", "ls-files", "ls-tree", "describe", "shortlog", "grep", "cat-file", "merge-base", "name-rev", "rev-list"]);
+
+/** An everyday command that leaves every file as it was, which is all that planning needs. */
+export function changesNothing(command: string, root: string): boolean {
+  return Boolean(everydaySteps(command, root)?.every(({ program, args }) => PRINTS.has(program) || (program === "git" && GIT_PRINTS.has(gitCommand(args)?.[0] ?? ""))));
 }
 
 /** A step that only moves around the workspace or shows what is in it, such as `cd web` or `tail -20`. */
 export function onlyLooks(segment: string, root: string): boolean {
-  const program = words(segment.replace(/\d*>.*$/u, ""))?.[0]?.text ?? "";
-  return (program === "cd" || LOOK.has(program)) && isEverydayCommand(segment, root);
+  const steps = everydaySteps(segment, root);
+  return Boolean(steps?.length && steps.every(({ program }) => program === "cd" || LOOK.has(program)));
 }
 
 /**

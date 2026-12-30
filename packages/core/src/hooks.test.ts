@@ -41,6 +41,14 @@ it("blocks a prompt on exit 2 with stderr as the reason, after reading the JSON 
   expect(g.runs[0]).toMatchObject({ kind: "hook", label: "PromptSubmit", exitCode: 2, outcome: "blocked: it holds a secret", stderr: "it holds a secret\n" });
 });
 
+it("still blocks when the hook left something running", async () => {
+  const f = fixture({});
+  const g = fixture({ PromptSubmit: [{ hooks: [command(f.script("leaves.sh", `sleep 20 &\necho $! > "$CAPSULE_PROJECT_DIR/left"\necho "it holds a secret" >&2\nexit 2\n`), 5)] }] });
+  cleanups.push(() => { try { process.kill(Number(readFileSync(path.join(f.dir, "left"), "utf8"))); } catch { /* It already ended. */ } });
+  const results = await g.runner.run("PromptSubmit", f.payload("PromptSubmit"), {});
+  expect(promptVerdict(results).block?.reason).toBe("it holds a secret");
+});
+
 it("adds context from JSON on stdout, and a JSON block counts as a block", async () => {
   const f = fixture({});
   const context = f.script("context.sh", `echo '{"additionalContext": "Use pnpm, not npm."}'\n`);

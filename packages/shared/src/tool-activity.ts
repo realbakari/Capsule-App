@@ -1,5 +1,6 @@
 import { changeBetween, readToolChanges, type ToolFileChange } from "./tool-changes.js";
 import { readToolPictures, type ToolPicture } from "./tool-pictures.js";
+import { listedInput } from "./permission-rules.js";
 import { isDisplayPath, record } from "./values.js";
 
 /** Bounded display facts, not instructions to execute or permission to open files. */
@@ -126,7 +127,7 @@ export function readToolActivityDetails(value: unknown): ToolActivityDetails {
   const setOutput = (text: string) => Object.assign(details, splitToolOutput(text));
   const rawInput = tool.rawInput;
   const given = record(rawInput);
-  const input = [saved.input, rawInput, given.command, given.url, given.query, given.pattern, given.skill, given.subject].find((item) => typeof item === "string");
+  const input = [saved.input, rawInput, given.command, listedInput(given.commands, "command")?.join("\n"), given.url, listedInput(given.requests, "url")?.join("\n"), given.query, given.pattern, given.skill, given.subject].find((item) => typeof item === "string");
   if (typeof input === "string") details.input = clip(input);
   // Only beside a command or a subagent's brief: elsewhere a field of this name is part of the work itself.
   const purpose = saved.purpose ?? (typeof given.command === "string" || typeof given.subagent_type === "string" ? given.description : undefined);

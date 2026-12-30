@@ -78,26 +78,18 @@ export function decideRequest(
   context: RequestContext,
 ): PermissionAnswer | Promise<PermissionAnswer> {
   const parts = "kind" in request ? [request] : request;
-  const subject: PermissionSubject = { ...parts[0]!, paths: [...new Set(parts.flatMap((part) => part.paths))] };
   const ruling = rulingFor(parts, config, context);
   if (ruling.decision === "deny" || ruling.decision === "allow") {
     return { decision: ruling.decision, audit: describeDecision(ruling, context.home) };
   }
   const asked: PermissionAnswer = ruling.decision === "ask" ? { decision: "ask", audit: describeDecision(ruling, context.home) } : { decision: "ask" };
-  const targets = [subject.kind, subject.title];
-  if (hooks.handlers("PermissionRequest", context.projectRoot, targets).length === 0) return asked;
-  return hooks.run("PermissionRequest", {
-    ...context.payload,
-    event: "PermissionRequest",
-    permission: {
-      kind: subject.kind,
-      title: subject.title,
-      ...(subject.command !== undefined ? { command: subject.command } : {}),
-      paths: subject.paths,
-      ...(subject.url ? { url: subject.url } : {}),
-    },
-  }, { root: context.projectRoot, targets }).then((results): PermissionAnswer => {
-    const verdict = permissionVerdict(results, (source) => hooks.mayAllow(source));
+  const targets = ({ kind, title }: PermissionSubject) => [kind, title];
+  const heard = parts.filter((part) => hooks.handlers("PermissionRequest", context.projectRoot, targets(part)).length > 0);
+  if (!heard.length) return asked;
+  return askHooks(heard, hooks, context).then((verdicts): PermissionAnswer => {
+    const verdict = verdicts.find((one) => one?.decision === "deny") ?? verdicts.find((one) => one?.decision === "ask")
+      // Its yes to one part is not a yes to the rest.
+      ?? (heard.length === parts.length && verdicts.every(Boolean) ? verdicts[0] : undefined);
     if (!verdict) return asked;
     const where = `a PermissionRequest hook in ${hookSource(verdict.source, context.home)}`;
     if (verdict.decision === "ask" || (verdict.decision === "allow" && (asked.audit || context.personOnly))) {
@@ -106,4 +98,20 @@ export function decideRequest(
     const verb = verdict.decision === "deny" ? "Denied" : "Allowed";
     return { decision: verdict.decision, audit: `${verb} by ${where}${verdict.reason ? `: ${verdict.reason}` : ""}` };
   });
+}
+
+/** What the hooks say to each part. One after another, since a request can have many and each hook is a program. */
+async function askHooks(parts: readonly PermissionSubject[], hooks: HookRunner, context: RequestContext) {
+  const verdicts: Array<ReturnType<typeof permissionVerdict>> = [];
+  for (const { kind, title, command, paths, url } of parts) {
+    const results = await hooks.run("PermissionRequest", {
+      ...context.payload,
+      event: "PermissionRequest",
+      permission: { kind, title, ...(command !== undefined ? { command } : {}), paths, ...(url ? { url } : {}) },
+    }, { root: context.projectRoot, targets: [kind, title] });
+    const verdict = permissionVerdict(results, (source) => hooks.mayAllow(source));
+    verdicts.push(verdict);
+    if (verdict?.decision === "deny") break;
+  }
+  return verdicts;
 }

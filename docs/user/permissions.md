@@ -61,6 +61,9 @@ own edits, but a command it runs could still change files.
 models saved for each mode. To save the current model for a mode, choose
 **Plan** or **Act** under the model list.
 
+Planning holds whatever permission you picked. With **Full**, an agent that is
+planning still asks before it changes a file or runs a command that could.
+
 ## Answer a request
 
 Approvals and questions appear at the end of the conversation, oldest first.

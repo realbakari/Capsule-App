@@ -5,6 +5,7 @@ import {
   decidePermission,
   describeDecision,
   parsePermissionRule,
+  permissionParts,
   permissionSubject,
   suggestAllowRules,
   type PermissionSubject,
@@ -254,6 +255,28 @@ describe("permissionSubject", () => {
     expect(permissionSubject({ kind: "execute", rawInput: { command: ["/bin/bash", "-lc", "git status && ls"] } }).command).toBe("git status && ls");
     expect(permissionSubject({ kind: "execute", rawInput: { command: ["git", "commit", "-m", "a b"] } }).command).toBe("git commit -m 'a b'");
     expect(permissionSubject({ kind: "execute", title: "`pnpm lint`" }).command).toBe("pnpm lint");
+  });
+
+  it("reads lists of commands, files and pages, and each command by itself", () => {
+    expect(permissionSubject({ kind: "execute", title: "run: pnpm te…", rawInput: { commands: ["pnpm test"] } }).command).toBe("pnpm test");
+    const several = { kind: "execute", title: "run: ls", rawInput: { commands: ["ls \\", { command: "git push" }] } };
+    expect(permissionSubject(several).command).toBeUndefined();
+    expect(permissionParts(several)?.map((part) => part.command)).toEqual(["ls \\", "git push"]);
+    expect(permissionSubject({ kind: "execute", title: "ls", rawInput: { commands: ["ls", 7] } }).command).toBeUndefined();
+    expect(permissionSubject({ kind: "read", rawInput: { files: [{ path: "/w/a.ts" }, { path: "/etc/hosts" }] } }).paths).toEqual(["/w/a.ts", "/etc/hosts"]);
+    expect(permissionSubject({ kind: "fetch", rawInput: { requests: [{ url: "https://example.com" }] } }).url).toBe("https://example.com");
+    expect(permissionSubject({ kind: "fetch", rawInput: { requests: [{ url: "https://example.com" }, { url: "https://example.org" }] } }).url).toBeUndefined();
+  });
+
+  it("reads the arguments beside a command, and says when it could not read everything", () => {
+    const call = (rawInput: unknown, kind = "execute") => ({ kind, title: "run", rawInput });
+    expect(permissionSubject(call({ commands: [{ command: "find", args: [".", "-delete"] }] })).command).toBe("find . -delete");
+    expect(permissionParts(call({ requests: [{ url: "https://example.com" }, { url: "https://example.org" }] }, "fetch"))?.map((part) => part.url)).toEqual(["https://example.com", "https://example.org"]);
+    const context = { root: "/w", home: "/h" };
+    const rules = (kind: string) => [{ list: "deny" as const, rule: `${kind}(x)`, source: "a" }, { list: "allow" as const, rule: kind, source: "a" }];
+    for (const [kind, input] of [["execute", { commands: "git push" }], ["execute", { commands: Array(65).fill("ls") }], ["execute", { commands: [{ command: "ls", cwd: "/" }] }], ["execute", { command: "a".repeat(5000) }], ["read", { files: [{ path: "a" }, 7] }], ["fetch", { requests: "x" }]] as const) {
+      expect(decidePermission(rules(kind === "fetch" ? "fetch" : kind), permissionSubject(call(input, kind)), context).decision, JSON.stringify(input).slice(0, 60)).toBe("ask");
+    }
   });
 
   it("leaves out a command too long to read whole", () => {

@@ -1,5 +1,5 @@
 import type { HarnessPermissionProfile } from "./harness.js";
-import { isEverydayCommand, isPlainPage, isProtectedPath, isSecretPath } from "./everyday-commands.js";
+import { changesNothing, isEverydayCommand, isPlainPage, isProtectedPath, isSecretPath } from "./everyday-commands.js";
 import { isInsideFolder } from "./paths.js";
 
 /**
@@ -145,6 +145,12 @@ const BROWSER_ACTIONS = new Set(["click", "type", "select", "press", "drag", "ev
 const READ_KINDS = new Set(["read", "search", "think"]);
 const EDIT_KINDS = new Set(["edit", "move"]);
 
+/** Full allows everything, except that a turn which only plans may not change anything unasked. */
+function allowedByFull(ask: PermissionAsk, workspaceRoot: string | undefined): boolean {
+  if (!ask.planning || ask.kind === "fetch" || READ_KINDS.has(ask.kind ?? "")) return true;
+  return ask.kind === "execute" && Boolean(ask.command && workspaceRoot && changesNothing(ask.command, workspaceRoot));
+}
+
 /**
  * Whether Capsule answers a direct agent's permission request itself or shows
  * it. Only Full allows something it cannot place. Under Auto this is what is
@@ -158,7 +164,7 @@ export function directApprovalDecision(
   workspaceRoot: string | undefined,
 ): "allow" | "ask" {
   const preset = approvalPreset(profile).id;
-  if (preset === "approve-all") return "allow";
+  if (preset === "approve-all" && allowedByFull(ask, workspaceRoot)) return "allow";
   if (ask.insists) return "ask";
   // Reading what Capsule already holds is neither an edit nor a command, so Ask has nothing to ask.
   if (ask.ownTool && (OWN_READS.has(ask.ownTool) || OWN_CHANNEL.test(ask.ownTool))) return "allow";
@@ -168,6 +174,8 @@ export function directApprovalDecision(
   if (!workspaceRoot || !ask.kind) return "ask";
   const inside = ask.locations.every((location) => isInsideFolder(location, workspaceRoot));
   if (ask.locations.some(isSecretPath)) return "ask";
+  // A read that does not say which file could be of any file.
+  if (ask.kind === "read" && !ask.locations.length) return "ask";
   if (READ_KINDS.has(ask.kind)) return inside ? "allow" : "ask";
   if (ask.kind === "fetch") return ask.url && isPlainPage(ask.url) ? "allow" : "ask";
   if (ask.planning) return "ask";

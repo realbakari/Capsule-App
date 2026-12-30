@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, it, vi } from "vitest";
 import { DirectAcpHost, DirectAcpSession } from "@capsule/acp";
 import { MockAgentRuntime } from "@capsule/openclaw";
-import type { Run, Session } from "@capsule/shared";
+import type { PermissionSubject, Run, Session } from "@capsule/shared";
 import type { CapsuleEngine } from "./engine.js";
 import { decideRequest, type RequestContext } from "./request-policy.js";
 import { profileEngine, temp, write } from "./test-fixture.js";
@@ -269,4 +269,62 @@ it("reads every part of a request, a worktree's files as the project's, and neve
 
   expect(decide({ allow: ["edit"] }, edit("a.ts"), { personOnly: true })).toBe("ask");
   expect(decide({ deny: ["edit"] }, edit("a.ts"), { personOnly: true })).toBe("deny");
+});
+
+it("asks a hook about every command of a request, and takes a yes only when all of them got one", async () => {
+  const asked: string[] = [];
+  const says = async (verdicts: Record<string, string | undefined>) => {
+    asked.length = 0;
+    const hooks = {
+      handlers: () => [{}], mayAllow: () => true,
+      run: async (_event: string, payload: { permission: { command: string } }) => {
+        asked.push(payload.permission.command);
+        const permissionDecision = verdicts[payload.permission.command];
+        return permissionDecision ? [{ outcome: { kind: "answered", output: { permissionDecision } }, source: { scope: "user" } }] : [];
+      },
+    } as unknown as Parameters<typeof decideRequest>[2];
+    const parts = ["ls", "git push", "pwd"].map((command) => ({ kind: "execute" as const, title: "Run", paths: [], command }));
+    const none = { permissions: { allow: [], ask: [], deny: [] } } as unknown as Parameters<typeof decideRequest>[1];
+    return (await decideRequest(parts, none, hooks, { root: "/w", home: "/h", caseInsensitivePaths: true, payload: {} as RequestContext["payload"] })).decision;
+  };
+  expect(await says({ ls: "allow", "git push": "deny", pwd: "allow" })).toBe("deny");
+  expect(asked).toEqual(["ls", "git push"]);
+  expect(await says({ ls: "allow", pwd: "allow" })).toBe("ask");
+  expect(await says({ ls: "allow", "git push": "ask", pwd: "allow" })).toBe("ask");
+  expect(await says({ ls: "allow", "git push": "allow", pwd: "allow" })).toBe("allow");
+  expect(asked).toEqual(["ls", "git push", "pwd"]);
+});
+
+it("asks before a file is changed in a turn that is only to plan, whatever a rule allows", async () => {
+  const f = await fixture({ user: { permissions: { allow: ["edit", "execute(pnpm test *)"] } } });
+  const session = await f.thread();
+  const { run } = await f.engine.sendMessage({ sessionId: session.id, content: "Look around", mode: "chat", agentId: "general" });
+  const internal = f.engine as unknown as { decidePermissionRequest(session: Session, run: Run, asked: PermissionSubject, route: "direct"): { decision: string } };
+  const decide = (turnMode: Run["turnMode"], asked: Partial<PermissionSubject>) =>
+    internal.decidePermissionRequest(session, { ...run, turnMode }, { kind: "edit", title: "Change", paths: ["a.ts"], ...asked }, "direct").decision;
+  expect([decide("act", {}), decide("plan", {})]).toEqual(["allow", "ask"]);
+  expect(decide("plan", { kind: "execute", paths: [], command: "pnpm test --run" })).toBe("allow");
+});
+
+it("starts Claude again with the next message once its project's trust has changed", async () => {
+  const f = await fixture();
+  const session = { ...await f.thread(), harnessId: "claude" as const, openclawSessionKey: "direct:claude:1" };
+  const internal = f.engine as unknown as {
+    repos: { updateSession(session: Session): void }; direct: DirectAcpHost;
+    closeHarnessSession(id: string, admitting?: string): Promise<unknown>; spawnHarness(input: unknown): Promise<unknown>;
+    ensureHarnessSession(session: Session, harnessId: "claude", runId: string): Promise<unknown>;
+  };
+  internal.repos.updateSession(session);
+  vi.spyOn(internal.direct, "isRunning").mockReturnValue(true);
+  const working = vi.spyOn(internal.direct, "working").mockReturnValue(true);
+  const closed = vi.spyOn(internal, "closeHarnessSession").mockResolvedValue(undefined);
+  vi.spyOn(internal, "spawnHarness").mockResolvedValue({ session });
+  f.engine.trustProject(f.project.id, true);
+  const next = () => internal.ensureHarnessSession(session, "claude", "run");
+  await next();
+  expect(closed).not.toHaveBeenCalled();
+  working.mockReturnValue(false);
+  await next();
+  await next();
+  expect(closed.mock.calls).toEqual([[session.id, "run"]]);
 });
