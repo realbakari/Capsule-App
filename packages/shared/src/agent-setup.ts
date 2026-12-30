@@ -12,7 +12,7 @@ import type { HarnessId } from "./harness.js";
 /** Where Capsule can fetch an agent from when the user asks it to install one. */
 export type AgentPackageSource =
   /** An entry in the ACP agent registry. */
-  | { kind: "registry"; registryId: string }
+  | { kind: "registry"; registryId: string; /** What the download calls the program, when that is not the command the preset launches. */ programs?: readonly string[] }
   /** The vendor's own CLI package, for agents the registry carries only as an adapter. */
   | { kind: "npm"; packageName: string };
 
@@ -28,6 +28,7 @@ export const AGENT_PACKAGE_SOURCES: Partial<Record<HarnessId, AgentPackageSource
   grok: { kind: "registry", registryId: "grok-build" },
   copilot: { kind: "registry", registryId: "github-copilot-cli" },
   cursor: { kind: "registry", registryId: "cursor" },
+  antigravity: { kind: "registry", registryId: "antigravity-acp", programs: ["antigravity", "cli_windows_x64", "cli_windows_arm64"] },
   gemini: { kind: "registry", registryId: "gemini" },
   "gemini-flash": { kind: "registry", registryId: "gemini" },
   kilocode: { kind: "registry", registryId: "kilo" },

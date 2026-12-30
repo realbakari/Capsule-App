@@ -566,6 +566,7 @@ struct HarnessTests {
     @Test func variantsWearTheirProductsMark() {
         #expect(Harness("claude-code")?.markKey == "claude")
         #expect(Harness("gemini-flash")?.markKey == "gemini")
+        #expect(Harness("antigravity")?.markKey == "antigravity")
         #expect(Harness("grok-build")?.markKey == "grok")
         #expect(Harness(name: "Claude Code")?.markKey == "claude")
         #expect(Harness(nil) == nil)

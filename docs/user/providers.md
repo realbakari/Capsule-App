@@ -25,6 +25,7 @@ Capsule keeps its own copies in its own folder. If you already have the agent, C
 | Muse Code | `muse` | Yes, and only there |
 | GitHub Copilot | `copilot` | Yes |
 | Cursor | `cursor-agent` | Yes. The desktop editor alone is not enough. |
+| Antigravity CLI | `agy` | Yes |
 | Gemini CLI, Gemini Flash | `gemini` | Yes. Flash pins the Flash model. |
 | OpenCode | `opencode` | Yes |
 | Qwen Code | `qwen` | Yes |
@@ -34,7 +35,13 @@ Capsule keeps its own copies in its own folder. If you already have the agent, C
 | Qoder | `qoder` | Yes |
 | Factory Droid, iFlow, Mux, Trae, fast-agent | Their own | No, only through a Gateway |
 
-Current Gemini CLI releases do not accept a personal Google sign-in. Set `GEMINI_API_KEY`, or use Vertex AI.
+### Google accounts
+
+Google moved personal accounts, Pro and Ultra included, from Gemini CLI to Antigravity CLI. If Gemini CLI refuses your sign-in, use Antigravity CLI. Your Gemini CLI conversations stay in Capsule, and you can carry one on with Antigravity CLI from the agent menu.
+
+Gemini CLI still works with an API key, Vertex AI, or a Code Assist Standard or Enterprise license.
+
+Antigravity CLI offers Gemini models and, on paid plans, Claude models. When it stops to ask you something, its choices appear above the message box, whatever permission you picked. To see how much of your plan is left, run `agy usage` in a terminal.
 
 ### Where agents run
 
@@ -126,5 +133,6 @@ OPENAI_API_KEY=… ANTHROPIC_API_KEY=… XAI_API_KEY=… openclaw gateway run
 | Codex | `CODEX_API_KEY` or `OPENAI_API_KEY` |
 | Grok Build | `XAI_API_KEY` |
 | Gemini CLI | `GEMINI_API_KEY` |
+| Antigravity CLI | `GEMINI_API_KEY`, with `"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json` |
 
 A Gateway that runs as a background service does not read variables you export in a terminal.

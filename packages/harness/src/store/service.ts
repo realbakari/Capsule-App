@@ -160,7 +160,7 @@ export function createAgentStore(options: AgentStoreOptions): AgentStore {
     }
     const { owner, version } = await known;
     const source = latestSource(owner);
-    const newest = source ? await latestFor(source) : undefined;
+    const newest = source ? await latestFor(source) : owner.kind === "self" && owner.registry ? plan.offer?.version : undefined;
     const update = userUpdatePlan({ owner, commandPath, version, latest: newest, tools: tools(), platform: io.platform });
     return {
       path: commandPath,

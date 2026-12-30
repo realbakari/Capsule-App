@@ -10,7 +10,7 @@ extension Workspace {
 
     /// Agents that run as a command-line tool; Capsule's own have no model to choose.
     nonisolated static let agentsWithModels: Set<String> = [
-        "claude", "codex", "grok", "muse", "copilot", "cursor", "droid", "gemini-flash", "gemini", "opencode", "openclaw", "qwen",
+        "claude", "codex", "antigravity", "grok", "muse", "copilot", "cursor", "droid", "gemini-flash", "gemini", "opencode", "openclaw", "qwen",
         "kimi", "kilocode", "kiro", "iflow", "mux", "qoder", "trae", "fast-agent",
     ]
 

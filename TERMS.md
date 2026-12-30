@@ -42,8 +42,8 @@ that is unlawful where you are, or to violate someone else's rights.
 
 ## 4. Other people's software
 
-Capsule drives tools it does not ship: Claude Code, Codex, Grok Build, Gemini
-CLI, OpenClaw, `git`, `gh` and others. Those are their authors' software, under
+Capsule drives tools it does not ship: Claude Code, Codex, Grok Build,
+Antigravity CLI, OpenClaw, `git`, `gh` and others. Those are their authors' software, under
 their own licences and terms. Naming them here describes what Capsule can drive.
 It does not imply that Anthropic, OpenAI, xAI, Google, or anyone else endorses,
 sponsors or is affiliated with this project.

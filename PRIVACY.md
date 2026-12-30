@@ -216,8 +216,8 @@ automatically deleted. Browser clients cannot change host consent.
 ## Your AI provider is a separate relationship
 
 This is the part worth understanding clearly. Capsule drives coding CLIs you
-have already installed and signed into — Claude Code, Codex, Grok Build, Gemini
-and others. When you send a message, that CLI sends your prompt and whatever
+have already installed and signed into — Claude Code, Codex, Grok Build,
+Antigravity and others. When you send a message, that CLI sends your prompt and whatever
 file contents it decides to read to the company that made it.
 
 Capsule is not a party to that. It holds no API keys for those services, cannot

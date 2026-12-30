@@ -24,6 +24,7 @@ struct Harness: Equatable {
         "grok": nil,
         "copilot": nil,
         "cursor": nil,
+        "antigravity": nil,
         "gemini": "#8e75b2",
         "kilocode": nil,
         "kimi": nil,

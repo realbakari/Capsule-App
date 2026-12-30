@@ -502,6 +502,27 @@ describe("talking to an agent directly", () => {
     } finally { responses.mockRestore(); await session.close(); }
   });
 
+  it("answers a question with the option chosen, and never picks one for the person", async () => {
+    const session = new DirectAcpSession({ command: process.execPath, args: [] });
+    const protocol = session as unknown as { acpSessionId: string; handle(message: unknown): void; respond(id: number, result: unknown): void };
+    protocol.acpSessionId = "s";
+    const responses = vi.spyOn(protocol, "respond");
+    const requests: Array<{ allow(): void; deny(): void; answer?(answers: Record<string, string[]>): void }> = [];
+    session.on("permission", (request) => requests.push(request));
+    for (const id of [1, 2, 3]) protocol.handle({ jsonrpc: "2.0", method: "session/request_permission", id, params: { sessionId: "s", toolCall: { toolCallId: `interaction_${id}`, title: "Which database?" },
+      options: [{ optionId: "a", name: "SQLite", kind: "allow_once" }, { optionId: "b", name: "Postgres", kind: "allow_once" }] } });
+    try {
+      requests[0]!.answer!({ answer: ["Postgres"] });
+      requests[1]!.allow();
+      requests[2]!.deny();
+      expect(responses.mock.calls).toEqual([
+        [1, { outcome: { outcome: "selected", optionId: "b" } }],
+        [2, { outcome: { outcome: "cancelled" } }],
+        [3, { outcome: { outcome: "cancelled" } }],
+      ]);
+    } finally { responses.mockRestore(); await session.close(); }
+  });
+
   it.each([false, true])("replaces model snapshots and preserves only a real legacy fallback (%s)", async (hasLegacy) => {
     const legacy = { currentModelId: "legacy", availableModels: [{ modelId: "legacy", name: "Legacy model" }] };
     const agent = fakeAgent(`

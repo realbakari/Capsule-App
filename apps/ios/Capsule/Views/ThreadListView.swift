@@ -1009,6 +1009,7 @@ enum AgentName {
         case "codex": return "Codex"
         case "claude", "claude-code", "claudecode": return "Claude Code"
         case "grok", "grok-build": return "Grok Build"
+        case "antigravity": return "Antigravity"
         case "gemini": return "Gemini"
         case "gemini-flash": return "Gemini Flash"
         case "iflow": return "iFlow"

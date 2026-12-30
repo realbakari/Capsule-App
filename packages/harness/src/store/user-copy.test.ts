@@ -34,6 +34,12 @@ describe("copyOwner", () => {
     expect(latestSource(owner)).toEqual({ npm: "@anthropic-ai/claude-code" });
   });
 
+  it.each([`${HOME}/.local/bin/agy`, "C:\\Users\\dev\\AppData\\Local\\agy\\bin\\agy.exe"])("knows Antigravity updates itself, and asks it for its version (%s)", (realPath) => {
+    const owner = copyOwner({ harnessId: "antigravity", realPath });
+    expect(owner).toEqual({ kind: "self", args: ["update"], registry: true });
+    expect(versionFromLayout(owner)).toBeUndefined();
+  });
+
   it("does not guess at a layout it does not recognise", () => {
     expect(copyOwner({ harnessId: "kimi", realPath: `${HOME}/.kimi-code/bin/kimi` })).toEqual({ kind: "unknown" });
     /* A package bundled inside another package is not a global install anyone can update in place. */

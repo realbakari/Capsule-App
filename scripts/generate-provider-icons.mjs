@@ -23,6 +23,7 @@ const MARKS = [
   "grok",
   "copilot",
   "cursor",
+  "antigravity",
   "gemini",
   "kilocode",
   "kimi",

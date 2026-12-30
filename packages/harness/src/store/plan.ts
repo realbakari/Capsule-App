@@ -150,7 +150,7 @@ function binaryOutcome(target: Record<string, unknown>, version: string, plan: P
   if (!entry.length || entry.includes("..") || /^([\\/]|[A-Za-z]:)/.test(cmd)) return { reason: unpackable };
   const basename = entry[entry.length - 1]!;
   const name = key.startsWith("windows-") ? basename.replace(/\.(exe|cmd|bat)$/i, "") : basename;
-  if (name !== plan.command) {
+  if (name !== plan.command && !(source.kind === "registry" && source.programs?.includes(name))) {
     return {
       reason: `The ${plan.name} download starts \`${untrusted(basename)}\`, not \`${plan.command}\`, so Capsule can't launch it.`,
     };

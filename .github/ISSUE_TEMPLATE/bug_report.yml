@@ -40,7 +40,7 @@ body:
     id: harness
     attributes:
       label: Which agent
-      placeholder: Claude Code, Codex, Grok Build, Gemini Flash…
+      placeholder: Claude Code, Codex, Grok Build, Antigravity CLI…
   - type: textarea
     id: diagnostics
     attributes:

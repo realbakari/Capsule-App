@@ -15,16 +15,17 @@ export type CopyOwner =
   | { kind: "pnpm"; packageName: string; packageDir: string }
   | { kind: "bun"; packageName: string; packageDir: string }
   | { kind: "homebrew"; name: string; cask: boolean; prefix: string; version: string }
-  | { kind: "self"; args: string[]; packageName?: string; version?: string }
+  | { kind: "self"; args: string[]; packageName?: string; version?: string; /** The agent registry lists its releases. */ registry?: true }
   | { kind: "unknown" };
 
 /*
- * CLIs that ship their own updater and install into a versioned folder of
- * their own. The folder name is the installed version.
+ * CLIs that ship their own updater, by where their installer puts them. The
+ * folder names the installed version, or else the program is asked for it.
  */
-const SELF_UPDATING: Array<{ harnessId: HarnessId; folder: RegExp; args: string[]; packageName?: string }> = [
+const SELF_UPDATING: Array<{ harnessId: HarnessId; folder: RegExp; args: string[]; packageName?: string; registry?: true }> = [
   { harnessId: "claude", folder: /\/\.local\/share\/claude\/versions\/([^/]+)/, args: ["update"], packageName: "@anthropic-ai/claude-code" },
   { harnessId: "cursor", folder: /\/\.local\/share\/cursor-agent\/versions\/([^/]+)/, args: ["update"] },
+  { harnessId: "antigravity", folder: /\/(?:\.local|appdata\/local\/agy)\/bin\/agy(?:\.exe)?$/i, args: ["update"], registry: true },
 ];
 
 const PNPM_GLOBAL = /\/(?:library\/pnpm|\.local\/share\/pnpm|appdata\/local\/pnpm|pnpm\/global)\//;
@@ -55,7 +56,8 @@ export function copyOwner(input: { harnessId: HarnessId; realPath: string }): Co
   }
   const self = SELF_UPDATING.find((item) => item.harnessId === input.harnessId && item.folder.test(real));
   if (self) {
-    return { kind: "self", args: self.args, ...(self.packageName ? { packageName: self.packageName } : {}), version: self.folder.exec(real)![1]! };
+    const version = self.folder.exec(real)![1];
+    return { kind: "self", args: self.args, ...(self.packageName ? { packageName: self.packageName } : {}), ...(self.registry ? { registry: true } : {}), ...(version ? { version } : {}) };
   }
   const owned = owningPackage(real);
   if (!owned) return { kind: "unknown" };

@@ -282,6 +282,15 @@ Facts learned the hard way:
   register `grok agent stdio` in the acpx configuration. When
   `acp.allowedAgents` exists, Capsule adds `grok` and keeps the rest. It never
   creates the list.
+- **Antigravity's acpx alias is another program.** It starts `agy_acp_server`,
+  which the CLI does not install, so Doctor and Spawn register `agy acp` as they
+  do for Grok.
+- **Antigravity asks questions as permission requests** whose tool call id starts
+  with `interaction_` and whose options are the answers. `readPermissionRequest`
+  turns them into a question, so no permission setting answers for the person.
+  acpx cancels them on the Gateway route.
+- **Antigravity has no login probe.** `agy login --status` is newer than releases
+  in use, where it exits as if signed out. Sign-in goes through ACP.
 - **Codex has two OpenClaw routes.** Capsule uses the explicit ACP one.
 - **Old ACP workers keep the flags they started with.** Restart the Gateway after
   a permission mode change.

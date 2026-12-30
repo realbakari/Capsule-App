@@ -285,11 +285,15 @@ export function readPermissionRequest(params: unknown): PermissionRequest | unde
     }
   }
   const preview = pieces.join("\n\n");
+  const title = typeof tool?.title === "string" ? sanitizeUntrusted(tool.title.slice(0, 512)) : "Run a tool";
+  // ACP has no request for a question, so Antigravity asks as a tool named this way, with the answers as its options.
+  const asks = typeof tool?.toolCallId === "string" && tool.toolCallId.startsWith("interaction_");
   return {
     sessionId: typeof record.sessionId === "string" ? record.sessionId : undefined,
-    title: typeof tool?.title === "string" ? sanitizeUntrusted(tool.title.slice(0, 512)) : "Run a tool",
+    title,
     options,
     details: {
+      ...(asks ? { questions: [{ id: "answer", question: title, options: options.map(({ name }) => ({ label: name })), multiSelect: false, allowOther: false, secret: false }] } : {}),
       toolCallId: typeof tool?.toolCallId === "string" ? tool.toolCallId.slice(0, 256) : undefined,
       kind: typeof tool?.kind === "string" ? tool.kind.slice(0, 64) : undefined,
       locations, preview: preview ? sanitizeUntrusted(preview.slice(0, 8192)) : undefined,

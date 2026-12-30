@@ -97,6 +97,11 @@ describe("planAgentStore", () => {
     expect(item.unavailable).toBe("The Kimi download starts `kimi-cli`, not `kimi`, so Capsule can't launch it.");
   });
 
+  it.each([[mac, "antigravity"], [{ ...mac, platform: "win32", arch: "x64" }, "cli_windows_x64.exe"]] as const)(
+    "installs Antigravity as agy, whatever its download calls the program (%o)", (host, program) => {
+      expect(plan("antigravity", host as HostFacts)).toMatchObject({ command: "agy", recipe: { kind: "binary", entry: [program] } });
+    });
+
   it("refuses non-HTTPS downloads and paths that climb out of the install", () => {
     const tampered = structuredClone(registry);
     const binary = (tampered.agents.find((agent) => agent.id === "opencode") as { distribution: { binary: Record<string, { archive: string; cmd: string }> } })

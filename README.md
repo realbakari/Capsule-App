@@ -28,8 +28,8 @@ Capsule runs the coding agents you already pay for in one app. Start a task with
 one, finish it with another when you hit a limit, or let two try it and keep the
 better result. You read every change before you merge it.
 
-Capsule has presets for Claude Code, Codex, Gemini CLI, Grok Build, Muse Code,
-GitHub Copilot, Cursor, OpenCode, Qwen Code, Kiro and
+Capsule has presets for Claude Code, Codex, Antigravity CLI, Grok Build,
+Muse Code, GitHub Copilot, Cursor, Gemini CLI, OpenCode, Qwen Code, Kiro and
 [more](docs/user/providers.md). Most connect through the
 [Agent Client Protocol](https://agentclientprotocol.com).
 

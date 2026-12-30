@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 
-import type { AcpModelCatalog, DelegationDetails, ApprovalToolDetails, AgentCapabilityReport, ReportedContextUsage, ReportedTurnUsage, AgentPromptBlock, AgentCommand, ReportedGoal, RunTask } from "@capsule/shared";
+import type { AcpModelCatalog, AgentQuestionAnswers, DelegationDetails, ApprovalToolDetails, AgentCapabilityReport, ReportedContextUsage, ReportedTurnUsage, AgentPromptBlock, AgentCommand, ReportedGoal, RunTask } from "@capsule/shared";
 import { readAgentCapabilities, readReportedTurnUsage, type ReturnedPictures, type ToolActivityDetails } from "@capsule/shared";
 import { withDeadline } from "./deadline.js";
 import { AcpRpcError, AgentTimeoutError, authRequiredOr, refusedServersOr, settingSignInOr, busyOr, readCliError } from "./errors.js";
@@ -655,28 +655,29 @@ export class DirectAcpSession {
         return;
       }
       let settled = false;
-      const answer = (decision: "allow" | "deny" | "cancel") => {
+      const settle = (optionId?: string) => {
         // A callback from a finished request must not settle a newer request
         // even if the agent later reuses that JSON-RPC ID.
         if (settled) return;
         settled = true;
         this.permissions.delete(message.id!);
-        const optionId = decision === "cancel" ? undefined : chooseOption(request.options, decision);
         this.respond(message.id!, { outcome: optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" } });
         this.keepWake();
       };
       this.endMessage();
-      this.permissions.set(message.id, () => answer("cancel"));
+      this.permissions.set(message.id, () => settle());
+      const { questions } = request.details;
       this.keepWake();
       const handled = this.emitter.emit("permission", {
         title: request.title,
         details: request.details,
         canApproveOnce: request.details.canApproveOnce,
-        allow: () => answer("allow"),
-        deny: () => answer("deny"),
-        cancel: () => answer("cancel"),
+        allow: () => settle(questions ? undefined : chooseOption(request.options, "allow")),
+        deny: () => settle(chooseOption(request.options, "deny")),
+        cancel: () => settle(),
+        ...(questions ? { answer: ({ answer }: AgentQuestionAnswers) => settle(request.options.find(({ name }) => name === answer?.[0])?.optionId) } : {}),
       });
-      if (!handled) answer("cancel");
+      if (!handled) settle();
       return;
     }
 
