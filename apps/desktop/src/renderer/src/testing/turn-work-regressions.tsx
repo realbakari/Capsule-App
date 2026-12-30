@@ -26,6 +26,27 @@ export async function runTurnWorkRegressions(host: HTMLElement) {
   await opensOneStepOnly(host);
   await followsAfterClosing(host);
   await saysHowItWasChecked(host);
+  await keepsTheAnswerInView(host);
+}
+
+/** A turn that ends keeps its rows where they are, and an answer that only "Done." follows stays out of the fold. */
+async function keepsTheAnswerInView(host: HTMLElement) {
+  const root = createRoot(host), long = `The cart loses items because ${"the total is read twice ".repeat(40)}`;
+  const say = (id: string, role: "user" | "assistant", content: string, second: number) => ({ id, sessionId: "s", runId: "long", role, content, createdAt: `2026-01-01T00:00:0${second}Z` });
+  const said = [say("ask", "user", "Why?", 0), say("look", "assistant", "Looking.", 1), say("found", "assistant", long, 3), say("done", "assistant", "Done.", 5)];
+  const show = async (status: Run["status"]) => {
+    const now = { ...run("long"), status, ...(status === "running" ? { completedAt: undefined } : {}) };
+    const { rows } = turnTranscript(said, [step("long", 2), step("long", 4)], now);
+    root.render(<TurnTranscript rows={rows} run={now}>{(message, aside) => <p id={message.id} data-aside={aside}>{message.content}</p>}</TurnTranscript>); await settle();
+  };
+  const row = (id: string) => host.querySelector(`#${id}`);
+  try {
+    await show("running");
+    const before = ["ask", "found", "done"].map(row);
+    await show("completed");
+    assert(!row("look") && row("found")?.getAttribute("data-aside") === "false", "the answer went into the fold");
+    assert(before.every((node, index) => node && node === row(["ask", "found", "done"][index]!)), "the end of the turn made its rows again");
+  } finally { root.unmount(); }
 }
 
 /** Beside Commit: what the project's check found, and a way to run it. */

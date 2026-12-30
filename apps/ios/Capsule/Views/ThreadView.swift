@@ -62,7 +62,7 @@ enum TranscriptItem: Identifiable, Equatable {
     /// reply's own view, so a streamed character never rebuilds this list.
     ///
     /// A settled turn reads prompt, fold, answer: the agent's earlier messages
-    /// fold with its steps, and only its last message stays open.
+    /// fold with its steps, and only its answer stays open.
     static func build(messages: [ChatMessage], runs: [String: Run], streaming: Set<String>, hasOlder: Bool, gap: String? = nil) -> [TranscriptItem] {
         var items: [TranscriptItem] = hasOlder ? [.loadOlder] : []
         var answers: [String: ChatMessage] = [:]
@@ -76,6 +76,10 @@ enum TranscriptItem: Identifiable, Equatable {
         for message in messages where message.role == .assistant {
             guard let runID = message.runId, let run = runs[runID], !run.status.isLive, answers[runID]?.id != message.id else { continue }
             interim[runID, default: []].append(message)
+        }
+        // A long answer that only a line such as "Done." follows is still the answer, so it stays in view.
+        for (runID, earlier) in interim where answers[runID].map({ $0.content.count < 200 }) == true {
+            if let answered = earlier.last(where: { $0.content.count > 600 }) { interim[runID]?.removeAll { $0.id == answered.id } }
         }
         let folded = Set(interim.values.flatMap { $0.map(\.id) })
 

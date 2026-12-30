@@ -1,6 +1,6 @@
 import { useOpened } from "../../lib/opened";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
-import { ENDED_RUN_STATUSES, type ChatMessage, type Run, type RunTask } from "@capsule/shared";
+import { answerBeforeSignOff, ENDED_RUN_STATUSES, type ChatMessage, type Run, type RunTask } from "@capsule/shared";
 import type { TranscriptRow } from "../../lib/turn-timeline";
 import type { UnreadSteps } from "../../lib/turn-events";
 import { formatFullStamp } from "../../lib/display-prefs";
@@ -60,8 +60,10 @@ export function TurnTranscript({ rows, run, stopping, current, partial, unread, 
   if (wanted && !asked) setAsked(true);
   const settled = !run || ENDED_RUN_STATUSES.has(run.status);
   const finalIndex = rows.reduce((last, row, index) => row.kind === "message" && row.message.role === "assistant" ? index : last, -1);
+  const replies = rows.flatMap((row) => row.kind === "message" && row.message.role === "assistant" ? [row.message] : []);
+  const answer = replies.at(-1), answered = answerBeforeSignOff(replies.slice(0, -1), answer);
   const renderRow = (row: TranscriptRow) => <Fragment key={row.id}>{row.kind === "message"
-    ? children(row.message, row.message.role === "assistant" && (!settled || row !== rows[finalIndex]))
+    ? children(row.message, row.message.role === "assistant" && (!settled || row !== rows[finalIndex] && row.message !== answered))
     : row.kind === "note" ? <WorkNoteRow note={row.note} rowKey={`${run?.id ?? ""}:${row.id}`} />
       : run && <InlineActivity tools={row.tools} run={run} stopping={stopping} current={current}
         onOpenFile={onOpenFile ? (path) => onOpenFile(path, run.workingDirectory) : undefined} />}</Fragment>;
@@ -71,7 +73,7 @@ export function TurnTranscript({ rows, run, stopping, current, partial, unread, 
   const between = unanswered ? rows.slice(promptEnd) : finalIndex < 0 ? [] : rows.slice(promptEnd, finalIndex);
   // A compaction changes what the agent remembers, so it stays in view rather than inside the fold.
   // Neither is a message the person sent along the way: what they said is never the agent's work.
-  const staysInView = (row: TranscriptRow) => row.kind === "message" ? row.message.role === "user" : row.kind === "note" && row.note.kind === "compaction";
+  const staysInView = (row: TranscriptRow) => row.kind === "message" ? row.message.role === "user" || row.message === answered : row.kind === "note" && row.note.kind === "compaction";
   // Tools can settle after the final text arrives, particularly on Stop.
   // Keep those events in the same disclosure without burying a later prompt.
   const tail = rows.slice(finalIndex + 1);
@@ -88,17 +90,18 @@ export function TurnTranscript({ rows, run, stopping, current, partial, unread, 
     : <p className="faint">Showing recent activity.{run?.status === "failed" || run?.status === "blocked" ? " Turn details below have the rest." : ""}</p>);
   const planCard = settled && plan?.length ? <TurnPlan tasks={plan} runId={run?.id} /> : null;
   const foldable = Boolean(run) && (finalIndex >= 0 || unanswered) && (Boolean(unread) || asked);
-  if (!settled || (work.length === 0 && !foldable)) return <>{earlier}{rows.slice(0, promptEnd).map(renderRow)}{planCard}{rows.slice(promptEnd).map(renderRow)}</>;
+  const folds = settled && (work.length > 0 || foldable);
   const prompt = rows[0]?.kind === "message" ? rows[0].message : undefined;
-  const answer = rows[finalIndex]?.kind === "message" ? (rows[finalIndex] as Extract<TranscriptRow, { kind: "message" }>).message : undefined;
   const startedAt = run?.createdAt ?? prompt?.createdAt ?? "";
   const endedAt = run?.completedAt ?? answer?.createdAt ?? "";
   const steps = stepSummary(work.flatMap((row) => row.kind === "activity" ? row.tools : []), partial);
   const elapsed = Date.parse(endedAt) - Date.parse(startedAt);
+  // One order for both, so that a turn that ends keeps its rows, and what was selected in them.
   return <>
+    {!folds && earlier}
     {rows.slice(0, promptEnd).map(renderRow)}
     {planCard}
-    <section className="turn-work">
+    {folds && <section className="turn-work">
       <button type="button" className="turn-work-toggle"
         title={endedAt && Number.isFinite(Date.parse(endedAt)) ? formatFullStamp(endedAt) : undefined}
         aria-expanded={expanded} onClick={() => { setVisited(true); setExpanded((value) => !value); }}>
@@ -112,8 +115,7 @@ export function TurnTranscript({ rows, run, stopping, current, partial, unread, 
             : work.length === 0 && <p className="faint">No steps were recorded for this turn.</p>}
         {details}
       </div>}
-    </section>
-    {between.filter(staysInView).map(renderRow)}
-    {finalIndex >= 0 && rows.slice(finalIndex, foldTail ? finalIndex + 1 : undefined).map(renderRow)}
+    </section>}
+    {(folds ? [...between.filter(staysInView), ...(finalIndex < 0 ? [] : rows.slice(finalIndex, foldTail ? finalIndex + 1 : undefined))] : rows.slice(promptEnd)).map(renderRow)}
   </>;
 }

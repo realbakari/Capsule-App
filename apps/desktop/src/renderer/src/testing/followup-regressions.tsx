@@ -151,7 +151,7 @@ async function runTranscriptScrollRegressions(root: Root, host: HTMLElement, wor
       ...longThread(),
       { id: "w1", sessionId: "thread-q", role: "user", content: "Tidy the build", runId: "run-w", createdAt: at(0) },
       { id: "w1-note", sessionId: "thread-q", role: "assistant", content: `Progress. ${"Reading the build scripts and their callers. ".repeat(60)}`, runId: "run-w", createdAt: at(0, 10) },
-      { id: "w1-reply", sessionId: "thread-q", role: "assistant", content: "Done.", runId: "run-w", createdAt: at(0, 20) },
+      { id: "w1-reply", sessionId: "thread-q", role: "assistant", content: `Done. ${"The build has one script now. ".repeat(8)}`, runId: "run-w", createdAt: at(0, 20) },
     ];
     const run = { id: "run-w", sessionId: "thread-q", projectId: "context-project", status: "completed", prompt: "Tidy the build", createdAt: at(0), updatedAt: at(0, 20), completedAt: at(0, 20) };
     window.testWorkspace = { ...workspace, messages: worked, runs: [run] };

@@ -609,6 +609,16 @@ struct SettledTurnTests {
         #expect(TranscriptItem.fold(holding: "a2", in: items) == nil)
     }
 
+    @Test func anAnswerThatOnlyASignOffFollowsStaysOpen() {
+        let run = Run(id: "r", sessionId: "s", status: .completed, createdAt: "2026-01-01T10:00:00Z", updatedAt: "2026-01-01T10:03:00Z")
+        let messages = [message("p", .user, at: "2026-01-01T10:00:00Z"), message("a1", .assistant, at: "2026-01-01T10:01:00Z"),
+                        message("a2", .assistant, String(repeating: "Why it fails. ", count: 60), at: "2026-01-01T10:02:00Z"),
+                        message("a3", .assistant, "Done.", at: "2026-01-01T10:02:59Z")]
+        let items = TranscriptItem.build(messages: messages, runs: ["r": run], streaming: [], hasOlder: false)
+        #expect(items.map(\.id).filter { !$0.hasPrefix("d-") } == ["m-p", "w-r", "m-a2", "m-a3"])
+        #expect(TranscriptItem.fold(holding: "a1", in: items) == "r")
+    }
+
     @Test func liveWorkIsToldAfterWhatTheAgentHasSaid() {
         let run = Run(id: "r", sessionId: "s", status: .running, createdAt: "2026-01-01T10:00:00Z", updatedAt: "2026-01-01T10:00:00Z")
         let messages = [message("p", .user, at: "2026-01-01T10:00:00Z"), message("a1", .assistant, at: "2026-01-01T10:01:00Z")]

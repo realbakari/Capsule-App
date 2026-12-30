@@ -348,7 +348,8 @@ group by recent, project, status or tag.
 A turn is the prompt, one fold holding the work, and the last reply.
 
 - **Every prompt and every final answer stays visible**, however old the turn is.
-  Only the work between them folds.
+  Only the work between them folds. An answer that only a line such as "Done."
+  follows is still the answer (`answerBeforeSignOff`, and the same rule on iPhone).
 - `TurnStatusLine` shows what the agent is doing. A waiting request replaces it.
 - **A missing completion is never shown as success.** `summarizeToolRun` labels a
   run of tools and counts failures.
