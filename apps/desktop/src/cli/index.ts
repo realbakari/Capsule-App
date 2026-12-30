@@ -12,7 +12,7 @@ import { flow, FLOW_MS } from "./mark.js";
 import { editInOwnEditor } from "./own-editor.js";
 import { askTheme, colorDepth, palette, type Paint } from "./palette.js";
 import { Picker } from "./picker.js";
-import { EXIT, fullPrompt, runOnce } from "./run.js";
+import { EXIT, fullPrompt, isPipeOrFile, pipedIn, runOnce } from "./run.js";
 import { Screen } from "./screen.js";
 import { cleanLine } from "./text.js";
 import { homeOf, isIn, placeNote, severalProjects, tilde, type Home } from "./worktree.js";
@@ -33,17 +33,6 @@ const still = Boolean(process.env.CAPSULE_REDUCED_MOTION || process.env.SSH_CONN
 const plainPaint = (stream: NodeJS.WriteStream) => palette(stream.isTTY ? (colorDepth(process.env) === "none" ? "none" : "basic") : "none");
 
 const version = () => { try { return (JSON.parse(readFileSync(path.join(__dirname, "../../package.json"), "utf8")) as { version: string }).version; } catch { return "unknown"; } };
-
-async function pipedIn(): Promise<string> {
-  if (stdin.isTTY) return "";
-  let text = "";
-  stdin.setEncoding("utf8");
-  for await (const chunk of stdin) {
-    text += chunk as string;
-    if (text.length > 1024 * 1024) throw new CommandError("That is more than 1 MB to read. Save it to a file and name the file instead.");
-  }
-  return text;
-}
 
 /** The person's own standard agent and the agents they turned off, from settings. */
 const agentSettings = async (client: Client) => (await client.call<Pick<CapsuleSettings, "defaultAgentId" | "agentOverrides"> | undefined>("getSettings").catch(() => undefined)) ?? {};
@@ -208,7 +197,7 @@ async function main(): Promise<number> {
   switch (command.kind) {
     case "chat": return chat(command);
     case "run": {
-      const prompt = fullPrompt(command.prompt, await pipedIn());
+      const prompt = fullPrompt(command.prompt, stdin.isTTY ? "" : await pipedIn(stdin, Boolean(command.prompt?.trim()) && !isPipeOrFile(0), () => stderr.write("Nothing came from standard input, so only the message is sent.\n")));
       return quick(async (client) => {
         const place = await where(client, command, () => Promise.reject(new UsageError("This folder is not a project in Capsule yet. Add it with: capsule add")));
         for (const note of [place.place, place.note]) if (note) stderr.write(`${note}.\n`);

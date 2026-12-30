@@ -22,10 +22,9 @@ export async function runNoticeRegressions(host: HTMLElement) {
     { id: "other", title: "Login fix", projectId: "p", state: "active" },
   ] as Session[];
   let opened: string | undefined, view: string | undefined;
-  let queued = false;
   const stateListeners = new Set<(payload: unknown) => void>();
   const base = {
-    api: { getFollowUps: async () => ({ queue: queued ? [{}] : [] }), on: (channel: string, listener: (payload: unknown) => void) => { if (channel === "state") stateListeners.add(listener); return () => { stateListeners.delete(listener); }; }, listChannels: async () => [{ channel: { id: "c", name: "launch", members: [{ sessionId: "other", name: "codex", projectId: "p", harnessId: "codex", readTo: 0 }] } }] },
+    api: { on: (channel: string, listener: (payload: unknown) => void) => { if (channel === "state") stateListeners.add(listener); return () => { stateListeners.delete(listener); }; }, listChannels: async () => [{ channel: { id: "c", name: "launch", members: [{ sessionId: "other", name: "codex", projectId: "p", harnessId: "codex", readTo: 0 }] } }] },
     approvals: [] as ApprovalRequest[],
     projectRuns: [{ id: "r1", sessionId: "other", status: "running" }, { id: "r2", sessionId: "open", status: "running" }] as Run[],
     sessions,
@@ -43,18 +42,16 @@ export async function runNoticeRegressions(host: HTMLElement) {
     root.render(<ToastProvider><ChannelsProvider><Toasts /><BackgroundActivity /></ChannelsProvider></ToastProvider>);
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   };
+  const finish = (sessionId: string) => { for (const listener of stateListeners) listener({ command: "finished", sessionId }); };
   try {
     assert(document.hasFocus(), "Notice regressions need a focused document");
     await render({});
     await render({ projectRuns: [{ id: "r1", sessionId: "other", status: "completed" }, { id: "r2", sessionId: "open", status: "running" }] as Run[] });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert(toastTexts(container).length === 0, "A turn that ended was taken for the end of the work");
+    finish("other");
     await until(() => toastTexts(container).some((text) => text.includes("“Login fix” finished")), "finished toast");
     await until(() => toastTexts(container).length === 1, "one toast");
-    const first = container.querySelector(".toast");
-    queued = true;
-    await render({ projectRuns: [{ id: "r0", sessionId: "other", status: "completed", completedAt: later() }, { id: "r1", sessionId: "other", status: "completed" }, { id: "r2", sessionId: "open", status: "running" }] as Run[] });
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    assert(toastTexts(container).length === 1 && container.querySelector(".toast") === first, "A turn with another message queued behind it said it finished");
-    queued = false;
     container.querySelector<HTMLButtonElement>(".toast-action")!.click();
     assert(opened === "other", "Open on a toast did not open its thread");
 
@@ -76,16 +73,19 @@ export async function runNoticeRegressions(host: HTMLElement) {
     await render({ sessionId: "other" });
     await until(() => !toastTexts(container).some((text) => text.includes("Login fix")), "toast dismissed on open");
 
-    await render({ sessionId: "open", settings: { ...DEFAULT_CAPSULE_SETTINGS, inAppNotifications: false }, projectRuns: [{ id: "r5", sessionId: "other", status: "completed", completedAt: later() }] as Run[] });
+    await render({ sessionId: "open", settings: { ...DEFAULT_CAPSULE_SETTINGS, inAppNotifications: false } });
+    finish("other");
     await new Promise((resolve) => setTimeout(resolve, 50));
     assert(toastTexts(container).length === 0, "A toast showed with in-app notifications off");
     const announced = () => container.querySelector("[data-background-announcer]")?.textContent ?? "";
     assert(announced().includes("“Login fix” finished"), "With in-app notifications off, a screen reader heard nothing about another thread");
     const snoozed = sessions.map((entry) => entry.id === "other" ? { ...entry, title: "Snoozed fix", snoozedUntil: new Date(Date.now() + 3_600_000).toISOString() } : entry);
-    await render({ sessions: snoozed, projectRuns: [{ id: "r7", sessionId: "other", status: "completed", completedAt: later() }] as Run[] });
+    await render({ sessions: snoozed });
+    finish("other");
     await new Promise((resolve) => setTimeout(resolve, 50));
     assert(!announced().includes("Snoozed fix"), "A snoozed thread was announced");
-    await render({ sessions, projectRuns: [{ id: "r8", sessionId: "open", status: "completed", completedAt: later() }] as Run[] });
+    await render({ sessions });
+    finish("open");
     await new Promise((resolve) => setTimeout(resolve, 50));
     assert(!announced().includes("Open thread"), "The background announcer spoke for the thread on screen");
 
@@ -108,14 +108,17 @@ export async function runNoticeRegressions(host: HTMLElement) {
 
     // Two threads can settle in one update, as after a reconnect; both are read.
     const pair = [...sessions, { ...sessions[1]!, id: "third", title: "Signup fix" }];
-    await render({ sessions: pair, projectRuns: [{ id: "r9", sessionId: "other", status: "completed", completedAt: later() }, { id: "r10", sessionId: "third", status: "completed", completedAt: later() }] as Run[] });
+    await render({ sessions: pair });
+    finish("other");
+    finish("third");
     await until(() => announced().includes("“Login fix” finished") && announced().includes("“Signup fix” finished"), "both threads announced");
     await render({ projectRuns: [{ id: "r11", sessionId: "third", status: "failed", completedAt: later() }] as Run[] });
     await until(() => announced().includes("“Signup fix” failed"), "the next announcement");
     assert(!announced().includes("finished"), `Old news was read again: ${announced()}`);
 
     // "Only in the app" turns every desktop notification off; toasts stay.
-    await render({ settings: { ...DEFAULT_CAPSULE_SETTINGS, notifyRunComplete: false, notifyApprovals: false, notifyLongCommands: false }, projectRuns: [{ id: "r6", sessionId: "other", status: "completed", completedAt: later() }] as Run[] });
+    await render({ settings: { ...DEFAULT_CAPSULE_SETTINGS, notifyRunComplete: false, notifyApprovals: false, notifyLongCommands: false } });
+    finish("other");
     await until(() => toastTexts(container).some((text) => text.includes("“Login fix” finished")), "toast with desktop notifications off");
 
     // The channel on screen shows its agents' work, so a pop-up would say it twice. Another page does not show it.

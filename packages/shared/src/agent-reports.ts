@@ -146,3 +146,6 @@ export function readReportedTurnUsage(value: unknown): ReportedTurnUsage | undef
   }
   return Object.keys(result).length > 1 ? result : undefined;
 }
+
+/** How long an agent has to begin its answer once its last subagent has ended. */
+export const REPORT_GRACE_MS = 5_000;

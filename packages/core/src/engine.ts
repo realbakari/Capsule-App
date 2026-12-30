@@ -1056,6 +1056,12 @@ export class CapsuleEngine {
     return this.repos.listSessions().filter((session) => !turns.has(session.id) && isDirectSessionKey(session.openclawSessionKey) && this.direct.working(session.openclawSessionKey!)).length;
   }
 
+  /** Subagents that work on after the reply. The agent answers again once they report. */
+  subagentsAtWork(sessionId: string): number {
+    const key = this.repos.getSession(sessionId)?.openclawSessionKey;
+    return isDirectSessionKey(key) ? this.direct.subagentsAtWork(key!) : 0;
+  }
+
   /** Whether an agent says it still runs something. Unlike `backgroundAgents`, never a guess, so it may hold things up. */
   hasBackgroundTasks(): boolean {
     return this.repos.listSessions().some((session) => isDirectSessionKey(session.openclawSessionKey) && this.direct.backgroundTasks(session.openclawSessionKey!) > 0);
@@ -5280,7 +5286,12 @@ export class CapsuleEngine {
         return;
       }
       if (payload.type === "text-withdrawn") { this.replies.take(payload.sessionKey); return; }
-      if (payload.type === "exit") { if (session) this.backgroundWork.ended(session.id); return; }
+      if (payload.type === "exit") {
+        if (!session) return;
+        this.backgroundWork.ended(session.id);
+        this.events.emit("state", { command: "harness-configuration", sessionId: session.id });
+        return;
+      }
       if (payload.type === "goal") {
         if (session) this.goals.report(session.id, payload.goal, this.speakingRun(session.id));
         return;

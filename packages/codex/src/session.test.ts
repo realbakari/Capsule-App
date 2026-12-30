@@ -567,7 +567,7 @@ it("names the subagents still working after the reply, and stops them", async ()
   const session = create("helpers-stay"); const changed = vi.fn();
   session.on("configuration", changed);
   await session.start(); await session.prompt("Look into it");
-  expect([session.busy, session.backgroundTasks, session.backgroundNames]).toEqual([false, 1, ["Euler"]]);
+  expect([session.busy, session.backgroundTasks, session.subagentsAtWork, session.backgroundNames]).toEqual([false, 1, 1, ["Euler"]]);
   changed.mockClear();
   await session.cancel();
   await vi.waitFor(() => expect(session.backgroundTasks).toBe(0));

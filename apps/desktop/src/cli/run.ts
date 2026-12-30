@@ -1,7 +1,11 @@
+import { once } from "node:events";
+import { fstatSync } from "node:fs";
+import type { Readable } from "node:stream";
+import { setTimeout } from "node:timers/promises";
 import type { ApprovalRequest, ChatMessage, Project, Run, RunEvent, Session } from "@capsule/shared";
-import { LOCAL_MAX_LINE, readToolStep, toolLabel } from "@capsule/shared";
+import { LOCAL_MAX_LINE, readToolStep, REPORT_GRACE_MS, toolLabel, type HarnessLiveStatus } from "@capsule/shared";
 import { UsageError } from "./args.js";
-import { startedFrom, type Client } from "./client.js";
+import { CommandError, startedFrom, type Client } from "./client.js";
 import { shortId, type AgentChoice } from "./folder.js";
 import { clean, cleanLine, reveal } from "./text.js";
 
@@ -22,9 +26,12 @@ export async function runOnce(options: RunOptions, output: Output, interrupted: 
   let session = options.session;
   let run: Run | undefined = undefined;
   let closed = false;
+  /** The turn that ended while subagents work on. What they report comes as the agent's own next turn. */
+  let paused: Run | undefined;
+  const turns = new Set<string>();
   let sending = false;
   let stopped = false;
-  let answers = 0;
+  const answered = new Set<string>();
   const told = new Set<string>();
   const said = new Set<string>();
   const early: Array<[string, unknown]> = [];
@@ -45,23 +52,46 @@ export async function runOnce(options: RunOptions, output: Output, interrupted: 
     if (next.status === "queued" || next.status === "running" || next.status === "waiting" || next.status === "approval_required" || closed) return;
     closed = true;
     // The reply is saved a moment before or after the turn closes; reading it back settles which.
-    void client.call<ChatMessage[]>("listMessages", next.sessionId).then((messages) => { for (const message of messages) wrote(message); }, () => undefined).then(() => {
-      if (!answers && next.result?.trim()) {
+    void client.call<ChatMessage[]>("listMessages", next.sessionId).then((messages) => { for (const message of messages) wrote(message); }, () => undefined).then(async () => {
+      if (!answered.has(next.id) && next.result?.trim()) {
         if (json) line({ type: "answer", text: next.result });
         else output.answer(`${clean(next.result).trim()}\n`);
       }
-      const ok = next.status === "completed";
-      line({ type: "end", status: next.status, session: next.sessionId, ...(next.error ? { error: next.error } : {}) });
-      if (!ok) note(next.status === "cancelled" ? "Stopped." : cleanLine(next.error ?? "") || "The turn did not finish.");
-      settle(ok ? EXIT.done : stopped ? EXIT.interrupted : EXIT.failed);
+      const more = next.status === "completed" && !stopped && await subagents();
+      if (run?.id !== next.id) return;
+      if (!more) { finish(next); return; }
+      note("Subagents are still working. Waiting for what they report.");
+      paused = next;
     });
   };
+  const finish = (last: Run) => {
+    const ok = last.status === "completed";
+    line({ type: "end", status: last.status, session: last.sessionId, ...(last.error ? { error: last.error } : {}) });
+    if (!ok) note(last.status === "cancelled" ? "Stopped." : cleanLine(last.error ?? "") || "The turn did not finish.");
+    settle(ok ? EXIT.done : stopped ? EXIT.interrupted : EXIT.failed);
+  };
+  /** Only an agent Capsule itself runs says so. Asking through the Gateway would send it a command. */
+  const subagents = async () => {
+    const [{ openclawSessionKey } = {} as Partial<Session>] = (await client.call<Session[]>("listSessions", options.project.id).catch(() => [])).filter((item) => item.id === session!.id);
+    if (!openclawSessionKey?.startsWith("direct:")) return 0;
+    return (await client.call<HarnessLiveStatus>("harnessStatus", session!.id).catch(() => undefined))?.parsed?.subagentsAtWork ?? 0;
+  };
+  /** The last subagent may end without the agent saying anything more. */
+  const workChanged = async () => {
+    const last = paused;
+    if (!last || await subagents()) return;
+    await setTimeout(REPORT_GRACE_MS);
+    if (paused !== last || await subagents() || paused !== last) return;
+    paused = undefined;
+    finish(last);
+  };
+  const follow = (next: Run) => { run = next; turns.add(next.id); closed = false; paused = undefined; };
   const wrote = (message: ChatMessage) => {
-    if (message.role !== "assistant" || message.runId !== run?.id || said.has(message.id)) return;
+    if (message.role !== "assistant" || !turns.has(message.runId ?? "") || said.has(message.id)) return;
     said.add(message.id);
     if (json) line({ type: "answer", text: message.content });
-    else output.answer(`${answers ? "\n" : ""}${clean(message.content).trim()}\n`);
-    answers++;
+    else output.answer(`${answered.size ? "\n" : ""}${clean(message.content).trim()}\n`);
+    answered.add(message.runId!);
   };
   const steps = new Map<string, string>();
   const heard = (event: string, payload: unknown) => {
@@ -70,8 +100,15 @@ export async function runOnce(options: RunOptions, output: Output, interrupted: 
     if (!run) { early.push([event, payload]); return; }
     if (event === "message") wrote(payload as ChatMessage);
     else if (event === "approval") asked(payload as ApprovalRequest);
+    else if (event === "state") void workChanged();
     else if (event === "run") {
-      if ("prompt" in payload) { const next = payload as Run; if (next.id === run.id) ended(next); return; }
+      if ("prompt" in payload) {
+        const next = payload as Run;
+        // A turn nobody wrote a message for is the agent's own.
+        if (closed && next.sessionId === run.sessionId && !next.prompt && !turns.has(next.id)) follow(next);
+        if (next.id === run.id) ended(next);
+        return;
+      }
       const item = payload as RunEvent;
       const id = item.data?.toolCallId;
       if (item.runId !== run.id || item.type !== "tool" || typeof id !== "string") return;
@@ -87,7 +124,7 @@ export async function runOnce(options: RunOptions, output: Output, interrupted: 
   client.onClose = () => { note("Capsule closed before the turn finished."); line({ type: "error", error: "Capsule closed before the turn finished." }); settle(EXIT.failed); };
   const stop = (id: string) => { void client.call("stopRun", id).catch(() => settle(EXIT.interrupted)); };
   interrupted(() => {
-    const leave = stopped || !sending;
+    const leave = stopped || !sending || paused;
     stopped = true;
     if (leave) {
       if (sending && !run) note("The agent may still start. Stop it in Capsule.");
@@ -110,6 +147,7 @@ export async function runOnce(options: RunOptions, output: Output, interrupted: 
   const sent = await reply(client.call<{ run: Run }>("sendMessage", { sessionId: session.id, content: options.prompt }));
   if (!sent) return over;
   run = sent.run;
+  turns.add(run.id);
   if (stopped) stop(run.id);
   for (const [event, payload] of early.splice(0)) heard(event, payload);
   for (const approval of await client.call<ApprovalRequest[]>("listApprovals", "pending")) asked(approval);
@@ -121,10 +159,36 @@ export async function runOnce(options: RunOptions, output: Output, interrupted: 
   return code;
 }
 
-/** What to send: the words given, then whatever was piped in. */
+/** Whether standard input was handed over on purpose, with `|` or `<`. */
+export function isPipeOrFile(descriptor: number): boolean {
+  const kind = fstatSync(descriptor);
+  return kind.isFIFO() || kind.isFile();
+}
+
+/**
+ * All of standard input. A program that starts this one often leaves its own
+ * input attached and never closes it, so with `optional` one that stays silent is left alone.
+ */
+export async function pipedIn(input: Readable, optional: boolean, gaveUp: () => void = () => undefined, patience = 1000): Promise<string> {
+  // Before anything arrives, so what is already waiting is not decoded a second time.
+  input.setEncoding("utf8");
+  if (optional && await Promise.race([once(input, "readable"), setTimeout(patience, "silent")]) === "silent") {
+    input.destroy();
+    gaveUp();
+    return "";
+  }
+  let text = "";
+  for await (const chunk of input) {
+    text += chunk as string;
+    if (text.length > 1024 * 1024) throw new CommandError("That is more than 1 MB to read. Save it to a file and name the file instead.");
+  }
+  return text;
+}
+
 /** Room for the call around the text, and for how JSON writes line breaks and quotes. */
 const MAX_PROMPT = LOCAL_MAX_LINE - 1024;
 
+/** What to send: the words given, then whatever was piped in. */
 export function fullPrompt(words: string | undefined, piped: string): string {
   const text = [words?.trim() ?? "", piped.trim() ? piped.trimEnd() : ""].filter(Boolean).join("\n\n");
   if (!text) throw new UsageError('Say what to do, such as: capsule run "Fix the failing test"');

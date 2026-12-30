@@ -201,6 +201,8 @@ export interface AcpConfigOption {
 export interface AcpStatusSnapshot {
   /** What the agent still runs after its turn, where it says so. */
   background?: string[];
+  /** How many of those are subagents. The agent answers again once they report. */
+  subagentsAtWork?: number;
   availableCommands?: import("./agent-commands.js").AgentCommand[];
   reported?: import("./agent-reports.js").AgentCapabilityReport;
   contextUsage?: import("./agent-reports.js").ReportedContextUsage;

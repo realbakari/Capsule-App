@@ -1,11 +1,12 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { PassThrough, Readable } from "node:stream";
 import type { ApprovalRequest, ChatMessage, Project, Run, Session } from "@capsule/shared";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Client } from "./client.js";
 import { agentChoices, findAgent, findSession, passedOver, shortId, usualAgent } from "./folder.js";
-import { EXIT, fullPrompt, runOnce } from "./run.js";
+import { EXIT, fullPrompt, pipedIn, runOnce } from "./run.js";
 import { projectFor } from "./worktree.js";
 
 const session = { id: "sess_ab12cd34-0000", projectId: "p", agentId: "claude", title: "T", state: "active", updatedAt: "2026-01-01T00:00:00Z" } as unknown as Session;
@@ -15,7 +16,7 @@ const approval = { id: "a1", runId: "run_1", sessionId: session.id, agentName: "
 
 function app(over: Record<string, (...args: unknown[]) => unknown> = {}) {
   const calls: Array<[string, ...unknown[]]> = [];
-  const replies: Record<string, (...args: unknown[]) => unknown> = { createSession: () => session, sendMessage: () => ({ run: started, userMessage: {} }), listApprovals: () => [], getRun: () => undefined, listMessages: () => [answer], ...over };
+  const replies: Record<string, (...args: unknown[]) => unknown> = { createSession: () => session, sendMessage: () => ({ run: started, userMessage: {} }), listApprovals: () => [], getRun: () => undefined, listMessages: () => [answer], listSessions: () => [session], ...over };
   const client = { onEvent: () => {}, onClose: () => {}, call: async (channel: string, ...args: unknown[]) => { calls.push([channel, ...args]); return replies[channel]?.(...args); } } as unknown as Client;
   return { client, calls, say: (event: string, payload: unknown) => client.onEvent(`capsule:event:${event}`, payload) };
 }
@@ -118,6 +119,32 @@ describe("capsule run", () => {
     await turn.over;
     await new Promise((resolve) => { setTimeout(resolve, 5); });
     expect(turn.out().match(/"type":"end"/gu)).toHaveLength(1);
+  });
+  it("waits for what subagents report, and ends when they say nothing more", async () => {
+    let subagentsAtWork = 1;
+    const report = { ...answer, id: "m3", runId: "run_2", content: "All three agree." };
+    let messages = [answer];
+    const host = app({ harnessStatus: () => ({ parsed: { subagentsAtWork } }), listMessages: () => messages, listSessions: () => [{ ...session, openclawSessionKey: "direct:claude:1" }] });
+    const turn = await run(host);
+    host.say("run", { ...started, status: "completed" });
+    await vi.waitFor(() => expect(turn.err()).toContain("Subagents are still working"));
+    host.say("run", { ...started, id: "run_2", prompt: "" });
+    messages = [answer, report as unknown as ChatMessage];
+    host.say("run", { ...started, id: "run_2", prompt: "", status: "completed" });
+    await vi.waitFor(() => expect(turn.out()).toBe("Done.\n\nAll three agree.\n"));
+    subagentsAtWork = 0;
+    host.say("state", { command: "harness-configuration", sessionId: session.id });
+    expect(await turn.over).toBe(EXIT.done);
+  }, 10_000);
+  it("reads what was piped in, and leaves an input nobody writes to alone", async () => {
+    expect(await pipedIn(Readable.from(["a diff"]), true)).toBe("a diff");
+    const silent = new PassThrough();
+    const gaveUp = vi.fn();
+    expect(await pipedIn(silent, true, gaveUp, 10)).toBe("");
+    expect(gaveUp).toHaveBeenCalledOnce();
+    const slow = new PassThrough();
+    setTimeout(() => slow.end("late"), 30);
+    expect(await pipedIn(slow, false, gaveUp, 10)).toBe("late");
   });
   it("sends what was piped in after the words", () => {
     expect(fullPrompt("Review this", "diff\n")).toBe("Review this\n\ndiff");

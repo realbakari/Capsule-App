@@ -115,7 +115,7 @@ export class DirectClaudeSession implements DirectAgentSession {
   /** What the latest background task reported, naming the turn Claude starts about it. */
   private wakeDetail?: string;
   /** Tasks Claude runs between turns, by its own ids. */
-  private readonly background = new Map<string, string>();
+  private readonly background = new Map<string, { name: string; subagent: boolean }>();
   private setting = false;
   /** The `/goal clear` in flight, and what Claude said to it. */
   private clearing?: { uuid: string; reply?: string; done(): void };
@@ -146,7 +146,8 @@ export class DirectClaudeSession implements DirectAgentSession {
   get busy() { return Boolean(this.turn); }
   get reportedSubscriptionUsage() { return this.closed ? undefined : this.subscriptionUsage; }
   get backgroundTasks() { return this.background.size; }
-  get backgroundNames(): readonly string[] { return [...this.background.values()]; }
+  get backgroundNames(): readonly string[] { return [...this.background.values()].map((task) => task.name); }
+  get subagentsAtWork() { return [...this.background.values()].filter((task) => task.subagent).length; }
   get running() { return this.ready && !this.closed; }
   get sessionId() { return this.nativeId; }
   get reportedCommands() { return this.commands; }
@@ -510,7 +511,9 @@ export class DirectClaudeSession implements DirectAgentSession {
       // The whole list each time, not a change to it.
       this.background.clear();
       // Claude's own housekeeping is not work the person is waiting on.
-      for (const task of message.tasks) if (!task.ambient) this.background.set(task.task_id, task.description.trim().slice(0, 200) || "A task");
+      for (const task of message.tasks) if (!task.ambient) {
+        this.background.set(task.task_id, { name: task.description.trim().slice(0, 200) || "A task", subagent: task.task_type === "local_agent" });
+      }
       this.emitter.emit("configuration");
       return;
     }

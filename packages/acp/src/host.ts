@@ -42,6 +42,8 @@ export type DirectAgentSession = Pick<DirectAcpSession,
     readonly listsBackground?: boolean;
     /** What each of those is, for the person. */
     readonly backgroundNames?: readonly string[];
+    /** How many of those are subagents, whose reports the agent still means to answer. */
+    readonly subagentsAtWork?: number;
     discover?: () => Promise<void>;
     /** Close, and have the agent drop a session nobody used. */
     discard?: () => Promise<void>;
@@ -319,6 +321,7 @@ export class DirectAcpHost {
   }
   /** How many tasks the agent says it still runs. Zero for one that does not say. */
   backgroundTasks(key: string): number { return this.sessions.get(key)?.backgroundTasks ?? 0; }
+  subagentsAtWork(key: string): number { return this.sessions.get(key)?.subagentsAtWork ?? 0; }
   backgroundNames(key: string): readonly string[] { return this.sessions.get(key)?.backgroundNames ?? []; }
   /** What an agent that does not say what it runs has put in the background. Any of it may be over. */
   launchedNames(key: string): readonly string[] {
@@ -587,6 +590,7 @@ export class DirectAcpHost {
         contextUsage: session?.reportedContext,
         availableCommands: session?.reportedCommands,
         ...(session?.backgroundNames?.length ? { background: [...session.backgroundNames] } : {}),
+        ...(session?.subagentsAtWork ? { subagentsAtWork: session.subagentsAtWork } : {}),
         ...(models ? { models, ...(models.currentModelId ? { model: models.currentModelId } : {}) } : {}),
       },
     };

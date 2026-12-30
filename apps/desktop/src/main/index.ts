@@ -1296,13 +1296,15 @@ function shareableDiagnostics(diagnostics: DiagnosticsSnapshot): DiagnosticsSnap
 
 app.on("accessibility-support-changed", () => send(IPC_EVENTS.state, { command: "screen-reader" }));
 
-const runNotifications = new RunNotifications();
+const runNotifications = new RunNotifications((sessionId) => engine?.subagentsAtWork(sessionId) ?? 0, notifyRunSettled);
 function notifyRunSettled(run: Run): void {
-  if (!runNotifications.firstSettlement(run)) return;
   const last = run.status === "completed" ? engine!.listMessagePage(run.sessionId, { limit: 1 }).messages.at(-1) : undefined;
   const notice = runNotice({ ...run, reply: last?.role === "assistant" ? plainText(last.content) : undefined });
   // With another message queued the thread goes on by itself, so there is nothing to come back for yet.
-  if (notice && !(notice.kind === "finished" && queueGoesOn(engine!.getFollowUps(run.sessionId)))) notifyThread(run.sessionId, notice);
+  if (!notice || (notice.kind === "finished" && queueGoesOn(engine!.getFollowUps(run.sessionId)))) return;
+  // The window can't tell a turn that paused for its subagents from the end, so it is told.
+  if (notice.kind === "finished") send(IPC_EVENTS.state, { command: "finished", sessionId: run.sessionId });
+  notifyThread(run.sessionId, notice);
 }
 
 /** A filled 16-point circle, in the red Windows uses for its own badges. */
@@ -2779,7 +2781,7 @@ function bindEngineEvents(): void {
   engine.events.on("run", (run: Run) => {
     analytics?.observeRun(run, () => engine?.repos.getSession(run.sessionId));
     send(IPC_EVENTS.run, run);
-    notifyRunSettled(run);
+    runNotifications.see(run);
     if (run.completedAt) dockProgress.ended(run.id);
     applyKeepAwake(engine?.getSettings());
     waitingChanged();
@@ -2793,7 +2795,7 @@ function bindEngineEvents(): void {
   engine.events.on("long-command", notifyLongCommand);
   engine.events.on("message", (message) => send(IPC_EVENTS.message, message));
   engine.events.on("reply", (progress) => send(IPC_EVENTS.reply, progress));
-  engine.events.on("state", (payload: { command?: string; said?: ChannelNews } | undefined) => {
+  engine.events.on("state", (payload: { command?: string; sessionId?: string; said?: ChannelNews } | undefined) => {
     send(IPC_EVENTS.state, payload);
     if (payload?.said) notifyChannel(payload.said);
     // Read, settle and snooze change what is waiting; settings may turn the badge off.
@@ -2802,6 +2804,7 @@ function bindEngineEvents(): void {
     if (command === "provider-usage") reportedLimits();
     if (command === "harness-updated" || command === "harness-configuration") applyKeepAwake(engine?.getSettings());
     if (command === "harness-configuration" && installWhenQuiet) installOnceQuiet();
+    if (command === "harness-configuration" && payload?.sessionId) runNotifications.workChanged(payload.sessionId);
     if (command === "sessions-updated") desktopNotices.viewed((sessionId) => engine?.repos.getSession(sessionId)?.lastViewedAt);
     if (command === "config-updated") void applyDesktopSettings(engine?.getSettings());
     if (command === "projects-updated") macAddon?.projectsChanged();
@@ -3375,6 +3378,7 @@ const shutdown = new Shutdown(async () => {
   awake.release();
   if (sampleTimer) clearInterval(sampleTimer);
   clearTimeout(updateTimer);
+  runNotifications.stop();
   stopAllTerminals();
   backgroundBrowsers.closeAll();
   const results = await Promise.allSettled([

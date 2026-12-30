@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { approvalNotice, isThreadQuiet, noticeChannels, queueGoesOn, runNotice, saidBy, threadShelf, toastText, type ChannelNews, type Notice, type Run } from "@capsule/shared";
+import { approvalNotice, isThreadQuiet, noticeChannels, runNotice, saidBy, threadShelf, toastText, type ChannelNews, type Notice, type Run } from "@capsule/shared";
 import { settledRuns } from "../../lib/background-activity";
 import { useToasts } from "../../lib/toasts";
 import { useWorkspace } from "../../lib/workspace";
@@ -95,10 +95,8 @@ export function BackgroundActivity() {
     if (!previous) return;
     for (const run of settledRuns(previous, projectRuns, checkpoint)) {
       const notice = runNotice(run);
-      if (!notice) continue;
-      if (notice.kind !== "finished") { tellRef.current(run.sessionId, notice); continue; }
-      // With another message queued the thread goes on by itself, so this is not its end.
-      void api.getFollowUps(run.sessionId).catch(() => undefined).then((next) => { if (!next || !queueGoesOn(next)) tellRef.current(run.sessionId, notice); });
+      // A turn can end while its subagents or its queue go on. The app says when the work is done.
+      if (notice && notice.kind !== "finished") tellRef.current(run.sessionId, notice);
     }
   }, [projectRuns]);
 
@@ -118,6 +116,7 @@ export function BackgroundActivity() {
     const off = api.on("state", (payload) => {
       const event = payload as { command?: string; sessionId?: string; detail?: string; said?: ChannelNews } | undefined;
       if (event?.said) hearRef.current(event.said);
+      if (event?.command === "finished") tellRef.current(event.sessionId, { kind: "finished" });
       if (event?.command === "long-command") tellRef.current(event.sessionId, { kind: "long-command", detail: event.detail });
     });
     return () => { off(); };

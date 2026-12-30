@@ -453,6 +453,7 @@ export class DirectCodexSession implements DirectAgentSession {
   /** Subagents that said they began and have not said they ended. */
   private get working(): Array<[string, Child]> { return this.running ? [...this.children].filter(([, child]) => child.turnId) : []; }
   get backgroundTasks() { return this.backgroundNames.length; }
+  get subagentsAtWork() { return this.working.length; }
   get listsBackground() { return this.commands.listed; }
   get backgroundNames(): readonly string[] { return [...this.working.map(([, child]) => child.name ?? "Subagent"), ...this.commands.names]; }
 

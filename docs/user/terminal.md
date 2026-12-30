@@ -65,6 +65,8 @@ git diff | capsule run "Review this change"
 
 Only the answer goes to standard output. Add `--json` for one JSON object a line. The command never answers a permission request. It waits for you to answer somewhere else, or leaves at once with `--no-wait`.
 
+If the agent ends its turn while its subagents still work, the command waits for them and prints the agent's next reply too.
+
 | Exit code | Meaning |
 | --- | --- |
 | 0 | The turn finished |
