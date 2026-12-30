@@ -1,4 +1,4 @@
-# Restoring, redoing and forking turns
+# Restore or fork a turn
 
 In a Git project, every turn saves a checkpoint of the project folder when it
 ends, even if it failed or you stopped it. You can return the files, the
@@ -31,7 +31,7 @@ names it. To avoid this, give each conversation its own
 [worktree](projects-and-previews.md#choose-where-a-conversation-works).
 
 To reject only part of the latest turn, open **View diff** under it and use
-**Reject** on that block of changes. See [Reviewing changes](review.md).
+**Reject** on that block of changes. See [Review and commit](review.md).
 
 ## Redo a restore
 

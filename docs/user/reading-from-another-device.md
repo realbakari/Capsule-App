@@ -1,4 +1,4 @@
-# Using Capsule in a browser
+# Another browser
 
 Open your workspace in a browser on another device, or send someone one conversation to read. To control conversations from a phone, use the [mobile app](mobile-app.md) instead.
 

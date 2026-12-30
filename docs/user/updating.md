@@ -1,4 +1,4 @@
-# Updating Capsule
+# Update Capsule
 
 Capsule checks for updates when it starts and while it runs, and downloads them in the background. It restarts only when you ask. To download yourself, turn off **Download updates automatically** in **Settings → General**.
 

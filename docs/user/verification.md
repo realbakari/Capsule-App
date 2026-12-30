@@ -1,4 +1,4 @@
-# Checking a turn
+# Run checks
 
 A finished reply means that the agent stopped responding, not that the work is
 correct. Run a check to record whether a test or build passed for that turn.

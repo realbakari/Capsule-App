@@ -1,4 +1,4 @@
-# Keeping track of conversations
+# Keep track of conversations
 
 A conversation with a finished turn you have not read shows a dot. Choose **Mark
 unread** in its menu, or press `⇧⌘U`, to come back to it later.
@@ -28,7 +28,7 @@ Settle and Snooze offer **Undo** for a few seconds.
 ## Approvals and questions
 
 A conversation that needs you moves to **Waiting on you** at the top of the
-sidebar. Open it to [answer the request](composer.md#answer-a-request).
+sidebar. Open it to [answer the request](permissions.md#answer-a-request).
 
 When an agent asks a question, press a number and then **Enter**, or type an answer. **Don't
 answer** lets the agent decide. Capsule does not keep your answers to secret

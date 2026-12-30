@@ -4,7 +4,7 @@
 
 # Capsule
 
-**One workspace for you and your coding agents.**
+**Put every coding agent to work.**
 
 [![Latest release](https://img.shields.io/github/v/release/realbakari/Capsule-App?style=flat-square&color=black)](https://github.com/realbakari/Capsule-App/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/realbakari/Capsule-App/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/realbakari/Capsule-App/actions)
@@ -24,9 +24,9 @@
   <img src="assets/screenshots/conversation-light.png" alt="Capsule showing a finished turn: the prompt, how long the agent worked and in how many steps, and its reply, with recent conversations from three projects in the sidebar and a suggested next message in the composer" />
 </picture>
 
-Plan a release on the project board, delegate work to agents on your computer,
-and review the changes before you open a pull request. Pair a phone to follow
-the work when you are away from your desk.
+Capsule runs the coding agents you already pay for in one app. Start a task with
+one, finish it with another when you hit a limit, or let two try it and keep the
+better result. You read every change before you merge it.
 
 Capsule has presets for Claude Code, Codex, Gemini CLI, Grok Build, Muse Code,
 GitHub Copilot, Cursor, OpenCode, Qwen Code, Kiro and
@@ -35,6 +35,8 @@ GitHub Copilot, Cursor, OpenCode, Qwen Code, Kiro and
 
 ## What you get
 
+- **Another agent when you need one.** Switch between turns in the same
+  conversation. The next agent gets your messages and the replies so far.
 - **Your own subscriptions.** Capsule never resells tokens. It runs the agents
   you are signed in to, and can install most of them and sign you in.
 - **A checkpoint for each turn.** In a Git project, see what a turn changed, then

@@ -1,4 +1,4 @@
-# Usage
+# Usage and limits
 
 Open **Usage** from the chart icon at the foot of the sidebar, or from the command palette. Choose **Today**, **7 days**, **30 days** or **90 days**. **Refresh** reads everything again.
 

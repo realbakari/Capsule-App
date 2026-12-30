@@ -10,7 +10,7 @@ Download the `.exe` installer from the [release page](https://github.com/realbak
 
 ## Agents and terminals
 
-- Capsule finds agents on your PATH. Restart Capsule after you change PATH. See [Providers and credentials](providers.md).
+- Capsule finds agents on your PATH. Restart Capsule after you change PATH. See [Set up your agents](providers.md).
 - The agent must have a Windows version. Not every signed-in agent has been tested on Windows.
 - Project actions and the terminal use PowerShell. An action written for zsh or Bash may need a Windows version.
 - Keyboard shortcuts use `Ctrl` where these guides show `⌘`.
@@ -19,4 +19,4 @@ Download the `.exe` installer from the [release page](https://github.com/realbak
 
 If an agent is working, a device can connect or an automation is due, closing the window hides it. Click Capsule's icon in the taskbar to bring it back, or choose **Quit** there to stop everything. Otherwise, closing the window quits Capsule.
 
-Updates ask before they restart. They are unsigned too. See [Updating Capsule](updating.md).
+Updates ask before they restart. They are unsigned too. See [Update Capsule](updating.md).

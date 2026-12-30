@@ -1,4 +1,4 @@
-# Reviewing changes
+# Review and commit
 
 **Review** shows what changed in the conversation's folder. You keep or reject
 each change, commit, push and open pull requests there. Press `⇧⌘D` to open it,

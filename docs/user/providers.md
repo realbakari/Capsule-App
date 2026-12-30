@@ -1,4 +1,4 @@
-# Providers and credentials
+# Set up your agents
 
 Capsule runs coding agents that you install and sign in to on this computer. It never resells tokens or supplies a subscription. To set up, update or sign in to an agent, open **Settings → Agents**.
 

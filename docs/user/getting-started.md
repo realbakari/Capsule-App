@@ -16,7 +16,7 @@ Before the first message, the row under the message box sets the folder:
 - **Current checkout** edits the project folder directly.
 - **Worktree** gives the conversation its own Git branch and folder, so your checkout stays as it is.
 
-The control at the end of that row sets permissions, before and after the first message. **Ask** asks before every edit and command, **Auto** asks only before something risky, and **Full** asks nothing. How closely an agent follows each one depends on the agent; the menu says so. See [Drafts, attachments, and prompt stash](composer.md).
+The control at the end of that row sets permissions, before and after the first message. **Ask** asks before every edit and command, **Auto** asks only before something risky, and **Full** asks nothing. How closely an agent follows each one depends on the agent; the menu says so. See [Permissions and approvals](permissions.md).
 
 ## While the agent works
 
@@ -41,7 +41,7 @@ Press `⌘J`, or choose **Terminal** in the title bar, for a terminal in the con
 
 On Windows, use `Ctrl` for `⌘`, and `Ctrl+Shift+L` to add a selection.
 
-**Panel** in the title bar opens **Review**, **Browser**, **Files** or **Side chat** beside the conversation. On a Mac, iPhone and iPad projects also get **Simulator**. Each one says what is in it, such as how many files changed or which page is open, and pressing the underlined letter in its name opens it. **Details** leads with what changed, then shows the folder, the branch and what is running. See [Projects, actions, and local previews](projects-and-previews.md).
+**Panel** in the title bar opens **Review**, **Browser**, **Files** or **Side chat** beside the conversation. On a Mac, iPhone and iPad projects also get **Simulator**. Each one says what is in it, such as how many files changed or which page is open, and pressing the underlined letter in its name opens it. **Details** leads with what changed, then shows the folder, the branch and what is running. See [Run and preview your project](run-and-preview.md).
 
 ## Organize conversations
 
@@ -55,4 +55,4 @@ Type in the sidebar search to find a conversation by its title, its project or t
 
 Useful keys: `⌘N` starts a conversation, `⌃Tab` steps through the list, `⌘1` to `⌘9` open the first nine, and `F2` renames the focused one. A new conversation takes its title from your first message, without asking an agent.
 
-To filter, tag, pause or archive, see [Organizing conversations](organizing-conversations.md) and [Keeping track of conversations](staying-on-top.md).
+To filter, tag, pause or archive, see [Organize conversations](organizing-conversations.md) and [Keep track of conversations](staying-on-top.md).

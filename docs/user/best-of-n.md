@@ -1,4 +1,4 @@
-# Running one prompt on several agents
+# Compare agents on one task
 
 Send one prompt to two, three or four agents, let each work in its own worktree,
 and keep the best result. The project must use Git.
@@ -48,5 +48,4 @@ To bring one back, restore its conversation from the
 A paired device can view a comparison but cannot start one, keep a result or set
 the others aside.
 
-To have several agents share one task, see [Working with a team of
-agents](teams.md).
+To have several agents share one task, see [Agent teams](teams.md).

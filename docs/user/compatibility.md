@@ -1,4 +1,4 @@
-# Supported behavior and current limits
+# Supported agents and platforms
 
 What works depends on the agent, its version and where it runs. To see what Capsule can change on an open session, select the agent in **Settings → Agents**, then open **Advanced → What Capsule can change on this session**.
 
@@ -29,6 +29,6 @@ What works depends on the agent, its version and where it runs. To see what Caps
 - **Browser.** An agent on this computer can use the open page if it supports HTTP tool servers and you turn on **Allow agent control**. Leaving the panel or switching conversations ends that. Pages in Capsule's browser share cookies across conversations. Embedded frames and rich-text editors are not fully supported. Agents cannot upload files or run their own scripts in a page.
 - **Background pages.** Up to four can run, for up to 30 minutes each.
 - **Simulator.** You need a Mac with Xcode. See [iOS Simulator](simulator.md).
-- **Paired devices.** They start read-only and cannot operate the browser. See [Using Capsule in a browser](reading-from-another-device.md).
+- **Paired devices.** They start read-only and cannot operate the browser. See [Another browser](reading-from-another-device.md).
 
 Try a new agent or permission mode on a project you don't mind changing first.

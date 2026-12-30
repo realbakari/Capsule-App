@@ -1,4 +1,4 @@
-# Using Capsule from a terminal
+# The capsule command
 
 The `capsule` command opens your projects and conversations in a terminal on the same computer. It uses the agents, permissions and conversations of the Capsule app, so you can start something in one and finish it in the other. It is not available on Windows yet.
 

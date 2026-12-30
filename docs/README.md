@@ -6,56 +6,67 @@
 
 - [Quickstart](./user/quickstart.md)
 - [Your first conversation](./user/getting-started.md)
-- [Providers and credentials](./user/providers.md)
+- [How Capsule works](./user/concepts.md)
+- [Set up your agents](./user/providers.md)
+- [Import sessions from a terminal](./user/importing-sessions.md)
 - [Windows preview](./user/windows.md)
-- [Importing sessions from Claude Code and Codex](./user/importing-sessions.md)
-- [Updating](./user/updating.md)
+- [Update Capsule](./user/updating.md)
 
-**Workspace**
+**Work with an agent**
 
-- [Drafts, attachments, and prompt stash](./user/composer.md)
-- [Projects, actions, and local previews](./user/projects-and-previews.md)
-- [Organizing conversations](./user/organizing-conversations.md)
-- [Keeping track of conversations](./user/staying-on-top.md)
+- [The message box](./user/composer.md)
+- [Permissions and approvals](./user/permissions.md)
+- [While an agent works](./user/during-a-turn.md)
+- [Projects and worktrees](./user/projects-and-previews.md)
+- [Run and preview your project](./user/run-and-preview.md)
+- [Project memory](./user/memory.md)
+
+**Use several agents**
+
+- [Choose how agents work together](./user/several-agents.md)
+- [Compare agents on one task](./user/best-of-n.md)
+- [Agent teams](./user/teams.md)
 - [The board](./user/board.md)
-- [Running one prompt on several agents](./user/best-of-n.md)
-- [Working with a team of agents](./user/teams.md)
-- [What agents remember about a project](./user/memory.md)
-- [Exporting a conversation](./user/exporting-conversations.md)
+- [Channels](./user/channels.md)
 
 **Review and test**
 
-- [Reviewing changes](./user/review.md)
-- [Checking a turn](./user/verification.md)
-- [Restoring, redoing and forking turns](./user/checkpoints.md)
+- [Review and commit](./user/review.md)
+- [Run checks](./user/verification.md)
+- [Restore or fork a turn](./user/checkpoints.md)
 - [iOS Simulator](./user/simulator.md)
+
+**Keep track of work**
+
+- [Organize conversations](./user/organizing-conversations.md)
+- [Keep track of conversations](./user/staying-on-top.md)
+- [Automations](./user/automations.md)
+- [Usage and limits](./user/usage.md)
+- [Export a conversation](./user/exporting-conversations.md)
 
 **Customize**
 
 - [Skills](./user/skills.md)
+- [Commands](./user/commands.md)
 - [Profiles](./user/profiles.md)
 - [Plugins](./user/plugins.md)
-- [Themes and backdrops](./user/themes.md)
 - [Hooks](./user/hooks.md)
-- [Automations](./user/automations.md)
+- [Themes and backdrops](./user/themes.md)
 
-**Connect**
+**Other devices**
 
-- [Capsule on iPhone and iPad](./user/mobile-app.md)
-- [Using Capsule in a browser](./user/reading-from-another-device.md)
-- [Using Capsule from a terminal](./user/terminal.md)
-- [Channels](./user/channels.md)
+- [iPhone and iPad](./user/mobile-app.md)
+- [Another browser](./user/reading-from-another-device.md)
+- [The capsule command](./user/terminal.md)
 
 **Reference**
 
+- [Supported agents and platforms](./user/compatibility.md)
 - [Keyboard shortcuts](./user/keyboard-shortcuts.md)
-- [Commands](./user/commands.md)
 - [Settings files](./user/settings-files.md)
 - [capsule.json](./user/project-file.md)
-- [Usage](./user/usage.md)
-- [Optional usage reports](./user/usage-reports.md)
-- [Supported behavior and current limits](./user/compatibility.md)
-- [Diagnostics](./user/diagnostics.md)
+- [Usage reports](./user/usage-reports.md)
+- [Troubleshooting](./user/diagnostics.md)
 
 ## Working on Capsule
 

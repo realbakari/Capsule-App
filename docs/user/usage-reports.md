@@ -1,4 +1,4 @@
-# Optional usage reports
+# Usage reports
 
 Usage reports help the maintainers understand reliability and performance. They are **off** until you turn on **Share usage reports** in **Settings → General → Help improve Capsule**.
 

@@ -1,8 +1,7 @@
-# Organizing conversations
+# Organize conversations
 
 **Group conversations**, beside Search in the sidebar, lists conversations by
-recency, project, status or tag. To settle or snooze them, see [Keeping track of
-conversations](staying-on-top.md).
+recency, project, status or tag. To settle or snooze them, see [Keep track of conversations](staying-on-top.md).
 
 ## Focus on a few projects
 

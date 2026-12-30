@@ -1,4 +1,4 @@
-# Working with a team of agents
+# Agent teams
 
 A team is two to four agents working on one goal in one folder. They can come
 from different makers. They talk on a shared board that you can read and write
@@ -48,5 +48,4 @@ conversations and files stay.
 To keep agents together after a goal is done, or across projects, use a
 [channel](channels.md).
 
-To have agents try the same task apart and keep the best result, see [Running
-one prompt on several agents](best-of-n.md).
+To have agents try the same task apart and keep the best result, see [Compare agents on one task](best-of-n.md).

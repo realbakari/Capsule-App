@@ -1,4 +1,4 @@
-# Diagnostics
+# Troubleshooting
 
 **Settings → Diagnostics** helps you find out what went wrong and what to send in a bug report.
 
@@ -42,7 +42,7 @@ If Capsule does not work because of a customization, [start without customizatio
 
 ## Usage coverage
 
-[Usage](./usage.md) reads local Claude Code and Codex transcripts. If yours are in a custom folder, set `CLAUDE_CONFIG_DIR` or `CODEX_HOME` in the environment that starts Capsule. Use an absolute path or one that starts with `~/`.
+[Usage and limits](usage.md) reads local Claude Code and Codex transcripts. If yours are in a custom folder, set `CLAUDE_CONFIG_DIR` or `CODEX_HOME` in the environment that starts Capsule. Use an absolute path or one that starts with `~/`.
 
 If a source cannot be read, check access to its folder and choose **Refresh**. A transcript line over 8 MB is skipped, and the page says how many were.
 

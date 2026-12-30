@@ -1,4 +1,4 @@
-# Importing sessions from Claude Code and Codex
+# Import sessions from a terminal
 
 Bring a session that you ran in a terminal into Capsule, with its prompts and final replies.
 

@@ -1,4 +1,4 @@
-# Capsule on iPhone and iPad
+# iPhone and iPad
 
 Follow your conversations, answer approvals, send messages and commit from your phone. Agents keep running on your computer, which must stay awake with Capsule open. The app needs iOS 26 or later.
 

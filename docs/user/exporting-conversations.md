@@ -1,4 +1,4 @@
-# Exporting a conversation
+# Export a conversation
 
 1. Open the conversation's menu and choose **Export as Markdown…**.
 2. Choose whether to include **Tool activity** and **Changed files**. Both are

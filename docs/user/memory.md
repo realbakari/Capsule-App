@@ -1,4 +1,4 @@
-# What agents remember about a project
+# Project memory
 
 A project's memory is a short list of notes, such as "Run the tests with
 `make check`". Capsule gives it to every agent at the start of a conversation in
