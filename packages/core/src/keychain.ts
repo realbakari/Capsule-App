@@ -40,12 +40,21 @@ export function createKeychainAdapter(userDataDir: string, encryptor?: SecretEnc
       return false;
     }
   };
+  /** Only a missing file is an empty one. Read as empty for any other reason, the next save would replace every secret in it. */
   const read = (): Record<string, string> => {
+    let text: string;
     try {
-      return JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, string>;
-    } catch {
-      return {};
+      text = fs.readFileSync(file, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+      throw new Error("Capsule could not read its saved sign-ins, so it changed nothing. Try again.", { cause: error });
     }
+    try {
+      const data: unknown = JSON.parse(text);
+      if (data && typeof data === "object" && !Array.isArray(data)) return data as Record<string, string>;
+    } catch { /* Damaged, as is one that holds something else. */ }
+    fs.renameSync(file, `${file}.damaged-${Date.now()}`);
+    return {};
   };
   const write = (data: Record<string, string>) => {
     // Atomic: a truncated secrets file is a signed-out Gateway with no way
@@ -55,7 +64,8 @@ export function createKeychainAdapter(userDataDir: string, encryptor?: SecretEnc
   const keyFor = (service: string, account: string) => `${service}:${account}`;
   return {
     async get(service, account) {
-      const stored = read()[keyFor(service, account)];
+      let stored: string | undefined;
+      try { stored = read()[keyFor(service, account)]; } catch { return undefined; }
       if (stored === undefined) return undefined;
       if (!stored.startsWith(ENCRYPTED_PREFIX)) return stored;
       if (!usable()) return undefined;

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -64,6 +64,28 @@ describe("secret storage", () => {
       },
     });
     expect(await otherMachine.get(SERVICE, "token")).toBeUndefined();
+  });
+
+  it("keeps a file it cannot read, rather than saving over it", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "capsule-secrets-"));
+    // A folder in its place fails to read for everyone, whoever runs the tests.
+    mkdirSync(path.join(dir, "secrets", "secrets.json"), { recursive: true });
+    const store = createKeychainAdapter(dir, fakeEncryptor());
+    expect(await store.get(SERVICE, "token")).toBeUndefined();
+    await expect(store.set(SERVICE, "token", "v")).rejects.toThrow("changed nothing");
+    await expect(store.delete(SERVICE, "token")).rejects.toThrow("changed nothing");
+  });
+
+  it("sets a damaged file aside and starts a new one", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "capsule-secrets-"));
+    const folder = path.join(dir, "secrets");
+    mkdirSync(folder);
+    writeFileSync(path.join(folder, "secrets.json"), '{"ai.capsule.desktop:other":"enc:v1:');
+    const store = createKeychainAdapter(dir, fakeEncryptor());
+    await store.set(SERVICE, "token", "v");
+    expect(await store.get(SERVICE, "token")).toBe("v");
+    const kept = readdirSync(folder).find((name) => name.includes("damaged"))!;
+    expect(readFileSync(path.join(folder, kept), "utf8")).toContain("ai.capsule.desktop:other");
   });
 
   it("forgets a deleted secret", async () => {
