@@ -76,6 +76,7 @@ import { mcpServerViews, offeredMcpServers, type McpContext } from "./mcp-server
 import { probeMcpServer } from "./mcp-probe.js";
 import { AutomationScheduler, type AutomationEntry } from "./automations.js";
 import { StatusLineRunner } from "./status-line.js";
+import { RepeatedFailures } from "./repeated-failures.js";
 import { PluginManager, type PluginSource } from "./plugins.js";
 import { automationFromDraft, automationKey, automationMessage, parseStatusLineFacts, statusLineKey, statusLineStdin, type AutomationCreateInput, type AutomationKeyInput, type AutomationUpdateInput, type AutomationView } from "@capsule/shared";
 import { AcpRpcError, AgentBusyError, AgentElsewhereError, AgentTimeoutError, type AcpMcpServer, type DirectSpawnInput } from "@capsule/acp";
@@ -571,6 +572,9 @@ export class CapsuleEngine {
   private directUnsub?: () => void;
   /** Commands an agent ran without a person approving them, for the long-command alert. */
   private longCommands = new LongCommandWatch();
+  private readonly repeatedFailures = new RepeatedFailures();
+  /** Conversations whose Claude started before their project was trusted, or stopped being. */
+  private readonly trustChanged = new Set<string>();
   private userApprovedTools = new Set<string>();
   /** Why a thread's saved agent session could not be resumed, for its next turn to say so. */
   private readonly resumeFallbacks = new Map<string, string>();
@@ -5304,6 +5308,7 @@ export class CapsuleEngine {
         const plainName = readableToolName(tool.title, payload.tool.status, tool.details?.input);
         this.appendEvent(run.id, "tool", tool.title, { ...tool, ...(plainName === tool.title ? {} : { plainName, kind: ownToolKind(tool.title) ?? payload.tool.kind }) });
         this.watchCommand(run.id, session!, tool);
+        this.watchFailures(run.id, tool);
         this.observeToolCall(session!, run, tool);
         return;
       }
@@ -5535,6 +5540,16 @@ export class CapsuleEngine {
     timer.unref?.();
   }
 
+  /** The same failing step over and over spends tokens and gets nowhere, and nobody is looking under Auto and Full. */
+  private watchFailures(runId: string, tool: { status?: string; toolCallId?: string; title: string; kind?: string; details?: { input?: string } }): void {
+    if (!tool.toolCallId) return;
+    // Codex names a command by its text, and the others say it as input.
+    const input = tool.details?.input ?? (tool.kind === "execute" && /\s/u.test(tool.title) ? tool.title : undefined);
+    if (input) this.repeatedFailures.began(runId, tool.toolCallId, `${tool.title}\n${input}`);
+    if (tool.status !== "completed" && tool.status !== "failed") return;
+    if (this.repeatedFailures.ended(runId, tool.toolCallId, tool.status === "failed")) this.recordNotice(runId, { text: "The same step has failed five times in a row. Stop the turn, or tell the agent what to try instead." });
+  }
+
   /** The tool, when its server is one Capsule gave this agent and not another that took the name. */
   private ownTool<T extends { server: string }>(session: Session, tool: T | undefined): T | undefined {
     return tool && this.ownServers.get(session.id)?.has(tool.server) && this.direct.usesOfferedServer(session.openclawSessionKey ?? "", tool.server) ? tool : undefined;
@@ -5728,6 +5743,7 @@ export class CapsuleEngine {
   private settleRunApprovals(runId: string): void {
     this.waitingRuns.delete(runId);
     this.longCommands.finishRun(runId);
+    this.repeatedFailures.finishRun(runId);
     for (const [id, pending] of this.directApprovals) {
       if (pending.runId !== runId) continue;
       pending.cancel();

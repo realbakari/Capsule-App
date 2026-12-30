@@ -23,6 +23,9 @@ move, remove or **Steer** each one. If a turn stops, fails or reaches a usage
 limit, the queue pauses until you choose **Resume queue**, choose **Send now**,
 or send another message.
 
+If the same step fails five times in a row, the conversation says so once. Stop
+the turn, or tell the agent what to try instead.
+
 ## Follow the agent's plan
 
 When an agent writes itself a list of steps, it shows in the conversation while
