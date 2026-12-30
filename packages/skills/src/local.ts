@@ -123,6 +123,9 @@ export function defaultGlobalSkillRoots(
 ): GlobalSkillRoot[] {
   const config = path.join(home, ".gemini", "config");
   const local = path.join(home, ".gemini", "antigravity");
+  const cli = path.join(home, ".gemini", "antigravity-cli");
+  // The app and the CLI each keep a copy of the same built-in skills. One is enough.
+  const builtin = path.join([cli, local].find((folder) => fs.existsSync(path.join(folder, "builtin", "skills"))) ?? local, "builtin");
   const plugins = path.join(config, "plugins");
   const pluginRoots: GlobalSkillRoot[] = [];
   try {
@@ -152,9 +155,11 @@ export function defaultGlobalSkillRoots(
       directory: path.join(home, ".config", "opencode", "skills"),
     },
     { id: "agy-user", label: "Antigravity", directory: path.join(local, "global_skills") },
+    { id: "agy-cli", label: "Antigravity", directory: path.join(cli, "skills") },
+    { id: "gemini", label: "Gemini", directory: path.join(home, ".gemini", "skills") },
     { id: "agy-config", label: "Antigravity · personal", directory: path.join(config, "skills") },
-    { id: "agy-builtin", label: "Antigravity · built-in", directory: path.join(local, "builtin", "skills") },
-    { id: "agy-contrib", label: "Antigravity · contributed", directory: path.join(local, "builtin", "contrib", "skills") },
+    { id: "agy-builtin", label: "Antigravity · built-in", directory: path.join(builtin, "skills") },
+    { id: "agy-contrib", label: "Antigravity · contributed", directory: path.join(builtin, "contrib", "skills") },
     ...pluginRoots,
   ];
 }
@@ -169,7 +174,9 @@ export function defaultGlobalSkillRoots(
  * run.
  */
 export function isUserInvocable(markdown: string): boolean {
-  return !["false", "no", "off", "0"].includes(frontmatterValue(markdown, "user-invocable")?.toLowerCase() ?? "");
+  const is = (key: string, ...values: string[]) => values.includes(frontmatterValue(markdown, key)?.toLowerCase() ?? "");
+  // Claude Code and Antigravity each have their own name for it.
+  return !is("user-invocable", "false", "no", "off", "0") && !is("disable-slash-command", "true", "yes", "on", "1");
 }
 
 function frontmatterValue(markdown: string, key: string): string | undefined {

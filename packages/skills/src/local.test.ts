@@ -60,6 +60,21 @@ describe("discoverGlobalSkills", () => {
     expect(skills.every((skill) => skill.managedExternally)).toBe(true);
   });
 
+  it("reads Antigravity CLI's folders, its built-in skills once, and none that only the agent may use", () => {
+    const { directory } = fixture();
+    const write = (folder: string, name: string, extra = "") => {
+      const dir = path.join(directory, ".gemini", folder, name);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "SKILL.md"), `---\nname: ${name}\n${extra}---\n`);
+    };
+    write("skills", "shared");
+    write("antigravity-cli/skills", "mine");
+    write("antigravity-cli/builtin/skills", "guide");
+    write("antigravity-cli/builtin/skills", "internal", "disable-slash-command: true\n");
+    write("antigravity/builtin/skills", "guide");
+    expect(discoverGlobalSkills(defaultGlobalSkillRoots(directory, {})).map((skill) => skill.name)).toEqual(["guide", "mine", "shared"]);
+  });
+
   it("reads nested SKILL.md files and their frontmatter", () => {
     const { directory, roots } = fixture();
     const skillDirectory = path.join(directory, "vendor", "review");
