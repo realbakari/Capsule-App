@@ -860,6 +860,17 @@ window.runRendererRegressions = async (part) => {
   await until(() => shownTabs().length === 1);
   newTerminal().click(); await until(() => shownTabs().length === 2);
   assert(shownTabs()[1]!.textContent?.includes("Terminal 2"), "A closed terminal's number was not reused");
+  const nameTab = async (name: string, key: string) => {
+    shownTabs()[1]!.querySelector("button")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    await until(() => document.activeElement?.matches(".terminal-tab-name"));
+    const field = document.activeElement as HTMLInputElement;
+    field.value = name;
+    field.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    await until(() => !document.querySelector(".terminal-tab-name"));
+    return shownTabs()[1]!.textContent;
+  };
+  assert(await nameTab("server", "Enter") === "server", "A terminal did not take its new name");
+  assert(await nameTab("other", "Escape") === "server" && await nameTab(" ", "Enter") === "server", "A cancelled or empty name replaced the terminal's own");
   const terminalRail = shownDock().querySelector<HTMLElement>('[role="separator"]')!;
   const dockHeightBefore = shownDock().getBoundingClientRect().height;
   terminalRail.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }));

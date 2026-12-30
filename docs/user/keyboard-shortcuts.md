@@ -89,6 +89,7 @@ context](composer.md#attach-context).
 | Side chat | `⇧⌘K` |
 | Show or hide the terminal | `⌘J` |
 | Next or previous terminal tab | `⌥⌘→`, `⌥⌘←` |
+| Name a terminal tab | `F2` on the tab, or double-click it |
 | Add the terminal selection to your message | `⌘L` in the terminal. `Ctrl+Shift+L` on Windows and Linux |
 | Open a terminal link | `⌘`-click |
 

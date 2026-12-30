@@ -203,6 +203,11 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
     setActiveId(pane.id);
   }, []);
 
+  const [renaming, setRenaming] = useState<string>();
+  // A shell just opened is still owed the keyboard, and would take it from the name.
+  const startRename = (id: string) => { focusWanted.current = undefined; setRenaming(id); };
+  const rename = (id: string, label: string) => { if (label) setPanes((current) => current.map((pane) => pane.id === id ? { ...pane, label } : pane)); };
+
   /** Bring a pane someone chose to the front, with the keyboard. */
   const showPane = useCallback((pane: Pane) => {
     if (pane.id === activeIdRef.current) { pane.terminal.focus(); return; }
@@ -714,11 +719,20 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
             key={pane.id}
             className={`terminal-tab${pane.id === activeId ? " active" : ""}${pane.exitCode !== undefined ? " exited" : ""}`}
           >
-            <button type="button" aria-pressed={pane.id === activeId} title={shellFolders.current.get(pane.id) ?? cwd} onClick={() => showPane(pane)}>
+            {renaming === pane.id ? <input className="terminal-tab-name" autoFocus defaultValue={pane.label} aria-label="Terminal name" maxLength={40}
+              onFocus={(event) => event.target.select()}
+              onBlur={(event) => { setRenaming(undefined); rename(pane.id, event.target.value.trim()); }}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" && event.key !== "Escape") return;
+                event.preventDefault();
+                if (event.key === "Escape") event.currentTarget.value = pane.label;
+                pane.terminal.focus();
+              }} /> : <button type="button" aria-pressed={pane.id === activeId} title={`${shellFolders.current.get(pane.id) ?? cwd}\nDouble-click to rename`} onClick={() => showPane(pane)}
+              onDoubleClick={() => startRename(pane.id)} onKeyDown={(event) => { if (event.key === "F2") { event.preventDefault(); startRename(pane.id); } }}>
               <TerminalIcon size={12} />
               <span>{pane.label}</span>
               {pane.exitCode !== undefined ? <small>{pane.exitCode < 0 ? "stopped" : `exited ${pane.exitCode}`}</small> : null}
-            </button>
+            </button>}
             <button
               type="button"
               className="terminal-tab-close"
