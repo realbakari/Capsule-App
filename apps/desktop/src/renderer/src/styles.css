@@ -2029,6 +2029,8 @@
   margin-left: -0.1rem;
 }
 .menu-select-trigger span {
+  /* Taller than the trigger's own line, or the hidden overflow cuts the tails off g and y. */
+  line-height: 1.4;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

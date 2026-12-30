@@ -81,6 +81,8 @@ export async function runComposerLayoutRegressions(host: HTMLElement, base: Reco
               for (const other of buttons.slice(i + 1)) {
                 const rect = buttons[i]!;
                 assert(!(rect.left < other.right && rect.right > other.left && rect.top < other.bottom && rect.bottom > other.top), `${label}: action targets overlap`);
+            const name = host.querySelector<HTMLElement>(".agent-model-trigger > span");
+            assert(!name || name.scrollHeight <= name.clientHeight, `${label}: the agent's name is cut off below`);
               }
             }
             assert(document.documentElement.scrollWidth <= innerWidth + 1, `${label}: document overflows horizontally`);
