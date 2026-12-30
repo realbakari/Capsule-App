@@ -104,7 +104,8 @@ as a screenshot, is inside that step. Select either one to see it larger.
 
 Type `/goal` and what must be true at the end, such as
 `/goal every date test passes`. The agent works, checks its result and continues
-until the goal is met. Claude Code and Codex on this computer support goals.
+until the goal is met. Claude Code, Codex and OpenCode on this computer support
+goals.
 
 - A goal uses your plan for as long as it runs. Name a result that is easy to
   check.

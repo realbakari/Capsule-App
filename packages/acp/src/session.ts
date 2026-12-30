@@ -7,7 +7,7 @@ import { StringDecoder } from "node:string_decoder";
 import type { AcpModelCatalog, AgentQuestionAnswers, DelegationDetails, HarnessPreset, ApprovalToolDetails, AgentCapabilityReport, ReportedContextUsage, ReportedTurnUsage, AgentPromptBlock, AgentCommand, ReportedGoal, RunTask } from "@capsule/shared";
 import { mcpElicitationRefusal, readAgentCapabilities, readMcpElicitation, readReportedTurnUsage, type ReturnedPictures, type ToolActivityDetails } from "@capsule/shared";
 import { withDeadline } from "./deadline.js";
-import { CHILD_UPDATE, CLIENT_EXTENSIONS, readChildUpdate } from "./extensions.js";
+import { CHILD_UPDATE, CLIENT_EXTENSIONS, commandsRunAfter, readChildUpdate } from "./extensions.js";
 import { AcpRpcError, AgentTimeoutError, authRequiredOr, refusedServersOr, settingSignInOr, busyOr, readCliError } from "./errors.js";
 import { FrameReader, MAX_FRAME_BYTES, type OversizedFrame } from "./frames.js";
 import {
@@ -107,8 +107,10 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 const RESUME_TIMEOUT_MS = 180_000;
 /** ACP has no end for a turn the agent starts itself, so it is over once nothing more has come for this long. */
 const QUIET_MS = 5_000;
-/** The same while a tool it started has not said it finished. */
-const QUIET_IN_TOOL_MS = 60_000;
+/** The same while a tool it started has not said it finished, or it is still after a goal. */
+const QUIET_AT_WORK_MS = 60_000;
+/** How long a command may take to say its first word. */
+const FIRST_WORD_MS = 30_000;
 /** `authenticate` may open a browser and wait for the person to finish there. */
 const AUTHENTICATE_TIMEOUT_MS = 5 * 60_000;
 /** Closing a session nobody used is a courtesy to the agent. It never holds up the person. */
@@ -206,9 +208,15 @@ export class DirectAcpSession {
   private closing?: Promise<void>;
   private turn: Promise<unknown> | undefined;
   /** A turn the agent started itself: what it says with no prompt open. */
-  private wake?: { finish(stopReason?: string, error?: Error): void; tools: Set<string>; timer?: NodeJS.Timeout };
+  private wake?: { finish(stopReason?: string, error?: Error): void; tools: Set<string>; heard: boolean; /** The person began it. */ asked: boolean; timer?: NodeJS.Timeout };
+  /** It has said or done something since the last prompt. */
+  private heard = false;
+  /** The goal it holds, as it last put it. */
+  private goal?: ReportedGoal;
   /** It has been asked something, and was not stopped since. Only then is what it says unasked a report. */
   private mayWake = false;
+  /** A step was the last thing it did, and what it makes of that is still to come. */
+  private midway = false;
   private cancelling = false;
   private restoring = false;
   private reopening?: Promise<void>;
@@ -383,6 +391,12 @@ export class DirectAcpSession {
         sessionCapabilities: { ...(capabilities.resumeSession ? { resume: {} } : {}), ...(capabilities.closeSession ? { close: {} } : {}) } },
       _meta: { steering: { supported: capabilities.steering } } };
     if (capabilities.steering) this.steer = (instruction) => this.sendIntoTurn(instruction);
+    if (commandsRunAfter(this.initialization)) this.clearGoal = async (keep) => {
+      // It may hold one from before it was closed and not have said so.
+      if (this.goal && keep && this.goal.status !== "active") return;
+      this.mayWake = false;
+      await this.request("session/prompt", { sessionId: this.acpSessionId, prompt: [{ type: "text", text: keep ? "/goal pause" : "/goal clear" }] });
+    };
     return sessionId;
   }
 
@@ -405,6 +419,8 @@ export class DirectAcpSession {
     this.wake?.finish("end_turn");
     this.cancelling = false;
     this.toolTitles.clear();
+    this.heard = false;
+    this.midway = false;
     const turn = this.request(
       "session/prompt",
       { sessionId: this.acpSessionId, prompt: blocks },
@@ -417,7 +433,10 @@ export class DirectAcpSession {
       const stopReason = readStopReason(result);
       const usage = readReportedTurnUsage((result as { usage?: unknown })?.usage);
       if (usage) this.emitter.emit("usage", { turn: usage });
-      return { stopReason };
+      if (stopReason !== "end_turn" || this.cancelling || !this.runsAfter(blocks)) return { stopReason };
+      this.turn = undefined;
+      this.mayWake = true;
+      return await this.openWake(false) ?? { stopReason };
     } finally {
       this.endMessage();
       this.cancelPermissions();
@@ -427,6 +446,22 @@ export class DirectAcpSession {
         this.cancelling = false;
       }
     }
+  }
+
+  /** Whether this prompt was only accepted, so that what comes next still belongs to it. */
+  private runsAfter(blocks: readonly AgentPromptBlock[]): boolean {
+    const name = blocks[0]?.type === "text" ? /^\/(\S+)/u.exec(blocks[0].text)?.[1] : undefined;
+    return name !== undefined && name !== "compact" && commandsRunAfter(this.initialization) && Boolean(this.commandReport?.some((command) => command.name === name));
+  }
+
+  /** Have the agent let go of its goal, or with `keep` only pause it. Absent for an agent that keeps none. What it says to that is not part of the conversation. */
+  clearGoal?: (keep?: boolean) => Promise<void>;
+
+  private reportGoal(goal: ReportedGoal | null): void {
+    const before = this.goal;
+    this.goal = goal ?? undefined;
+    if (goal) this.emitter.emit("goal", goal);
+    else if (before && before.status !== "complete") this.emitter.emit("goal", { ...before, status: "ended" });
   }
 
   /** Put a message into the turn under way. Absent when the agent did not say it takes one. */
@@ -632,13 +667,22 @@ export class DirectAcpSession {
       }
       if (this.restoring) {
         if (update.configOptions) this.readConfiguration(update.configOptions);
+        // From before. The conversation already shows how it stands, but it can still be let go.
+        if (update.goal !== undefined) this.goal = update.goal ?? undefined;
         return;
       }
-      if (!this.turn && (update.startsTool || (update.text?.trim() && !update.thought))) this.openWake();
+      if (update.startsTool || (update.text?.trim() && !update.thought)) {
+        this.heard = true;
+        if (this.wake) this.wake.heard = true;
+        else if (!this.turn) void this.openWake()?.catch(() => undefined);
+      }
+      if (update.goal !== undefined) this.reportGoal(update.goal);
       if (this.wake && update.tool?.toolCallId) {
         if (update.startsTool) this.wake.tools.add(update.tool.toolCallId);
         if (/^(?:completed|failed)$/u.test(update.tool.status ?? "")) this.wake.tools.delete(update.tool.toolCallId);
       }
+      if (update.tool?.toolCallId) this.midway = true;
+      else if (update.text?.trim() && !update.thought) this.midway = false;
       this.keepWake();
       // Prefer the agent's message identity. Older agents omit it, so new
       // tools remain a fallback boundary. Background status updates never
@@ -662,6 +706,7 @@ export class DirectAcpSession {
       }
       if (update.plan) this.emitter.emit("plan", { entries: update.plan });
       if (update.waiting && this.busy) this.emitter.emit("notice", { text: update.waiting, waiting: true });
+      if (update.notice) this.emitter.emit("notice", { text: update.notice });
       if (update.compacted) this.emitter.emit("compaction", { trigger: update.compacted });
       if (update.tool) {
         const { toolCallId, title } = update.tool;
@@ -742,7 +787,7 @@ export class DirectAcpSession {
   private ask(id: number | string, request: { sessionId?: string; title: string; details: ApprovalToolDetails } | undefined, cancelled: unknown,
     replies: (settle: (result: unknown) => void) => { allow(): void; deny(): void; answer?(answers: AgentQuestionAnswers): void }): void {
     const ours = Boolean(request && !this.closed && !this.restoring && (!request.sessionId || request.sessionId === this.acpSessionId));
-    if (ours) this.openWake();
+    if (ours) void this.openWake()?.catch(() => undefined);
     if (!request || !ours || this.cancelling) { this.respond(id, cancelled); return; }
     let settled = false;
     const settle = (result: unknown) => {
@@ -761,12 +806,15 @@ export class DirectAcpSession {
     if (!this.emitter.emit("permission", { title: request.title, details: request.details, canApproveOnce: request.details.canApproveOnce, cancel, ...replies(settle) })) cancel();
   }
 
-  /** What an agent says or asks with no prompt open, such as a background agent's report, is a turn of its own. */
-  private openWake(): void {
-    if (this.turn || this.wake || !this.mayWake || this.setting) return;
+  /**
+   * What an agent says or asks with no prompt open, such as a background agent's
+   * report, is a turn of its own. What it says after accepting a command is not.
+   */
+  private openWake(own = true): Promise<{ stopReason?: string }> | undefined {
+    if (this.turn || this.wake || !this.mayWake || this.setting) return undefined;
     let settle!: (stopReason?: string, error?: Error) => void;
     const finished = new Promise<{ stopReason?: string }>((resolve, reject) => { settle = (stopReason, error) => error ? reject(error) : resolve({ stopReason }); });
-    const wake: NonNullable<DirectAcpSession["wake"]> = { tools: new Set(), finish: (stopReason, error) => {
+    const wake: NonNullable<DirectAcpSession["wake"]> = { tools: new Set(), heard: own || this.heard, asked: !own, finish: (stopReason, error) => {
       if (this.wake !== wake) return;
       clearTimeout(wake.timer);
       this.endMessage();
@@ -775,7 +823,9 @@ export class DirectAcpSession {
       settle(stopReason, error);
     } };
     this.wake = wake;
-    if (!this.emitter.emit("wake", { finished })) finished.catch(() => undefined);
+    if (own) this.emitter.emit("wake", { finished });
+    else this.keepWake();
+    return finished;
   }
 
   /** Something came, or was answered. A request on screen holds the turn open for as long as the person takes. */
@@ -785,7 +835,8 @@ export class DirectAcpSession {
     clearTimeout(wake.timer);
     if (this.closed || this.permissions.size) return;
     const quiet = this.options.quietMs ?? QUIET_MS;
-    wake.timer = setTimeout(() => wake.finish("end_turn"), wake.tools.size ? Math.max(quiet, QUIET_IN_TOOL_MS) : quiet);
+    const least = wake.tools.size || (wake.asked && this.midway) || this.goal?.status === "active" ? QUIET_AT_WORK_MS : wake.heard ? 0 : FIRST_WORD_MS;
+    wake.timer = setTimeout(() => wake.finish("end_turn"), Math.max(quiet, least));
     wake.timer.unref();
   }
 

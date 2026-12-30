@@ -1,7 +1,7 @@
 import { listedInput, permissionParts, permissionSubject, readAgentCommands, readDelegationDetails, readPlanEntries, readReportedContextUsage, sanitizeUntrusted, unwrapShell, type AgentCommand, type AcpModelCatalog, type DelegationDetails, type ApprovalToolDetails, type ReportedContextUsage, type RunTask } from "@capsule/shared";
 import { readAgentCapabilities, readToolActivityDetails, returnedPictures, type ReturnedPicture, safeAgentEnv, type ToolActivityDetails, type AcpConfigOption } from "@capsule/shared";
 
-import { readSessionInfo, startedSession } from "./extensions.js";
+import { readSessionInfo, startedSession, type SessionInfo } from "./extensions.js";
 
 export const LEGACY_MODE_CONFIG_ID = "capsule:session-mode";
 
@@ -66,7 +66,7 @@ export function encodeMessage(message: JsonRpcMessage): string {
 }
 
 /** What a `session/update` notification is telling us about a turn. */
-export interface SessionUpdate {
+export interface SessionUpdate extends SessionInfo {
   currentModeId?: string;
   availableCommands?: AgentCommand[];
   contextUsage?: ReportedContextUsage;
@@ -86,10 +86,6 @@ export interface SessionUpdate {
   startedSession?: string;
   /** A plan or todo list the agent reported for this turn. */
   plan?: RunTask[];
-  /** Why nothing is happening right now. */
-  waiting?: string;
-  /** The agent summarised its context, by itself or because it was asked. */
-  compacted?: "auto" | "manual";
 }
 
 function textFromContent(content: unknown): string | undefined {

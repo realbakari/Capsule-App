@@ -15,8 +15,8 @@ export interface GoalsHost {
   route(session: Session, harnessId?: string): GoalRoute;
   /** The agent's own slash commands, for one that has a /goal Capsule can't follow. */
   agentCommands(session: Session): readonly string[];
-  /** Ask a running agent to let go of its goal; false when no agent is running to be asked. */
-  release(session: Session): Promise<boolean>;
+  /** Ask a running agent to let go of its goal, or to pause it where it can with `keep`; false when no agent is running to be asked. */
+  release(session: Session, keep?: boolean): Promise<boolean>;
   stop(runId: string): Promise<unknown>;
   changed(sessionId: string): void;
   record(runId: string, message: string, data: Record<string, unknown>): void;
@@ -40,8 +40,9 @@ export class Goals {
     if (!command) return undefined;
     const route = this.host.route(session, input.harnessId);
     const unavailable = goalUnavailable(route);
-    // An agent with a /goal of its own still gets it; Capsule only can't show how it stands.
-    if (unavailable && this.host.agentCommands(session).some((name) => name.replace(/^\//u, "").toLowerCase() === "goal")) return undefined;
+    // An agent with a /goal of its own still gets it. OpenCode says it has one only once it runs.
+    const commands = this.host.agentCommands(session);
+    if (unavailable && (commands.some((name) => name.replace(/^\//u, "").toLowerCase() === "goal") || (!commands.length && route.harnessId === "opencode" && route.runtime === "direct"))) return undefined;
     if (unavailable) throw new Error(unavailable);
     const held = this.shown(session);
     if (command.type === "show") throw new Error("Say what to reach, such as /goal the tests pass.");
@@ -91,7 +92,7 @@ export class Goals {
       return;
     }
     if (!goal.forget && goal.status !== "active") return;
-    await this.host.release(session);
+    await this.host.release(session, !goal.forget);
     this.host.repos.setSessionGoal(sessionId, goal.forget ? undefined : { ...goal, status: "paused", updatedAt: nowIso() });
     this.host.changed(sessionId);
   }

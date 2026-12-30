@@ -30,6 +30,10 @@ describe("deciding what a message does to a goal", () => {
     expect(() => goals().fromMessage(session, { content: "/goal x" })).toThrow("hasn't read the earlier conversation");
     route = { harnessId: "codex", harnessName: "Codex", runtime: "gateway" };
     expect(() => goals().fromMessage(session, { content: "/goal x" })).toThrow("not through the Gateway");
+    route = { harnessId: "opencode", harnessName: "OpenCode", runtime: "direct" };
+    expect(goals().fromMessage(session, { content: "/goal x" })).toBeUndefined();
+    route = { ...route, runtime: "gateway" };
+    expect(() => goals().fromMessage(session, { content: "/goal x" })).toThrow("doesn't keep goals");
     // An agent with a /goal of its own keeps it.
     route = { harnessId: "gemini", harnessName: "Gemini", runtime: "direct" };
     expect(goals().fromMessage(session, { content: "/goal x" })).toBeUndefined();

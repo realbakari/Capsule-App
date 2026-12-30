@@ -933,11 +933,11 @@ export class CapsuleEngine {
         return { harnessId, harnessName: harnessId ? presetFor(harnessId)?.name : undefined, runtime: this.usingMock ? "mock" : direct ? "direct" : "gateway" };
       },
       agentCommands: (session) => this.direct.commandNames(session.openclawSessionKey ?? ""),
-      release: async (session) => {
+      release: async (session, keep) => {
         const key = session.openclawSessionKey;
         if (this.usingMock) return true;
         if (!key || !isDirectSessionKey(key) || !this.direct.isRunning(key)) return false;
-        await this.direct.clearGoal(key);
+        await this.direct.clearGoal(key, keep);
         return true;
       },
       stop: (runId) => this.stopRun(runId),
@@ -3659,11 +3659,11 @@ export class CapsuleEngine {
     const firstTurn = priorRuns.length === 0;
     // A run gets its contract once the agent is ready, so none means no earlier turn reached it.
     const goalOnly = (run: Pick<Run, "agentId" | "prompt">) => run.agentId === "claude" && Boolean(goalCommand(run.prompt));
-    // An agent reads its own command only at the very start of a message.
-    const agentCommand = (text: string) => isAgentCommand(text) && !goalCommand(text) && !this.commandCall(text, project);
+    // An agent reads its own command only at the very start of a message. A goal is one, unless Capsule sets it another way.
+    const agentCommand = (text: string, setsGoal: boolean) => isAgentCommand(text) && !(setsGoal && goalCommand(text)) && !this.commandCall(text, project);
     // Neither can carry what goes with a first message, so that waits for the next.
     const reached = priorRuns.filter((run) => run.contractId);
-    const instructedBefore = reached.some((run) => !goalOnly(run) && !agentCommand(run.prompt));
+    const instructedBefore = reached.some((run) => !goalOnly(run) && !agentCommand(run.prompt, run.agentId !== "opencode"));
     const commandProblems: string[] = [];
     /*
      * A command's profile starts the conversation the way picking that
@@ -3865,7 +3865,7 @@ export class CapsuleEngine {
     if (!instructedBefore || fresh) {
       // The profile's mode and effort are settings, so they apply from the first turn whatever it says.
       const problems = reached.length ? [] : await this.applyProfileControls(session, project);
-      const standing = await this.firstTurnStanding(session, project, run.id, problems, goalAlone || agentCommand(prompt));
+      const standing = await this.firstTurnStanding(session, project, run.id, problems, goalAlone || agentCommand(prompt, Boolean(goal)));
       if (standing) runtimePrompt = `${standing}\n\n${runtimePrompt}`;
     }
     const halted = ended();
@@ -3918,7 +3918,7 @@ export class CapsuleEngine {
      * the next message; after a clear there is nothing left to carry.
      */
     const direct = !this.usingMock && isDirectSessionKey(session.openclawSessionKey);
-    const commanded = !this.usingMock && !goal && agentCommand(input.content);
+    const commanded = !this.usingMock && !goal && agentCommand(input.content, false);
     const clears = commanded && /^\/(?:clear|reset|new)(?:\s|$)/u.test(input.content.trim());
     const waits = commanded && !clears && (!direct || harnessId !== "claude" || /^\/compact(?:\s|$)/u.test(input.content.trim()));
     const replay = carry?.replayTranscript && !waits
@@ -3963,7 +3963,7 @@ export class CapsuleEngine {
     }
     await this.carryOwnReview(this.requireSession(session.id), run);
     // An agent's own command is sent as it is; what stopped waits for the next message.
-    const stoppedWork = this.usingMock || goal || agentCommand(prompt) ? undefined : this.backgroundWork.brief(session.id);
+    const stoppedWork = this.usingMock || goal || agentCommand(prompt, false) ? undefined : this.backgroundWork.brief(session.id);
     if (stoppedWork) carriedHistory = stoppedWork.text + carriedHistory;
     const carried = await carryTurnMode(turnMode, {
       route: this.usingMock ? "mock" : isDirectSessionKey(session.openclawSessionKey) ? "direct" : "gateway",

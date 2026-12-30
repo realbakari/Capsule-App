@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -829,6 +829,47 @@ describe("talking to an agent directly", () => {
     await expect(session.close()).resolves.toBeUndefined();
   });
 
+  it.skipIf(process.platform === "win32")("ends the turn of an agent that is gone while something it started holds its output", async () => {
+    const leaves = `
+      function handle(message) {
+        if (message.method === "initialize") { send({ jsonrpc: "2.0", id: message.id, result: { protocolVersion: 1 } }); return; }
+        if (message.method === "session/new") { send({ jsonrpc: "2.0", id: message.id, result: { sessionId: "s" } }); return; }
+        if (message.method !== "session/prompt") return;
+        const left = process.getBuiltinModule("node:child_process").spawn("sleep", ["20"], { stdio: "inherit" });
+        process.getBuiltinModule("node:fs").writeFileSync(process.argv[1] + ".left", String(left.pid));
+        setTimeout(() => process.exit(3), 50);
+      }
+    `;
+    const agent = fakeAgent(leaves);
+    const session = new DirectAcpSession({ command: "node", args: [agent] });
+    await session.start();
+    try { await expect(session.prompt("go")).rejects.toThrow(); }
+    finally {
+      const left = Number(readFileSync(`${agent}.left`, "utf8"));
+      // Zero would be this test's own group.
+      if (left > 1) try { process.kill(left); } catch { /* It went with its group. */ }
+    }
+    await session.close();
+  }, 8_000);
+
+  it("does not offer what an agent reports but would not do", async () => {
+    const reports = `
+      function handle(message) {
+        if (message.method === "initialize") send({ jsonrpc: "2.0", id: message.id, result: { protocolVersion: 1, agentCapabilities: { promptCapabilities: { image: true } } } });
+        if (message.method === "session/new") send({ jsonrpc: "2.0", id: message.id, result: { sessionId: "s",
+          modes: { currentModeId: "act", availableModes: [{ id: "plan", name: "Plan" }, { id: "act", name: "Act" }] },
+          configOptions: [{ id: "mode", category: "mode", name: "Mode", type: "select", currentValue: "act", options: [{ value: "plan", name: "Plan" }, { value: "act", name: "Act" }] },
+            { id: "auto_approve", name: "Auto-approve", type: "boolean", currentValue: false }, { id: "model", category: "model", name: "Model", type: "select", currentValue: "m", options: [{ value: "m", name: "M" }] }] } });
+      }
+    `;
+    const session = new DirectAcpSession({ command: "node", args: [fakeAgent(reports)], withheld: { settings: ["mode", "auto_approve"], images: true } });
+    try {
+      await session.start();
+      expect(session.reportedCapabilities).toMatchObject({ images: false });
+      expect(session.reportedCapabilities?.configOptions.map(({ id }) => id)).toEqual(["model"]);
+    } finally { await session.close(); }
+  });
+
   it("refuses a request it never offered to serve, rather than ignoring it", async () => {
     // An unanswered request is a hung turn, so even "no" has to be sent.
     const readsFiles = `
@@ -1051,9 +1092,9 @@ describe("what an agent can do beyond a plain turn", () => {
     let asked, chatter;
     function handle(message) {
       log.push(message.method ?? JSON.stringify(message.result));
-      if (message.method === "initialize") send({ id: message.id, result: { protocolVersion: 1, _meta: { steering: { supported: true }, client: message.params.clientCapabilities },
+      if (message.method === "initialize") send({ id: message.id, result: { protocolVersion: 1, agentInfo: { name: "OpenCode", version: "1" }, _meta: { steering: { supported: true }, client: message.params.clientCapabilities },
         agentCapabilities: { sessionCapabilities: { resume: {}, close: {} } } } });
-      if (message.method === "session/new" || message.method === "session/resume") send({ id: message.id, result: { sessionId: "s" } });
+      if (message.method === "session/new" || message.method === "session/resume") { send({ id: message.id, result: { sessionId: "s" } }); update({ sessionUpdate: "available_commands_update", availableCommands: [{ name: "review", description: "" }, { name: "goal", description: "" }, { name: "check", description: "" }] }); }
       if (message.method === "session/close") { clearInterval(chatter); send({ id: message.id, result: {} }); }
       if (message.method === "_session/steering") { send({ id: message.id, result: asked ? { outcome: "injected" } : { outcome: "promptRequired", reason: "noRunningTurn" } }); if (asked) { say("Heard: " + message.params.prompt[0].text); send({ id: asked, result: { stopReason: "end_turn" } }); asked = undefined; } }
       if (message.method === "session/prompt") {
@@ -1065,6 +1106,24 @@ describe("what an agent can do beyond a plain turn", () => {
         if (text === "question") { send({ id: 7, method: "elicitation/create", params: { mode: "form", sessionId: "s", message: "Questions", requestedSchema: { type: "object", properties: {
           q0: { type: "string", title: "Runtime", description: "Which runtime?", oneOf: [{ const: "bun", title: "Bun" }] }, q0_custom: { type: "string", title: "Other" } } } } }); return; }
         if (text === "page") { send({ id: 7, method: "elicitation/create", params: { mode: "url", sessionId: "s", url: "https://example.com/a", message: "Open" } }); return; }
+        const goal = (state) => update({ sessionUpdate: "session_info_update", _meta: { "opencode/goal": state } });
+        const objective = "every test passes";
+        if (text === "/review") setTimeout(() => say("Reviewed."), 400);
+        if (text === "/check") {
+          say("Looking.");
+          update({ sessionUpdate: "tool_call", toolCallId: "c", title: "Read", kind: "read", status: "completed", rawInput: {} });
+          setTimeout(() => say("All good."), 400);
+        }
+        if (text === "/goal " + objective) {
+          goal({ objective, status: "active", rounds: 0 });
+          setTimeout(() => { say("Round one."); goal({ objective, status: "active", rounds: 1, reason: "Two tests fail" }); }, 20);
+          setTimeout(() => { say(" Round two."); goal({ objective, status: "complete", rounds: 1, reason: "All pass" }); }, 500);
+        }
+        if (text === "hold a goal") goal({ objective, status: "active", rounds: 0 });
+        if (text === "/goal pause") { say("Goal paused."); goal({ objective, status: "paused", rounds: 0 }); }
+        if (text === "/goal clear") { say("Goal cleared."); goal(null); }
+        if (text === "make room") for (const status of ["started", "failed"]) update({ sessionUpdate: "session_info_update", _meta: { "opencode/compaction": { status, reason: "auto", error: { type: "provider", message: "No credit" } } } });
+        if (text === "stop making room") update({ sessionUpdate: "session_info_update", _meta: { "opencode/compaction": { status: "failed", error: { type: "aborted", message: "Compaction cancelled" } } } });
         if (text === "retry") update({ sessionUpdate: "session_info_update", _meta: { "opencode/retry": { attempt: 2, nextRetryAt: new Date(Date.now() + 8000).toISOString(), error: { status: 429 } }, "opencode/compaction": null } });
         if (text === "compact") update({ sessionUpdate: "session_info_update", _meta: { "opencode/compaction": { status: "completed", reason: "manual" } } });
         if (text === "delegate") {
@@ -1136,6 +1195,54 @@ describe("what an agent can do beyond a plain turn", () => {
     try {
       await session.prompt("retry"); await session.prompt("compact");
       expect(notices).toEqual([{ text: expect.stringMatching(/^The provider is limiting requests\. Trying again in [78] seconds \(attempt 2\)\.$/), waiting: true }, { trigger: "manual" }]);
+    } finally { await session.close(); }
+  });
+
+  it("keeps a command that was only accepted in the turn that sent it, and follows its goal to the end", async () => {
+    const { session, heard } = await open();
+    const wakes: unknown[] = []; const goals: unknown[] = [];
+    session.on("wake", (wake) => wakes.push(wake));
+    session.on("goal", (goal) => goals.push(goal));
+    try {
+      await session.prompt("/review");
+      expect(heard).toEqual(["Reviewed."]);
+      await session.prompt("/goal every test passes");
+      expect(heard.slice(1)).toEqual(["Round one.", " Round two."]);
+      expect(goals).toEqual([
+        { objective: "every test passes", status: "active", checks: 0 },
+        { objective: "every test passes", status: "active", checks: 1, lastCheck: "Two tests fail" },
+        { objective: "every test passes", status: "complete", checks: 1, lastCheck: "All pass" },
+      ]);
+      expect([wakes, session.busy]).toEqual([[], false]);
+    } finally { await session.close(); }
+  });
+
+  it("waits for what the agent makes of a step before the turn ends", async () => {
+    const { session, heard } = await open();
+    try {
+      await session.prompt("/check");
+      expect(heard).toEqual(["Looking.", "All good."]);
+    } finally { await session.close(); }
+  });
+
+  it("pauses or clears a goal the agent holds without a word in the conversation", async () => {
+    const { session, heard } = await open();
+    const goals: string[] = [];
+    session.on("goal", ({ status }) => goals.push(status));
+    try {
+      await session.prompt("hold a goal");
+      await session.clearGoal!(true);
+      await session.clearGoal!();
+      expect(goals).toEqual(["active", "paused", "ended"]);
+      expect([heard, session.busy]).toEqual([[], false]);
+    } finally { await session.close(); }
+  });
+
+  it("says when making room began and why it failed, but not that it was stopped", async () => {
+    const { session, notices } = await open();
+    try {
+      await session.prompt("make room"); await session.prompt("stop making room");
+      expect(notices).toEqual([{ text: "Compacting the conversation to make room.", waiting: true }, { text: "The conversation could not be compacted. No credit" }]);
     } finally { await session.close(); }
   });
 

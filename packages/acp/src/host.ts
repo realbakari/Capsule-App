@@ -27,8 +27,8 @@ export type DirectAgentSession = Pick<DirectAcpSession,
   "reportedContext" | "reportedCommands" | "start" | "cancel" | "close" | "setConfig"> & {
     /** With a goal, the turn lasts until the agent is done with it, however many steps of its own that takes. */
     prompt(input: string | AgentPromptBlock[], goal?: { objective: string }): Promise<{ stopReason?: string }>;
-    /** Take back a goal the agent still holds, without a turn. Absent where the agent keeps none. */
-    clearGoal?: () => Promise<void>;
+    /** Take back a goal the agent still holds, without a turn. Absent where the agent keeps none. With `keep`, one that can pause a goal does only that. */
+    clearGoal?: (keep?: boolean) => Promise<void>;
     /** Put a message into the turn under way. Rejects when that turn cannot take it, and is absent where the agent never can. */
     steer?: (text: string) => Promise<void>;
     /** Ask about every action again, in the middle of a turn too. Absent where that waits for the next turn. */
@@ -514,9 +514,9 @@ export class DirectAcpHost {
   }
 
   /** Take back a goal a running agent still holds. An agent that is not running has nothing to work with. */
-  async clearGoal(sessionKey: string): Promise<void> {
+  async clearGoal(sessionKey: string, keep = false): Promise<void> {
     const session = this.sessions.get(sessionKey);
-    if (session?.running && !session.busy) await session.clearGoal?.();
+    if (session?.running && !session.busy) await session.clearGoal?.(keep);
   }
 
   async steerAcp(sessionKey: string, instruction: string): Promise<void> {
