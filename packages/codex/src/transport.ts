@@ -1,7 +1,7 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { statSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
-import { spawnCommand, stopChild } from "@capsule/process";
+import { endLeftovers, spawnCommand, stopChild } from "@capsule/process";
 import { AgentTimeoutError, FrameReader, type DirectAcpOptions, type OversizedFrame } from "@capsule/acp";
 
 export const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -132,6 +132,7 @@ export class CodexTransport {
       if (!child) return;
       this.fail(new Error("The agent session was closed."), null);
       child.stdin.end(); stopChild(child, "SIGTERM", true);
+      const deadline = Date.now() + 3000;
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         await Promise.race([this.exited, new Promise<void>((resolve) => { timer = setTimeout(resolve, 500); })]);
@@ -141,6 +142,7 @@ export class CodexTransport {
           await Promise.race([this.exited, new Promise<void>((resolve) => { timer = setTimeout(resolve, 3000); })]);
           if (!this.pipesClosed) throw new Error("The agent has not confirmed process exit. Check its running tools before restarting it.");
         }
+        await endLeftovers(child, deadline);
       } finally {
         clearTimeout(timer); child.stdout.destroy(); child.stderr.destroy(); child.stdin.destroy();
       }

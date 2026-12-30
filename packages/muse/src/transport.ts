@@ -1,7 +1,7 @@
 import { Connection } from "@muse-code/sdk";
 import { statSync } from "node:fs";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import { spawnCommand, stopChild } from "@capsule/process";
+import { endLeftovers, spawnCommand, stopChild } from "@capsule/process";
 import { MAX_FRAME_BYTES, type DirectAcpOptions } from "@capsule/acp";
 
 /** Official MSP framing on Capsule's cross-platform, owned child-process transport. */
@@ -45,6 +45,7 @@ export function openMuseTransport(options: DirectAcpOptions, onExit: (error: Err
   });
   child.stdin.on("error", () => {});
   const close = () => closing ??= (async () => {
+    const deadline = Date.now() + 3000;
     child.stdin.end();
     stopChild(child, "SIGTERM", true);
     const waitForExit = async (milliseconds: number) => {
@@ -60,6 +61,7 @@ export function openMuseTransport(options: DirectAcpOptions, onExit: (error: Err
         await waitForExit(3000);
       }
       if (!ended) throw new Error("Muse has not confirmed process exit. Check its running tools before restarting it.");
+      await endLeftovers(child, deadline);
     } finally {
       child.stdout.destroy();
       child.stderr.destroy();

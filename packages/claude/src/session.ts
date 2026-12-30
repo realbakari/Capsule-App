@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { query, type Query, type ModelInfo, type SDKMessage, type SDKResultMessage, type SDKUserMessage, type CanUseTool, type HookCallback, type PermissionResult, type PermissionMode, type OnElicitation, type ElicitationResult, type ModelUsage, type SDKAPIRetryMessage, type SDKModelRefusalFallbackMessage, type SDKRateLimitInfo, type FastModeDisabledReason, type FastModeState } from "@anthropic-ai/claude-agent-sdk";
-import { spawnCommand, stopChild } from "@capsule/process";
+import { endLeftovers, spawnCommand, stopChild } from "@capsule/process";
 import { AgentAuthRequiredError, AgentTimeoutError, withDeadline, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession, type SteerTranscript } from "@capsule/acp";
 import { changeBetween, changeFromHunks, isAgentCommand, drasticCommand, drasticPowerShell, formatResetTime, mcpElicitationRefusal, ownToolLabel, permissionSubject, readableToolName, readDelegationDetails, sanitizeDisplayText, readMcpElicitation, readRequestReason, subagentTitle, type PermissionSubject, type ToolFileChange, readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readClaudeSubscriptionUsage, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ProviderSubscriptionUsage, type ReportedContextUsage, returnedPictures } from "@capsule/shared";
 import { confirmsGoal, goalProgress, localReply, reportedGoal, savedOutcome, type ClaudeGoal } from "./goal.js";
@@ -418,9 +418,12 @@ export class DirectClaudeSession implements DirectAgentSession {
     this.connection?.close();
     const child = this.child;
     if (!child || !this.exited) return;
+    const ended = child.exitCode !== null || child.signalCode !== null;
+    const deadline = Date.now() + 3000;
     const force = setTimeout(() => stopChild(child, "SIGKILL", true), 3000);
     try { await this.deadline(this.exited, 10_000, "Claude did not exit. Its process may still be running."); }
     finally { clearTimeout(force); }
+    if (!ended) { stopChild(child, "SIGTERM", true); await endLeftovers(child, deadline); }
     await this.reading;
   }
   private deadline<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {

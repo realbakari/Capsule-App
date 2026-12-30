@@ -27,3 +27,18 @@ export function stopChild(child: ChildProcess, signal: NodeJS.Signals = "SIGTERM
     else child.kill(signal);
   } catch { /* The owned child already exited. */ }
 }
+
+/**
+ * The child is gone, but a dev server or wrapper it started may not be. What is
+ * left of its group has until the deadline to stop, then is killed. The group
+ * keeps its id while anything is in it, so one found alive is never someone else's.
+ */
+export async function endLeftovers(child: ChildProcess, deadline: number): Promise<void> {
+  if (process.platform === "win32" || !child.pid) return;
+  const group = -child.pid;
+  const occupied = () => { try { process.kill(group, 0); return true; } catch { return false; } };
+  while (occupied()) {
+    if (Date.now() >= deadline) { stopChild(child, "SIGKILL", true); return; }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}

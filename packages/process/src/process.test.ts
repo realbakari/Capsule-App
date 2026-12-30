@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { spawnCommand, spawnCommandSync } from "./index.js";
+import { endLeftovers, spawnCommand, spawnCommandSync, stopChild } from "./index.js";
 
 const launchers = process.platform === "win32"
   ? ["executable", "global.cmd", "local.cmd", "wrapper.bat", "path.cmd"]
@@ -44,4 +44,20 @@ it.each(launchers)("preserves argv through %s in async and sync launches", async
     expect(result.status, result.stderr || result.error?.message).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual(args);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+it.skipIf(process.platform === "win32").each([["one that stops when asked", ""], ["one that ignores the request", "process.on('SIGTERM', () => {});"]])("ends a server its parent left running: %s", async (_, ignores) => {
+  const env = { ...process.env, ELECTRON_RUN_AS_NODE: "1" };
+  const server = `${ignores}process.stdout.write("up"); setInterval(() => {}, 1000)`;
+  const parent = `const child = require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(server)}], { stdio: ["ignore", "pipe", "ignore"] });
+    child.stdout.once("data", () => { process.stdout.write(String(child.pid)); child.stdout.destroy(); child.unref(); })`;
+  const child = spawnCommand(process.execPath, ["-e", parent], { env, detached: true, stdio: ["ignore", "pipe", "ignore"] });
+  let output = "";
+  child.stdout!.on("data", (chunk) => { output += chunk; });
+  await new Promise((resolve) => child.once("close", resolve));
+  const running = () => { try { process.kill(Number(output), 0); return true; } catch { return false; } };
+  expect(running()).toBe(true);
+  stopChild(child, "SIGTERM", true);
+  await endLeftovers(child, Date.now() + 300);
+  await expect.poll(running).toBe(false);
 });

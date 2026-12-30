@@ -1,5 +1,5 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import { spawnCommand as spawn, stopChild } from "@capsule/process";
+import { endLeftovers, spawnCommand as spawn, stopChild } from "@capsule/process";
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
@@ -504,23 +504,7 @@ export class DirectAcpSession {
       child.once("close", () => { clearTimeout(force); clearTimeout(timeout); resolve(); });
       stopChild(child, "SIGTERM", true);
     });
-    await this.endLeftovers(child, askedAt + CLOSE_GRACE_MS);
-  }
-
-  /*
-   * The CLI is gone, but a dev server or wrapper it started may not be. The
-   * group was already asked to stop; what remains gets the rest of the same
-   * grace period, then is killed. The group keeps its id while anything is
-   * in it, so a check that finds it alive cannot be about someone else's.
-   */
-  private async endLeftovers(child: ChildProcessWithoutNullStreams, deadline: number): Promise<void> {
-    if (process.platform === "win32" || !child.pid) return;
-    const group = -child.pid;
-    const occupied = () => { try { process.kill(group, 0); return true; } catch { return false; } };
-    while (occupied()) {
-      if (Date.now() >= deadline) { stopChild(child, "SIGKILL", true); return; }
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
+    await endLeftovers(child, askedAt + CLOSE_GRACE_MS);
   }
 
   private exitReason(code: number | null): string {
