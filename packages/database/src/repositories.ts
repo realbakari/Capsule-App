@@ -806,9 +806,11 @@ export class CapsuleRepositories {
     phrase?: string;
     projectIds?: readonly string[];
     excludeSession?: (sessionId: string) => boolean;
+    /** Reads the archived conversations instead of the others. */
+    archived?: boolean;
   } = {}): SearchResults["messages"] {
     if (!terms.length) return [];
-    const { phrase, projectIds = [], excludeSession } = options;
+    const { phrase, projectIds = [], excludeSession, archived = false } = options;
     const perSession = 3;
     const limit = 30;
     /*
@@ -831,7 +833,7 @@ export class CapsuleRepositories {
       `SELECT m.rowid AS number, m.id AS id, m.session_id AS sessionId
        FROM messages m INDEXED BY idx_messages_newest
        CROSS JOIN sessions s ON s.id = m.session_id
-       WHERE s.state <> 'archived'
+       WHERE s.state ${archived ? "=" : "<>"} 'archived'
          ${projectIds.length ? `AND s.project_id IN (${projectIds.map(() => "?").join(", ")})` : ""}
          AND ${narrowed ? "+m.rowid IN (SELECT rowid FROM message_search WHERE message_search MATCH ?)" : matching.join(" AND ")}
        ORDER BY m.created_at DESC, m.id DESC`,
@@ -861,6 +863,7 @@ export class CapsuleRepositories {
       const start = gap ? near + gap.index : near;
       return {
         ...hit,
+        ...(archived ? { archived } : {}),
         excerpt: `${start > 0 ? "…" : ""}${content.slice(start, start + 80).replace(/\s+/g, " ")}`,
         ...(found ? { match: content.slice(found.start, found.end) } : {}),
       };

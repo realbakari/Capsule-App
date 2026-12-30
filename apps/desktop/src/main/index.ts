@@ -1878,8 +1878,8 @@ function registerIpc(): void {
     ? { capsuleVersion: APP_VERSION, electronVersion: process.versions.electron, macosVersion: process.getSystemVersion(),
       gatewayStatus: "disconnected", databaseStatus: "disconnected", connectionLogs: shareableLines(logFile?.tail(60) ?? []) }
     : shareableDiagnostics(requireEngine().getDiagnostics()), { withoutWorkspace: true });
-  handle(IPC_CHANNELS.search, (query, projectIds) => requireEngine().search(
-    String(query), Array.isArray(projectIds) ? projectIds.slice(0, 500).filter((id): id is string => typeof id === "string") : undefined));
+  handle(IPC_CHANNELS.search, (query, projectIds, archived) => requireEngine().search(
+    String(query), Array.isArray(projectIds) ? projectIds.slice(0, 500).filter((id): id is string => typeof id === "string") : undefined, archived === true));
   handle(IPC_CHANNELS.searchFiles, (projectId, query, root) =>
     requireEngine().searchFiles(
       String(projectId),

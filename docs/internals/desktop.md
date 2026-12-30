@@ -286,7 +286,8 @@ group by recent, project, status or tag.
 ## Search and find
 
 - **Sidebar search** covers names and messages, 150 ms after typing stops. It folds
-  case and accents (`foldText`). It leaves archived conversations out and says so.
+  case and accents (`foldText`). It leaves archived conversations out and says so. The
+  palette asks for their messages too and lists them last.
 - Message search uses a trigram index that only narrows
   (`packages/database/src/message-search.ts`). `searchMessages` still reads each
   candidate. **A change to what `foldText` folds needs a migration that fills the

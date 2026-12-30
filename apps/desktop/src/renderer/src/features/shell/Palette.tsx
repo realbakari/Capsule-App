@@ -159,7 +159,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
   /* `#tag` narrows to conversations with that tag, as in the sidebar. A message has no tags, so none are listed with one. */
   const threadQuery = useMemo(() => parseThreadQuery(query), [query]);
   const tags = commandsOnly ? [] : threadQuery.tags;
-  const messageSearch = useMessageSearch(api, query, page === "root" && !commandsOnly && !tags.length);
+  const messageSearch = useMessageSearch(api, query, page === "root" && !commandsOnly && !tags.length, { archived: true });
   const latestRuns = useMemo(() => latestSidebarRuns(projectRuns), [projectRuns]);
 
   const desktopOnly = api.isDesktop === false ? "Available in the desktop app." : undefined;
@@ -525,15 +525,15 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
       keepOpen: entry.keepOpen, onSelect: entry.run,
     }));
     /* A hit opens its thread with find on the words, so it lands on the message rather than the top. */
-    const messages: SearchDialogItem[] = messageSearch.messages.slice(0, 30).map((message) => ({
-      id: `message-${message.id}`, label: message.sessionTitle, detail: message.excerpt, group: "Messages", icon: icon(SearchIcon),
+    const messages: SearchDialogItem[] = messageSearch.messages.map((message) => ({
+      id: `message-${message.id}`, label: message.sessionTitle, detail: message.excerpt,
+      ...(message.archived ? { group: "Archived messages", icon: icon(HistoryIcon) } : { group: "Messages", icon: icon(SearchIcon) }),
       onSelect: () => findInThread(message.projectId, message.sessionId, message.match ?? query, message.id),
     }));
     return [...rows, ...messages, ...archivedMatches()];
   }
 
   const items = buildItems();
-  const leftOut = messageSearch.active && !messageSearch.pending && archived.length > 0 ? "Messages in archived conversations are not searched." : undefined;
 
   const close = () => { setPalette(false); setPaletteQuery(""); };
   if (page === "archived") {
@@ -548,7 +548,6 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
   }
   return <SearchDialog className="command-palette" title="Search workspace" placeholder="Search commands, projects, conversations…" query={paletteQuery}
     onQueryChange={setPaletteQuery} items={items} status={messageSearch.pending && messageSearch.messages.length === 0 ? "Searching messages…" : undefined}
-    error={messageSearch.error} onRetry={messageSearch.retry} empty={commandsOnly ? "No matching commands." : leftOut ? `No matching commands, projects, or conversations. ${leftOut}` : "No matching commands, projects, or conversations."}
-    summary={leftOut}
+    error={messageSearch.error} onRetry={messageSearch.retry} empty={commandsOnly ? "No matching commands." : "No matching commands, projects, or conversations."}
     onClose={close} />;
 }

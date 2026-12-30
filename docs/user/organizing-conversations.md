@@ -65,9 +65,9 @@ date until you open the conversation.
 ## Archived conversations
 
 An archived conversation leaves the sidebar and keeps its messages. To open it,
-type its name in the command palette, or choose **Archived conversations…**
-there. Then choose **Restore** to continue, or **Delete…**. Message search does
-not look inside archived conversations.
+type its name or something said in it in the command palette, or choose
+**Archived conversations…** there. Then choose **Restore** to continue, or
+**Delete…**. Search in the sidebar leaves archived conversations out.
 
 **Archive inactive conversations** in **Settings > General** archives old ones
 for you. It skips any that are running, pinned or unread.

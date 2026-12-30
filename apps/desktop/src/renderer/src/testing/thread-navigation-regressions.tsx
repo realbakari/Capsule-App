@@ -179,7 +179,8 @@ export async function runArchivedConversationRegressions(host: HTMLElement) {
     await until(() => row("release notes"), "Searching did not find an archived conversation by name");
     const rows = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).map((item) => item.textContent);
     assert(rows.findIndex((text) => text?.includes("release plan")) < rows.findIndex((text) => text?.includes("release notes")), "An archived conversation came before an active one");
-    await until(() => document.querySelector(".palette")?.textContent?.includes("Messages in archived conversations are not searched."), "Search did not say what it leaves out");
+    await until(() => row("put away for now"), "The words of an archived conversation were not found");
+    assert(document.querySelector(".palette")!.textContent!.includes("Archived messages"), "An archived message did not say it was archived");
     row("release notes")!.click();
     await until(() => state().sessionId === "release notes", "An archived conversation did not open");
     assert(!calls.length, `Opening an archived conversation changed it: ${calls.join()}`);
@@ -197,7 +198,7 @@ export async function runArchivedConversationRegressions(host: HTMLElement) {
     state().setProjectId(PROJECT, "release notes");
     (await until(() => button(host, "Delete…"), "An archived conversation offered no Delete")).click();
     await until(() => calls.includes("deleted:release notes") || state().confirm, "Delete did nothing");
-  }, { page, api: { listMessagePage: async (id: string) => ({ messages: id === "release notes" ? messages : [], hasMore: false }), search: async () => ({ messages: [], runs: [] }), forkBranches: async () => [] }, lenient: true });
+  }, { page, api: { listMessagePage: async (id: string) => ({ messages: id === "release notes" ? messages : [], hasMore: false }), search: async (_text: string, _within?: string[], archived?: boolean) => ({ messages: archived ? [{ id: "m9", sessionId: "release notes", projectId: "p", sessionTitle: "Old", role: "user", excerpt: "put away for now", archived }] : [], runs: [] }), forkBranches: async () => [] }, lenient: true });
 }
 
 /** Project settings: a refused change is said, an emptied name comes back, and Delete leaves the page only once it happened. */

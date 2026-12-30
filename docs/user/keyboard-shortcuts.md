@@ -110,7 +110,7 @@ line.
 - `git` lists the Git commands. **Commit…** opens Review with the message
   focused.
 
-Archived conversations are found by name only.
+Archived conversations and their messages are listed last.
 
 ## Change a shortcut
 

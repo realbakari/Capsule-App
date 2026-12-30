@@ -5146,16 +5146,17 @@ export class CapsuleEngine {
   }
 
   /** Every message search is over the whole history, so it names the projects to stay in rather than filtering after. */
-  search(query: string, projectIds: readonly string[] = []): SearchResults {
+  /** `archived` also reads the messages of archived conversations, listed after the rest. */
+  search(query: string, projectIds: readonly string[] = [], archived = false): SearchResults {
     const needle = query.trim().toLowerCase();
     if (!needle) return { projects: [], sessions: [], runs: [], messages: [] };
+    const terms = searchTerms(query);
+    const options = { phrase: foldText(needle).replace(/\s+/g, " "), projectIds, excludeSession: (sessionId: string) => this.beside(sessionId) };
     return {
       projects: this.listProjects().filter((project) => project.name.toLowerCase().includes(needle)),
       sessions: searchSessionTitles(this.listSessions(), needle),
       runs: [],
-      messages: this.repos.searchMessages(searchTerms(query), {
-        phrase: foldText(needle).replace(/\s+/g, " "), projectIds, excludeSession: (sessionId) => this.beside(sessionId),
-      }),
+      messages: [...this.repos.searchMessages(terms, options), ...(archived ? this.repos.searchMessages(terms, { ...options, archived }) : [])],
     };
   }
 

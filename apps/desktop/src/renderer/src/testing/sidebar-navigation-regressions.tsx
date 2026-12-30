@@ -233,7 +233,7 @@ export async function runSidebarListRegressions(host: HTMLElement, base: Record<
     assert(listed() === "login", `A branch name found ${listed()}`);
     fill(search(), "payload"); await until(() => document.querySelector("[data-message-hit]"), "Message search did not run"); await settle();
     assert(calls.includes("search:payload:all"), "Message search did not run");
-    assert(document.querySelector(".sidebar-scroll")!.textContent?.includes("Archived conversations are not included"), "Search did not say archived conversations are left out");
+    assert(document.querySelector(".sidebar-scroll")!.textContent?.includes("Archived conversations are in the command palette"), "Search did not say where archived conversations are found");
     document.querySelector<HTMLButtonElement>("[data-message-hit]")!.click();
     assert(calls.includes("find:login:Payload"), "A message did not open on the words it matched");
     fill(search(), ""); await settle();

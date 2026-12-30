@@ -1199,6 +1199,7 @@ export interface SearchResults {
     excerpt: string;
     /** The matching words as the message has them, for find to open on. */
     match?: string;
+    archived?: boolean;
   }>;
 }
 

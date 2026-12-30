@@ -67,6 +67,15 @@ function older(messages: readonly string[]): string {
 }
 
 describe("message search", () => {
+  it("reads archived conversations only when asked, and says so", () => {
+    const { db, repos } = connect(newFile());
+    db.sqlite.exec(seedSql);
+    for (const n of [0, 3]) insert(repos, n, "the lantern");
+    const sessions = (archived: boolean) => repos.searchMessages(["lantern"], { archived }).map((hit) => [hit.sessionId, hit.archived]);
+    expect(sessions(false)).toEqual([["s1", undefined]]);
+    expect(sessions(true)).toEqual([["gone", true]]);
+  });
+
   it("finds what reading every message finds, through adding, changing, removing and undoing", () => {
     const { db, repos } = connect(newFile());
     db.sqlite.exec(seedSql);

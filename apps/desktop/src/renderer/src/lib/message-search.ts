@@ -21,7 +21,7 @@ export function keepsHits(last: Asked, next: Asked): boolean {
  * `pending` says newer ones are on the way. Results of an unrelated search go
  * at once, or Enter would open one of them.
  */
-export function useMessageSearch(api: { search: (query: string, projectIds?: readonly string[]) => Promise<SearchResults> }, query: string, enabled: boolean, projectIds?: readonly string[]) {
+export function useMessageSearch(api: { search: (query: string, projectIds?: readonly string[], archived?: boolean) => Promise<SearchResults> }, query: string, enabled: boolean, { projectIds, archived }: { projectIds?: readonly string[]; archived?: boolean } = {}) {
   const needle = query.trim();
   const within = projectIds?.join("\n") ?? "";
   const active = enabled && needle.length >= MESSAGE_SEARCH_MIN;
@@ -31,14 +31,14 @@ export function useMessageSearch(api: { search: (query: string, projectIds?: rea
     if (!active) return;
     let current = true;
     const timer = setTimeout(() => {
-      api.search(needle, within ? within.split("\n") : undefined).then(
+      api.search(needle, within ? within.split("\n") : undefined, archived).then(
         (hits) => { if (current) setResult({ needle, within, hits }); },
         (error: unknown) => { if (current) setResult({ needle, within, error: formatUserError(error) }); },
       );
     }, DEBOUNCE_MS);
     return () => { current = false; clearTimeout(timer); };
     // A project filter is part of the question, so changing it asks again.
-  }, [api, active, needle, within, attempt]);
+  }, [api, active, needle, within, archived, attempt]);
   const settled = result?.needle === needle && result.within === within;
   return {
     active,

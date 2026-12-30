@@ -757,7 +757,7 @@ export function Sidebar() {
    * threads and then the messages whose text matched, Enter opens it, Escape
    * clears. A message opens its thread with find on the words.
    */
-  const messageSearch = useMessageSearch(api, needle, tagFilter.length === 0, scoped ? scopedProjects.map((project) => project.id) : undefined);
+  const messageSearch = useMessageSearch(api, needle, tagFilter.length === 0, { projectIds: scoped ? scopedProjects.map((project) => project.id) : undefined });
   const activeIds = useMemo(() => new Set(visibleSessions.filter((item) => item.state === "active").map((item) => item.id)), [visibleSessions]);
   const messageHits = messageSearch.messages.filter((hit) => activeIds.has(hit.sessionId)).slice(0, 20);
   /* The list says nothing matched only once the message search has found nothing either. */
@@ -1542,7 +1542,7 @@ export function Sidebar() {
           </section>
         ) : null}
         {messageSearch.active && !messageSearch.pending && sessions.some((session) => session.state === "archived") &&
-          <p className="sidebar-empty">Archived conversations are not included.</p>}
+          <p className="sidebar-empty">{`Archived conversations are in the command palette${shortcutLabel("palette", keyBindings) ? `, ${shortcutLabel("palette", keyBindings)}` : ""}.`}</p>}
       </div>
       <div className="sidebar-footer">
         <div className="sidebar-utils">

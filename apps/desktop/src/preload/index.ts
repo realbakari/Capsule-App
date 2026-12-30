@@ -284,7 +284,7 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.pluginsConfigure, input),
   pluginsUninstall: (name: string): Promise<import("@capsule/shared").ConfigSnapshot> => ipcRenderer.invoke(IPC_CHANNELS.pluginsUninstall, name),
   backdropChooseImage: (): Promise<import("@capsule/shared").ConfigSnapshot | undefined> => ipcRenderer.invoke(IPC_CHANNELS.backdropChooseImage),
-  search: (query: string, projectIds?: readonly string[]) => ipcRenderer.invoke(IPC_CHANNELS.search, query, projectIds),
+  search: (query: string, projectIds?: readonly string[], archived?: boolean) => ipcRenderer.invoke(IPC_CHANNELS.search, query, projectIds, archived),
   updateProject: (id: string, patch: unknown) =>
     ipcRenderer.invoke(IPC_CHANNELS.updateProject, id, patch),
   deleteProject: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.deleteProject, id),
