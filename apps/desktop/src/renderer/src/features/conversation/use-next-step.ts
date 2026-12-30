@@ -13,6 +13,9 @@ export function useNextStep({ enabled, sessionId, runs, events, messages }: {
   const text = useMemo(() => {
     if (!enabled || run?.status !== "completed") return undefined;
     const own = events.filter((event) => event.runId === run.id);
+    // Claude says itself what may come next, a moment after its turn.
+    const predicted = own.findLast((event) => event.type === "suggestion")?.message;
+    if (predicted) return predicted;
     const tools = turnTranscript([], own, run).rows.flatMap((row) => row.kind === "activity" ? row.tools : []);
     const reply = messages.findLast((message) => message.role === "assistant" && message.sessionId === sessionId)?.content;
     return suggestNextStep(turnFacts({ reply, tools, tasks: tasksFromRunEvents(own) }));

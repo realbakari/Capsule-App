@@ -57,6 +57,8 @@ export interface DirectAcpEvents {
   "call-ended": (payload: { toolCallId: string }) => void;
   /** What has arrived of the message being written is not part of the reply: the agent started it again. */
   "text-withdrawn": () => void;
+  /** What the agent expects the person to ask next, said once a turn has ended. */
+  suggestion: (payload: { text: string }) => void;
   /** A plan or todo list the agent reported for this turn. */
   plan: (payload: { entries: RunTask[] }) => void;
   /** The agent wants permission and is blocked until it is answered. */

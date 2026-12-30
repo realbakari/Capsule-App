@@ -5169,6 +5169,12 @@ export class CapsuleEngine {
         else this.recordContext(last.id, session, payload);
         return;
       }
+      if (payload.type === "suggestion") {
+        // The agent's turn is over, though Capsule may still be finishing its record of it.
+        const last = run ?? (session && this.repos.listRunOutlines(session.id).find((item) => item.contractId));
+        if (last) this.appendEvent(last.id, "suggestion", payload.text);
+        return;
+      }
       if (session && payload.type === "tool" && this.recordLateSubagent(session, run, payload.tool)) return;
       if (!run) { if (payload.type === "permission") payload.request.cancel(); return; }
       if (payload.type === "notice") { this.recordNotice(run.id, payload.notice); return; }

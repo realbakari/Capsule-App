@@ -12,7 +12,9 @@ key, a line under it says so. **Hide it** replaces the key with `[hidden key]`.
 Capsule never blocks the message.
 
 After a reply, the empty box may suggest a next message. `Tab` accepts it for
-editing and `Esc` dismisses it. The suggestion is made on this computer.
+editing and `Esc` dismisses it. Capsule never sends one by itself. With Claude
+Code, the suggestion is Claude's own guess at what you will ask next. With other
+agents, Capsule works it out on this computer from the last turn.
 
 ## Choose the agent, model and effort
 

@@ -186,6 +186,13 @@ export async function runComposerKeyboardRegressions(host: HTMLElement, base: Re
     await until(() => document.querySelector(".composer-suggestion"), "the suggestion returns with the empty field");
     key("Escape");
     await until(() => !document.querySelector(".composer-suggestion") && field().placeholder === "What’s next?", "Escape dismisses the suggestion");
+    // Claude's own prediction wins over Capsule's rule. Another turn, since Escape dismissed the last one's.
+    const next = { ...run, id: "run-o" };
+    root.render(<Fixture base={{ ...suggesting, runs: [next], events: [{ ...suggesting.events[0]!, runId: next.id }, { id: "e2", runId: next.id, type: "suggestion", timestamp: next.completedAt!, message: "Now add a test for the cart" }] }} />);
+    await until(() => field().placeholder === "Now add a test for the cart", "the agent's own suggestion shows");
+    key("Tab");
+    await until(() => field().value === "Now add a test for the cart", "Tab takes the agent's suggestion");
+    clear();
     root.render(<Fixture base={fixture} />);
     await pause(30);
 

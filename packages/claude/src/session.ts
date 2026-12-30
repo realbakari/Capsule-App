@@ -17,6 +17,8 @@ import { readSteers } from "./read-steers.js";
 import { configFolder, hasSavedSession } from "./saved-session.js";
 
 const EXIT_PLAN = "ExitPlanMode";
+/** A suggested next message longer than this is not one line in the message box. */
+const MAX_SUGGESTION = 300;
 const SPEED_CHOICES = [{ value: "default", name: "Standard" }, { value: "fast", name: "Fast" }];
 /** The reasons Claude gives that a person can do something about. */
 const FAST_REFUSALS: Partial<Record<FastModeDisabledReason, string>> = {
@@ -201,6 +203,8 @@ export class DirectClaudeSession implements DirectAgentSession {
       persistSession: !probe, ...(resume ? { resume } : this.nativeId ? { sessionId: this.nativeId } : {}),
       model: this.options.model, permissionMode: "default", allowDangerouslySkipPermissions: !probe,
       includePartialMessages: true, settingSources: ["user", "project", "local"],
+      // Claude reuses what it has already read for this. A person who turned it off in Claude's own settings gets none.
+      ...(probe ? {} : { promptSuggestions: true }),
       ...(probe ? { settings: { disableAllHooks: true }, tools: [], mcpServers: {}, strictMcpConfig: true }
         : this.options.mcpServers?.length ? { mcpServers: claudeMcpServers(this.options.mcpServers) } : {}),
       canUseTool: this.approve, onElicitation: this.elicited, ...(probe ? {} : { hooks: { PreToolUse: [{ matcher: [...SHELLS].join("|"), hooks: [this.floor] }] } }),
@@ -529,6 +533,12 @@ export class DirectClaudeSession implements DirectAgentSession {
     if (message.type === "system" && message.subtype === "informational" && !this.turn?.goal) {
       const line = message.level === "warning" || message.prevent_continuation ? message.content.trim().split("\n")[0]!.slice(0, 300) : "";
       if (line) this.emitter.emit("notice", { text: line });
+      return;
+    }
+    if (message.type === "prompt_suggestion") {
+      // One that comes after the next message was sent is about a turn that is no longer the last.
+      const text = this.turn ? "" : sanitizeDisplayText(message.suggestion).replace(/\s+/gu, " ").trim();
+      if (text && text.length <= MAX_SUGGESTION) this.emitter.emit("suggestion", { text });
       return;
     }
     if (message.type === "rate_limit_event") { this.limited(message.rate_limit_info); return; }

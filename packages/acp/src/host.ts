@@ -63,6 +63,7 @@ export type DirectActivity =
   /** The agent's process is gone. */
   | { type: "exit"; sessionKey: string }
   | { type: "notice"; sessionKey: string; notice: Parameters<DirectAcpEvents["notice"]>[0] }
+  | { type: "suggestion"; sessionKey: string; text: string }
   | { type: "compaction"; sessionKey: string; compaction: Parameters<DirectAcpEvents["compaction"]>[0] };
 
 /*
@@ -665,6 +666,7 @@ export class DirectAcpHost {
     session.on("goal", (goal) => this.emitter.emit("activity", { type: "goal", sessionKey: key, goal }));
     session.on("compaction", (compaction) => this.emitter.emit("activity", { type: "compaction", sessionKey: key, compaction }));
     session.on("notice", (notice) => this.emitter.emit("activity", { type: "notice", sessionKey: key, notice }));
+    session.on("suggestion", ({ text }) => this.emitter.emit("activity", { type: "suggestion", sessionKey: key, text }));
     session.on("unread", ({ texts }) => this.emitter.emit("activity", { type: "unread", sessionKey: key, texts }));
     session.on("steers", (report) => this.emitter.emit("activity", { type: "steers", sessionKey: key, ...report }));
     session.on("wake", (wake) => {

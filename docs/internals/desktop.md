@@ -367,8 +367,16 @@ A turn is the prompt, one fold holding the work, and the last reply.
   top is dropped. A dismissal is keyed by conversation, run and error, so a later
   failure still shows.
 - Control commands and their acknowledgements never appear as messages.
-- The suggested next message is worked out without a model and is never sent by
-  itself.
+- The suggested next message is never sent by itself. `useNextStep` uses Claude's own
+  prediction when the direct route reported one, else Capsule's rule, which uses no
+  model. The prediction is kept as a `suggestion` event on the run it follows, so it
+  survives a reload.
+- **An opened step is one card**, with a labelled part for what it was given and
+  one for what it gave back, each with its own Copy. Nothing in it scrolls. A long
+  part shows its start, or its end when the step failed, and **Show all** opens the
+  rest in place. Lines that were not kept are counted where they are missing.
+- Capsule's own tools are named by what they did ("Opened localhost:3000"), never
+  by their server and tool names. `own-tools.ts` holds the words.
 - "Nothing here yet" appears only after a read succeeded. A refresh keeps the messages
   already on screen, and a failed read says so.
 - What a reader opened stays open when its turn leaves the view and returns

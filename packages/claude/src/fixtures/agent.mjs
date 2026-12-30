@@ -34,6 +34,7 @@ const finish = (is_error = false) => {
   send({ type: "result", subtype: "success", session_id: sessionId, uuid: randomUUID(), user_message_uuid: user.uuid, is_error, ...speed(),
     result, stop_reason: "end_turn", duration_ms: 10, duration_api_ms: 5, num_turns: 1, total_cost_usd: 0,
     usage: { input_tokens: 4, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, modelUsage: { [model]: { inputTokens: 1000, outputTokens: 5, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, webSearchRequests: 0, costUSD: 0, contextWindow: 200000, maxOutputTokens: 32000 } }, permission_denials: [] });
+  if (scenario === "suggests") send({ type: "prompt_suggestion", session_id: sessionId, uuid: randomUUID(), suggestion: "  Now add\n a test for it " });
 };
 /** Whether fast mode was asked for, and what each turn of a scenario says became of it. */
 let fast = false;
