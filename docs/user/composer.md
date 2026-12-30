@@ -265,8 +265,8 @@ agent, model and folder.
 
 - A side chat asks before it changes anything, even when the conversation has
   full access.
-- It is not saved. It goes when you quit Capsule or delete the conversation,
-  unless you choose **Keep**.
+- Capsule does not save it. It goes when you quit Capsule or delete the conversation,
+  unless you choose **Keep**. Your agent may still list it in its own history.
 - It uses your plan and takes text only.
 - A device that can only read cannot ask, and the iPhone app does not show side
   chats.
