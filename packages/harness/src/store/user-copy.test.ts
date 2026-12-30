@@ -40,6 +40,10 @@ describe("copyOwner", () => {
     expect(versionFromLayout(owner)).toBeUndefined();
   });
 
+  it("updates the copy OpenCode's own installer made", () => {
+    expect(copyOwner({ harnessId: "opencode", realPath: `${HOME}/.opencode/bin/opencode` })).toEqual({ kind: "self", args: ["upgrade"], registry: true });
+  });
+
   it("does not guess at a layout it does not recognise", () => {
     expect(copyOwner({ harnessId: "kimi", realPath: `${HOME}/.kimi-code/bin/kimi` })).toEqual({ kind: "unknown" });
     /* A package bundled inside another package is not a global install anyone can update in place. */

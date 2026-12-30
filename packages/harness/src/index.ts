@@ -30,6 +30,7 @@ export function extraBinDirs(): string[] {
     path.join(home, ".cursor", "bin"),
     path.join(home, ".gemini", "bin"),
     path.join(home, ".grok", "bin"),
+    path.join(home, ".opencode", "bin"),
     path.join(home, ".local", "share", "fnm", "current", "bin"),
     path.join(home, ".npm-global", "bin"),
     path.join(home, ".nvm", "current", "bin"),

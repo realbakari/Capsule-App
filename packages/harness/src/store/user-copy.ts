@@ -26,6 +26,7 @@ const SELF_UPDATING: Array<{ harnessId: HarnessId; folder: RegExp; args: string[
   { harnessId: "claude", folder: /\/\.local\/share\/claude\/versions\/([^/]+)/, args: ["update"], packageName: "@anthropic-ai/claude-code" },
   { harnessId: "cursor", folder: /\/\.local\/share\/cursor-agent\/versions\/([^/]+)/, args: ["update"] },
   { harnessId: "antigravity", folder: /\/(?:\.local|appdata\/local\/agy)\/bin\/agy(?:\.exe)?$/i, args: ["update"], registry: true },
+  { harnessId: "opencode", folder: /\/\.opencode\/bin\/opencode(?:\.exe)?$/i, args: ["upgrade"], registry: true },
 ];
 
 const PNPM_GLOBAL = /\/(?:library\/pnpm|\.local\/share\/pnpm|appdata\/local\/pnpm|pnpm\/global)\//;

@@ -86,6 +86,11 @@ export function projectSkillRoots(workingDirectory: string | undefined): GlobalS
       label: "This project",
       directory: path.join(workingDirectory, ".agents", "skills"),
     },
+    {
+      id: "project-opencode",
+      label: "This project",
+      directory: path.join(workingDirectory, ".opencode", "skills"),
+    },
   ];
 }
 
