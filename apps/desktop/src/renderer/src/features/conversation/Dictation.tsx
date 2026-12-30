@@ -137,7 +137,9 @@ export function useDictation({ api, context, draft, setDraft, field, scope }: {
     const run = ++generation.current;
     live.current = { anchor, shown: value, typed: false };
     level.current = 0;
-    setState({ phase: "starting", anchor });
+    // Known at once, so an Escape right behind the key that started it is not missed.
+    stateRef.current = { phase: "starting", anchor };
+    setState(stateRef.current);
     // Enter and Escape act on the message, wherever dictation was started from.
     element?.focus();
     const began = Date.now();
@@ -189,17 +191,16 @@ export function useDictation({ api, context, draft, setDraft, field, scope }: {
 
   const active = isDictating(state);
   useEffect(() => {
-    if (!active) return;
     // Capture phase, so Escape cancels dictation rather than stopping a running turn,
     // and Enter keeps the text rather than sending a half-heard prompt.
     const onKey = (event: KeyboardEvent) => {
-      if (event.isComposing) return;
+      if (event.isComposing || !isDictating(stateRef.current)) return;
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancel(); }
       else if (event.key === "Enter" && !event.shiftKey && event.target === field.current) { event.preventDefault(); event.stopPropagation(); finish(); }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [active, cancel, finish, field]);
+  }, [cancel, finish, field]);
 
   useEffect(() => () => {
     live.current = undefined;
