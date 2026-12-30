@@ -3770,6 +3770,11 @@ select:focus,
 .file-markdown .md-table :is(th, td) { overflow-wrap: normal; word-break: normal; padding: 0.55rem 0.75rem; }
 .file-markdown .md-table th { background: var(--bg-hover); color: var(--text); }
 .file-markdown .md-table :is(th, td) + :is(th, td) { border-left: 1px solid var(--border-color); }
+.file-table { padding: 0.75rem; }
+.file-table > .faint { margin: 0 0 0.5rem; font-size: var(--text-xs); }
+/* A table of data keeps its own width, so short columns are not spread across the panel. */
+.file-table .md-table { width: auto; }
+.file-table .md-table td { white-space: pre-line; }
 .media-preview-pdf {
   display: flex;
   flex: 1;

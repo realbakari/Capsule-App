@@ -106,6 +106,9 @@ quit.
 - Markdown files, `.mdx` included, open formatted, with a button for the source.
   Images from the project show in place. A link to another file opens it here,
   and a link to a section goes to its heading.
+- CSV and TSV files open as a table and Mermaid files as a diagram, each with a
+  button for the source. **Preview page** shows an HTML file in an isolated
+  frame, without its linked styles or images.
 - PDFs, sound and video open in the panel on this computer. A paired device
   shows only their name and size.
 - A text file over 1 MB shows its first part and cannot be edited. Images over

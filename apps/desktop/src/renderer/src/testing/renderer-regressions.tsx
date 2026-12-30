@@ -416,7 +416,7 @@ window.runRendererRegressions = async (part) => {
   root = createRoot(host);
   const writes: Array<{ projectId: string; path: string; contents: string; root: string }> = [];
   let finishWrite!: (value: { revision: string }) => void;
-  const preview = (name: string) => ({ path: name, kind: "text", contents: name === "empty.md" ? "" : name === "guide.md" ? "# Guide\n\nRead **this**.\n" : `contents ${name}`, revision: "original", size: 10, truncated: false });
+  const preview = (name: string) => ({ path: name, kind: "text", contents: name === "empty.md" ? "" : name === "guide.md" ? "# Guide\n\nRead **this**.\n" : name === "runs.csv" ? "name,runs\napp,1204\ncli,88\n" : `contents ${name}`, revision: "original", size: 10, truncated: false });
   let finishPreview!: (value: ReturnType<typeof preview>) => void;
   const previewRoots: string[] = [];
   let pendingFileSearch!: (value: unknown) => void;
@@ -511,6 +511,13 @@ window.runRendererRegressions = async (part) => {
   requestGuide("guide.md:3");
   await until(() => document.querySelector(".file-preview-code"));
   assert(!document.querySelector(".file-markdown"), "A line link opened a rendered document");
+  requestGuide("runs.csv");
+  await until(() => document.querySelector(".file-table td"));
+  const runs = Array.from(document.querySelectorAll<HTMLElement>(".file-table tr")).map((row) => Array.from(row.children, (cell) => cell.textContent).join("|"));
+  assert(runs.join() === "name|runs,app|1204,cli|88", `A CSV file reads as ${runs.join()}`);
+  assert(document.querySelector<HTMLElement>(".file-table td:last-child")!.style.textAlign === "right", "A column of numbers is not aligned by its right edge");
+  document.querySelector<HTMLButtonElement>('[aria-label="Show table source"]')!.click();
+  await until(() => document.querySelector(".file-preview-code")?.textContent?.includes("app,1204"));
   root.unmount(); root = createRoot(host);
   const external: string[] = [];
   const registered: Array<number | undefined> = [];

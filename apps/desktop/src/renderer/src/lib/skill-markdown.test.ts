@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { skillMarkdownBody } from "./skill-markdown.js";
+import { frontmatterAsCode, skillMarkdownBody } from "./skill-markdown.js";
+
+describe("frontmatterAsCode", () => {
+  it("shows the settings as code, and only at the top of the file", () => {
+    expect(frontmatterAsCode("---\ntitle: Guide\n---\n# Guide\n")).toBe("````yaml\ntitle: Guide\n````\n# Guide\n");
+    expect(frontmatterAsCode("# Guide\n\n---\n\nEnd\n\n---\n")).toBe("# Guide\n\n---\n\nEnd\n\n---\n");
+  });
+});
 
 describe("skillMarkdownBody", () => {
   it("removes YAML frontmatter before rendering the guide", () => {

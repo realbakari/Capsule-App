@@ -9,10 +9,21 @@ import { keptOffset } from "../../lib/kept-offset";
 import { useKeptScroll } from "../../lib/kept-scroll";
 import { FindBar } from "./FindBar";
 import { PencilIcon, ExternalLinkIcon } from "./icons";
+import { HtmlPreviewDialog } from "../conversation/HtmlPreview";
+import { MermaidBlock } from "../conversation/MermaidBlock";
+import { frontmatterAsCode } from "../../lib/skill-markdown";
+import { TablePreview } from "./TablePreview";
 import { MarkdownBody } from "../conversation/MarkdownBody";
 import type { LoadImage } from "../conversation/MarkdownImage";
 import { documentFile, documentTarget } from "../../lib/document-links";
 import { useWorkspace } from "../../lib/workspace";
+
+/** Text files with a view besides their source, by the kind of view. */
+const VIEWS = [
+  { kind: "markdown", files: /\.(mdx?|markdown)$/i, name: "Markdown" },
+  { kind: "diagram", files: /\.(mmd|mermaid)$/i, name: "diagram" },
+  { kind: "table", files: /\.(csv|tsv)$/i, name: "table" },
+] as const;
 
 export function FilePreviewView({
   doc,
@@ -61,10 +72,13 @@ export function FilePreviewView({
   const shown = doc.kind === "binary" && Boolean(doc.revision && mediaMimeFromFilename(doc.path)) && api.isDesktop !== false;
   const code = useRef<HTMLElement>(null);
   const article = useRef<HTMLElement>(null);
-  const markdown = doc.kind === "text" && !doc.truncated && /\.(mdx?|markdown)$/i.test(doc.path);
+  const whole = doc.kind === "text" && !doc.truncated;
+  const drawn = whole ? VIEWS.find(({ files }) => files.test(doc.path)) : undefined;
+  const markdown = drawn?.kind === "markdown";
+  const [webPage, setWebPage] = useState<string>();
   // A new line request always lands in source, including a second jump in the same document.
   const [view, setView] = useState<{ path: string; line: typeof line; rendered: boolean }>();
-  const rendered = markdown && !editing && (view?.path === doc.path && view.line === line ? view.rendered : !line);
+  const rendered = Boolean(drawn) && !editing && (view?.path === doc.path && view.line === line ? view.rendered : !line);
   const area = useRef<HTMLTextAreaElement>(null);
   /* The palette takes focus when it opens, which clears a selection in the
      preview; the last one made here is kept until another replaces it. */
@@ -248,13 +262,13 @@ export function FilePreviewView({
         <span className="truncate mono" title={doc.path}>
           {doc.path}
         </span>
-        {markdown && !editing ? (
-          <div className="file-preview-mode" role="group" aria-label="Markdown view">
-            <button type="button" aria-label="Preview Markdown" title="Preview Markdown" aria-pressed={rendered}
+        {drawn && !editing ? (
+          <div className="file-preview-mode" role="group" aria-label="View">
+            <button type="button" aria-label={`Preview ${drawn.name}`} title={`Preview ${drawn.name}`} aria-pressed={rendered}
               onClick={() => setView({ path: doc.path, line, rendered: true })}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>
             </button>
-            <button type="button" aria-label="Show Markdown source" title="Show Markdown source" aria-pressed={!rendered}
+            <button type="button" aria-label={`Show ${drawn.name} source`} title={`Show ${drawn.name} source`} aria-pressed={!rendered}
               onClick={() => setView({ path: doc.path, line, rendered: false })}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 6-5 6 5 6m10-12 5 6-5 6M14 3l-4 18" /></svg>
             </button>
@@ -267,6 +281,9 @@ export function FilePreviewView({
           <ExternalLinkIcon size={16} /><span>Open</span>
         </button>
         {openIn}
+        {whole && /\.html?$/i.test(doc.path) ? (
+          <button type="button" className="ghost" title="Preview this page in an isolated frame" onClick={() => setWebPage(doc.path)}>Preview page</button>
+        ) : null}
         {canEdit ? (
           editing ? (
             <button type="button" className="ghost" onClick={onView}>
@@ -335,7 +352,9 @@ export function FilePreviewView({
         </div>
       ) : rendered ? (
         <article key={`${folder}\n${doc.path}`} className="file-markdown" ref={article} onContextMenu={(event) => void selectionMenu(event)}>
-          <MarkdownBody content={text} loadImage={loadImage} onOpenFile={openLinked} plainCode />
+          {drawn?.kind === "table" ? <TablePreview text={text} tabs={/\.tsv$/i.test(doc.path)} />
+            : drawn?.kind === "diagram" ? <div className="body"><MermaidBlock code={text} closed /></div>
+            : <MarkdownBody content={frontmatterAsCode(text)} loadImage={loadImage} onOpenFile={openLinked} plainCode />}
         </article>
       ) : doc.kind === "text" && !writing ? (
         <pre key={`${folder}\n${doc.path}`} ref={source} className="mono file-preview-code" onContextMenu={(event) => void selectionMenu(event)}>
@@ -343,6 +362,7 @@ export function FilePreviewView({
           <code ref={code}><CodeLines text={text} language={doc.language} target={line?.line} onColoured={() => setColoured((count) => count + 1)} /></code>
         </pre>
       ) : null}
+      {webPage === doc.path ? <HtmlPreviewDialog html={text} title={doc.path} onClose={() => setWebPage(undefined)} /> : null}
       {shown ? <MediaPreview doc={doc} folder={root} /> : null}
       {doc.kind === "binary" && !shown ? (
         <p className="faint">{doc.detail ?? "This file can’t be previewed here."}</p>
