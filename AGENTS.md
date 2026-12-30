@@ -29,6 +29,30 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) before substantial changes and flag inte
 - Keep Gateway minProtocol and maxProtocol at 4. Use @capsule/harness and OpenClawAdapter. Create a session then send `/acp spawn <id> --bind off`. Never use bind here, pass runtime acp to sessions.create or add a Capsule ACP server.
 - Preserve dedicated projects’ live harness sessions and official acpx presets. Keep mock mode available without a Gateway. Label mock results explicitly.
 
+## Code
+
+- Fix a fault where it starts, not where it shows. Write the least code that does the whole job, and delete what the change leaves unused.
+- Check outside data once, where it enters: an IPC handler, an adapter, a file or an agent’s message. Pass typed values on from there without checking them again.
+- Keep logic inline until it is used twice or its name explains more than the code would. Put helpers below the function they support, so the main one reads from top to bottom.
+- Return early instead of nesting. Prefer const, let types be inferred, and avoid any.
+- Before adding code for an unlikely race or edge case, say what would fail, how likely it is and what the code costs. If you cannot name the failure, leave it out.
+- Comment on why, or on what would surprise the next reader. Never repeat the code.
+- Choose a CSS token for what it means, not for its color today. If no token has that meaning, add one for both themes.
+- Some files are generated. Edit the source, then run the script:
+
+| File | Script |
+| --- | --- |
+| schemas/settings.schema.json | node scripts/gen-settings-schema.mjs |
+| packages/shared/src/theme-tokens.ts | node scripts/gen-theme-tokens.mjs |
+| apps/desktop/src/renderer/src/lib/provider-marks.ts | pnpm icons:providers |
+
+## Tests
+
+- While working, run only the tests that cover the change: `pnpm test packages/core/src/request-policy.test.ts`. Run every check once, on the final change.
+- See a new test fail without the fix. Test the real code through its public path. Use the fixture agents and the mock runtime rather than mocks of your own, and never copy the logic into the test.
+- When a change breaks a test, find out why before editing it. Repair a regression. Change the test only when the behavior was meant to change, and say so in the commit.
+- Check a guess with a throwaway script in a temporary folder, then delete it.
+
 ## Workflows
 
 Use the relevant [project skills](.agents/skills/) when they apply.
@@ -48,6 +72,6 @@ Use the relevant [project skills](.agents/skills/) when they apply.
 1. Establish observable outcomes. Carry refinements forward and check related entry points, reverse actions, unavailable states, both routes and affected harnesses.
 2. For desktop UI follow [the spec](docs/internals/desktop.md). Preserve the 52px titlebar without an app mark, collapsible sidebar, centered thread, glass composer and single inspector. Use rem for readable text, graphite and off-white, no purple. Keep Stop, slash commands, mentions, skills and permissions in the composer.
 3. Reproduce failures, repair the cause, rerun the failing check and regressions. After three distinct unsuccessful repairs report the blocker and continue independent work. Never weaken tests or permissions.
-4. Run pnpm test, pnpm typecheck and pnpm lint. For UI also run pnpm build and exercise project → conversation → send → run → artifact. Check running views and relevant devices. Report any unavailable checks and distinguish live tests from fixtures.
+4. On the final change, run pnpm test, pnpm typecheck and pnpm lint. For UI also run pnpm build and exercise project → conversation → send → run → artifact. Check running views and relevant devices. Report any unavailable checks and distinguish live tests from fixtures.
 5. Update [docs](docs/README.md) with behavior changes. Write user-facing instructions in docs/user without repo paths or developer tooling. Keep technical decisions in docs/internals, UI in desktop.md, mobile in mobile.md, and routing in harness.md or openclaw.md.
-6. When committing, keep one concern per conventional title. Explain the problem, reasoning and evidence. Measure performance claims. Omit attribution trailers and model or tool credits.
+6. When committing, keep one concern per conventional title, `type(scope): summary`, with one scope that names the area, such as `agents` or `composer`. Explain the problem, reasoning and evidence. Measure performance claims. Omit attribution trailers and model or tool credits.
