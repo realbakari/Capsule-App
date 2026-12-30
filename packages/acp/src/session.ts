@@ -5,8 +5,9 @@ import { existsSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 
 import type { AcpModelCatalog, AgentQuestionAnswers, DelegationDetails, ApprovalToolDetails, AgentCapabilityReport, ReportedContextUsage, ReportedTurnUsage, AgentPromptBlock, AgentCommand, ReportedGoal, RunTask } from "@capsule/shared";
-import { readAgentCapabilities, readReportedTurnUsage, type ReturnedPictures, type ToolActivityDetails } from "@capsule/shared";
+import { mcpElicitationRefusal, readAgentCapabilities, readMcpElicitation, readReportedTurnUsage, type ReturnedPictures, type ToolActivityDetails } from "@capsule/shared";
 import { withDeadline } from "./deadline.js";
+import { CHILD_UPDATE, CLIENT_EXTENSIONS, readChildUpdate } from "./extensions.js";
 import { AcpRpcError, AgentTimeoutError, authRequiredOr, refusedServersOr, settingSignInOr, busyOr, readCliError } from "./errors.js";
 import { FrameReader, MAX_FRAME_BYTES, type OversizedFrame } from "./frames.js";
 import {
@@ -84,7 +85,7 @@ export interface DirectAcpEvents {
    * `finished` settles when it ends.
    */
   wake: (payload: { finished: Promise<{ stopReason?: string }>; detail?: string }) => void;
-  /** The agent summarised its own context to keep going. ACP has no such update, so only native transports emit it. */
+  /** The agent summarised its own context to keep going. */
   compaction: (payload: { trigger: "auto" | "manual"; tokensBefore?: number }) => void;
   /**
    * Something about the turn worth one line: what was declined for the person,
@@ -110,6 +111,8 @@ const QUIET_MS = 5_000;
 const QUIET_IN_TOOL_MS = 60_000;
 /** `authenticate` may open a browser and wait for the person to finish there. */
 const AUTHENTICATE_TIMEOUT_MS = 5 * 60_000;
+/** Closing a session nobody used is a courtesy to the agent. It never holds up the person. */
+const DISCARD_TIMEOUT_MS = 1_000;
 /** The largest prompt sent. What is read back has its own, larger limit: frames.ts. */
 const MAX_PROMPT_BYTES = 4 * 1024 * 1024;
 // Protocol normalization caps each key/title pair at 768 code units. Combined
@@ -205,6 +208,11 @@ export class DirectAcpSession {
   private mayWake = false;
   private cancelling = false;
   private restoring = false;
+  private reopening?: Promise<void>;
+  /** What the session was opened with, to open it again. */
+  private setup?: { cwd: string; mcpServers: unknown[] };
+  /** The calls that started subagents, by the subagent's own session. */
+  private readonly helpers = new Map<string, { toolCallId: string; title: string }>();
   private setting = false;
   private configurationRevision = 0;
   private configurationNotice?: ReturnType<typeof setTimeout>;
@@ -304,7 +312,7 @@ export class DirectAcpSession {
 
     this.initialization = await this.request("initialize", {
       protocolVersion: ACP_PROTOCOL_VERSION,
-      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, auth: { terminal: true } },
+      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, auth: { terminal: true }, elicitation: { form: {} }, _meta: CLIENT_EXTENSIONS },
     });
     const version = (this.initialization as { protocolVersion?: unknown } | null)?.protocolVersion;
     if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 1) {
@@ -327,7 +335,7 @@ export class DirectAcpSession {
    */
   async start(resumeSessionId?: string): Promise<string> {
     const capabilities = readAgentCapabilities(await this.initialize());
-    const setup = {
+    const setup = this.setup = {
       cwd: this.options.cwd ?? process.cwd(),
       mcpServers: sessionMcpServers(this.options.mcpServers ?? [], capabilities.httpMcp),
     };
@@ -369,7 +377,9 @@ export class DirectAcpSession {
     this.initialization = { agentInfo: { name: this.capabilityReport?.name, version: this.capabilityReport?.version },
       agentCapabilities: { promptCapabilities: { image: this.capabilityReport?.images, embeddedContext: this.capabilityReport?.embeddedContext },
         mcpCapabilities: { http: this.capabilityReport?.httpMcp }, loadSession: this.capabilityReport?.loadSession,
-        sessionCapabilities: { ...(capabilities.resumeSession ? { resume: {} } : {}), ...(capabilities.closeSession ? { close: {} } : {}) } } };
+        sessionCapabilities: { ...(capabilities.resumeSession ? { resume: {} } : {}), ...(capabilities.closeSession ? { close: {} } : {}) } },
+      _meta: { steering: { supported: capabilities.steering } } };
+    if (capabilities.steering) this.steer = (instruction) => this.sendIntoTurn(instruction);
     return sessionId;
   }
 
@@ -380,6 +390,7 @@ export class DirectAcpSession {
    * because it passed a clock would be the app inventing a failure.
    */
   async prompt(text: string | AgentPromptBlock[]): Promise<{ stopReason?: string }> {
+    if (this.reopening) await this.reopening;
     if (!this.acpSessionId) throw new Error("This session has not started.");
     if (this.turn) throw new Error("This agent already has an active turn. Stop it or wait before sending another message.");
     const blocks: AgentPromptBlock[] = typeof text === "string" ? [{ type: "text", text }] : text;
@@ -413,6 +424,14 @@ export class DirectAcpSession {
         this.cancelling = false;
       }
     }
+  }
+
+  /** Put a message into the turn under way. Absent when the agent did not say it takes one. */
+  steer?: (text: string) => Promise<void>;
+
+  private async sendIntoTurn(text: string): Promise<void> {
+    const result = await this.request("_session/steering", { sessionId: this.acpSessionId, prompt: [{ type: "text", text }] });
+    if ((result as { outcome?: unknown } | null)?.outcome !== "injected") throw new Error("The turn has already ended. Send this as your next message.");
   }
 
   /** Use exact reported IDs and accept only the agent's acknowledged state. */
@@ -468,11 +487,35 @@ export class DirectAcpSession {
     this.cancelPermissions();
     this.notify("session/cancel", { sessionId: this.acpSessionId });
     this.mayWake = false;
-    this.wake?.finish("cancelled");
-    const turn = this.turn;
-    if (!turn) return;
+    const { turn, wake } = this;
+    wake?.finish("cancelled");
+    if (!turn) return wake && this.reopen();
     await withDeadline(turn.then(() => undefined, () => undefined), DEFAULT_TIMEOUT_MS,
       () => new Error("The agent has not confirmed cancellation. It may still be working; close the agent to stop its process."));
+  }
+
+  /**
+   * `session/cancel` ends a turn that was sent. One the agent began itself goes
+   * on, unseen, until its session is closed, so close it and open it again.
+   */
+  private reopen(): Promise<void> | undefined {
+    const { closeSession, resumeSession } = this.capabilityReport ?? {};
+    if (!closeSession || !resumeSession) return;
+    const session = { sessionId: this.acpSessionId };
+    this.restoring = true;
+    return this.reopening = this.request("session/close", session)
+      .then(() => this.request("session/resume", { ...this.setup, ...session }))
+      // Without its session the agent is no use. The next message starts it again from the saved one.
+      .then(() => undefined, () => this.close())
+      .finally(() => { this.restoring = false; this.reopening = undefined; });
+  }
+
+  /** End a session nobody used. An agent that saves its sessions would otherwise keep an empty one. */
+  async discard(): Promise<void> {
+    if (this.acpSessionId && this.capabilityReport?.closeSession) {
+      await this.request("session/close", { sessionId: this.acpSessionId }, { timeoutMs: DISCARD_TIMEOUT_MS }).catch(() => undefined);
+    }
+    await this.close();
   }
 
   /** End the conversation and the process with it. */
@@ -615,53 +658,66 @@ export class DirectAcpSession {
         this.emitter.emit("text", { text: update.text, thought: Boolean(update.thought) });
       }
       if (update.plan) this.emitter.emit("plan", { entries: update.plan });
+      if (update.waiting && this.busy) this.emitter.emit("notice", { text: update.waiting, waiting: true });
+      if (update.compacted) this.emitter.emit("compaction", { trigger: update.compacted });
       if (update.tool) {
         const { toolCallId, title } = update.tool;
         if (toolCallId && title) {
           this.toolTitles.set(toolCallId, title);
           while (this.toolTitles.size > MAX_CACHED_TOOL_TITLES) this.toolTitles.delete(this.toolTitles.keys().next().value!);
         }
-        this.emitter.emit("tool", {
-          ...update.tool,
-          title: title || (toolCallId && this.toolTitles.get(toolCallId)) || "Run a tool",
-        });
+        const named = title || (toolCallId && this.toolTitles.get(toolCallId)) || "Run a tool";
+        if (toolCallId && update.startedSession) {
+          this.helpers.set(update.startedSession, { toolCallId, title: named });
+          if (this.helpers.size > MAX_CACHED_TOOL_TITLES) this.helpers.delete(this.helpers.keys().next().value!);
+        }
+        this.emitter.emit("tool", { ...update.tool, title: named });
       }
+      return;
+    }
+
+    if (message.method === CHILD_UPDATE) {
+      const update = readChildUpdate(message.params);
+      const call = update?.root === this.acpSessionId ? this.helpers.get(update!.child) : undefined;
+      if (!update || !call || this.restoring) return;
+      if (update.status) this.helpers.delete(update.child);
+      this.emitter.emit("tool", { ...call, ...(update.status ? { status: update.status } : {}), delegation: update.delegation });
       return;
     }
 
     if (message.method === "session/request_permission" && message.id !== undefined) {
       const request = readPermissionRequest(message.params);
-      if (request && !this.closed && (!request.sessionId || request.sessionId === this.acpSessionId)) this.openWake();
-      if (!request || this.closed || this.cancelling || this.restoring || (request.sessionId && request.sessionId !== this.acpSessionId)) {
-        // An agent waits on this reply. Something we cannot read has to be
-        // answered anyway, or the turn stops here for good.
-        this.respond(message.id, { outcome: { outcome: "cancelled" } });
-        return;
-      }
-      let settled = false;
-      const settle = (optionId?: string) => {
-        // A callback from a finished request must not settle a newer request
-        // even if the agent later reuses that JSON-RPC ID.
-        if (settled) return;
-        settled = true;
-        this.permissions.delete(message.id!);
-        this.respond(message.id!, { outcome: optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" } });
-        this.keepWake();
-      };
-      this.endMessage();
-      this.permissions.set(message.id, () => settle());
-      const { questions } = request.details;
-      this.keepWake();
-      const handled = this.emitter.emit("permission", {
-        title: request.title,
-        details: request.details,
-        canApproveOnce: request.details.canApproveOnce,
-        allow: () => settle(questions ? undefined : chooseOption(request.options, "allow")),
-        deny: () => settle(chooseOption(request.options, "deny")),
-        cancel: () => settle(),
-        ...(questions ? { answer: ({ answer }: AgentQuestionAnswers) => settle(request.options.find(({ name }) => name === answer?.[0])?.optionId) } : {}),
-      });
-      if (!handled) settle();
+      const choose = (optionId?: string) => ({ outcome: optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" } });
+      const questions = request?.details.questions;
+      this.ask(message.id, request, choose(), (settle) => ({
+        allow: () => settle(choose(questions ? undefined : chooseOption(request!.options, "allow"))),
+        deny: () => settle(choose(chooseOption(request!.options, "deny"))),
+        ...(questions ? { answer: ({ answer }: AgentQuestionAnswers) => settle(choose(request!.options.find(({ name }) => name === answer?.[0])?.optionId)) } : {}),
+      }));
+      return;
+    }
+
+    if (message.method === "elicitation/create" && message.id !== undefined) {
+      const agent = this.options.name ?? "The agent";
+      const asked = readMcpElicitation(message.params, agent);
+      if (!asked && this.busy) this.emitter.emit("notice", { text: mcpElicitationRefusal(message.params, agent) });
+      const { sessionId, toolCallId } = message.params as { sessionId?: string; toolCallId?: unknown };
+      const form = Boolean(asked?.questions.length);
+      const decline = { action: "decline" };
+      this.ask(message.id, asked && {
+        sessionId, title: form ? "The agent has a question" : `Allow what ${asked.server} asks?`,
+        details: { kind: form ? "question" : "other", locations: [], truncated: false, canApproveOnce: true,
+          ...(typeof toolCallId === "string" && toolCallId.length <= 256 ? { toolCallId } : {}),
+          ...(form ? { questions: asked.questions } : { preview: asked.message, insists: true }) },
+      }, { action: "cancel" }, (settle) => ({
+        allow: () => settle(form ? decline : { action: "accept", content: {} }),
+        deny: () => settle(decline),
+        ...(form ? { answer: (answers: AgentQuestionAnswers) => {
+          const content = asked!.content(answers);
+          if (!content) this.emitter.emit("notice", { text: `An answer didn't fit what ${asked!.server} asked for, so nothing was sent.` });
+          settle(content ? { action: "accept", content } : { action: "cancel" });
+        } } : {}),
+      }));
       return;
     }
 
@@ -673,6 +729,33 @@ export class DirectAcpSession {
     if (message.method && message.id !== undefined) {
       this.respondError(message.id, `Capsule does not provide ${message.method}.`);
     }
+  }
+
+  /**
+   * Put a request to the person. An agent waits on the reply, so one that cannot
+   * be read, or comes for a session or turn that is over, is answered with
+   * `cancelled` at once, or the turn stops here for good.
+   */
+  private ask(id: number | string, request: { sessionId?: string; title: string; details: ApprovalToolDetails } | undefined, cancelled: unknown,
+    replies: (settle: (result: unknown) => void) => { allow(): void; deny(): void; answer?(answers: AgentQuestionAnswers): void }): void {
+    const ours = Boolean(request && !this.closed && !this.restoring && (!request.sessionId || request.sessionId === this.acpSessionId));
+    if (ours) this.openWake();
+    if (!request || !ours || this.cancelling) { this.respond(id, cancelled); return; }
+    let settled = false;
+    const settle = (result: unknown) => {
+      // A callback from a finished request must not settle a newer request
+      // even if the agent later reuses that JSON-RPC ID.
+      if (settled) return;
+      settled = true;
+      this.permissions.delete(id);
+      this.respond(id, result);
+      this.keepWake();
+    };
+    const cancel = () => settle(cancelled);
+    this.endMessage();
+    this.permissions.set(id, cancel);
+    this.keepWake();
+    if (!this.emitter.emit("permission", { title: request.title, details: request.details, canApproveOnce: request.details.canApproveOnce, cancel, ...replies(settle) })) cancel();
   }
 
   /** What an agent says or asks with no prompt open, such as a background agent's report, is a turn of its own. */

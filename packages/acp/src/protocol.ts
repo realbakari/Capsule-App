@@ -1,6 +1,8 @@
 import { permissionSubject, readAgentCommands, readDelegationDetails, readPlanEntries, readReportedContextUsage, sanitizeUntrusted, unwrapShell, type AgentCommand, type AcpModelCatalog, type DelegationDetails, type ApprovalToolDetails, type ReportedContextUsage, type RunTask } from "@capsule/shared";
 import { readAgentCapabilities, readToolActivityDetails, returnedPictures, type ReturnedPicture, safeAgentEnv, type ToolActivityDetails, type AcpConfigOption } from "@capsule/shared";
 
+import { readSessionInfo, startedSession } from "./extensions.js";
+
 export const LEGACY_MODE_CONFIG_ID = "capsule:session-mode";
 
 /** Adapt the older mode catalog to the same bounded selector as config options. */
@@ -80,8 +82,14 @@ export interface SessionUpdate {
   startsTool?: boolean;
   /** A tool the agent is running, if this update is about one. */
   tool?: { title?: string; status?: string; kind?: string; toolCallId?: string; delegation?: DelegationDetails; details?: ToolActivityDetails; pictures?: ReturnedPicture[] };
+  /** The session of the subagent this tool started. */
+  startedSession?: string;
   /** A plan or todo list the agent reported for this turn. */
   plan?: RunTask[];
+  /** Why nothing is happening right now. */
+  waiting?: string;
+  /** The agent summarised its context, by itself or because it was asked. */
+  compacted?: "auto" | "manual";
 }
 
 function textFromContent(content: unknown): string | undefined {
@@ -128,6 +136,11 @@ export function readSessionUpdate(params: unknown): SessionUpdate | undefined {
     };
   }
 
+  if (kind === "session_info_update") {
+    const info = readSessionInfo(update);
+    return info && { sessionId, ...info };
+  }
+
   if (kind === "plan") {
     const plan = readPlanEntries(update);
     return plan ? { sessionId, plan } : undefined;
@@ -142,6 +155,7 @@ export function readSessionUpdate(params: unknown): SessionUpdate | undefined {
     if (!title && !toolCallId) return undefined;
     const delegation = readDelegationDetails(tool);
     const details = readToolActivityDetails(tool);
+    const started = delegation?.background ? startedSession(tool.rawOutput) : undefined;
     const pictures = returnedPictures((tool as { content?: unknown }).content);
     const todo = /todo/i.test(title ?? "")
       ? readPlanEntries(tool.rawInput) ?? readPlanEntries(tool.rawOutput)
@@ -149,6 +163,7 @@ export function readSessionUpdate(params: unknown): SessionUpdate | undefined {
     return {
       sessionId,
       ...(kind === "tool_call" ? { startsTool: true } : {}),
+      ...(started ? { startedSession: started } : {}),
       tool: { title, status: toolLabel(tool.status, 64), toolCallId,
         ...(typeof tool.kind === "string" && /^(read|edit|delete|move|search|execute|think|fetch|switch_mode|other)$/u.test(tool.kind) ? { kind: tool.kind } : {}),
         ...(delegation ? { delegation } : {}), ...(Object.keys(details).length ? { details } : {}), ...(pictures.length ? { pictures } : {}) },

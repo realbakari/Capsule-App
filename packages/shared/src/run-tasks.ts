@@ -46,6 +46,8 @@ export function readPlanEntries(value: unknown): RunTask[] | undefined {
   for (const [index, item] of list.slice(0, MAX_TASKS).entries()) {
     if (!item || typeof item !== "object" || Array.isArray(item)) continue;
     const row = item as Record<string, unknown>;
+    // Dropped by the agent, so nothing is left to do or to have done.
+    if (/^cancell?ed$/iu.test(String(row.status))) continue;
     const content = typeof row.content === "string"
       ? sanitizeUntrusted(row.content, { singleLine: true, maxChars: MAX_CONTENT })
       : typeof row.text === "string"

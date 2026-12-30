@@ -20,7 +20,7 @@ The control at the end of that row sets permissions, before and after the first 
 
 ## While the agent works
 
-- Send a message to steer Claude Code or Codex during the turn. Other agents read it when the turn ends.
+- Send a message to steer Claude Code, Codex or OpenCode during the turn. Other agents read it when the turn ends.
 - **Stop** asks the agent to stop. If it has not answered after a few seconds, **Force stop** appears.
 - When the turn ends, its steps fold under **Worked for…**. Open that row to see commands, output and the agent's notes. Long output keeps only its first and last lines.
 - If a send fails, your draft comes back to the message box.

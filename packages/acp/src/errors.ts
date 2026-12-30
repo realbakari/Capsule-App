@@ -101,8 +101,13 @@ export class AcpRpcError extends Error {
   }
 }
 
-/** A date and time with its zone. Without one the time would be a guess, and a resend is scheduled from it. */
+/** A longer wait than any plan's window is a mistake, not a limit. */
+const MAX_WAIT_MS = 31 * 24 * 60 * 60_000;
+
+/** How long from now, or a date and time with its zone. Without one the time would be a guess, and a resend is scheduled from it. */
 function readResetTime(data: unknown): number | undefined {
+  const wait = data && typeof data === "object" ? (data as { retryAfterMs?: unknown }).retryAfterMs : undefined;
+  if (typeof wait === "number" && wait > 0 && wait <= MAX_WAIT_MS) return Date.now() + wait;
   const value = data && typeof data === "object" ? (data as { resetsAt?: unknown }).resetsAt : undefined;
   const match = typeof value === "string" ? /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/iu.exec(value) : null;
   if (!match) return undefined;

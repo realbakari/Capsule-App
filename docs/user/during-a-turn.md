@@ -8,8 +8,8 @@ it to finish.
 **Settings > General > Follow-ups** decides what sending does during a turn:
 
 - **Join the running turn** (the default) steers the agent, which reads your
-  message at its next step. Claude Code and Codex on this computer accept this,
-  and so do agents on a Gateway. Messages with attachments, skills or commands
+  message at its next step. Claude Code, Codex and OpenCode on this computer
+  accept this, and so do agents on a Gateway. Messages with attachments, skills or commands
   wait in the queue, and so do messages to any other agent.
 - **Wait for the turn to end** queues the message.
 

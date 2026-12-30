@@ -19,6 +19,21 @@ it("reads each kind of field, and turns the answers back into the server's own v
   expect(read.content({ ...answers, size: ["3.5"] })).toBeUndefined();
 });
 
+it("joins a choice and the field for another answer into one question, in the agent's own words", () => {
+  const read = readMcpElicitation({ mode: "form", message: "Questions", requestedSchema: { type: "object", required: [], properties: {
+    q0: { type: "string", title: "Runtime", description: "Which runtime?", oneOf: [{ const: "bun", title: "Bun", description: "Fast" }, { const: "node", title: "Node" }] },
+    q0_custom: { type: "string", title: "Runtime (other)", description: "Type your own answer" },
+    q1: { type: "array", title: "Goals", description: "What matters?", items: { anyOf: [{ const: "fast", title: "Fast" }, { const: "small", title: "Small" }] } },
+    q1_custom: { type: "string", title: "Goals (other)" },
+  } } }, "OpenCode")!;
+  expect(read.questions).toEqual([
+    { id: "q0", header: "Runtime", question: "Which runtime?", options: [{ label: "Bun", description: "Fast" }, { label: "Node" }], multiSelect: false, allowOther: true, secret: false },
+    { id: "q1", header: "Goals", question: "What matters?", options: [{ label: "Fast" }, { label: "Small" }], multiSelect: true, allowOther: true, secret: false },
+  ]);
+  expect(read.content({ q0: ["Bun"], q1: ["Fast", "Easy to read"] })).toEqual({ q0: "bun", q1: ["fast"], q1_custom: "Easy to read" });
+  expect(read.content({ q0: ["Deno"], q1: [] })).toEqual({ q0_custom: "Deno" });
+});
+
 it("needs only a yes or no when there is no form, and names the tool only from the agent's own record", () => {
   expect(form({})).toMatchObject({ server: "tracker", questions: [] });
   expect(form({})?.content()).toEqual({});

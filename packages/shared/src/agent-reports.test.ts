@@ -9,9 +9,17 @@ it("retains negotiated facts without turning absence into support", () => {
 it("bounds option count, choices and labels", () => {
   const report = readAgentCapabilities({}, Array.from({ length: 1000 }, () => ({ id: "model", type: "select", name: "x".repeat(1000), options: Array.from({ length: 1000 }, () => ({ value: "v", name: "n" })) })));
   expect(report.configOptions).toHaveLength(16);
-  expect(report.configOptions[0]?.choices).toHaveLength(32);
+  expect(report.configOptions[0]?.choices).toHaveLength(512);
   expect(report.configOptions[0]?.name.length).toBe(128);
-  expect(JSON.stringify(report).length).toBeLessThan(256000);
+  expect(JSON.stringify(report).length).toBeLessThan(400_000);
+  const efforts = readAgentCapabilities({}, [{ id: "effort", type: "select", options: Array.from({ length: 1000 }, (_, index) => ({ value: `e${index}` })) }]);
+  expect(efforts.configOptions[0]?.choices).toHaveLength(32);
+});
+
+it("offers every model of an agent with many providers, and the one in use however long the list is", () => {
+  const choices = (count: number, currentValue: string) => readAgentCapabilities({}, [{ id: "model", type: "select", currentValue, options: Array.from({ length: count }, (_, index) => ({ value: `m${index}` })) }]).configOptions[0]!.choices.map((choice) => choice.value);
+  expect(choices(140, "m139")).toHaveLength(140);
+  expect(choices(900, "m899").slice(-2)).toEqual(["m511", "m899"]);
 });
 
 it("treats context as a snapshot, rejects invalid counts and does not invent totals", () => {
@@ -33,7 +41,7 @@ it("reads grouped model choices with a shared bound and no recursive expansion",
     { value: "large", name: "Large", description: undefined },
   ]);
   const large = Array.from({ length: 100 }, (_, index) => ({ group: String(index), options: Array.from({ length: 100 }, () => ({ value: "model" })) }));
-  expect(report(large).choices).toHaveLength(32);
+  expect(report(large).choices).toHaveLength(512);
   expect(report([{ group: "outer", options }]).choices).toEqual([]);
 });
 

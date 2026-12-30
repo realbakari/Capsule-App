@@ -14,15 +14,19 @@ export function readDelegationDetails(tool: unknown): DelegationDetails | undefi
   const data = record(tool);
   const input = record(data.rawInput);
   const output = record(data.rawOutput);
-  const role = label(input.subagent_type);
+  // One agent names the field `agent`, which only means a subagent beside a task for it.
+  const role = label(input.subagent_type) ?? (typeof input.prompt === "string" && typeof input.description === "string" ? label(input.agent) : undefined);
   const usage = record(output.usage);
   const tokens = usage.total_tokens;
   const totalTokens = typeof tokens === "number" && Number.isSafeInteger(tokens) && tokens >= 0 ? tokens : undefined;
-  if (!role && totalTokens === undefined) return undefined;
+  // The call is over, and the subagent it started is not.
+  const launched = record(output.metadata).status === "running" && typeof record(output.metadata).sessionID === "string";
+  if (!role && totalTokens === undefined && !launched) return undefined;
   const title = label(input.description);
   const model = label(input.model);
   return {
     ...(role ? { role, ...(title ? { title } : {}), ...(model ? { model } : {}), ...(typeof input.run_in_background === "boolean" ? { background: input.run_in_background } : {}) } : {}),
+    ...(launched ? { background: true } : {}),
     ...(totalTokens !== undefined ? { totalTokens } : {}),
   };
 }

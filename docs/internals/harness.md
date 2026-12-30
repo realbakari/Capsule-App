@@ -102,8 +102,9 @@ command cannot reuse it.
 
 ### Steering
 
-Direct Claude and Codex accept a message during a turn (`steer`). Other direct
-agents do not. A message the agent had not read when the turn ended is reported
+Direct Claude and Codex accept a message during a turn (`steer`), and so does an
+ACP agent that says so in its `initialize` answer. Other direct agents do not.
+Claude and Codex also say what they have read. A message the agent had not read when the turn ended is reported
 as `unread`, and the engine moves it back to the queue. `steers` lists what is
 still unread each time that changes. The engine saves it per conversation, so a
 quit or a crash during the turn returns those messages at the next start.
@@ -247,7 +248,21 @@ its place. An attached skill travels as prompt text on both routes.
 ACP has no agent-started turn, so `DirectAcpSession` opens one when an agent
 speaks or asks permission with no prompt in flight. It ends after 5 quiet
 seconds, or 60 with a tool still open. None opens before the first prompt or
-after a Stop. ACP reports no compaction, so Capsule does not see one.
+after a Stop.
+
+- **Stop closes and resumes such a turn's session.** `session/cancel` ends only a
+  turn that was sent, so the agent would go on unseen. If the session cannot be
+  resumed, the process ends and the next message starts it again.
+- **Questions arrive as `elicitation/create` forms.** `readMcpElicitation` reads
+  them as it reads an MCP server's. A choice and its `<name>_custom` text field
+  are one question. A page to open is declined with a notice.
+- **`extensions.ts` reads what an agent adds under `_meta`:** a retry, a
+  compaction and a subagent's own session. A subagent's text would otherwise be
+  mixed into the reply. Its steps and its end go on the call that started it.
+- **Asking for an agent's models closes the session it opened**, because some
+  agents save every session.
+- OpenCode's plan mode blocks its edit tools but not its commands. It is shown as
+  not enforced, and Capsule sends the plan instruction too.
 
 ### Reported limits
 
@@ -718,7 +733,7 @@ actual reply.
 | Reply buffers (`TextBudget`) | 1 MiB an entry, 8 MiB in all, 128 entries. Going over keeps what was accepted, fails the run and cancels |
 | Tool output | Whole up to 2,048 characters and 52 lines. Longer output keeps 12 lines from the start and 40 from the end |
 | Reported commands | 64, with 4,000 characters of input |
-| Reported options | 16, with 32 choices each |
+| Reported options | 16, with 32 choices each, or 512 models. The one in use is always kept |
 | Reasoning | 8 KB a segment |
 
 - **An id that is too long is left out, never cut**, because a cut id could name
@@ -742,8 +757,8 @@ actual reply.
 - **Background work is saved by name as it changes**, in `background_work`. When
   the agent's process ends, or at the next launch, the last turn says what
   stopped, and the next message tells the agent once.
-- **An ACP agent reports that it put a subagent in the background, never that one
-  ended.** Kimi Code does this, for example. The launch is kept by name until the
+- **Most ACP agents report that they put a subagent in the background, never that
+  one ended.** Kimi Code does this, for example. The launch is kept by name until the
   agent reports on its own or the person stops it. When the process ends, the
   turn says the work may have been cut off, not that it was unfinished. An agent
   whose call leaves out `run_in_background` or its subagent's type cannot be told

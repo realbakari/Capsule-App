@@ -43,6 +43,8 @@ export type DirectAgentSession = Pick<DirectAcpSession,
     /** What each of those is, for the person. */
     readonly backgroundNames?: readonly string[];
     discover?: () => Promise<void>;
+    /** Close, and have the agent drop a session nobody used. */
+    discard?: () => Promise<void>;
   };
 export type NativeSessionFactory = (options: DirectAcpOptions & { model?: string; protocol: "msp" | "codex" | "claude" }) => DirectAgentSession;
 
@@ -218,7 +220,7 @@ export class DirectAcpHost {
         }
       }
       return structuredClone({ models: session.models, reported: session.reportedCapabilities });
-    } finally { await session.close(); this.discoveries.delete(session); }
+    } finally { await (session.discard?.() ?? session.close()); this.discoveries.delete(session); }
   }
 
   /*
@@ -641,9 +643,11 @@ export class DirectAcpHost {
     if (/^(?:pending|in_progress)$/u.test(tool.status ?? "")) { if (open.size < 1024) open.add(tool.toolCallId); }
     else if (tool.status) {
       open.delete(tool.toolCallId);
-      // One that could not begin leaves nothing behind.
-      if (tool.status === "failed") { open.delete(`background:${tool.toolCallId}`); this.launches.get(key)?.delete(tool.toolCallId); }
-      else if (this.launches.get(key)?.has(tool.toolCallId)) this.emitter.emit("activity", { type: "configuration", sessionKey: key });
+      // One that could not begin, or said it has ended, leaves nothing behind.
+      if (tool.status === "failed" || tool.delegation?.finished) {
+        open.delete(`background:${tool.toolCallId}`);
+        if (this.launches.get(key)?.delete(tool.toolCallId)) this.emitter.emit("activity", { type: "configuration", sessionKey: key });
+      } else if (this.launches.get(key)?.has(tool.toolCallId)) this.emitter.emit("activity", { type: "configuration", sessionKey: key });
     }
   }
 

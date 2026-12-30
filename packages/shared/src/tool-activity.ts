@@ -168,7 +168,7 @@ export function readToolActivityDetails(value: unknown): ToolActivityDetails {
       else if (typeof raw.text === "string") setOutput(raw.text);
     }
   }
-  const exitCode = exitCodeOf(saved.exitCode) ?? exitCodeOf(tool.exitCode) ?? exitCodeOf(raw.exitCode) ?? exitCodeOf(raw.exit_code);
+  const exitCode = exitCodeOf(saved.exitCode) ?? exitCodeOf(tool.exitCode) ?? exitCodeOf(raw.exitCode) ?? exitCodeOf(raw.exit_code) ?? exitCodeOf(record(raw.metadata).exit);
   if (exitCode !== undefined) details.exitCode = exitCode;
   const locations = Array.isArray(saved.locations) ? saved.locations : tool.locations;
   if (Array.isArray(locations)) {

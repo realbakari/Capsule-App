@@ -13,6 +13,8 @@ export interface AgentCapabilityReport {
   loadSession?: boolean;
   resumeSession?: boolean;
   closeSession?: boolean;
+  /** It takes a message while a turn runs. */
+  steering?: boolean;
   configOptions: AcpConfigOption[];
 }
 
@@ -74,19 +76,23 @@ const count = (value: unknown) => typeof value === "number" && Number.isSafeInte
 const identifier = (value: unknown) => typeof value === "string" && value.length > 0 && value.length <= 128
   && text(value) === value ? value : undefined;
 
-function readConfigChoices(value: unknown): AcpConfigOption["choices"] {
+/** An agent that serves many providers lists every model of each. Its other settings have a few choices. */
+const MAX_MODELS = 512;
+const MAX_CHOICES = 32;
+
+function readConfigChoices(value: unknown, limit: number): AcpConfigOption["choices"] {
   const choices: AcpConfigOption["choices"] = [];
-  for (const item of Array.isArray(value) ? value.slice(0, 32) : []) {
+  for (const item of Array.isArray(value) ? value.slice(0, limit) : []) {
     const row = object(item);
     // ACP allows flat choices or one level of named groups. Flatten only that
-    // level, with one shared output budget rather than 32 choices per group.
+    // level, with one shared output budget rather than one for each group.
     const candidates = typeof row.group === "string" && Array.isArray(row.options)
-      ? row.options.slice(0, 32) : [row];
+      ? row.options.slice(0, limit) : [row];
     for (const candidate of candidates) {
       const choice = object(candidate);
       const value = identifier(choice.value);
       if (value) choices.push({ value, name: text(choice.name) ?? value, description: text(choice.description, 128) });
-      if (choices.length === 32) return choices;
+      if (choices.length === limit) return choices;
     }
   }
   return choices;
@@ -105,14 +111,18 @@ export function readAgentCapabilities(initialize: unknown, configuration?: unkno
     const option = object(value);
     const id = identifier(option.id);
     if (!id || (option.type !== "select" && option.type !== "boolean")) continue;
-    const choices = readConfigChoices(option.options);
+    const choices = readConfigChoices(option.options, id === "model" || option.category === "model" ? MAX_MODELS : MAX_CHOICES);
+    const current = identifier(option.currentValue);
+    // What is in use now stays on offer when the list was too long to reach it.
+    if (current && choices.length >= MAX_CHOICES && !choices.some((choice) => choice.value === current)) choices.push({ value: current, name: current });
     configOptions.push({ id, category: text(option.category), name: text(option.name) ?? id, description: text(option.description, 256),
-      ...(option.type === "boolean" ? { type: "boolean" as const, booleanValue: flag(option.currentValue) } : { currentValue: identifier(option.currentValue) }), choices });
+      ...(option.type === "boolean" ? { type: "boolean" as const, booleanValue: flag(option.currentValue) } : { currentValue: current }), choices });
   }
   return {
     name: text(agent.name), version: text(agent.version), images: flag(prompt.image),
     embeddedContext: flag(prompt.embeddedContext), httpMcp: flag(mcp.http), loadSession: flag(capabilities.loadSession),
-    resumeSession: advertised(sessions.resume), closeSession: advertised(sessions.close), configOptions,
+    resumeSession: advertised(sessions.resume), closeSession: advertised(sessions.close),
+    ...(object(object(response._meta).steering).supported === true ? { steering: true } : {}), configOptions,
   };
 }
 

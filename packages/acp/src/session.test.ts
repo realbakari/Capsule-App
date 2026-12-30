@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { DirectAcpSession, MAX_CACHED_TOOL_TITLES, sessionMcpServers } from "./session.js";
+import { DirectAcpSession, MAX_CACHED_TOOL_TITLES, sessionMcpServers, type DirectAcpEvents } from "./session.js";
+
+type PermissionEvent = Parameters<DirectAcpEvents["permission"]>[0];
 import { AgentAuthRequiredError } from "./errors.js";
 import { DirectAcpHost } from "./host.js";
 
@@ -1037,5 +1039,140 @@ describe("what an agent says after its turn", () => {
     const failed = expect(wakes[0]).rejects.toThrow();
     await session.close();
     await failed;
+  });
+});
+
+describe("what an agent can do beyond a plain turn", () => {
+  const RICH = `
+    const log = [];
+    const update = (update) => send({ method: "session/update", params: { sessionId: "s", update } });
+    const say = (text) => update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+    const child = (event) => send({ method: "opencode/session/child_update", params: { rootSessionId: "s", childSessionId: "c", parentSessionId: "s", depth: 1, title: "Read docs", ...event } });
+    let asked, chatter;
+    function handle(message) {
+      log.push(message.method ?? JSON.stringify(message.result));
+      if (message.method === "initialize") send({ id: message.id, result: { protocolVersion: 1, _meta: { steering: { supported: true }, client: message.params.clientCapabilities },
+        agentCapabilities: { sessionCapabilities: { resume: {}, close: {} } } } });
+      if (message.method === "session/new" || message.method === "session/resume") send({ id: message.id, result: { sessionId: "s" } });
+      if (message.method === "session/close") { clearInterval(chatter); send({ id: message.id, result: {} }); }
+      if (message.method === "_session/steering") { send({ id: message.id, result: asked ? { outcome: "injected" } : { outcome: "promptRequired", reason: "noRunningTurn" } }); if (asked) { say("Heard: " + message.params.prompt[0].text); send({ id: asked, result: { stopReason: "end_turn" } }); asked = undefined; } }
+      if (message.method === "session/prompt") {
+        const text = message.params.prompt[0].text;
+        asked = message.id;
+        const end = () => { send({ id: asked, result: { stopReason: "end_turn" } }); asked = undefined; };
+        if (text === "wait") return;
+        if (text === "log") { say(log.join(" ")); end(); return; }
+        if (text === "question") { send({ id: 7, method: "elicitation/create", params: { mode: "form", sessionId: "s", message: "Questions", requestedSchema: { type: "object", properties: {
+          q0: { type: "string", title: "Runtime", description: "Which runtime?", oneOf: [{ const: "bun", title: "Bun" }] }, q0_custom: { type: "string", title: "Other" } } } } }); return; }
+        if (text === "page") { send({ id: 7, method: "elicitation/create", params: { mode: "url", sessionId: "s", url: "https://example.com/a", message: "Open" } }); return; }
+        if (text === "retry") update({ sessionUpdate: "session_info_update", _meta: { "opencode/retry": { attempt: 2, nextRetryAt: new Date(Date.now() + 8000).toISOString(), error: { status: 429 } }, "opencode/compaction": null } });
+        if (text === "compact") update({ sessionUpdate: "session_info_update", _meta: { "opencode/compaction": { status: "completed", reason: "manual" } } });
+        if (text === "delegate") {
+          update({ sessionUpdate: "tool_call", toolCallId: "t", title: "subagent", kind: "think", status: "pending", rawInput: {} });
+          update({ sessionUpdate: "tool_call_update", toolCallId: "t", title: "Read docs", status: "in_progress", rawInput: { agent: "explore", description: "Read docs", prompt: "Read them" } });
+          update({ sessionUpdate: "tool_call_update", toolCallId: "t", status: "completed", rawOutput: { metadata: { sessionID: "c", status: "running" } } });
+          child({ type: "update", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Not for the reply" } } });
+          child({ type: "update", update: { sessionUpdate: "tool_call_update", toolCallId: "c:1", title: "Read docs: guide.md" } });
+          setTimeout(() => child({ type: "status", status: "failed", error: { type: "x", message: "No access" } }), 20);
+        }
+        if (text === "report") setTimeout(() => { chatter = setInterval(() => say("tick "), 10); }, 10);
+        end();
+      }
+      if (message.id === 7 && !message.method) { say(JSON.stringify(message.result)); send({ id: asked, result: { stopReason: "end_turn" } }); asked = undefined; }
+    }`;
+  const open = async () => {
+    const session = new DirectAcpSession({ command: process.execPath, args: [fakeAgent(RICH)], name: "Fixture", env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, quietMs: 200 });
+    const heard: string[] = []; const tools: unknown[] = []; const notices: unknown[] = [];
+    session.on("text", ({ text }) => heard.push(text));
+    session.on("tool", (tool) => tools.push(tool));
+    session.on("notice", (notice) => notices.push(notice));
+    session.on("compaction", (compaction) => notices.push(compaction));
+    await session.start();
+    return { session, heard, tools, notices };
+  };
+
+  it("puts a message into the running turn, and says so when there is none", async () => {
+    const { session, heard } = await open();
+    try {
+      expect(session.reportedCapabilities?.steering).toBe(true);
+      await expect(session.steer!("now")).rejects.toThrow("already ended");
+      const turn = session.prompt("wait");
+      await session.steer!("use tabs");
+      await turn;
+      expect(heard).toEqual(["Heard: use tabs"]);
+    } finally { await session.close(); }
+  });
+
+  it("offers no such thing for an agent that did not say it can", async () => {
+    const session = new DirectAcpSession({ command: process.execPath, args: [fakeAgent(HAPPY)], env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } });
+    try { await session.start(); expect(session.steer).toBeUndefined(); } finally { await session.close(); }
+  });
+
+  it.each([
+    ["a choice", (request: PermissionEvent) => request.answer!({ q0: ["Bun"] }), { action: "accept", content: { q0: "bun" } }],
+    ["the person's own words", (request: PermissionEvent) => request.answer!({ q0: ["Deno"] }), { action: "accept", content: { q0_custom: "Deno" } }],
+    ["a refusal", (request: PermissionEvent) => request.deny(), { action: "decline" }],
+    ["nothing, when it goes unanswered", (request: PermissionEvent) => request.cancel(), { action: "cancel" }],
+  ])("asks the agent's question and sends back %s", async (_, reply, sent) => {
+    const { session, heard } = await open();
+    try {
+      session.on("permission", (request) => { expect(request.details?.questions?.[0]).toMatchObject({ question: "Which runtime?", allowOther: true }); reply(request); });
+      await session.prompt("question");
+      expect(JSON.parse(heard.join(""))).toEqual(sent);
+    } finally { await session.close(); }
+  });
+
+  it("declines a page to open instead of leaving the agent waiting", async () => {
+    const { session, heard, notices } = await open();
+    try {
+      await session.prompt("page");
+      expect(JSON.parse(heard.join(""))).toEqual({ action: "cancel" });
+      expect(notices).toEqual([{ text: "Fixture asked you to open a page (example.com). Capsule can't do that yet, so it was declined." }]);
+    } finally { await session.close(); }
+  });
+
+  it("says why it waits, and when the agent made room", async () => {
+    const { session, notices } = await open();
+    try {
+      await session.prompt("retry"); await session.prompt("compact");
+      expect(notices).toEqual([{ text: expect.stringMatching(/^The provider is limiting requests\. Trying again in [78] seconds \(attempt 2\)\.$/), waiting: true }, { trigger: "manual" }]);
+    } finally { await session.close(); }
+  });
+
+  it("follows a subagent on the call that started it, and keeps its text out of the reply", async () => {
+    const { session, heard, tools } = await open();
+    try {
+      await session.prompt("delegate");
+      await vi.waitFor(() => expect(tools).toHaveLength(5));
+      expect(tools.slice(2)).toMatchObject([
+        { toolCallId: "t", title: "Read docs", status: "completed", delegation: { background: true } },
+        { toolCallId: "t", delegation: { step: "guide.md" } },
+        { toolCallId: "t", status: "failed", delegation: { finished: true, error: "No access" } },
+      ]);
+      expect(tools[1]).toMatchObject({ delegation: { role: "explore", title: "Read docs" } });
+      expect(heard).toEqual([]);
+    } finally { await session.close(); }
+  });
+
+  it("closes a session nobody used, so the agent does not keep an empty one", async () => {
+    const { session } = await open();
+    const sent = vi.spyOn(session as unknown as { request(method: string, params: unknown): Promise<unknown> }, "request");
+    await session.discard();
+    expect(sent.mock.calls.map(([method, params]) => [method, params])).toEqual([["session/close", { sessionId: "s" }]]);
+    expect(session.running).toBe(false);
+  });
+
+  it("stops a turn the agent began itself, then goes on in the same conversation", async () => {
+    const { session, heard } = await open();
+    try {
+      await session.prompt("report");
+      await vi.waitFor(() => expect(heard.length).toBeGreaterThan(1));
+      await session.cancel();
+      const said = heard.length;
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      expect(heard).toHaveLength(said);
+      await session.prompt("log");
+      expect(heard.at(-1)).toContain("session/cancel session/close session/resume session/prompt");
+    } finally { await session.close(); }
   });
 });

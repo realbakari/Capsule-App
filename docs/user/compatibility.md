@@ -19,7 +19,7 @@ What works depends on the agent, its version and where it runs. To see what Caps
 | Through a Gateway | Agents on an OpenClaw Gateway | The Gateway's computer does the work. A remote one does not use this computer's files. |
 | Muse Code | Messages, images, approvals, questions, models, reasoning and limits | This computer only. No messages during a turn and no browser tools. |
 | Continuing a conversation | Capsule reopens the agent's saved session. | If the agent cannot reopen it, Capsule starts a new session and passes the conversation along. Gateway conversations do this after each restart. |
-| Messages during a turn | Claude Code and Codex on this computer | Other agents get the message when the turn ends. |
+| Messages during a turn | Claude Code, Codex and OpenCode on this computer | Other agents get the message when the turn ends. |
 | Attachments | Up to eight files per message | On this computer, 2 MiB per file and about 3 MiB in total with the text. Larger pictures are sent as smaller copies. File types depend on the agent. |
 | Subagents | Capsule shows what the agent reports. | You cannot control a subagent on its own. Missing usage is unknown, not zero. |
 
