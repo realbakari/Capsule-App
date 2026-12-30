@@ -8,6 +8,8 @@ import { setProfilePicture } from "../lib/profile-picture";
 import { assert, fill, settle, until } from "./control-harness";
 
 const minutes = (ago: number) => new Date(Date.now() - ago * 60_000).toISOString();
+/** The same, but never before today: a new day starts a new block, so just after midnight the feed would read differently. */
+const today = (ago: number) => new Date(Math.max(Date.now() - ago * 60_000, new Date().setHours(0, 0, 0, 0))).toISOString();
 const projects = [{ id: "web", name: "Tidebook web", workingDirectory: "/work/web" }, { id: "api", name: "Tidebook API", workingDirectory: "/work/api" }];
 const people = [
   { sessionId: "s-claude", name: "claude", harnessId: "claude" as HarnessId, projectId: "web", role: "Interface", readTo: 0 },
@@ -18,7 +20,7 @@ const people = [
 /** A channel that keeps what is written in it, with three agents in two projects. */
 function fixture(more: { empty?: boolean; none?: boolean; /** How many requests wait. */ asking?: number; busy?: boolean; paused?: boolean } = {}) {
   let seq = 0;
-  const say = (from: string, text: string, ago: number, extra: Partial<TeamMessage> = {}): TeamMessage => ({ seq: ++seq, teamId: "launch", from, text, mentions: [], createdAt: minutes(ago), ...extra });
+  const say = (from: string, text: string, ago: number, extra: Partial<TeamMessage> = {}): TeamMessage => ({ seq: ++seq, teamId: "launch", from, text, mentions: [], createdAt: today(ago), ...extra });
   const messages: TeamMessage[] = more.empty ? [] : [
     say("you", "Tide alerts ship on Friday. @codex add the alerts endpoint, and keep the old one working.", 1_500, { task: { state: "done", owner: "codex", result: "Done" } }),
     say("codex", "Added `POST /alerts`. The old route still answers, and all 48 tests pass.", 1_470, { thread: 1, runId: "run-endpoint" }),
