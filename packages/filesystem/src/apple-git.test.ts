@@ -1,5 +1,7 @@
 import { expect, it, vi } from "vitest";
-import { AppleGit } from "./apple-git.js";
+import { tmpdir } from "node:os";
+import { AppleGit, appleGit } from "./apple-git.js";
+import { readGitStatus } from "./git.js";
 
 it("never starts Apple's stand-in for Git while the developer tools are missing, and notices when they arrive", async () => {
   let now = 0;
@@ -24,4 +26,13 @@ it("asks nothing for a Git of the person's own, no Git at all, or another system
     expect(await git.missing()).toBe(false);
   }
   expect(ask).not.toHaveBeenCalled();
+});
+
+it("says Git is missing rather than calling the folder one without Git", async () => {
+  vi.spyOn(appleGit, "ready", "get").mockReturnValue(false);
+  const missing = vi.spyOn(appleGit, "missing").mockResolvedValue(true);
+  expect(await readGitStatus(tmpdir())).toMatchObject({ available: false, isRepo: false });
+  missing.mockResolvedValue(false);
+  expect(await readGitStatus(tmpdir())).toMatchObject({ available: true, isRepo: false });
+  vi.restoreAllMocks();
 });

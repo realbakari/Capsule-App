@@ -1,3 +1,4 @@
+import { GIT_MISSING } from "./apple-git.js";
 import { git, gitWaiting, inRepository, repositoryRoot, FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, PATHS_FROM_INPUT } from "./git-process.js";
 import fs from "node:fs";
 import { lstat, unlink, realpath, readdir } from "node:fs/promises";
@@ -31,7 +32,7 @@ export async function readGitStatus(workingDirectory?: string): Promise<GitStatu
     const [insideLine, toplevel, prefix] = inside.stdout.split(/\r?\n/).map((line) => line.trim());
     if (insideLine !== "true" && !fs.existsSync(gitDir)) {
       return {
-        available: true,
+        available: inside.stderr !== GIT_MISSING,
         isRepo: false,
         dirty: false,
         changed: 0,
