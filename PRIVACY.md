@@ -30,6 +30,7 @@ for a development build. A custom profile uses the selected user-data directory.
 |---|---|---|
 | Projects, conversations, messages, runs | `state/capsule.sqlite` | A plain SQLite file you can open, copy or delete. |
 | Window size and position, appearance | `state/window-state.json` | |
+| Usage limits the agents last reported | `state/usage-limits.json` | Percentages, reset times and plan names, shown in the Mac's menu bar. |
 | Skills directory cache | `state/skill-catalog.json` | Public listings, cached so the app does not refetch on every launch. |
 | Gateway and skills.sh tokens | `state/secrets/secrets.json` | Encrypted when platform secure storage is available; see the fallback below. |
 | Shared-channel connection from an earlier version | `state/secrets/shared-relay.json` | Relay URL and identity key, encrypted. No longer used. You can delete the file. |

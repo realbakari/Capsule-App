@@ -55,6 +55,24 @@ appear, choose **Send a test**, then **Open system settings**.
 The Dock badge counts decisions, failures and finished turns you have not read.
 The menu bar icon counts decisions and failures.
 
+## The menu bar
+
+On a Mac, click the Capsule icon in the menu bar to see, without opening Capsule:
+
+- **Needs you**: the conversations that wait for an answer, and what each one asks
+- **Working**: the step each agent is on
+- **Finished**: turns you have not read
+- **Limits**: how much of its plan Claude Code, Codex or Muse has used, and when it
+  resets. The tick on a bar is where even use would be by now.
+
+Choose a conversation to open it. You answer requests there, where the whole
+command is shown. Limits are what each agent last reported, so an older report
+says when it was made. The arrow keys move through the list and **Esc** closes it.
+
+Right-click the icon for a plain menu with **Quit Capsule**. On Windows, the icon
+in the taskbar opens that menu. To hide the icon, turn off **Menu bar** in
+**Settings > General**.
+
 ## Work that continues after a reply
 
 Claude Code can leave a server or a subagent running after its reply, and Codex

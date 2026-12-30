@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { AttentionSummary } from "@capsule/shared";
-import { trayMenuTemplate, type TrayMenuInput, type TrayMenuItem } from "./tray-menu";
+import type { AttentionSummary, RunEvent } from "@capsule/shared";
+import { menuBarModel, trayMenuTemplate, type TrayMenuInput, type TrayMenuItem } from "./tray-menu";
 
 const quiet: AttentionSummary = { items: [], counts: { "needs-input": 0, blocked: 0, ready: 0, running: 0 } };
 
@@ -12,7 +12,7 @@ function input(overrides: Partial<TrayMenuInput> = {}): TrayMenuInput {
       { id: "b", title: "Write docs", projectId: "p", state: "active", createdAt: "2026-11-02T00:00:00Z" },
       { id: "c", title: "Old idea", projectId: "p", state: "archived", createdAt: "2026-11-03T00:00:00Z" },
     ],
-    latestRuns: [{ sessionId: "a", createdAt: "2026-11-05T00:00:00Z", completedAt: "2026-11-05T00:10:00Z" }],
+    latestRuns: [{ id: "run-a", sessionId: "a", createdAt: "2026-11-05T00:00:00Z", completedAt: "2026-11-05T00:10:00Z" }],
     projectNames: new Map([["p", "Example"]]),
     canOpenWindow: true,
     ...overrides,
@@ -56,5 +56,35 @@ describe("trayMenuTemplate", () => {
     const menu = trayMenuTemplate(input({ canOpenWindow: false }));
     expect(menu.find((item) => item.label === "Show Capsule")!.enabled).toBe(false);
     expect(menu.find((item) => item.label === "Quit Capsule")!.enabled).not.toBe(false);
+  });
+});
+
+describe("menuBarModel", () => {
+  const nothing = { approvals: [], eventsOf: () => [], limits: [] };
+
+  it("says what each waiting conversation asks, and the turn a working one is in", () => {
+    const summary: AttentionSummary = {
+      items: [
+        { sessionId: "b", title: "Write docs", state: "needs-input", at: "2026-11-06T00:00:00Z" },
+        { sessionId: "a", title: "Fix login", state: "running", at: "2026-11-05T00:00:00Z" },
+      ],
+      counts: { "needs-input": 1, blocked: 0, ready: 0, running: 1 },
+    };
+    const latestRuns = [{ id: "run-a", sessionId: "a", createdAt: "" }, { id: "run-b", sessionId: "b", createdAt: "" }];
+    const model = menuBarModel({
+      ...input({ summary, latestRuns }), ...nothing,
+      approvals: [{ id: "x", runId: "run-b", agentId: "claude", agentName: "Claude Code", action: "Run a command", target: "pnpm add left-pad", reason: "", status: "pending", createdAt: "" }],
+      eventsOf: (runId) => [{ id: "e", runId, timestamp: "", type: "tool", message: "Read" } satisfies RunEvent],
+    });
+    expect(model.threads).toMatchObject([{ id: "b", project: "Example", state: "needs-input" }, { id: "a", state: "running", events: [{ runId: "run-a" }] }]);
+    expect(model.threads[0]!.asks).toContain("Claude Code");
+    expect(model.threads[1]!.asks).toBeUndefined();
+    expect(model.recent).toEqual([]);
+  });
+
+  it("counts what it leaves out, and lists recent work when nothing waits", () => {
+    const items = Array.from({ length: 10 }, (_, index) => ({ sessionId: `s${index}`, title: `T${index}`, state: "ready" as const, at: "" }));
+    expect(menuBarModel({ ...input({ summary: { ...quiet, items } }), ...nothing })).toMatchObject({ more: 2, threads: { length: 8 } });
+    expect(menuBarModel({ ...input(), ...nothing }).recent.map((thread) => thread.id)).toEqual(["a", "b"]);
   });
 });

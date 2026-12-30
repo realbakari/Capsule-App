@@ -2,7 +2,11 @@ import { contextBridge, ipcRenderer, webUtils } from "electron";
 import {
   IPC_CHANNELS,
   IPC_EVENTS,
+  MENU_BAR_ARGUMENT,
+  MENU_BAR_CHANNELS,
   type FilePreview,
+  type MenuBarApi,
+  type MenuBarModel,
   type OpenInCatalog,
   type MessagePage,
   type PopupMenuRequest,
@@ -446,11 +450,21 @@ const api = {
   on: (channel: keyof typeof IPC_EVENTS, handler: (payload: unknown) => void) => subscribe(IPC_EVENTS[channel], handler),
 };
 
-contextBridge.exposeInMainWorld("capsule", api);
+const menuBar: MenuBarApi = {
+  read: () => ipcRenderer.invoke(MENU_BAR_CHANNELS.read) as Promise<MenuBarModel>,
+  onModel: (handler) => subscribe(MENU_BAR_CHANNELS.model, (model) => handler(model as MenuBarModel)),
+  act: (action) => ipcRenderer.send(MENU_BAR_CHANNELS.act, action),
+  height: (pixels) => ipcRenderer.send(MENU_BAR_CHANNELS.height, pixels),
+};
+
+// The menu bar panel gets its own few calls and none of the app's.
+const inMenuBar = process.argv.includes(MENU_BAR_ARGUMENT);
+if (inMenuBar) contextBridge.exposeInMainWorld("menuBar", menuBar);
+else contextBridge.exposeInMainWorld("capsule", api);
 
 // The document becomes interactive before deferred modules run. Keep a
 // recovery path even if a rebuilt renderer bundle cannot be loaded.
-if (process.isMainFrame) {
+if (process.isMainFrame && !inMenuBar) {
   document.addEventListener("readystatechange", () => {
     if (document.readyState !== "interactive") return;
     const root = document.getElementById("root");

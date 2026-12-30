@@ -339,7 +339,7 @@ export function DesktopCard({ settings, onPatch }: SectionProps) {
       <SettingRow label="Launch at login" setting="launchAtLogin" hint="Open Capsule when you sign in to this computer. Needs the installed app.">
         <Switch checked={settings.launchAtLogin} label="Launch at login" onChange={(launchAtLogin) => onPatch({ launchAtLogin })} />
       </SettingRow>
-      <SettingRow label="Menu bar" setting="showMenuBarExtra" hint="Show Capsule in the menu bar, with approvals and running turns.">
+      <SettingRow label="Menu bar" setting="showMenuBarExtra" hint="Show Capsule in the menu bar, with what needs you, who is working and each agent's limits.">
         <Switch checked={settings.showMenuBarExtra} label="Menu bar" onChange={(showMenuBarExtra) => onPatch({ showMenuBarExtra })} />
       </SettingRow>
       <SettingRow label="Keep computer awake" setting="keepAwakeWhileRunning" hint="Stop the computer from sleeping while an agent works, and for a minute after. The display can still turn off.">

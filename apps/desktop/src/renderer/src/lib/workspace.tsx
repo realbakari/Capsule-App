@@ -1279,6 +1279,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
           void shellCommands.current.createTask();
         }
         if (command === "skills") setView("skills");
+        if (command === "usage") setView("usage");
         if (command === "about") setAboutOpen(true);
         if (command === "check-updates") { setAboutOpen(true); void api.checkForUpdates?.().catch(() => undefined); }
         // An older link to the list of requests: open the conversation that has waited longest.

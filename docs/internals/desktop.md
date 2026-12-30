@@ -20,7 +20,7 @@ Paths that begin with `features/` or `lib/` are under
 - [Triage and notices](#triage-and-notices), [Board](#board), [Best-of-N](#best-of-n), [Other kinds of conversation](#other-kinds-of-conversation)
 - [Side panel](#side-panel): files, browser, simulator, terminal
 - [Settings](#settings), [First run and agents](#first-run-and-agents), [Skills and customization](#skills-and-customization)
-- [Channels](#channels), [Usage](#usage), [Paired devices](#paired-devices)
+- [Channels](#channels), [Usage](#usage), [Menu bar](#menu-bar), [Paired devices](#paired-devices)
 - [Limits and recovery](#limits-and-recovery), [Development](#development), [Not included](#not-included)
 
 **Companion documents**
@@ -989,6 +989,21 @@ Server rules are in
   [the terminal command](./terminal.md).
 - Usage reports are off until the person on the host agrees. Turning them off drops
   what was waiting, and the id.
+
+## Menu bar
+
+- On a Mac the icon opens `MenuBarPanel` (`main/menu-bar-panel.ts`), a window under the
+  icon with its own page (`features/menu-bar/`). Windows, Linux and a right-click get the
+  native menu. Both are drawn from `tray-menu.ts`.
+- **The panel has its own bridge** (`MENU_BAR_CHANNELS`): it reads one model and names an
+  action. It has none of the app's channels. The preload stays one file, because a
+  sandboxed preload cannot load a shared chunk.
+- The window shows once the page has said how tall it is, so it never opens blank.
+- **Requests are not answered there.** The panel cannot show a whole command, and nobody
+  should allow what they cannot read.
+- `LastLimits` keeps the newest report from each agent in `usage-limits.json`, since a
+  report goes with its conversation. It is never polled, and a window past its reset shows
+  no figure.
 
 ## Limits and recovery
 

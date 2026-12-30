@@ -38,6 +38,7 @@ export * from "./harness-capabilities.js";
 export * from "./agent-reports.js";
 export * from "./agent-controls.js";
 export * from "./provider-usage.js";
+export * from "./menu-bar.js";
 export * from "./agent-commands.js";
 export * from "./delegation.js";
 export * from "./session-search.js";

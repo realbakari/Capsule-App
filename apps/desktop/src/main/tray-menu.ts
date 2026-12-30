@@ -1,20 +1,23 @@
-import { attentionLabel, type AttentionState, type AttentionSummary } from "@capsule/shared";
+import { approvalNotice, attentionLabel, type ApprovalRequest, type AttentionState, type AttentionSummary, type MenuBarCommand, type MenuBarModel, type MenuBarThread, type RunEvent } from "@capsule/shared";
 
 /*
- * The menu bar menu, as data. It answers "does anything need me?" first,
- * then gets the person back to work in one step. Anything else, such as
- * About, already lives in the window and is left there.
+ * What the menu bar shows, as data: the Mac's panel, and the menu that Windows
+ * and a right-click get. Both answer "does anything need me?" first, then get
+ * the person back to work in one step. Anything else, such as About, already
+ * lives in the window and is left there.
  */
 
 export interface TrayThread {
   id: string;
   title: string;
   projectId: string;
+  harnessId?: string;
   state: string;
   createdAt: string;
 }
 
 export interface TrayRun {
+  id: string;
   sessionId: string;
   createdAt: string;
   completedAt?: string | null;
@@ -29,12 +32,7 @@ export interface TrayMenuInput {
   canOpenWindow: boolean;
 }
 
-export type TrayAction =
-  | { kind: "open-session"; sessionId: string }
-  | { kind: "new-conversation" }
-  | { kind: "show" }
-  | { kind: "settings" }
-  | { kind: "quit" };
+export type TrayAction = MenuBarCommand | { kind: "quit" };
 
 export interface TrayMenuItem {
   label?: string;
@@ -56,6 +54,7 @@ export const ATTENTION_MARK: Record<AttentionState, string> = {
 /** At most this many threads in each list; the rest are a click away in the window. */
 const LISTED = 8;
 const RECENT = 6;
+const PANEL_RECENT = 3;
 
 function activityOf(session: TrayThread, run: TrayRun | undefined): string {
   let latest = session.createdAt;
@@ -63,8 +62,45 @@ function activityOf(session: TrayThread, run: TrayRun | undefined): string {
   return latest;
 }
 
+/** Recent work that does not already want something, newest activity first. */
+function recentThreads({ summary, sessions, latestRuns }: TrayMenuInput): Array<{ session: TrayThread; at: string }> {
+  const listed = new Set(summary.items.map((item) => item.sessionId));
+  const runs = new Map(latestRuns.map((run) => [run.sessionId, run]));
+  return sessions
+    .filter((session) => session.state === "active" && !listed.has(session.id))
+    .map((session) => ({ session, at: activityOf(session, runs.get(session.id)) }))
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, RECENT);
+}
+
+export function menuBarModel(input: TrayMenuInput & {
+  approvals: readonly ApprovalRequest[];
+  eventsOf(runId: string): RunEvent[];
+  limits: MenuBarModel["limits"];
+  timeFormat?: MenuBarModel["timeFormat"];
+}): MenuBarModel {
+  const { summary, sessions, latestRuns, projectNames, approvals, limits, timeFormat } = input;
+  const byId = new Map(sessions.map((session) => [session.id, session]));
+  const runs = new Map(latestRuns.map((run) => [run.sessionId, run]));
+  const named = (id: string): Pick<MenuBarThread, "project" | "harnessId"> => {
+    const session = byId.get(id);
+    return { project: session && projectNames.get(session.projectId), harnessId: session?.harnessId };
+  };
+  const threads = summary.items.slice(0, LISTED).map((item): MenuBarThread => {
+    const run = runs.get(item.sessionId);
+    const asked = item.state === "needs-input" ? approvals.find((approval) => approval.runId === run?.id) : undefined;
+    return { id: item.sessionId, title: item.title, state: item.state, at: item.at, ...named(item.sessionId),
+      ...(asked ? { asks: approvalNotice(asked).detail } : {}),
+      ...(item.state === "running" && run ? { events: input.eventsOf(run.id) } : {}) };
+  });
+  return {
+    ready: input.canOpenWindow, counts: summary.counts, threads, more: summary.items.length - threads.length, limits, timeFormat,
+    recent: recentThreads(input).slice(0, PANEL_RECENT).map(({ session, at }) => ({ id: session.id, title: session.title, at, ...named(session.id) })),
+  };
+}
+
 export function trayMenuTemplate(input: TrayMenuInput): TrayMenuItem[] {
-  const { summary, sessions, latestRuns, projectNames } = input;
+  const { summary, sessions, projectNames } = input;
   const project = (sessionId: string) => {
     const session = sessions.find((item) => item.id === sessionId);
     return session ? projectNames.get(session.projectId) : undefined;
@@ -78,14 +114,7 @@ export function trayMenuTemplate(input: TrayMenuInput): TrayMenuItem[] {
   }));
   const more = summary.items.length - waiting.length;
 
-  // Recent work that is not already listed above, newest activity first.
-  const listed = new Set(summary.items.map((item) => item.sessionId));
-  const runs = new Map(latestRuns.map((run) => [run.sessionId, run]));
-  const recent = sessions
-    .filter((session) => session.state === "active" && !listed.has(session.id))
-    .map((session) => ({ session, at: activityOf(session, runs.get(session.id)) }))
-    .sort((a, b) => b.at.localeCompare(a.at))
-    .slice(0, RECENT)
+  const recent = recentThreads(input)
     .map(({ session }): TrayMenuItem => ({
       label: session.title,
       sublabel: projectNames.get(session.projectId),

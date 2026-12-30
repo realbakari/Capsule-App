@@ -3,7 +3,9 @@ import { UnresponsiveWatch } from "./unresponsive";
 import { coalesce } from "./coalesce";
 import { folderBytes } from "./folder-bytes";
 import { staysInTray } from "./window-close";
-import { trayMenuTemplate, type TrayAction, type TrayMenuInput, type TrayMenuItem } from "./tray-menu";
+import { menuBarModel, trayMenuTemplate, type TrayAction, type TrayMenuInput, type TrayMenuItem } from "./tray-menu";
+import { LastLimits } from "./last-limits";
+import { MenuBarPanel } from "./menu-bar-panel";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -1308,6 +1310,7 @@ function applyMenuBar(settings?: CapsuleSettings): void {
   if (!show && tray) {
     tray.destroy();
     tray = undefined;
+    menuBarPanel.close();
   }
 }
 
@@ -2726,6 +2729,7 @@ function bindEngineEvents(): void {
     // Read, settle and snooze change what is waiting; settings may turn the badge off.
     const command = payload?.command;
     if (command === "sessions-updated" || command === "settings-updated" || command === "config-updated") waitingChanged();
+    if (command === "provider-usage") reportedLimits();
     if (command === "harness-updated" || command === "harness-configuration") applyKeepAwake(engine?.getSettings());
     if (command === "harness-configuration" && installWhenQuiet) installOnceQuiet();
     if (command === "sessions-updated") desktopNotices.viewed((sessionId) => engine?.repos.getSession(sessionId)?.lastViewedAt);
@@ -2784,6 +2788,10 @@ function createTray(): void {
     }
     tray = new Tray(image);
     tray.setToolTip("Capsule");
+    if (process.platform === "darwin") {
+      tray.on("click", (_event, bounds) => { if (!shutdown.started) menuBarPanel.toggle(bounds); });
+      tray.on("right-click", () => tray?.popUpContextMenu(Menu.buildFromTemplate(toElectronMenu(trayMenuTemplate(trayInput())))));
+    }
     trayMenuShown = undefined;
     buildTrayMenu();
   } catch (error) {
@@ -2797,6 +2805,7 @@ function trayAction(action: TrayAction): void {
     case "new-conversation": windowCommands.run({ command: "new-task" }); break;
     case "show": revealWindow(); break;
     case "settings": windowCommands.run({ command: "settings" }); break;
+    case "usage": windowCommands.run({ command: "usage" }); break;
     case "quit": app.quit(); break;
   }
 }
@@ -2815,30 +2824,58 @@ function toElectronMenu(items: TrayMenuItem[]): Electron.MenuItemConstructorOpti
   }));
 }
 
+function trayInput(): TrayMenuInput {
+  const input: TrayMenuInput = {
+    summary: { items: [], counts: { "needs-input": 0, blocked: 0, ready: 0, running: 0 } },
+    sessions: [], latestRuns: [], projectNames: new Map(), canOpenWindow: startup.canOpenWindow,
+  };
+  // The menu must open whatever the engine is doing.
+  try {
+    if (engine) {
+      const latestRuns = engine.listLatestRunStates();
+      const sessions = engine.listSessions();
+      return {
+        ...input,
+        // Latest per thread, as the Dock counts: an old failed turn is history, not something waiting.
+        summary: summariseAttention({ sessions, runs: latestRuns }),
+        sessions,
+        latestRuns,
+        projectNames: new Map(engine.listProjects().map((project) => [project.id, project.name])),
+      };
+    }
+  } catch { /* an empty menu still quits and reopens */ }
+  return input;
+}
+
+let lastLimits: LastLimits | undefined;
+/** The last report from each agent. Read as reports arrive too, since one goes with its conversation. */
+function reportedLimits() {
+  lastLimits ??= new LastLimits(path.join(userDataDir(), "usage-limits.json"));
+  return lastLimits.see(engine?.providerUsage() ?? { reports: [], truncated: false });
+}
+
+const menuBarPanel = new MenuBarPanel({
+  get preload() { return preloadPath(); },
+  load: (window) => {
+    const page = "menu-bar.html", dev = process.env.ELECTRON_RENDERER_URL;
+    void (dev ? window.loadURL(`${dev}/${page}`) : window.loadFile(path.join(__dirname, "../renderer", page)));
+  },
+  model: () => menuBarModel({
+    ...trayInput(),
+    approvals: engine?.listApprovals("pending") ?? [],
+    eventsOf: (runId) => engine?.listRunEventPage(runId).events ?? [],
+    limits: reportedLimits(),
+    timeFormat: engine?.getSettings().timeFormat,
+  }),
+  act: trayAction,
+});
+
 let trayMenuShown: string | undefined;
+/** Windows and Linux. On a Mac the icon opens the panel, and a right-click builds this menu as it is opened. */
 function buildTrayMenu(): void {
   if (!tray || process.platform === "darwin") return;
   try {
-    let input: TrayMenuInput = {
-      summary: { items: [], counts: { "needs-input": 0, blocked: 0, ready: 0, running: 0 } },
-      sessions: [], latestRuns: [], projectNames: new Map(), canOpenWindow: startup.canOpenWindow,
-    };
-    // The menu must open whatever the engine is doing.
-    try {
-      if (engine) {
-        const latestRuns = engine.listLatestRunStates();
-        const sessions = engine.listSessions();
-        input = {
-          ...input,
-          // Latest per thread, as the Dock counts: an old failed turn is history, not something waiting.
-          summary: summariseAttention({ sessions, runs: latestRuns }),
-          sessions,
-          latestRuns,
-          projectNames: new Map(engine.listProjects().map((project) => [project.id, project.name])),
-        };
-      }
-    } catch { /* an empty menu still quits and reopens */ }
-    const items = trayMenuTemplate(input);
+    const items = trayMenuTemplate(trayInput());
     // Most events change nothing here, and a new menu closes one that is open.
     const shown = JSON.stringify(items);
     if (shown === trayMenuShown) return;
@@ -2856,6 +2893,7 @@ function buildTrayMenu(): void {
 function refreshTrayAttention(): void {
   if (!tray || !engine) return;
   buildTrayMenu();
+  menuBarPanel.refresh();
   try {
     const summary = summariseAttention({ sessions: engine.listSessions(), runs: engine.listLatestRunStates() });
     const label = attentionLabel(summary);
@@ -3176,6 +3214,8 @@ app.on("will-quit", () => {
   if (pendingRelaunch) app.relaunch({ args: pendingRelaunch });
 });
 const shutdown = new Shutdown(async () => {
+  // It reads the database on a timer.
+  menuBarPanel.close();
   dictation.stopAll();
   // Startup may be opening the database or a server when Quit arrives. Stop
   // those resources after they exist, rather than leaking a late completion.

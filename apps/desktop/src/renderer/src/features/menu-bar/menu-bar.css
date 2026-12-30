@@ -1,0 +1,72 @@
+@import "@capsule/ui/tokens.css";
+
+/* The menu bar panel, over the system's own popover material. Colour is kept for what waits and for a limit that is close. */
+:is(html, body):has(.menu-bar) { margin: 0; background: transparent; }
+.menu-bar { display: flex; flex-direction: column; box-sizing: border-box; max-height: 100vh; overflow: hidden; outline: none; background: color-mix(in srgb, var(--base) 78%, transparent); color: var(--text); font: var(--text-sm)/1.4 var(--font); cursor: default; user-select: none; -webkit-font-smoothing: antialiased; }
+.menu-bar :where(h1, h2, p) { margin: 0; font-size: inherit; font-weight: inherit; }
+.menu-bar :where(button) { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: start; }
+.menu-bar button:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
+.menu-bar button:disabled { opacity: 0.5; }
+
+.menu-bar .agent-mark { color: var(--agent-accent, currentColor); }
+
+.mb-head { display: flex; flex: none; align-items: center; justify-content: space-between; padding: 0.75rem 0.75rem 0.25rem 1rem; }
+.mb-head h1 { font-size: var(--text-base); font-weight: var(--weight-semibold); letter-spacing: -0.015em; }
+.menu-bar .mb-icon { display: grid; place-items: center; width: var(--control-h-sm); height: var(--control-h-sm); border-radius: var(--radius-md); color: var(--text-muted); }
+.mb-icon:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+
+/* The scrollbar has its place whether it shows or not, so both sides stay equal. */
+.mb-list { min-height: 0; padding: 0 calc(0.5rem - var(--app-scrollbar-width)) 0.5rem 0.5rem; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; }
+.mb-list section + section { padding-top: 0.5rem; }
+.mb-list h2 { padding: 0.25rem 0.5rem; color: var(--text-faint); font-size: var(--text-xs); }
+.mb-list h2 button { display: inline-flex; align-items: center; gap: 0.25rem; border-radius: var(--radius-xs); }
+.mb-list h2 button:hover:not(:disabled) { color: var(--text); }
+.mb-list p { padding: 0 0.5rem 0.25rem; color: var(--text-muted); font-size: var(--text-xs); line-height: 1.5; }
+
+.menu-bar .mb-row { display: flex; align-items: center; gap: 0.625rem; width: 100%; padding: 0.375rem 0.5rem; border-radius: var(--radius-md); }
+.mb-row:hover { background: var(--bg-hover); }
+.mb-mark { position: relative; display: grid; flex: none; place-items: center; width: 2rem; height: 2rem; border-radius: var(--radius-md); background: var(--surface-0); box-shadow: inset 0 0 0 1px var(--border-color); font-size: var(--text-2xs); font-weight: var(--weight-semibold); }
+.mb-text { display: grid; flex: 1; min-width: 0; }
+.mb-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mb-text strong { font-weight: var(--weight-medium); }
+.mb-text small { color: var(--text-muted); font-size: var(--text-xs); }
+/* Its state, on the corner of the mark. Only what waits for the person is lit. */
+.mb-row[data-state] .mb-mark::after { position: absolute; inset-block-end: -0.125rem; inset-inline-end: -0.125rem; width: 0.5rem; height: 0.5rem; border: 0.125rem solid var(--base); border-radius: var(--radius-full); background: var(--text-faint); content: ""; }
+.mb-row[data-state="ready"] .mb-mark::after { background: var(--green); }
+.mb-row[data-state="running"] .mb-mark::after { background: var(--text); animation: mb-working 1.6s ease-in-out infinite; }
+.mb-row:is([data-state="needs-input"], [data-state="blocked"]) .mb-mark::after { background: var(--yellow); }
+.mb-row:is([data-state="needs-input"], [data-state="blocked"]) small { color: var(--yellow); }
+@keyframes mb-working { 50% { background: var(--text-faint); } }
+@media (prefers-reduced-motion: reduce) { .menu-bar * { animation: none !important; } }
+.mb-row time, .mb-limit time { flex: none; color: var(--text-faint); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
+.menu-bar .mb-more { width: 100%; padding: 0.375rem 0.5rem; border-radius: var(--radius-md); color: var(--text-muted); font-size: var(--text-xs); }
+.mb-more:hover { background: var(--bg-hover); color: var(--text); }
+
+/* Each agent's plan: one card, its short allowance beside the weekly one. */
+.mb-limit { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: 0.625rem 1.25rem; margin: 0.125rem 0.25rem 0.375rem; padding: 0.625rem 0.75rem 0.6875rem; border-radius: var(--radius-lg); background: var(--surface-0); box-shadow: inset 0 0 0 1px var(--border-color); }
+.mb-limit header { display: flex; grid-column: 1 / -1; align-items: center; gap: 0.4375rem; }
+.mb-limit header strong { font-weight: var(--weight-medium); }
+.mb-limit header span { color: var(--text-muted); font-size: var(--text-xs); }
+.mb-limit time { margin-inline-start: auto; }
+.mb-allowance { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; row-gap: 0.3125rem; color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.mb-allowance strong { color: var(--text); font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+.mb-allowance :is(.mb-track, small) { grid-column: 1 / -1; }
+.mb-allowance small { color: var(--text-faint); font-size: var(--text-2xs); }
+.mb-track { position: relative; height: 0.375rem; border-radius: var(--radius-full); background: color-mix(in srgb, var(--text) 11%, transparent); }
+.mb-track i { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: inherit; background: var(--text); }
+/* Where even use would be, cut out of the bar so it reads on both sides of the fill. */
+.mb-track b { position: absolute; inset-block: -0.125rem; width: 0.125rem; margin-inline-start: -0.0625rem; border-radius: var(--radius-full); background: var(--text-muted); box-shadow: 0 0 0 0.0938rem var(--surface-0); }
+.mb-allowance[data-tone="near"] i { background: var(--yellow); }
+.mb-allowance[data-tone="near"] strong { color: var(--yellow); }
+.mb-allowance[data-tone="over"] i { background: var(--red); }
+.mb-allowance[data-tone="over"] strong { color: var(--red); }
+
+.mb-foot { display: flex; flex: none; gap: 0.375rem; padding: 0.625rem 0.75rem 0.75rem; border-top: 1px solid var(--border-color); }
+.menu-bar .mb-foot button { display: inline-flex; align-items: center; gap: 0.5rem; height: var(--control-h-md); padding: 0 0.75rem; border-radius: var(--radius-md); box-shadow: inset 0 0 0 1px var(--border-color); font-weight: var(--weight-medium); }
+.mb-foot button:hover:not(:disabled) { background: var(--bg-hover); }
+.menu-bar .mb-foot button:first-child { flex: 1; background: var(--accent); color: var(--accent-fg); box-shadow: none; }
+.mb-foot button:first-child:hover:not(:disabled) { opacity: 0.9; }
+.mb-foot kbd { margin-inline-start: auto; font: inherit; font-size: var(--text-xs); font-weight: var(--weight-regular); opacity: 0.65; }
+
+@media (forced-colors: active) { .mb-track, .mb-mark, .mb-limit { outline: 1px solid; } .mb-track i { background: Highlight; } .mb-track b { background: CanvasText; } .mb-foot button { outline: 1px solid; } }
+@media (prefers-reduced-transparency: reduce) { .menu-bar { background: var(--base); } }

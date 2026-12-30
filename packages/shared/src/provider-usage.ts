@@ -77,6 +77,16 @@ export function readClaudeSubscriptionUsage(value: unknown, previous: ProviderSu
   return { ...previous, providerId: "claude", observedAtMs, ...(row.rateLimitType === "seven_day" ? { weekly: quota } : { window: { ...quota, windowDurationMins: 300 } }) };
 }
 
+/** A report Capsule wrote to its own file, read back as unchecked as any other. */
+export function readSavedSubscriptionUsage(value: unknown): ProviderSubscriptionUsage | undefined {
+  const row = record(value), window = readWindow(row.window), weekly = readWindow(row.weekly), tier = readTier(row.tier);
+  const windowDurationMins = record(row.window).windowDurationMins;
+  if ((row.providerId !== "claude" && row.providerId !== "codex" && row.providerId !== "muse") || !validTimestamp(row.observedAtMs) || (!window && !weekly)) return undefined;
+  if (window && (typeof windowDurationMins !== "number" || !Number.isSafeInteger(windowDurationMins) || windowDurationMins <= 0)) return undefined;
+  return { providerId: row.providerId, observedAtMs: row.observedAtMs, ...(tier ? { tier } : {}),
+    ...(window ? { window: { ...window, windowDurationMins: windowDurationMins as number } } : {}), ...(weekly ? { weekly } : {}) };
+}
+
 /** When an account that is out of allowance has some again. Nothing when no reported window is full. */
 export function limitResetsAt(report: ProviderSubscriptionUsage | undefined, nowMs: number): number | undefined {
   const full = [report?.window, report?.weekly].flatMap((quota) => quota && quota.usedPercent >= 100 && quota.resetsAtMs > nowMs ? [quota.resetsAtMs] : []);
