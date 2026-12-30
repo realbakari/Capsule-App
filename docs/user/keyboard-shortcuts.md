@@ -103,6 +103,9 @@ On Windows and Linux, `Ctrl` with one letter or number belongs to the shell
 while you type in a terminal. For example, `Ctrl+E` moves to the end of the
 line.
 
+On a Mac, turn on **Option as Meta in the terminal** under **Settings →
+Appearance** to use shell and editor shortcuts such as `⌥F` and `⌥B`.
+
 ## Search the command palette
 
 - The first letters of words are enough: `gtf` finds **Go to file…**.

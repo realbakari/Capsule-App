@@ -77,6 +77,7 @@ export const SETTINGS_SCHEMA: Record<FileSettingKey, SettingSpec> = {
   customCodeFont: text("A font family put first in the code font stack.", "user", "live", { maxLength: 80 }),
   codeTextSize: oneOf(["s", "m", "l"], "Text size in code blocks, diffs and file previews."),
   terminalFontSize: { scope: "user", apply: "live", description: "Font size of the terminal, in pixels.", schema: { type: "number", enum: [...TERMINAL_FONT_SIZES] } },
+  terminalOptionKey: bool("On a Mac, use Option as the terminal's Meta key."),
   notifyRunComplete: bool("Notify when a turn finishes."),
   notifyApprovals: bool("Notify when an agent asks for approval."),
   agentSimulatorAccess: bool("Let direct agents use a simulator attached in the thread's panel."),

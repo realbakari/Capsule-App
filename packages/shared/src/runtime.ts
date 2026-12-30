@@ -133,6 +133,7 @@ export const DEFAULT_CAPSULE_SETTINGS: CapsuleSettings = {
   transcriptWidth: "standard",
   codeTextSize: "m",
   terminalFontSize: 12,
+  terminalOptionKey: false,
   notifyRunComplete: true,
   notifyApprovals: true,
   notifyLongCommands: true,
@@ -226,6 +227,7 @@ export const SETTINGS_SECTION_KEYS: Record<string, ReadonlyArray<keyof CapsuleSe
     "customCodeFont",
     "codeTextSize",
     "terminalFontSize",
+    "terminalOptionKey",
   ],
   agents: [
     "runtimeMode",
@@ -324,6 +326,8 @@ export interface CapsuleSettings {
   codeTextSize: CodeTextSize;
   /** One of TERMINAL_FONT_SIZES. */
   terminalFontSize: number;
+  /** On a Mac, Option sends the terminal's Meta key instead of typing a character. */
+  terminalOptionKey: boolean;
   notifyRunComplete: boolean;
   notifyApprovals: boolean;
   /** Notify when a command the agent ran without asking has been going for longCommandSeconds. */
@@ -610,6 +614,7 @@ export function normalizeCapsuleSettings(input: Partial<CapsuleSettings> = {}): 
     terminalFontSize: TERMINAL_FONT_SIZES.includes(input.terminalFontSize as never)
       ? input.terminalFontSize!
       : DEFAULT_CAPSULE_SETTINGS.terminalFontSize,
+    terminalOptionKey: input.terminalOptionKey === true,
     notifyRunComplete: flag(input.notifyRunComplete, DEFAULT_CAPSULE_SETTINGS.notifyRunComplete),
     notifyApprovals: flag(input.notifyApprovals, DEFAULT_CAPSULE_SETTINGS.notifyApprovals),
     notifyLongCommands: flag(input.notifyLongCommands, DEFAULT_CAPSULE_SETTINGS.notifyLongCommands),

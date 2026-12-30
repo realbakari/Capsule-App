@@ -26,6 +26,7 @@ import { ThemesCard } from "../appearance/ThemePicker";
 import { formatUserError } from "../../lib/errors";
 import { themeVars } from "../../lib/theme-apply";
 import { useWorkspace } from "../../lib/workspace";
+import { isMac } from "../../lib/keybindings";
 import { saveOnEnter } from "../../lib/saved-field";
 
 /** The token each palette colour stands for, when a theme other than the built-in is chosen. */
@@ -193,6 +194,9 @@ export function AppearanceSettings({
             <p>Formats a date for the activity list, in the reader’s own locale.</p>
           </div>
         </div>
+        {isMac() && <SettingRow label="Option as Meta in the terminal" setting="terminalOptionKey" hint="Shell and editor shortcuts such as ⌥F and ⌥B work. Option then no longer types characters like å.">
+          <Switch label="Option as Meta in the terminal" checked={settings.terminalOptionKey} onChange={(terminalOptionKey) => onPatch({ terminalOptionKey })} />
+        </SettingRow>}
         <SettingRow
           label="Conversation width" setting="transcriptWidth"
           hint="How wide messages and the composer can grow on large screens."

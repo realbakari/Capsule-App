@@ -273,6 +273,10 @@
       ],
       "description": "Font size of the terminal, in pixels. User settings only."
     },
+    "terminalOptionKey": {
+      "type": "boolean",
+      "description": "On a Mac, use Option as the terminal's Meta key. User settings only."
+    },
     "notifyRunComplete": {
       "type": "boolean",
       "description": "Notify when a turn finishes. User settings only."

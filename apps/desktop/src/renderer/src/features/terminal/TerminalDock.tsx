@@ -482,6 +482,10 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
     }
   }, [fontSize]);
 
+  /* Off, Option types the characters a keyboard layout puts there, which some layouts need for brackets. */
+  const optionKey = settings?.terminalOptionKey === true;
+  useEffect(() => { for (const pane of panesRef.current) pane.terminal.options.macOptionIsMeta = optionKey; }, [optionKey, panes.length]);
+
   /* Theme and code font follow Appearance while the shells run, not only when a tab opens. */
   useEffect(() => {
     let frame = 0;

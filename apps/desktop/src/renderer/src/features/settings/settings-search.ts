@@ -108,6 +108,7 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
   { title: "Text size", section: "appearance", heading: "Text and layout", key: "transcriptSize", keywords: ["font size", "type", "transcript"] },
   { title: "Code text size", section: "appearance", heading: "Text and layout", key: "codeTextSize", keywords: ["font size", "code", "monospace", "diff", "preview"] },
   { title: "Terminal font size", section: "appearance", heading: "Text and layout", key: "terminalFontSize", keywords: ["font size", "terminal", "shell", "console"] },
+  { title: "Option as Meta in the terminal", section: "appearance", heading: "Text and layout", key: "terminalOptionKey", keywords: ["alt", "option", "meta", "terminal", "shell", "emacs"] },
   { title: "Conversation width", section: "appearance", heading: "Text and layout", key: "transcriptWidth", keywords: ["column", "measure", "transcript", "chat width"] },
   { title: "Time format", section: "appearance", heading: "Text and layout", key: "timeFormat", keywords: ["clock", "12-hour", "24-hour", "timestamp"] },
   { title: "Tool calls", section: "appearance", heading: "Text and layout", key: "toolCallDisplay", keywords: ["activity", "commands", "folded", "compact"] },
