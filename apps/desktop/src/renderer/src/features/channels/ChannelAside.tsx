@@ -8,29 +8,31 @@ import { ChannelComposer } from "./ChannelComposer";
 import { MemberFields, readyCandidate, useNextMember } from "./ChannelDialog";
 import { ChannelMessage, continues, Face, TaskCheck, taskState } from "./ChannelMessage";
 import { useChannels, useOpenMember } from "./Channels";
+import { WorkRow, type Work } from "./ChannelWork";
+import { YourPicture } from "./YourPicture";
 
 /** What is open beside the feed. */
 export type Beside = { kind: "tasks" } | { kind: "agents" } | { kind: "thread"; root: number };
 
-export function ChannelAside({ view, beside, tasks, show, close }: { view: ChannelView; beside: Beside; tasks: TeamMessage[]; show: (beside: Beside) => void; close: () => void }) {
+export function ChannelAside({ view, beside, tasks, work, show, close }: { view: ChannelView; beside: Beside; tasks: TeamMessage[]; work: Work[]; show: (beside: Beside) => void; close: () => void }) {
   const title = beside.kind === "thread" ? "Thread" : beside.kind === "tasks" ? "Tasks" : "Agents";
   return (
     <aside className="channel-aside" aria-label={title} onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); close(); } }}>
       <header><h3>{title}</h3><button type="button" className="icon-btn" aria-label={`Close ${title.toLowerCase()}`} title="Close" onClick={close}><XIcon size={14} /></button></header>
-      {beside.kind === "thread" ? <Thread key={beside.root} view={view} root={beside.root} />
+      {beside.kind === "thread" ? <Thread key={beside.root} view={view} root={beside.root} work={work.filter((item) => item.root === beside.root)} />
         : beside.kind === "tasks" ? <Tasks view={view} tasks={tasks} open={(root) => show({ kind: "thread", root })} />
         : <Agents view={view} />}
     </aside>
   );
 }
 
-function Thread({ view, root }: { view: ChannelView; root: number }) {
+function Thread({ view, root, work }: { view: ChannelView; root: number; work: Work[] }) {
   const { api } = useWorkspace();
   const { writable } = useChannels();
   const [messages, setMessages] = useState<TeamMessage[]>();
   const [failed, setFailed] = useState(false);
   useBoardReads(() => api.readChannelThread(view.channel.id, root), (value) => { setMessages(value); setFailed(false); }, undefined, () => setFailed(true));
-  const feed = useFollowedEnd(messages?.at(-1)?.seq);
+  const { feed } = useFollowedEnd(messages?.at(-1)?.seq);
   const field = useRef<HTMLDivElement>(null);
   const first = useRef<number>(undefined);
   useEffect(() => { first.current ??= messages?.at(-1)?.seq; }, [messages]);
@@ -41,7 +43,8 @@ function Thread({ view, root }: { view: ChannelView; root: number }) {
   return <>
     <div className="channel-scroll" {...feed} role="log" aria-label="Replies" tabIndex={0}>
       <div className="channel-content">{messages.map((message, index) => <div key={message.seq} className={index ? undefined : "channel-thread-start"}><ChannelMessage message={message} channel={view.channel} states={view.states} joined={index > 1 && continues(messages[index - 1], message)}
-        last={messages[index + 1]?.runId !== message.runId} arrived={first.current !== undefined && message.seq > first.current} /></div>)}</div>
+        last={messages[index + 1]?.runId !== message.runId} arrived={first.current !== undefined && message.seq > first.current} /></div>)}
+        {work.map((item) => <WorkRow key={item.member.sessionId} work={item} />)}</div>
     </div>
     {writable && !view.channel.endedAt ? <div ref={field}><ChannelComposer channel={view.channel} thread={messages} /></div> : null}
   </>;
@@ -70,6 +73,7 @@ function Agents({ view }: { view: ChannelView }) {
   const [busy, setBusy] = useState(false);
   const editable = writable && !channel.endedAt;
   return <div className="channel-scroll">
+    {writable ? <YourPicture /> : null}
     {channel.members.length ? <ul className="channel-agents">
       {channel.members.map((member) => {
         const state = states[member.sessionId] ?? "gone";
@@ -99,11 +103,12 @@ function Quiet({ children }: { children: ReactNode }) {
   return <div className="channel-scroll"><p className="channel-quiet">{children}</p></div>;
 }
 
-/** Keeps the end in view as messages arrive, unless the person has scrolled up to read. */
+/** Keeps the end in view as messages arrive, unless the person has scrolled up to read. `left` is the last message there was when they did. */
 export function useFollowedEnd(last: number | undefined) {
   const ref = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const from = useRef(0);
+  const [left, setLeft] = useState<number>();
   const empty = last === undefined;
   useLayoutEffect(() => {
     const node = ref.current, content = node?.firstElementChild;
@@ -116,12 +121,15 @@ export function useFollowedEnd(last: number | undefined) {
     sizes.observe(node);
     return () => sizes.disconnect();
   }, [empty]);
-  return { ref, onScroll: () => {
+  const toEnd = () => { following.current = true; setLeft(undefined); if (ref.current) ref.current.scrollTop = ref.current.scrollHeight; };
+  const onScroll = () => {
     const node = ref.current;
     if (!node) return;
     /* Only going up lets go of the end: what is there can grow before this is told of the last scroll. */
     if (node.scrollHeight - node.scrollTop - node.clientHeight < 48) following.current = true;
     else if (node.scrollTop < from.current) following.current = false;
     from.current = node.scrollTop;
-  } };
+    setLeft((known) => following.current ? undefined : known ?? last);
+  };
+  return { feed: { ref, onScroll }, left, toEnd };
 }

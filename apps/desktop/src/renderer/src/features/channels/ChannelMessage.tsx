@@ -2,12 +2,14 @@ import { memo, useMemo, type ReactNode } from "react";
 import { messagePreview, sanitizeUntrusted, TEAM_MESSAGE_LIMIT, type Channel, type ChannelPost, type TeamMember, type TeamMemberState, type TeamMessage } from "@capsule/shared";
 import { copyText } from "../share/copy-text";
 import { formatClock, formatFullStamp, formatStamp } from "../../lib/display-prefs";
+import { useProfilePicture } from "../../lib/profile-picture";
 import { useWorkspace } from "../../lib/workspace";
 import { MarkdownBody } from "../conversation/MarkdownBody";
 import { AgentGlyph } from "../shell/AgentGlyph";
 import { CheckIcon, CopyIcon, ListTodoIcon, MessageSquareIcon, UserIcon } from "../shell/icons";
 import { isBusyMember } from "../teams/TeamPane";
 import { useChannels } from "./Channels";
+import { WorkRow, type Work } from "./ChannelWork";
 import { changesOf, TurnChanges } from "./TurnChanges";
 
 /** Only what is known of the task itself. Its owner may be busy with something else, which the line above the message box shows. */
@@ -23,10 +25,11 @@ export function TaskCheck({ message, channelId }: { message: TeamMessage; channe
   </button>;
 }
 
-/** Who wrote something, or who is here: the agent's own mark on a tile, and the person's reversed. */
+/** Who wrote something, or who is here: the agent's own mark on a tile, and the person's picture, or their mark reversed. */
 export function Face({ name, members, size = 15 }: { name: string; members: readonly TeamMember[]; size?: number }) {
+  const picture = useProfilePicture();
   return <span className="channel-face" data-you={name === "you" || undefined} aria-hidden>
-    {name === "you" ? <UserIcon size={size} /> : <AgentGlyph id={members.find((member) => member.name === name)?.harnessId ?? name.replace(/-\d+$/, "")} name={name} size={size} />}
+    {name === "you" ? picture ? <img src={picture} alt="" draggable={false} /> : <UserIcon size={size} /> : <AgentGlyph id={members.find((member) => member.name === name)?.harnessId ?? name.replace(/-\d+$/, "")} name={name} size={size} />}
   </span>;
 }
 
@@ -46,7 +49,7 @@ export function continues(before: TeamMessage | undefined, message: TeamMessage)
     && Date.parse(message.createdAt) - Date.parse(before.createdAt) < GROUP_MS && new Date(before.createdAt).getDate() === new Date(message.createdAt).getDate());
 }
 
-export const ChannelMessage = memo(function ChannelMessage({ message, channel, states, joined, onThread, news, arrived, last = true }: {
+export const ChannelMessage = memo(function ChannelMessage({ message, channel, states, joined, onThread, onYou, news, arrived, last = true, work = [] }: {
   message: TeamMessage & Partial<Pick<ChannelPost, "replies" | "lastReply">>;
   channel: Channel;
   states: Record<string, TeamMemberState>;
@@ -54,12 +57,16 @@ export const ChannelMessage = memo(function ChannelMessage({ message, channel, s
   joined?: boolean;
   /** In the feed, where a message opens its thread. */
   onThread?: (seq: number) => void;
+  /** Where the person sets their picture. */
+  onYou?: () => void;
   /** Its thread has replies the person has not seen. */
   news?: boolean;
   /** Came while the channel was open. */
   arrived?: boolean;
   /** The last message of its turn, which carries what the turn changed. */
   last?: boolean;
+  /** Who is at work on its thread now. */
+  work?: Work[];
 }) {
   const { openFile, projects, setNotice } = useWorkspace();
   const { apply, writable } = useChannels();
@@ -71,9 +78,11 @@ export const ChannelMessage = memo(function ChannelMessage({ message, channel, s
   const own = last ? changesOf(message, channel) : undefined;
   const below = lastReply && lastReply.runId !== message.runId ? changesOf(lastReply, channel) : undefined;
   const busy = (member: TeamMember) => isBusyMember(states[member.sessionId]);
+  const face = <Face name={message.from} members={channel.members} size={16} />;
   return (
     <article className="channel-message" data-joined={joined || undefined} data-arrived={arrived || undefined} data-seq={message.seq}>
-      {joined ? <time className="channel-aside-time" aria-hidden>{formatClock(message.createdAt)}</time> : <Face name={message.from} members={channel.members} size={16} />}
+      {joined ? <time className="channel-aside-time" aria-hidden>{formatClock(message.createdAt)}</time>
+        : message.from === "you" && onYou ? <button type="button" className="channel-own" tabIndex={-1} aria-label="Your picture" title="Your picture" onClick={onYou}>{face}</button> : face}
       <div className="channel-message-main">
         <header className={joined ? "sr-only" : undefined}>
           <strong>{message.from === "you" ? "You" : message.from}</strong>
@@ -89,13 +98,16 @@ export const ChannelMessage = memo(function ChannelMessage({ message, channel, s
           </div> : null}
           {own ? <TurnChanges {...own} busy={busy(own.member)} /> : null}
         </div> : null}
-        {onThread && replies && lastReply ? <div className="channel-foot">
-          <button type="button" className="channel-replies" data-new={news || undefined} onClick={() => onThread(message.seq)}>
-            {lastReply.from === "capsule" ? null : <Face name={lastReply.from} members={channel.members} size={11} />}
-            <span className="channel-reply-text">{lastReply.from === "capsule" ? null : <b>{lastReply.from === "you" ? "You" : lastReply.from}</b>}{messagePreview(lastReply.text, 240)}</span>
-            {replies === 1 && lastReply.from === "capsule" && !news ? null : <span className="channel-reply-count">{replies > 1 ? `${replies} replies` : lastReply.from === "capsule" ? null : "1 reply"}{news ? <i><span className="sr-only">, new</span></i> : null}</span>}
-          </button>
+        {onThread && (replies || work.length) ? <div className="channel-below">
+          {replies && lastReply ? <button type="button" className="channel-replies" data-new={news || undefined} onClick={() => onThread(message.seq)}>
+            {lastReply.from === "capsule" ? null : <span className="channel-reply-from">
+              <Face name={lastReply.from} members={channel.members} size={11} /><b>{lastReply.from === "you" ? "You" : lastReply.from}</b><time dateTime={lastReply.at} title={formatFullStamp(lastReply.at)}>{formatStamp(lastReply.at)}</time>
+            </span>}
+            <span className="channel-reply-text">{messagePreview(lastReply.text, 400)}</span>
+            {replies > 1 || news ? <span className="channel-reply-count">{replies > 1 ? `${replies} replies` : "New"}{news ? <i><span className="sr-only">, new</span></i> : null}</span> : null}
+          </button> : null}
           {below ? <TurnChanges {...below} busy={busy(below.member)} /> : null}
+          {work.map((item) => <WorkRow key={item.member.sessionId} work={item} />)}
         </div> : null}
       </div>
       <div className="channel-message-actions">

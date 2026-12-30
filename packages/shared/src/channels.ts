@@ -29,6 +29,10 @@ export interface ChannelView {
   /** Messages from others since the person last read it, and how many of those ask them something. */
   unread: number;
   asked: number;
+  /** The thread each agent at work, or about to be, was asked in, by its conversation. */
+  answering: Record<string, number>;
+  /** What was said last, on one line. */
+  last?: { from: string; text: string; at: string };
 }
 /** A message that begins a thread, with what was said below it. */
 export interface ChannelPost extends TeamMessage { replies: number; lastReply?: { seq: number; at: string; from: string; /** How it begins. */ text: string; runId?: string } }

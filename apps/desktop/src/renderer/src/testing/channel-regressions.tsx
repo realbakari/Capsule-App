@@ -4,6 +4,7 @@ import { likelyMember } from "../features/channels/ChannelComposer";
 import { ChannelsProvider } from "../features/channels/Channels";
 import { ChannelsView } from "../features/channels/ChannelsView";
 import { setDisplayPrefs } from "../lib/display-prefs";
+import { setProfilePicture } from "../lib/profile-picture";
 import { assert, fill, settle, until } from "./control-harness";
 
 const minutes = (ago: number) => new Date(Date.now() - ago * 60_000).toISOString();
@@ -31,8 +32,9 @@ function fixture(more: { empty?: boolean; none?: boolean; /** How many requests 
   let view: ChannelView = {
     channel: { id: "launch", projectId: "", name: "tide-alerts", goal: "Ship tide alerts on Friday, without breaking the current app", members: more.empty ? people.slice(0, 2) : people, wakes: 0, seenTo: more.empty ? undefined : 5, createdAt: minutes(2_000), ...(more.paused ? { paused: "You stopped everyone. Choose Continue to start that work again, or write what to do instead.", stopped: true as const } : {}) },
     states: { "s-claude": more.asking ? "needs-you" : more.busy ? "working" : "idle", "s-codex": more.busy ? "working" : "idle", "s-cursor": "idle" }, unread: more.empty ? 0 : 3, asked: more.empty ? 0 : 1,
+    answering: { "s-claude": 3 }, ...(more.empty ? {} : { last: { from: "cursor", text: "I’m drafting the guide. It needs two pictures once the page is final.", at: minutes(4) } }),
   };
-  const quiet: ChannelView = { channel: { id: "design", projectId: "", name: "design-review", goal: "", members: people.slice(0, 1), wakes: 0, createdAt: minutes(9_000) }, states: { "s-claude": "idle" as TeamMemberState }, unread: 0, asked: 0 };
+  const quiet: ChannelView = { channel: { id: "design", projectId: "", name: "design-review", goal: "", members: people.slice(0, 1), wakes: 0, createdAt: minutes(9_000) }, states: { "s-claude": "idle" as TeamMemberState }, unread: 0, asked: 0, answering: {}, last: { from: "claude", text: "Both drafts keep the same spacing.", at: minutes(2_900) } };
   let list = more.none ? [] : [view, quiet];
   const ops: ChannelOp[] = [], created: CreateChannelInput[] = [], calls: string[] = [];
   let refuse: string | undefined;
@@ -103,12 +105,23 @@ function mount(root: Root, fixed: ReturnType<typeof fixture>, name: string) {
   root.render(<ChannelsProvider key={name}><div style={{ height: "100vh", display: "flex", minWidth: 0 }}><ChannelsView /></div></ChannelsProvider>);
 }
 
+/** A drawn portrait, wider than it is tall. */
+async function portrait(): Promise<File> {
+  const canvas = new OffscreenCanvas(480, 320), draw = canvas.getContext("2d")!;
+  const sky = draw.createLinearGradient(0, 0, 0, 320); sky.addColorStop(0, "#f3b58a"); sky.addColorStop(1, "#5f7f95");
+  draw.fillStyle = sky; draw.fillRect(0, 0, 480, 320);
+  draw.fillStyle = "#26313b"; draw.beginPath(); draw.ellipse(240, 330, 118, 110, 0, 0, 7); draw.fill();
+  draw.fillStyle = "#8c5a3c"; draw.beginPath(); draw.arc(240, 150, 66, 0, 7); draw.fill();
+  draw.fillStyle = "#1c1512"; draw.beginPath(); draw.ellipse(240, 112, 72, 46, 0, 0, 7); draw.fill();
+  return new File([await canvas.convertToBlob({ type: "image/png" })], "me.png", { type: "image/png" });
+}
+
 export async function runChannelRegressions(host: HTMLElement) {
   const previous = window.testWorkspace;
   const root = createRoot(host);
   const field = (scope: ParentNode = host.querySelector(".channel-main")!) => scope.querySelector<HTMLTextAreaElement>(".channel-composer textarea")!;
   const starts = () => host.querySelector(".channel-main .channel-starts")?.textContent;
-  localStorage.removeItem("capsule.channel");
+  localStorage.removeItem("capsule.channel"); await setProfilePicture(undefined);
   try {
     const live = fixture({ busy: true });
     mount(root, live, "live");
@@ -123,7 +136,11 @@ export async function runChannelRegressions(host: HTMLElement) {
     assert(host.querySelector('.channel-mention[data-you]')?.textContent === "@you", "A name is not set apart");
     await until(() => host.querySelectorAll(".channel-changes").length === 2, "What the turns changed is not shown once each");
     assert(host.querySelector(".channel-changes")!.textContent?.includes("3 files"), "The changes are not counted");
-    await until(() => host.querySelector(".channel-now")?.textContent?.includes("Alerts.tsx"), "The line above the box does not say what an agent is doing");
+    // An agent's step is under the message that asked for it. What no message here asked for is above the box.
+    await until(() => host.querySelector('[data-seq="3"] .channel-work')?.textContent?.includes("Alerts.tsx"), "The message does not say what its agent is doing");
+    assert(host.querySelector(".channel-now")!.textContent?.includes("claudeWorking") && host.querySelector(".channel-now")!.textContent?.includes("pnpm test alerts"), `The line above the box says ${host.querySelector(".channel-now")!.textContent}`);
+    assert(host.querySelector(".channel-link small")?.textContent === "claude and codex working", `The list says ${host.querySelector(".channel-link small")?.textContent}`);
+    assert(host.querySelectorAll(".channel-link:not(.channel-create) small")[1]?.textContent === "claude: Both drafts keep the same spacing.", "The list does not say what was said last");
 
     // Who a message starts is said before it is sent.
     fill(field(), "The service tests are slow"); await settle();
@@ -156,6 +173,28 @@ export async function runChannelRegressions(host: HTMLElement) {
     key(field(thread), "Escape");
     await until(() => !host.querySelector(".channel-aside") && document.activeElement === asked, "Closing the thread lost the place");
 
+    // Reading back lets go of the end, and one press returns to it.
+    const feed = host.querySelector<HTMLElement>(".channel-feed")!;
+    feed.scrollTop = feed.scrollHeight; await settle();
+    feed.style.maxHeight = "12rem"; await until(() => feed.scrollHeight - feed.scrollTop - feed.clientHeight < 2, "The feed did not keep its end in view");
+    assert(!host.querySelector(".channel-latest"), "The end is offered to someone who is there");
+    feed.scrollTop = 0; await until(() => host.querySelector(".channel-latest")?.textContent === "Latest", "There is no way back to the end");
+    live.hear("codex", "Down to 11 seconds."); await until(() => host.querySelector(".channel-latest")?.textContent === "1 new", "What came meanwhile is not counted");
+    assert(feed.scrollTop === 0, "A message moved what was being read");
+    click(host, "1 new"); await until(() => !host.querySelector(".channel-latest") && feed.scrollHeight - feed.scrollTop - feed.clientHeight < 2, "The end was not reached");
+    feed.style.maxHeight = "";
+
+    // The person's picture: the middle square, beside what they wrote, until it is removed.
+    host.querySelector<HTMLButtonElement>(".channel-own")!.click();
+    const you = await until(() => host.querySelector<HTMLElement>(".channel-you"), "One's own mark does not lead to the picture");
+    const choose = (file: File) => { const files = new DataTransfer(); files.items.add(file); const input = you.querySelector<HTMLInputElement>('input[type="file"]')!; input.files = files.files; input.dispatchEvent(new Event("change", { bubbles: true })); };
+    choose(new File(["not a picture"], "notes.png", { type: "image/png" }));
+    await until(() => live.calls.some((call) => call.startsWith("notice:That picture couldn’t be read")), "A file that is no picture says nothing");
+    choose(await portrait());
+    const mine = await until(() => host.querySelector<HTMLImageElement>('[data-seq="1"] .channel-face img'), "The picture is not beside the person's messages");
+    await mine.decode(); assert(mine.naturalWidth === 128 && mine.naturalHeight === 128, `The picture is kept at ${mine.naturalWidth} by ${mine.naturalHeight}`);
+    click(you, "Remove your picture"); await until(() => !host.querySelector(".channel-face[data-you] img") && !localStorage.getItem("capsule.profile-picture"), "The picture cannot be removed");
+
     // A task, the agents, and Stop.
     click(host, "Tasks"); await until(() => host.querySelectorAll(".channel-tasks li").length === 3, "The tasks are not listed");
     click(host.querySelector(".channel-tasks")!, "Mark as done");
@@ -180,6 +219,7 @@ export async function runChannelRegressions(host: HTMLElement) {
     const asking = fixture({ asking: 4 });
     mount(root, asking, "asking");
     await until(() => host.querySelector(".channel-now .conversation-approval"), "A request does not reach the channel");
+    assert(host.querySelector(".channel-link small")?.textContent === "claude needs you", `While it asks, the list says ${host.querySelector(".channel-link small")?.textContent}`);
     await new Promise((resolve) => setTimeout(resolve, 700));
     const reach = host.querySelector(".channel-now-row .chip")!.getBoundingClientRect(), writing = host.querySelector(".channel-composer")!.getBoundingClientRect();
     assert(host.querySelectorAll(".channel-asks .conversation-approval").length === 4 && reach.height > 0 && reach.bottom <= writing.top, "Several requests hide Stop");
@@ -205,7 +245,7 @@ export async function runChannelRegressions(host: HTMLElement) {
     await until(() => host.querySelectorAll(".channel-message").length === 5, "A paired device cannot read");
     assert(!host.querySelector(".channel-composer, .channel-create, .channel-now .chip, [aria-label='Channel options'], [aria-label='Make this a task']") && !paired.ops.length, "A paired device is offered a change");
   } finally {
-    root.unmount(); window.testWorkspace = previous; localStorage.removeItem("capsule.channel");
+    root.unmount(); window.testWorkspace = previous; localStorage.removeItem("capsule.channel"); localStorage.removeItem("capsule.profile-picture");
   }
 }
 
@@ -213,6 +253,7 @@ export type ChannelPreview = "feed" | "thread" | "tasks" | "agents" | "asking" |
 /** One state of the page, for a picture of it. */
 export async function renderChannelPreview(root: Root, host: HTMLElement, surface: ChannelPreview) {
   root.render(null); await settle();
+  await setProfilePicture(surface === "empty" ? undefined : await portrait());
   document.querySelector<HTMLElement>(":focus")?.blur();
   if (surface === "first") localStorage.removeItem("capsule.channel"); else localStorage.setItem("capsule.channel", "launch");
   mount(root, fixture({ busy: surface !== "asking" && surface !== "paused", asking: surface === "asking" ? 1 : 0, empty: surface === "empty", none: surface === "first", paused: surface === "paused" }), `${surface}-${Date.now()}`);

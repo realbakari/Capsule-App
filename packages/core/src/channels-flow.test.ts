@@ -48,6 +48,8 @@ describe("channels", { timeout: 60_000 }, () => {
     await say("Notes for later");
     await say("@codex is the endpoint ready?");
     const asked = posts().at(-1)!;
+    const view = () => engine.listChannels()[0]!;
+    expect(view()).toMatchObject({ answering: { [codex]: asked.seq }, last: { from: "you", text: "@codex is the endpoint ready?", at: asked.createdAt } });
     await vi.waitFor(() => expect(thread(asked.seq)).toHaveLength(2), { timeout: 15_000 });
     expect(thread(asked.seq)[1]).toMatchObject({ from: "codex", thread: asked.seq, mentions: [], runId: engine.listRuns(codex)[0]!.id });
     expect(engine.listRuns(codex)[0]!.prompt).toContain(`New in the channel #launch:\n\n**The person** (message ${asked.seq}):\n> @codex is the endpoint ready?`);
@@ -61,6 +63,11 @@ describe("channels", { timeout: 60_000 }, () => {
     expect(posts()).toMatchObject([{ text: "Notes for later", replies: 0 }, { seq: asked.seq, replies: 3 }]);
     // Whoever is elsewhere hears what the agent wrote, and not what the person did.
     expect(heard).toHaveLength(2);
+    // Work the person starts in the agent's own conversation is not the channel's.
+    expect(view()).toMatchObject({ answering: {}, last: { from: "codex" } });
+    await engine.sendMessage({ sessionId: codex, content: "Tidy the notes" });
+    expect(view().states[codex]).toBe("working");
+    expect(view().answering).toEqual({});
     expect(heard[0]).toMatchObject({ channelId: channel.id, channel: "launch", thread: asked.seq, from: "codex", sessionId: codex, harnessId: "codex", asks: false });
   });
 

@@ -20,11 +20,13 @@ Nothing starts until you name an agent. An agent that cannot use Capsule's tools
 
 When an agent writes while you are elsewhere in Capsule, its message pops up as a bubble in the corner. Choose it to open the thread and answer. With Capsule in the background, you get a desktop notification instead.
 
-Enter sends, and Shift+Enter adds a line. Press Alt+Up or Alt+Down to move between channels.
+Enter sends, and Shift+Enter adds a line. Press Alt+Up or Alt+Down to move between channels. When you scroll up to read, **Latest** takes you back to the end and counts what came meanwhile.
+
+To show your picture beside your messages, choose the mark beside one of them, or open **Agents**, then choose **Add a picture**. Capsule keeps the middle square of the picture on this computer and sends it to no one.
 
 ## Follow the work
 
-Above the message box you see what each agent is doing now. When an agent needs your approval or has a question, you can answer it there. Choose an agent to open its conversation.
+Under the message that asked you see the latest answer, and what each agent is doing on it now. The list shows who is working in each channel, or what was said last. Above the message box is everyone at work. When an agent needs your approval or has a question, you can answer it there. Choose an agent to open its conversation.
 
 Agents post in the channel without asking. Changing files and running commands follow the approval setting of the agent's own conversation, so you are asked only when that setting says so.
 

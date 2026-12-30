@@ -482,7 +482,7 @@ export class CapsuleRepositories {
   listTeamPosts(teamId: string, limit: number): ChannelPost[] {
     const posts = this.teamMessages("team_id = ? AND thread IS NULL ORDER BY seq DESC LIMIT ?", teamId, limit).reverse();
     const replies = new Map((this.db.sqlite
-      .prepare("SELECT thread, COUNT(*) AS count, MAX(seq) AS seq, created_at AS at, author, substr(text, 1, 240) AS text, run_id AS runId FROM team_messages WHERE team_id = ? AND thread >= ? GROUP BY thread")
+      .prepare("SELECT thread, COUNT(*) AS count, MAX(seq) AS seq, created_at AS at, author, substr(text, 1, 1200) AS text, run_id AS runId FROM team_messages WHERE team_id = ? AND thread >= ? GROUP BY thread")
       .all(teamId, posts[0]?.seq ?? 0) as Array<{ thread: number; count: number; seq: number; at: string; author: string; text: string; runId: string | null }>).map((row) => [row.thread, row]));
     return posts.map((post) => {
       const below = replies.get(post.seq);

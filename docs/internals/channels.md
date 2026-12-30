@@ -51,11 +51,16 @@ the page and a conversation's origin agree.
   stack. `teams.post` sends it (`ChannelNews`) with the `teams-updated` it causes, so the
   window and main's desktop notification use the same words. The turn that wrote it is not
   told as finished too (`isChannelTurn`). `open(id, thread)` leads back to where it was said.
+- A post shows its thread below it: the last reply in words, what that turn changed, and who
+  is at work on it (`ChannelView.answering`). A turn the person started in the agent's own
+  conversation belongs to no thread. `ChannelNow` gives the step of whoever has none on the page.
+- The person's picture is a 128px square in this window's local storage
+  (`lib/profile-picture.ts`). No agent, provider or paired device receives it.
 - A task says only Open or Done. Its owner may be busy with something else, so what an agent
   does is shown in `ChannelNow`, where Stop stays in reach however many requests wait.
 - **What waits for the person is the only colour**: the yellow of `@you`, New and
   Needs you.
-- `ChannelNow` shows each agent's step and the same `ApprovalCards` as a conversation.
+- `ChannelNow` shows who is at work and the same `ApprovalCards` as a conversation.
 - `BackgroundActivity` shows no toast for a conversation whose work the open channel shows.
 - The feed follows its end until the person scrolls up, also while its contents grow.
 - A refused message stays in the box. Drafts last until the app quits.

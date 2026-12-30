@@ -1,5 +1,5 @@
 import {
-  channelRecipients, createId, isChannel, memberName, readMentions,
+  channelRecipients, createId, isChannel, isChannelTurn, memberName, messagePreview, readMentions,
   CHANNEL_MEMBER_MAX, CHANNEL_PAGE, CHANNEL_PAGE_MAX, TEAM_MESSAGE_LIMIT,
   type Channel, type ChannelCandidate, type ChannelOp, type ChannelPage, type ChannelPost, type ChannelView,
   type CreateChannelInput, type TeamMember, type TeamMessage, type TeamTask,
@@ -201,7 +201,22 @@ export class Channels {
   }
 
   private view(channel: Channel): ChannelView {
-    return { channel, states: this.teams.states(channel), ...this.host.countUnread(channel.id, channel.seenTo ?? 0) };
+    const states = this.teams.states(channel), last = this.host.messages(channel.id, 0, 1).at(-1);
+    return {
+      channel, states, answering: this.answering(channel, states), ...this.host.countUnread(channel.id, channel.seenTo ?? 0),
+      ...(last ? { last: { from: last.from, text: messagePreview(last.text, 120), at: last.createdAt } } : {}),
+    };
+  }
+
+  /** A turn the person started in the agent's own conversation is not work for the channel. */
+  private answering(channel: Channel, states: ChannelView["states"]): ChannelView["answering"] {
+    return Object.fromEntries(channel.members.flatMap((member) => {
+      const state = states[member.sessionId];
+      const from = state === "queued" ? member.wakeFrom
+        : (state === "working" || state === "needs-you") && isChannelTurn(this.host.latestRun(member.sessionId)?.prompt) ? member.turnFrom : undefined;
+      const asked = from === undefined ? undefined : this.host.messages(channel.id, from).find((message) => message.mentions.includes(member.name));
+      return asked ? [[member.sessionId, asked.thread ?? asked.seq]] : [];
+    }));
   }
 
   private assertFree(name: string): void {
