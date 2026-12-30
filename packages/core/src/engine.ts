@@ -4452,10 +4452,10 @@ export class CapsuleEngine {
     return folder;
   }
 
-  async searchFiles(projectId: string, query = "", root?: string): Promise<FileEntry[]> {
+  async searchFiles(projectId: string, query = "", root?: string, limit?: number): Promise<FileEntry[]> {
     const project = this.requireProject(projectId);
     const folder = this.resolveProjectFolder(project, root);
-    return new FilesystemAdapter(folder).search(query);
+    return new FilesystemAdapter(folder).search(query, limit);
   }
 
   readFile(projectId: string, relative: string, root?: string): string {

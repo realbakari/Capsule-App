@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { anchorAt, dictationUnavailableReason, keepCaret, moveAnchor, recordingClock, spliceDictation } from "./dictation";
+import { anchorAt, dictationUnavailableReason, followVoice, keepCaret, moveAnchor, namesIn, recordingClock, spliceDictation } from "./dictation";
 
 describe("dictation splicing", () => {
   it("inserts at the caret with a space on either side when needed", () => {
@@ -76,5 +76,28 @@ describe("dictation availability", () => {
     expect(dictationUnavailableReason({ isDesktop: false, platform: "darwin" })).toMatch(/runs on the Mac/);
     expect(dictationUnavailableReason({ isDesktop: true, platform: "win32" })).toMatch(/unavailable/);
     expect(dictationUnavailableReason({ isDesktop: true, platform: "darwin" })).toBeUndefined();
+  });
+});
+
+describe("the voice trace", () => {
+  const settle = (level: number) => { let peak = 0, height = 0; for (let i = 0; i < 40; i++) ({ peak, height } = followVoice(peak, level)); return height; };
+  it("draws a quiet voice nearly as tall as a loud one, and an empty room flat", () => {
+    expect(settle(0.9)).toBe(1);
+    expect(settle(0.15)).toBeGreaterThan(0.7);
+    expect(settle(0.02)).toBe(0);
+  });
+  it("recovers after one loud noise", () => {
+    let { peak } = followVoice(0, 1);
+    for (let i = 0; i < 80; i++) ({ peak } = followVoice(peak, 0.3));
+    expect(followVoice(peak, 0.3).height).toBeGreaterThan(0.9);
+  });
+});
+
+describe("names speech would misspell", () => {
+  it("finds code names, constants and file names, the last one first", () => {
+    expect(namesIn("Call `startProject` in src/lib/workspace.tsx, then set DRAFT_LIMIT and check the API.")).toEqual(["API", "DRAFT_LIMIT", "workspace.tsx", "startProject"]);
+  });
+  it("leaves ordinary words, versions and sentence ends alone", () => {
+    expect(namesIn("Open the first run. It is read-only, and/or slow, since 0.24.0. I think so.")).toEqual([]);
   });
 });

@@ -163,6 +163,8 @@ import {
   LOCAL_SOCKET_NAME,
   CLEAR_OUTPUT_AFTER_DAYS,
   type Project,
+  dictationWords,
+  maybeRecord,
 } from "@capsule/shared";
 import { readBoundedFile, readAgentProcesses } from "@capsule/filesystem";
 import { loadOrCreateTlsIdentity, phonePortFile, phoneSessionFile, startLocalAccess, startRemoteServer, type RemoteServerHandle } from "@capsule/remote";
@@ -2100,14 +2102,23 @@ function registerIpc(): void {
   });
   /* A read of what the Mac supports; it never opens the microphone. */
   dictationHandler(IPC_CHANNELS.getDictationStatus, () => dictation.status());
-  dictationHandler(IPC_CHANNELS.startDictation, (sender) => {
+  /* The project's file names, unless reading them would keep what is being said waiting. */
+  const dictationNames = async (input: unknown): Promise<string[]> => {
+    const { projectId, root, words } = maybeRecord(input) ?? {};
+    const files = typeof projectId !== "string" ? [] : await Promise.race([
+      requireEngine().searchFiles(projectId, "", typeof root === "string" ? root : undefined, 1000).then((found) => found.map((file) => file.name), () => []),
+      new Promise<string[]>((resolve) => setTimeout(resolve, 500, [])),
+    ]);
+    return dictationWords([...(Array.isArray(words) ? words : []), ...files]);
+  };
+  dictationHandler(IPC_CHANNELS.startDictation, (sender, context) => {
     const release = () => dictation.cancel();
     // A preview inside a reply is a frame of its own, and its loading is not a reload of the window.
     const reloaded = ({ isMainFrame, isSameDocument }: { isMainFrame: boolean; isSameDocument: boolean }) => { if (isMainFrame && !isSameDocument) release(); };
     sender.on("did-start-navigation", reloaded);
     sender.once("render-process-gone", release);
     sender.once("destroyed", release);
-    return dictation.dictate((payload) => { if (!sender.isDestroyed()) sender.send(IPC_EVENTS.dictation, payload); }).finally(() => {
+    return dictation.dictate(dictationNames(context), (payload) => { if (!sender.isDestroyed()) sender.send(IPC_EVENTS.dictation, payload); }).finally(() => {
       sender.off("did-start-navigation", reloaded);
       sender.off("render-process-gone", release);
       sender.off("destroyed", release);

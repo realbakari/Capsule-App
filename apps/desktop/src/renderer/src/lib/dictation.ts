@@ -13,11 +13,15 @@ export interface DictationAnchor {
 export type DictationState =
   | { phase: "idle" }
   | { phase: "starting"; anchor: DictationAnchor }
-  | { phase: "listening"; anchor: DictationAnchor; text: string; level: number; startedAt: number; limitMs: number }
+  | { phase: "listening"; anchor: DictationAnchor; text: string; startedAt: number; limitMs: number }
   | { phase: "finishing"; anchor: DictationAnchor; text: string }
+  /** Cancelled after a while, so what was said can still be put back `where` it was. */
+  | { phase: "discarded"; text: string; where: DictationAnchor }
   | { phase: "error"; message: string; settings?: DictationSettingsPane };
 
-export function isDictating(state: DictationState): state is Extract<DictationState, { anchor: DictationAnchor }> {
+export type ActiveDictation = Extract<DictationState, { anchor: DictationAnchor }>;
+
+export function isDictating(state: DictationState): state is ActiveDictation {
   return "anchor" in state;
 }
 
@@ -65,11 +69,34 @@ export function keepCaret(anchor: DictationAnchor, shown: string, caret: number,
   return fromEnd < anchor.after.length ? next.draft.length - fromEnd : next.caret;
 }
 
+/**
+ * The names in a piece of text that speech would misspell, such as `startProject`, `DRAFT_LIMIT` or
+ * `src/app.ts`, the last one first. A path gives its file name, since that is the part people say.
+ */
+export function namesIn(text: string): string[] {
+  const found = text.match(/[\p{L}_$][\p{L}\p{N}_$./-]*[\p{L}\p{N}_]/gu) ?? [];
+  const names = found.map((name) => /\.\p{L}\w{0,4}$/u.test(name) ? name.slice(name.lastIndexOf("/") + 1) : name)
+    .filter((name) => /\p{Ll}\p{Lu}|_|^\p{Lu}{2,6}$|\w\.\p{L}\w{0,4}$/u.test(name));
+  return [...new Set(names.reverse())];
+}
+
 /** Why this device cannot dictate, or undefined when it can try. */
 export function dictationUnavailableReason(api: { isDesktop?: boolean; platform?: string }): string | undefined {
   if (api.isDesktop === false) return "Dictation runs on the Mac. Dictate from Capsule on that Mac, then the text appears here.";
   if (api.platform && api.platform !== "darwin") return "Dictation is unavailable here. It uses on-device speech recognition on macOS.";
   return undefined;
+}
+
+/** Quieter than this is the room, not a voice. */
+export const VOICE_FLOOR = 0.03;
+
+/**
+ * How tall to draw a moment, against the loudest this person has been lately, so a quiet
+ * voice shows as clearly as a loud one. The least peak keeps a silent room flat.
+ */
+export function followVoice(peak: number, level: number): { peak: number; height: number } {
+  const next = Math.max(level, peak * 0.985, 0.2);
+  return { peak: next, height: level > VOICE_FLOOR ? level / next : 0 };
 }
 
 export const COUNTDOWN_MS = 15_000;

@@ -17,7 +17,7 @@ const parts = PARTS.filter(({ part }) => wanted.includes(part));
 if (parts.length !== wanted.length) throw new Error(`CAPSULE_INTERFACE_PARTS names a part that does not exist: ${process.env.CAPSULE_INTERFACE_PARTS}`);
 
 const features = ["open-in/open-in", "teams/teams", "channels/channels", "review/review", "conversation/plan-mode", "conversation/turn-minimap", "appearance/backdrop", "toasts/toasts",
-  "board/board", "conversation/approval-cards", "conversation/stash-panel", "shell/sidebar-project-filter"];
+  "board/board", "conversation/approval-cards", "conversation/stash-panel", "conversation/dictation", "shell/sidebar-project-filter"];
 
 let directory, bundle;
 beforeAll(async () => {

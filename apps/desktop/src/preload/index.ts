@@ -391,7 +391,7 @@ const api = {
   copyBrowserScreenshot: (webContentsId: number) =>
     ipcRenderer.invoke(IPC_CHANNELS.copyBrowserScreenshot, webContentsId),
   getDictationStatus: (): Promise<import("@capsule/shared").DictationAvailability> => ipcRenderer.invoke(IPC_CHANNELS.getDictationStatus),
-  startDictation: (): Promise<import("@capsule/shared").DictationOutcome> => ipcRenderer.invoke(IPC_CHANNELS.startDictation),
+  startDictation: (context: import("@capsule/shared").DictationContext): Promise<import("@capsule/shared").DictationOutcome> => ipcRenderer.invoke(IPC_CHANNELS.startDictation, context),
   finishDictation: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.finishDictation),
   cancelDictation: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.cancelDictation),
   flushStorage: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.flushStorage),

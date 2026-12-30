@@ -53,7 +53,7 @@ export async function runComposerLayoutRegressions(host: HTMLElement, base: Reco
               emitDictation?.({ phase: "listening", limitMs: 120_000 });
               emitDictation?.({ phase: "partial", text: "A spoken request that keeps going for a while" });
               await settle();
-              const status = host.querySelector<HTMLElement>(".dictation-status");
+              const status = host.querySelector<HTMLElement>(".dictation-row");
               assert(status?.textContent?.includes("Listening"), `${label}: no recording state`);
               const statusRect = status!.getBoundingClientRect();
               assert(statusRect.right <= host.querySelector<HTMLElement>(".composer-glass")!.getBoundingClientRect().right + 1, `${label}: dictation status escaped the glass`);
@@ -64,7 +64,13 @@ export async function runComposerLayoutRegressions(host: HTMLElement, base: Reco
             const actions = host.querySelector<HTMLElement>(".composer-prompt-actions")!.getBoundingClientRect();
             assert(glass.right <= host.getBoundingClientRect().right + 1, `${label}: glass escaped the host`);
             assert(actions.right <= glass.right + 1, `${label}: actions escaped the glass`);
-            if (scenario === "resting") {
+            if (scenario === "dictating") {
+              assert(controls.width === 0, `${label}: the controls stayed beside the voice`);
+              assert(host.querySelector<HTMLElement>(".voice-trace")!.clientWidth > 60, `${label}: no room to show the voice`);
+              const row = host.querySelector<HTMLElement>(".composer-row")!.getBoundingClientRect();
+              const done = host.querySelector<HTMLElement>('[aria-label="Finish dictation"]')!.getBoundingClientRect();
+              assert(Math.abs(row.right - done.right) < 1, `${label}: finishing is not where Send was`);
+            } else if (scenario === "resting") {
               assert(controls.width === 0, `${label}: secondary controls stayed visible`);
               assert(field.getBoundingClientRect().height <= fontSize * 2.4, `${label}: resting field does not scale with text`);
               const checkout = host.querySelector('[aria-label="Conversation workspace"]')!.getBoundingClientRect();
@@ -75,14 +81,14 @@ export async function runComposerLayoutRegressions(host: HTMLElement, base: Reco
               assert(controls.right <= actions.left + 1, `${label}: controls overlap actions`);
               assert(Math.abs(controls.top + controls.height / 2 - actions.top - actions.height / 2) < 2, `${label}: controls and actions are misaligned`);
             }
+            const name = host.querySelector<HTMLElement>(".agent-model-trigger > span");
+            assert(!name || name.scrollHeight <= name.clientHeight, `${label}: the agent's name is cut off below`);
             const buttons = Array.from(host.querySelectorAll<HTMLButtonElement>(".composer-row button"))
               .map((button) => button.getBoundingClientRect()).filter((rect) => rect.width > 0 && rect.height > 0);
             for (let i = 0; i < buttons.length; i++) {
               for (const other of buttons.slice(i + 1)) {
                 const rect = buttons[i]!;
                 assert(!(rect.left < other.right && rect.right > other.left && rect.top < other.bottom && rect.bottom > other.top), `${label}: action targets overlap`);
-            const name = host.querySelector<HTMLElement>(".agent-model-trigger > span");
-            assert(!name || name.scrollHeight <= name.clientHeight, `${label}: the agent's name is cut off below`);
               }
             }
             assert(document.documentElement.scrollWidth <= innerWidth + 1, `${label}: document overflows horizontally`);
@@ -90,7 +96,7 @@ export async function runComposerLayoutRegressions(host: HTMLElement, base: Reco
             const contextRow = getComputedStyle(host.querySelector(".composer-context")!);
             assert(contextRow.borderTopWidth === "0px" && contextRow.borderBottomWidth === "0px" && contextRow.backgroundColor === "rgba(0, 0, 0, 0)", `${label}: workspace row is drawn as a tray`);
             const ring = host.querySelector<HTMLElement>(".context-meter-ring");
-            assert(scenario === "resting" || (ring && ring.getBoundingClientRect().width > 0), `${label}: the context ring is missing while the agent reports usage`);
+            assert(["resting", "dictating"].includes(scenario) || (ring && ring.getBoundingClientRect().width > 0), `${label}: the context ring is missing while the agent reports usage`);
             if (!["running", "queue", "stopping", "resting", "dictating"].includes(scenario)) {
               assert(field.placeholder.startsWith("Describe the work") || field.placeholder === "What’s next?", `${label}: idle placeholder is "${field.placeholder}"`);
             }

@@ -520,8 +520,25 @@ end, permissions.
   Setting the value would empty the field's undo history.
 
 Dictation runs on this computer only, with no fallback to a service. It stops after
-120 seconds or 8,000 characters, and when the computer sleeps. One capture runs at a
+five minutes or 8,000 characters, and when the computer sleeps. One capture runs at a
 time. Its helper is a packaged Swift binary, so only a full build includes it.
+
+- `DictationRow` covers the composer's controls instead of adding a bar, so the message
+  does not move when dictation starts. **Done** sits where **Send** was, and Stop stays.
+- The loudness is a ref that `VoiceTrace` reads as it draws. As state it rendered the whole
+  composer eight times a second.
+- `followVoice` measures against the speaker's recent peak, so a quiet voice still shows.
+- The helper uses `DictationTranscriber` (macOS 26) when the system language has its model,
+  and `SFSpeechRecognizer` otherwise, which can drop what came before a pause. The newer
+  one is compiled in only with a macOS 26 SDK, so releases are built on `macos-26`.
+- The helper gets names as its first line of input: those in the conversation (`namesIn`),
+  then up to 1,000 file names. The recognizer ignores names that come after the first
+  sound it reads, so the audio waits for them, 500 ms at most. Files are sent with their
+  extension: a bare `FirstRun` turned "the first run" into code.
+- A recognizer that breaks partway keeps what it heard. Cancelling after five seconds
+  offers **Put back**. Ending waits 300 ms, so the last word is not cut.
+- The microphone starts on press, not click. Letting go after 600 ms finishes, and a
+  shorter press keeps listening. With reduced motion the trace is a still level meter.
 
 ## Queue and drafts
 

@@ -12,8 +12,8 @@ import { useHarnessDiscovery } from "../../lib/harness-discovery";
 import { AgentControl } from "../harness/AgentControl";
 import { ContextWindowMeter } from "./ContextWindowMeter";
 import { useHandoff } from "../handoff/Handoff";
-import { DictationButton, DictationStatus, useDictation } from "./Dictation";
-import { dictationUnavailableReason } from "../../lib/dictation";
+import { DictationButton, DictationNote, DictationRow, useDictation } from "./Dictation";
+import { dictationUnavailableReason, isDictating, namesIn } from "../../lib/dictation";
 import { StatusLine } from "../status-line/StatusLine";
 import { agentSwitchNotice, canSteerTurn, compactCommandFor, harnessDisplayName } from "../../lib/harness";
 import { AgentModelPicker } from "./AgentModelPicker";
@@ -216,7 +216,12 @@ export function Composer({
   } = workspace;
   const runOn = useRunOn();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const dictation = useDictation({ api, draft, setDraft, field: textareaRef, scope: `${projectId ?? ""}:${session?.id ?? ""}` });
+  const dictationContext = () => ({
+    projectId, root: session?.workingDirectory,
+    words: [...namesIn([...messages.slice(-12).map((message) => message.content), draft].join("\n")), git?.branch, project?.name, ...harnesses.map((harness) => harness.name)]
+      .filter((word): word is string => Boolean(word)).slice(0, 300),
+  });
+  const dictation = useDictation({ api, context: dictationContext, draft, setDraft, field: textareaRef, scope: `${projectId ?? ""}:${session?.id ?? ""}` });
   /* The microphone would hear a reply being read out. */
   useEffect(() => { if (dictation.active) stopReading(); }, [dictation.active]);
   const [recall, setRecall] = useState<{ index: number; original: string }>();
@@ -1192,7 +1197,7 @@ export function Composer({
           </span>
           <button type="button" className="ghost" onClick={() => openPicker("skill")}>Change</button>
         </div>}
-        <DictationStatus state={dictation.state} api={api} onCancel={dictation.cancel} onFinish={dictation.finish} onDismiss={dictation.dismiss} />
+        {(dictation.state.phase === "error" || dictation.state.phase === "discarded") && <DictationNote state={dictation.state} api={api} onPutBack={dictation.putBack} onDismiss={dictation.dismiss} />}
         <div className="composer-prompt">
         <textarea
           ref={textareaRef}
@@ -1209,7 +1214,7 @@ export function Composer({
           enterKeyHint={returnSends ? "send" : "enter"}
           aria-controls={!picker && menuOpen ? menuId : undefined}
           aria-activedescendant={!picker && items[menuIndex] ? `${menuId}-${menuIndex}` : undefined}
-          placeholder={readOnlyViewer ? "Read only on this device" : nextStep.text?.replaceAll("`", "") ?? composerPlaceholder({ running, asked: Boolean(answering), steer: steerTurn, started: !newThread })}
+          placeholder={readOnlyViewer ? "Read only on this device" : dictation.active ? "Say what you want done" : nextStep.text?.replaceAll("`", "") ?? composerPlaceholder({ running, asked: Boolean(answering), steer: steerTurn, started: !newThread })}
           onChange={(event) => {
             setDraft(event.target.value);
             setCaret(event.target.selectionStart);
@@ -1456,6 +1461,7 @@ export function Composer({
           <button type="button" className="ghost" onClick={() => { workspace.cancelQueuedEdit(); textareaRef.current?.focus(); }}>Cancel</button>
         </div>}
         <div className="composer-row">
+          {isDictating(dictation.state) && <DictationRow state={dictation.state} level={dictation.level} onCancel={dictation.cancel} onFinish={dictation.finish} />}
           {/* Attach on the left, with a turn setting beside it only while it differs from the usual. */}
           <div className="composer-tools">
             {!viewing && <button className="icon-btn composer-attach" title="Attach files" aria-label="Attach files" onClick={() => void pickAttachments()}>
@@ -1495,7 +1501,7 @@ export function Composer({
               recentAgents={recentAgents} detail={settingsLabel} settingLabels={settingLabels} reasoning={reasoning} />}
           </div>
           <div className="composer-prompt-actions">
-            {!viewing && <DictationButton state={dictation.state} unavailable={dictationUnavailableReason(api)} onToggle={dictation.toggle} />}
+            {!viewing && <DictationButton unavailable={dictationUnavailableReason(api)} onStart={dictation.toggle} />}
             {/* Quiet until it fills up: the ring is neutral below the warning level and colours from there. */}
             {contextUsage && (
               <ContextWindowMeter

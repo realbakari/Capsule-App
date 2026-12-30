@@ -34,12 +34,12 @@ export class DictationHelper {
   }
 
   /** Free-text dictation for the composer. Partial text streams through `onEvent`; nothing is kept here. */
-  async dictate(onEvent: (event: DictationEvent) => void): Promise<DictationOutcome> {
+  async dictate(words: Promise<string[]>, onEvent: (event: DictationEvent) => void): Promise<DictationOutcome> {
     if (this.platform !== "darwin") return { kind: "error", message: "Dictation runs on macOS." };
     if (!existsSync(this.helper)) return { kind: "error", message: "The speech helper is missing. Rebuild or reinstall Capsule." };
     if (this.input) return { kind: "error", message: "Dictation is already running." };
     try {
-      const text = await this.capture("--dictate", onEvent);
+      const text = await this.capture("--dictate", onEvent, words);
       return text === undefined ? { kind: "cancelled" } : { kind: "text", text };
     } catch (error) {
       return { kind: "error", message: error instanceof Error ? error.message : "Dictation stopped unexpectedly.", ...(error instanceof VoiceError && error.settings ? { settings: error.settings } : {}) };
@@ -51,7 +51,7 @@ export class DictationHelper {
   cancel(): void { this.input?.cancel(); }
   stopAll(): void { this.cancel(); this.check?.cancel(); }
 
-  private capture(mode: Mode, onEvent?: (event: DictationEvent) => void): Promise<string | undefined> {
+  private capture(mode: Mode, onEvent?: (event: DictationEvent) => void, words?: Promise<string[]>): Promise<string | undefined> {
     const checking = mode === "--check";
     let started: Operation | undefined;
     const outcome = new Promise<string | undefined>((resolve, reject) => {
@@ -60,9 +60,11 @@ export class DictationHelper {
       const operation = { child, cancel: () => { cancelled = true; stop(child); } };
       started = operation;
       if (!checking) this.input = operation;
+      // The microphone opens meanwhile. Nothing is read from it until the names arrive, so they always do.
+      void words?.catch(() => []).then((names) => { if (child.stdin.writable) child.stdin.write(`${JSON.stringify(names)}\n`); });
       const fail = (message: string) => { error = new Error(message); stop(child); };
-      // The helper ends dictation itself at its two-minute cap; this only catches a stuck helper.
-      const timer = setTimeout(() => fail("Voice input timed out. Try again."), checking ? 5000 : 150_000);
+      // The helper ends dictation itself at its five-minute cap; this only catches a stuck helper.
+      const timer = setTimeout(() => fail("Voice input timed out. Try again."), checking ? 5000 : 335_000);
       child.stdin.on("error", () => { /* The helper can finish before the release event. */ });
       child.stdout.setEncoding("utf8");
       child.stdout.on("data", (chunk: string) => {
@@ -77,7 +79,7 @@ export class DictationHelper {
             if (!value || typeof value !== "object" || !("type" in value)) throw new Error();
             if (value.type === "listening" && !checking) {
               listening = true;
-              onEvent?.({ phase: "listening", limitMs: "limitMs" in value && typeof value.limitMs === "number" ? value.limitMs : 120_000 });
+              onEvent?.({ phase: "listening", limitMs: "limitMs" in value && typeof value.limitMs === "number" ? value.limitMs : 300_000 });
             }
             else if (value.type === "partial" && !checking && "text" in value && typeof value.text === "string" && value.text.length <= DICTATION_TEXT_LIMIT) onEvent?.({ phase: "partial", text: value.text });
             else if (value.type === "level" && !checking && "value" in value && typeof value.value === "number") onEvent?.({ phase: "level", value: Math.min(1, Math.max(0, value.value)) });

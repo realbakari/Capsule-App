@@ -112,10 +112,22 @@ restore or copy them before you quit.
 
 ## Dictate a prompt
 
-On a Mac, press `⇧⌘L` or the microphone, then speak. `Enter` keeps the text and
-`Esc` restores the earlier draft. Dictation stops after two minutes.
+On a Mac, press `⇧⌘L` or the microphone, then speak. The words appear in the
+message as you say them. `Enter` keeps them and `Esc` restores the earlier draft.
+Nothing is sent until you send it. You can also hold the keys or the microphone
+down while you talk, and let go to finish. Dictation stops after five minutes.
+If you cancel a longer one by mistake, choose **Put back**.
+
+Say names the way you would to a colleague. Capsule knows the files in the
+project and the code names in the conversation, so "workspace dot T S X" becomes
+`workspace.tsx`. This needs macOS 26 or later to work best.
+
+While you speak, a trace of your voice takes the place of the controls. Dots mean
+silence. If it says **No sound yet**, check the microphone under **Sound** in
+System Settings.
 
 Recognition runs on the Mac, and audio is never sent to a speech service. macOS
-asks for microphone and speech recognition access the first time. If dictation
+asks for microphone access the first time, and before macOS 26 for speech
+recognition too. If dictation
 is unavailable, check **Settings > General > Voice**. Dictation is not available
 on Windows, Linux or a paired browser.
