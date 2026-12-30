@@ -35,6 +35,9 @@ export interface ScheduledResume {
   at: number;
 }
 
+/** Whether the next queued message goes out by itself once a turn has finished. */
+export const queueGoesOn = (state: Pick<FollowUps, "queue" | "held">): boolean => state.queue.length > 0 && !state.held;
+
 export interface FollowUps {
   queue: QueuedPrompt[];
   resume?: ScheduledResume;

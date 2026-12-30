@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { approvalNotice, noticeChannels, runNotice, saidBy, threadShelf, toastText, type ChannelNews, type Notice, type Run } from "@capsule/shared";
+import { approvalNotice, noticeChannels, queueGoesOn, runNotice, saidBy, threadShelf, toastText, type ChannelNews, type Notice, type Run } from "@capsule/shared";
 import { settledRuns } from "../../lib/background-activity";
 import { useToasts } from "../../lib/toasts";
 import { useWorkspace } from "../../lib/workspace";
@@ -95,7 +95,10 @@ export function BackgroundActivity() {
     if (!previous) return;
     for (const run of settledRuns(previous, projectRuns, checkpoint)) {
       const notice = runNotice(run);
-      if (notice) tellRef.current(run.sessionId, notice);
+      if (!notice) continue;
+      if (notice.kind !== "finished") { tellRef.current(run.sessionId, notice); continue; }
+      // With another message queued the thread goes on by itself, so this is not its end.
+      void api.getFollowUps(run.sessionId).catch(() => undefined).then((next) => { if (!next || !queueGoesOn(next)) tellRef.current(run.sessionId, notice); });
     }
   }, [projectRuns]);
 

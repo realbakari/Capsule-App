@@ -22,9 +22,10 @@ export async function runNoticeRegressions(host: HTMLElement) {
     { id: "other", title: "Login fix", projectId: "p", state: "active" },
   ] as Session[];
   let opened: string | undefined, view: string | undefined;
+  let queued = false;
   const stateListeners = new Set<(payload: unknown) => void>();
   const base = {
-    api: { on: (channel: string, listener: (payload: unknown) => void) => { if (channel === "state") stateListeners.add(listener); return () => { stateListeners.delete(listener); }; }, listChannels: async () => [{ channel: { id: "c", name: "launch", members: [{ sessionId: "other", name: "codex", projectId: "p", harnessId: "codex", readTo: 0 }] } }] },
+    api: { getFollowUps: async () => ({ queue: queued ? [{}] : [] }), on: (channel: string, listener: (payload: unknown) => void) => { if (channel === "state") stateListeners.add(listener); return () => { stateListeners.delete(listener); }; }, listChannels: async () => [{ channel: { id: "c", name: "launch", members: [{ sessionId: "other", name: "codex", projectId: "p", harnessId: "codex", readTo: 0 }] } }] },
     approvals: [] as ApprovalRequest[],
     projectRuns: [{ id: "r1", sessionId: "other", status: "running" }, { id: "r2", sessionId: "open", status: "running" }] as Run[],
     sessions,
@@ -47,6 +48,13 @@ export async function runNoticeRegressions(host: HTMLElement) {
     await render({});
     await render({ projectRuns: [{ id: "r1", sessionId: "other", status: "completed" }, { id: "r2", sessionId: "open", status: "running" }] as Run[] });
     await until(() => toastTexts(container).some((text) => text.includes("“Login fix” finished")), "finished toast");
+    await until(() => toastTexts(container).length === 1, "one toast");
+    const first = container.querySelector(".toast");
+    queued = true;
+    await render({ projectRuns: [{ id: "r0", sessionId: "other", status: "completed", completedAt: later() }, { id: "r1", sessionId: "other", status: "completed" }, { id: "r2", sessionId: "open", status: "running" }] as Run[] });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert(toastTexts(container).length === 1 && container.querySelector(".toast") === first, "A turn with another message queued behind it said it finished");
+    queued = false;
     container.querySelector<HTMLButtonElement>(".toast-action")!.click();
     assert(opened === "other", "Open on a toast did not open its thread");
 

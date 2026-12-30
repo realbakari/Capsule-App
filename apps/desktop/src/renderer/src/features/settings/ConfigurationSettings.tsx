@@ -265,7 +265,7 @@ export function NotificationsCard({ settings, onPatch }: SectionProps) {
         <SettingRow label="Bounce the Dock icon" setting="bounceDockOnAttention" hint="When a desktop notification goes out. On Windows the taskbar button flashes instead.">
           <Switch checked={settings.bounceDockOnAttention} label="Bounce the Dock icon" onChange={(bounceDockOnAttention) => onPatch({ bounceDockOnAttention })} />
         </SettingRow>
-        <SettingRow label="Dock badge" setting="dockBadge" hint="Count the conversations waiting on you: a decision, a failure, or a finished turn you have not read.">
+        <SettingRow label="Dock badge" setting="dockBadge" hint="Count the conversations waiting on you: a decision, a failure, or a finished turn you have not read. On Windows the taskbar button gets a dot instead.">
           <Switch checked={settings.dockBadge} label="Dock badge" onChange={(dockBadge) => onPatch({ dockBadge })} />
         </SettingRow>
       </AdvancedRows>

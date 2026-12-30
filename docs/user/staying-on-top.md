@@ -41,7 +41,8 @@ Capsule notifies you when a turn finishes, fails or reaches a usage limit, when
 an agent needs an approval or an answer, when a command runs long, when an
 agent writes in a [channel](channels.md), and when a snooze ends. While you work
 in Capsule, notices appear in the corner. Otherwise you get a desktop
-notification.
+notification. A finished turn says nothing while another message is queued behind
+it, because the conversation goes on by itself.
 
 **Settings > General > Notify me** sets what reaches you in the background:
 
@@ -52,7 +53,8 @@ notification.
 To set each kind yourself, open **Advanced**. If desktop notifications do not
 appear, choose **Send a test**, then **Open system settings**.
 
-The Dock badge counts decisions, failures and finished turns you have not read.
+The Dock badge counts decisions, failures and finished turns you have not read. On
+Windows, a red dot on the taskbar button says that something waits.
 The menu bar icon counts decisions and failures.
 
 ## The menu bar

@@ -100,6 +100,7 @@ import {
   IPC_CHANNELS,
   isRemoteEvent,
   isSideChat,
+  queueGoesOn,
   readFollowUpOp,
   readBoardCardOp,
   readCreateBoardCard,
@@ -1279,8 +1280,17 @@ app.on("accessibility-support-changed", () => send(IPC_EVENTS.state, { command: 
 function notifyRunSettled(run: Run): void {
   if (!runNotifications.firstSettlement(run)) return;
   const notice = runNotice(run);
-  if (notice) notifyThread(run.sessionId, notice);
+  // With another message queued the thread goes on by itself, so there is nothing to come back for yet.
+  if (notice && !(notice.kind === "finished" && queueGoesOn(engine!.getFollowUps(run.sessionId)))) notifyThread(run.sessionId, notice);
 }
+
+/** A filled 16-point circle, in the red Windows uses for its own badges. */
+const attentionDot = () => {
+  const size = 16;
+  const pixels = Buffer.alloc(size * size * 4);
+  for (let at = 0; at < size * size; at++) if (Math.hypot(at % size - 7.5, Math.floor(at / size) - 7.5) <= 6) pixels.set([0x1c, 0x2b, 0xc4, 0xff], at * 4);
+  return nativeImage.createFromBitmap(pixels, { width: size, height: size });
+};
 
 /**
  * The Dock counts threads waiting on a person: a decision, a failure, or a
@@ -1294,6 +1304,8 @@ function refreshDockBadge(): void {
     const summary = summariseAttention({ sessions: engine.listSessions(), runs: engine.listLatestRunStates() });
     const waiting = summary.counts["needs-input"] + summary.counts.blocked + summary.counts.ready;
     app.setBadgeCount(enabled ? waiting : 0);
+    // Windows has no count on the taskbar, only a small picture over the button.
+    if (process.platform === "win32") desktopWindow.current?.setOverlayIcon(enabled && waiting ? attentionDot() : null, enabled && waiting ? `${waiting} waiting on you` : "");
   } catch {
     // The badge is a hint; never let it take a notification path down.
   }
