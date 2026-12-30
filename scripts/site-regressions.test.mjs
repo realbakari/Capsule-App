@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -38,6 +39,15 @@ it("tells search engines about every page once, at the address the site is serve
   }
   expect(new Set(heads.map(({ title }) => title)).size).toBe(heads.length);
   expect(new Set(heads.map(({ description }) => description)).size).toBe(heads.length);
+  // Google is on the home page alone, and allowed there: a script the page's own policy blocks fails without a word.
+  const home = pages.find(({ address }) => new URL(address).pathname === "/").html;
+  expect(home).toMatch(/<meta name="google-site-verification" content="[\w-]{43}"\/>/);
+  const policy = /http-equiv="Content-Security-Policy" content="([^"]+)"/i.exec(home)[1].replaceAll("&#x27;", "'");
+  const inline = [...home.matchAll(/<script>(.+?)<\/script>/g)].map(([, script]) => script);
+  expect(inline).toHaveLength(2);
+  for (const script of inline) expect(policy).toContain(`'sha256-${createHash("sha256").update(script).digest("base64")}'`);
+  expect(policy).toMatch(/script-src [^;]*https:\/\/www\.googletagmanager\.com/);
+  for (const { address, html } of pages) if (html !== home) expect(html, address).not.toMatch(/<script[^>]+src="https:|googletagmanager\.com\/gtm/);
   // A picture shared from the site is the size its page says it is.
   const picture = await readFile(path.join(directory, "site/share.png"));
   expect([picture.readUInt32BE(16), picture.readUInt32BE(20)]).toEqual([1200, 630]);

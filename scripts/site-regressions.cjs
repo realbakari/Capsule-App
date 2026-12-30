@@ -7,6 +7,7 @@ const assert = require("node:assert/strict");
 
 const option = (name) => process.argv.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
 const root = option("site-root"), part = option("part");
+const TAGS = "https://www.googletagmanager.com/gtm.js?id=";
 const TYPES = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".png": "image/png", ".json": "application/json" };
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -22,12 +23,13 @@ app.whenReady().then(async () => {
   const outside = [];
   session.defaultSession.webRequest.onBeforeRequest((details, done) => {
     const cancel = /^https?:/.test(details.url) && !details.url.startsWith(`${origin}/`);
-    if (cancel) outside.push(details.url);
+    // Tag Manager, on the home page, is the one thing asked for elsewhere. It is not fetched here either.
+    if (cancel && !(details.url.startsWith(TAGS) && new URL(window.webContents.getURL()).pathname === "/")) outside.push(details.url);
     done({ cancel });
   });
   const window = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
   const errors = [];
-  window.webContents.on("console-message", (event) => { if (event.level === "error") errors.push(event.message); });
+  window.webContents.on("console-message", (event) => { if (event.level === "error" && !event.sourceId.startsWith(TAGS)) errors.push(event.message); });
   const evaluate = (script) => window.webContents.executeJavaScript(script);
   const send = (method, params) => window.webContents.debugger.sendCommand(method, params);
   // A small hosted Mac loads slowly and draws few frames, so a fade or a smooth scroll can take it many seconds.

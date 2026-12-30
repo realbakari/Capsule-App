@@ -48,7 +48,9 @@ web app is copied from the desktop renderer, so the whole script runs after
   a new file cannot go missing from the site.
 - HTML inside a guide is disabled.
 - Each page's content policy allows its own scripts and the theme script by hash.
-  An inline script added anywhere else does not run.
+  An inline script added anywhere else does not run. The home page also allows
+  Google Tag Manager and Analytics. A Custom HTML tag or Custom JavaScript variable
+  made in Tag Manager is refused.
 - `share.png` is a picture of the home page. Take it again when the headline or the
   first scene changes.
 

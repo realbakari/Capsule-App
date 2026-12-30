@@ -16,6 +16,10 @@ export { SITE } from "./site-content";
 /** Applied before the first paint, so a reader who chose the other theme never sees a flash of this one. */
 export const THEME_SCRIPT = `try{const t=localStorage.getItem(${JSON.stringify(THEME_KEY)});if(t)document.documentElement.dataset.theme=t}catch{}`;
 
+/** Google Tag Manager and the proof to Search Console that the site is ours. On the home page alone: the web app is on this address too. */
+const GOOGLE = { verification: "d_5scgc6LSGkGz9i-qnYQyubsAP-XV0jfX-MH16IiG4", tags: "https://www.googletagmanager.com/gtm.js?id=GTM-T6F3NL7K" };
+export const GOOGLE_SCRIPT = "window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());";
+
 interface Page { path: string; title: string; description: string; body: ReactNode; /** What search engines read about it, beyond the words. */ facts?: object; unlisted?: boolean }
 
 const organization = { "@type": "Organization", name: "Capsule", url: SITE, logo: `${SITE}/icon.png`, sameAs: [REPO] };
@@ -45,6 +49,11 @@ export function renderPage(page: Page, files: { css: string; js: string }, polic
     <meta charSet="utf-8" />
     <meta httpEquiv="Content-Security-Policy" content={policy} />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    {page.path === "/" ? <>
+      <meta name="google-site-verification" content={GOOGLE.verification} />
+      <script async src={GOOGLE.tags} />
+      <script dangerouslySetInnerHTML={{ __html: GOOGLE_SCRIPT }} />
+    </> : null}
     <title>{page.title}</title>
     {page.unlisted ? <meta name="robots" content="noindex" /> : <>
       <meta name="description" content={page.description} />

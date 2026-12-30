@@ -1,6 +1,6 @@
 # Privacy
 
-**Last updated: 26 December 2026 · Describes the accompanying desktop build**
+**Last updated: 30 December 2026 · Describes the accompanying desktop build**
 
 Capsule runs on your computer and keeps your work there. This page describes exactly
 what the app stores, what it sends, and when. It describes the software's real
@@ -104,6 +104,11 @@ through the website. The link is carried in the part of the address that browser
 do not send. The tab keeps its session until you disconnect or close it. Drafts
 and display preferences stay in that browser's storage for cpcl.dev until you
 clear the site's data.
+
+The home page of `www.cpcl.dev` loads Google Tag Manager, which can load Google
+Analytics to count visits. Google then receives your IP address, your browser's
+details and the page you came from, and may set cookies. The rest of the site, the
+web app and Capsule itself do not load it.
 
 **6. Browser pages and previews.** Embedded pages connect to their sites and
 subresources and store cookies or site data in Capsule's browser partition.

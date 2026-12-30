@@ -37,11 +37,14 @@ export async function buildPages(out) {
     const built = (entry) => "/" + path.relative(out, path.resolve(Object.keys(metafile.outputs).find((file) => metafile.outputs[file].entryPoint?.endsWith(entry))));
     const files = { css: built("/site.css"), js: built("/site-client.ts") };
 
-    const { renderPage, SITE, sitePages, THEME_SCRIPT } = createRequire(import.meta.url)(bundle);
-    const policy = `default-src 'none'; script-src 'self' 'sha256-${createHash("sha256").update(THEME_SCRIPT).digest("base64")}'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'`;
+    const { GOOGLE_SCRIPT, renderPage, SITE, sitePages, THEME_SCRIPT } = createRequire(import.meta.url)(bundle);
+    const inline = (script) => `'sha256-${createHash("sha256").update(script).digest("base64")}'`;
+    const allow = (scripts, reports) => `default-src 'none'; script-src 'self' ${inline(THEME_SCRIPT)}${scripts}; style-src 'self' 'unsafe-inline'; img-src 'self' data:${reports}; connect-src 'self'${reports}; base-uri 'none'; form-action 'none'`;
+    const policy = allow("", "");
+    const homePolicy = allow(` ${inline(GOOGLE_SCRIPT)} https://www.googletagmanager.com`, " https://www.googletagmanager.com https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com");
     const guides = await userGuides();
     const pages = sitePages(guides);
-    await Promise.all(pages.map((page) => write(out, page.path === "/" ? "index.html" : page.path === "/404" ? "404.html" : `${page.path.slice(1)}/index.html`, renderPage(page, files, policy))));
+    await Promise.all(pages.map((page) => write(out, page.path === "/" ? "index.html" : page.path === "/404" ? "404.html" : `${page.path.slice(1)}/index.html`, renderPage(page, files, page.path === "/" ? homePolicy : policy))));
 
     await write(out, "docs/search.json", JSON.stringify(guides.flatMap((guide) => guide.search.map((section) => ({
       name: section.id ? `${guide.title} / ${section.title}` : guide.title,
