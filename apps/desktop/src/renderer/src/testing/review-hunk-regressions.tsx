@@ -180,7 +180,11 @@ export async function runReviewHunkRegressions(host: HTMLElement, base: Record<s
     await until(() => copied[0] === "app.ts");
     const headRow = document.querySelector<HTMLElement>(".review-diff .file-diff-head-row")!;
     assert(getComputedStyle(headRow.querySelector(".file-diff-head-actions")!).opacity === "0", "Header actions show before the header is pointed at");
-    document.querySelector<HTMLButtonElement>('[aria-label="Open app.ts in editor"]')!.focus();
+    const openApp = document.querySelector<HTMLButtonElement>('[aria-label="Open app.ts in editor"]')!;
+    openApp.click();
+    await until(() => opens.length === 2);
+    assert(typeof opens[1]![4] === "number", "Open in editor did not say which line changed");
+    openApp.focus();
     await until(() => getComputedStyle(headRow.querySelector(".file-diff-head-actions")!).opacity === "1");
 
     viewTrigger().click();

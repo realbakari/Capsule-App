@@ -12,6 +12,7 @@ import {
   type OpenInApp,
   type OpenInCatalog,
 } from "@capsule/shared";
+import { lineCommand } from "./editor-line.js";
 
 const run = promisify(execFile);
 
@@ -130,8 +131,8 @@ export async function openInCatalog(settings: CapsuleSettings, target?: string):
   };
 }
 
-/** Open `location` (already resolved and contained by the engine) with an app from the catalog. */
-export async function openWithApp(catalog: OpenInCatalog, appId: string, location: string): Promise<void> {
+/** Open `location` (already resolved and contained by the engine) with an app from the catalog, at `line` where the app can. */
+export async function openWithApp(catalog: OpenInCatalog, appId: string, location: string, line?: number): Promise<void> {
   const chosen = catalog.apps.find((item) => item.id === appId);
   if (!chosen) throw new Error("That app is not in the Open in list for this item.");
   if (chosen.id === OPEN_IN_DEFAULT_APP) {
@@ -141,7 +142,8 @@ export async function openWithApp(catalog: OpenInCatalog, appId: string, locatio
   }
   if (process.platform === "darwin") {
     try {
-      await run("open", ["-a", chosen.id, location], { timeout: 15_000 });
+      const { command, args } = (line && lineCommand(chosen.id, location, line)) || { command: "open", args: ["-a", chosen.id, location] };
+      await run(command, args, { timeout: 15_000 });
     } catch (error) {
       const detail = (error as { stderr?: string }).stderr?.trim();
       throw new Error(`${chosen.name} could not open ${path.basename(location)}.${detail ? ` ${detail}` : ""}`);

@@ -895,7 +895,9 @@ action that runs when a worktree is made gets `CAPSULE_PROJECT_DIR` and
 `CAPSULE_WORKTREE_DIR`.
 
 **Open in** (`main/open-in.ts`) asks macOS which apps can open a file. There is no
-list of app names to maintain. It is hidden on paired devices.
+list of app names to maintain. It is hidden on paired devices. A line goes to the app through
+the command its bundle ships (`main/editor-line.ts`); without one, or off macOS, the file opens
+at its top.
 
 **Copy file** (`main/file-clipboard.ts`) puts a file on the clipboard after the same check
 as Open in, that it is inside the conversation's folders. macOS takes a `public.file-url`.

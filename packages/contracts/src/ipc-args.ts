@@ -69,6 +69,14 @@ export const optBool: ArgParser<boolean> = (value, channel, index) => {
   return bool(value, channel, index);
 };
 
+/** A line of a file, counted from 1. */
+export const optLine: ArgParser<number | undefined> = (value, channel, index) => {
+  if (value === undefined || value === null) return undefined;
+  const line = num(value, channel, index);
+  if (!Number.isSafeInteger(line) || line < 1) throw new IpcArgumentError(channel, index, "must be a line number");
+  return line;
+};
+
 /** A finite number. Rejects NaN and Infinity, which coercion produces freely. */
 export const num: ArgParser<number> = (value, channel, index) => {
   if (typeof value !== "number" || !Number.isFinite(value)) {

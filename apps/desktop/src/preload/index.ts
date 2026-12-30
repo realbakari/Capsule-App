@@ -361,8 +361,8 @@ const api = {
   listOpenInApps: (projectId?: string, sessionId?: string, target?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.listOpenInApps, projectId, sessionId, target) as Promise<OpenInCatalog>,
   addOpenInApp: () => ipcRenderer.invoke(IPC_CHANNELS.addOpenInApp) as Promise<string | undefined>,
-  openInApp: (appId: string, projectId: string, sessionId?: string, target?: string) =>
-    ipcRenderer.invoke(IPC_CHANNELS.openInApp, appId, projectId, sessionId, target) as Promise<void>,
+  openInApp: (appId: string, projectId: string, sessionId?: string, target?: string, line?: number) =>
+    ipcRenderer.invoke(IPC_CHANNELS.openInApp, appId, projectId, sessionId, target, line) as Promise<void>,
   revealInFolder: (projectId: string, sessionId?: string, target?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.revealInFolder, projectId, sessionId, target) as Promise<void>,
   copyFile: (projectId: string, sessionId: string | undefined, target: string) =>

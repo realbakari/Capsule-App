@@ -1041,7 +1041,7 @@ export function Inspector() {
                     }}
                     openIn={projectId && activeRoot ? (
                       <OpenInControl
-                        target={{ projectId, sessionId: session?.id, path: `${activeRoot.replace(/\/$/, "")}/${previewDoc.path}` }}
+                        target={{ projectId, sessionId: session?.id, path: `${activeRoot.replace(/\/$/, "")}/${previewDoc.path}`, line: previewLine?.path === previewDoc.path ? previewLine.line : undefined }}
                         what="file"
                         variant="bar"
                       />

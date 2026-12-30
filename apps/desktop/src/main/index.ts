@@ -21,6 +21,7 @@ import {
   num,
   optBool,
   oneOf,
+  optLine,
   optStr,
   parseArgs,
   str,
@@ -1988,8 +1989,8 @@ function registerIpc(): void {
       optStr(sessionId, channel, 3),
       {
         ignoreWhitespace: optBool((options as { ignoreWhitespace?: unknown } | undefined)?.ignoreWhitespace, channel, 4),
-        base: optStr((options as { base?: unknown } | undefined)?.base, channel, 4),
         whole: optBool((options as { whole?: unknown } | undefined)?.whole, channel, 4),
+        base: optStr((options as { base?: unknown } | undefined)?.base, channel, 4),
         commit: optStr((options as { commit?: unknown } | undefined)?.commit, channel, 4),
       },
     );
@@ -2086,11 +2087,11 @@ function registerIpc(): void {
     if (patch) await engine.updateSettings(patch);
     return patch?.openInApps?.at(-1);
   });
-  handleArgs(IPC_CHANNELS.openInApp, [str, id, optStr, optStr], async (appId: string, projectId: string, sessionId?: string, target?: string) => {
+  handleArgs(IPC_CHANNELS.openInApp, [str, id, optStr, optStr, optLine], async (appId: string, projectId: string, sessionId?: string, target?: string, line?: number) => {
     const engine = requireEngine();
     const location = engine.resolveOpenTarget(projectId, sessionId, target);
     const { openInCatalog, openWithApp } = await import("./open-in.js");
-    await openWithApp(await openInCatalog(engine.getSettings(), location), appId, location);
+    await openWithApp(await openInCatalog(engine.getSettings(), location), appId, location, line);
   });
   // The same containment as Open in: only the conversation's folder or something inside the project's folders.
   handleArgs(IPC_CHANNELS.revealInFolder, [id, optStr, optStr], (projectId: string, sessionId?: string, target?: string) => {

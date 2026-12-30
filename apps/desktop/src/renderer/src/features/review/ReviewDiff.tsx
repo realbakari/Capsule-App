@@ -74,6 +74,12 @@ function byPath(text: string): Map<string, DiffFile> {
   return new Map(parseUnifiedDiff(text).map((file) => [file.path, file]));
 }
 
+/** Where the file first changed: the new line, or the one a removal left behind. */
+function firstChange(file: DiffFile): number | undefined {
+  const lines = file.hunks[0]?.lines ?? [];
+  return lines.slice(lines.findIndex((line) => line.kind !== "context")).find((line) => line.newLine)?.newLine;
+}
+
 type Api = ReturnType<typeof useWorkspace>["api"];
 
 async function readScope(api: Api, projectId: string, sessionId: string | undefined, selection: ReviewSelection, path: string | undefined, ignoreWhitespace: boolean): Promise<Reading & { base?: string }> {
@@ -128,16 +134,10 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
   const drafts = useReviewDrafts(thread);
   const folder = session?.workingDirectory ?? project?.workingDirectory;
   const copyPath = (relative: string) => { copyText(relative).catch((error: unknown) => setNotice(formatUserError(error))); };
-  const openInEditor = folder && api.isDesktop !== false ? (relative: string) => {
-    api.openInApp(settings?.openInFavorite ?? OPEN_IN_DEFAULT_APP, projectId, sessionId, fileRowAbsolutePath({ root: folder, path: relative }))
+  const openInEditor = folder && api.isDesktop !== false ? (relative: string, line?: number) => {
+    api.openInApp(settings?.openInFavorite ?? OPEN_IN_DEFAULT_APP, projectId, sessionId, fileRowAbsolutePath({ root: folder, path: relative }), line)
       .catch((error: unknown) => setNotice(formatUserError(error)));
   } : undefined;
-  const sendNotes = () => {
-    const block = reviewCommentsBlock(comments, inDiff);
-    setDraft((current) => current.trim() ? `${current.trimEnd()}\n\n${block}` : block);
-    clearReviewComments(thread);
-    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("textarea.composer-field")?.focus());
-  };
   const readWhole = async (relative: string) => {
     const options = { ignoreWhitespace, whole: true };
     try {
@@ -145,6 +145,12 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
         : await api.gitScopedDiff(projectId, selection.kind, relative, sessionId, { ...options, ...(selection.kind === "branch" ? { base: selection.base } : selection.kind === "commit" ? { commit: selection.oid } : {}) });
       return parseUnifiedDiff(result.patch)[0];
     } catch (error) { setNotice(formatUserError(error)); return undefined; }
+  };
+  const sendNotes = () => {
+    const block = reviewCommentsBlock(comments, inDiff);
+    setDraft((current) => current.trim() ? `${current.trimEnd()}\n\n${block}` : block);
+    clearReviewComments(thread);
+    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("textarea.composer-field")?.focus());
   };
   // Staging a file from the list, or an agent editing one, changes the status; read again.
   const changes = JSON.stringify(git?.files ?? []);
@@ -421,13 +427,13 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
                   found={found[foundAt]?.block === block ? { line: found[foundAt]!.line, step: step.count } : undefined}
                   expanded={isOpen(file, block)}
                   onExpandedChange={(open) => fold(block, open)}
+                  readWhole={file.status === "modified" && !file.converted ? () => readWhole(file.path) : undefined}
                   viewed={viewed.isViewed(file)}
                   onViewedChange={(next) => markViewed(file, block, next)}
                   headerActions={<>
                     {headerTools?.(file)}
                     <button type="button" className="icon-btn" title="Copy path" aria-label={`Copy path of ${file.path}`} onClick={() => copyPath(file.path)}><CopyIcon size={13} /></button>
-                    {openInEditor && file.status !== "deleted" ? <button type="button" className="icon-btn" title="Open in editor" aria-label={`Open ${file.path} in editor`} onClick={() => openInEditor(file.path)}><ExternalLinkIcon size={13} /></button> : null}
-                  readWhole={file.status === "modified" && !file.converted ? () => readWhole(file.path) : undefined}
+                    {openInEditor && file.status !== "deleted" ? <button type="button" className="icon-btn" title="Open in editor" aria-label={`Open ${file.path} in editor`} onClick={() => openInEditor(file.path, firstChange(file))}><ExternalLinkIcon size={13} /></button> : null}
                   </>}
                   onAddComment={readOnly ? undefined : (_path, line, side) => { const target = diffPlace(file, line, side); if (target) startReviewDraft(thread, target); }}
                   lineNote={(line, side) => {

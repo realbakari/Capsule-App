@@ -101,6 +101,10 @@ favorite, and `⌥⌘O` opens the conversation's folder there. If your editor is
 missing, choose **Add app…**. Manage the list in **Settings > Projects > Open
 in**.
 
+A file opened from Review, or from a link to a line, opens at that line when the
+editor can do it. On a Mac that covers editors based on VS Code, Zed, Sublime
+Text and the JetBrains editors.
+
 ## Write instructions for agents
 
 Project settings list the instruction files that agents read on every turn, such

@@ -38,6 +38,8 @@ export interface OpenInTarget {
   sessionId?: string;
   /** Absolute, or relative to the conversation's folder. Omitted means the folder itself. */
   path?: string;
+  /** The line to open it at, for an app that can. */
+  line?: number;
 }
 
 /** The picker's order: the favorite first, the rest as the system listed them. */
