@@ -22,7 +22,7 @@ export interface FlowState {
 type Commit = readonly [agent: (typeof AGENTS)[number]["id"], title: string];
 /** Three branches in turn, so that more than the first few agents are seen at work. */
 export const BRANCHES: ReadonlyArray<readonly Commit[]> = [
-  [["claude", "Email the customer"], ["codex", "Test split orders"], ["gemini", "Fix the sender’s name"]],
+  [["claude", "Email the customer"], ["codex", "Test split orders"], ["antigravity", "Fix the sender’s name"]],
   [["cursor", "Add a dark theme"], ["grok", "Raise the contrast"], ["opencode", "Remember the choice"]],
   [["copilot", "Limit sign-in attempts"], ["qwen", "Say when to try again"], ["kimi", "Test the reset"]],
 ];
@@ -77,5 +77,5 @@ const load = () => import("./scripts").then((module) => module.flow);
 
 export function FlowScene() {
   return <Stage name="many agents, one branch" width={SHAPE.wide.width} height={SHAPE.wide.height} compactHeight={SHAPE.compact.height} initial={initial} poster={poster} load={load} loop
-    label={`${AGENTS.map(({ name }) => name).join(", ")}, each with a line into Capsule. Claude Code, Codex and Gemini CLI each add a commit to the same branch, and you merge it.`}>{draw}</Stage>;
+    label={`${AGENTS.map(({ name }) => name).join(", ")}, each with a line into Capsule. Claude Code, Codex and Antigravity CLI each add a commit to the same branch, and you merge it.`}>{draw}</Stage>;
 }

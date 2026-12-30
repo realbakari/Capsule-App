@@ -118,5 +118,5 @@ const load = () => import("./scripts").then((module) => module.hero);
 
 export function HeroScene() {
   return <Stage name="a request, start to commit" width={1152} height={612} compactHeight={600} initial={initial} poster={poster} load={load}
-    label="Capsule’s window, with Codex and Gemini CLI at work on other tasks in the sidebar. A request to limit checkout to 10 requests a minute is sent to Claude Code. It lists each step as it works, asks before it starts a database, and runs the tests. Its three changed files are then committed and pushed from Review.">{draw}</Stage>;
+    label="Capsule’s window, with Codex and Antigravity CLI at work on other tasks in the sidebar. A request to limit checkout to 10 requests a minute is sent to Claude Code. It lists each step as it works, asks before it starts a database, and runs the tests. Its three changed files are then committed and pushed from Review.">{draw}</Stage>;
 }

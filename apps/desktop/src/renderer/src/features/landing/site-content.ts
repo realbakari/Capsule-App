@@ -17,7 +17,7 @@ export const THEME_KEY = "capsule.site-theme";
  * where it has to say on its own what the page answers.
  */
 export const HOME = {
-  search: "Capsule: run Claude Code, Codex and Gemini CLI in one app",
+  search: "Capsule: run Claude Code, Codex and Antigravity in one app",
   description: "Put every coding agent to work in one free, open source app. Start a task with Claude Code, finish it with Codex, compare their work and review each change.",
 };
 export const PUBLIC_PAGES = [
@@ -31,7 +31,7 @@ export type PublicPageSlug = (typeof PUBLIC_PAGES)[number]["slug"];
 /** Agents Capsule can run. */
 export const AGENTS = [
   { id: "claude", name: "Claude Code" }, { id: "codex", name: "Codex" },
-  { id: "gemini", name: "Gemini CLI" }, { id: "grok", name: "Grok Build" },
+  { id: "antigravity", name: "Antigravity CLI" }, { id: "grok", name: "Grok Build" },
   { id: "copilot", name: "GitHub Copilot" }, { id: "cursor", name: "Cursor" },
   { id: "opencode", name: "OpenCode" }, { id: "qwen", name: "Qwen Code" },
   { id: "droid", name: "Factory Droid" }, { id: "kimi", name: "Kimi" },

@@ -14,7 +14,7 @@ export interface ThreadRow { project: string; title: string; agent: (typeof AGEN
 /** Conversations that sit beside whichever one a scene is about. */
 export const OTHER_THREADS: readonly ThreadRow[] = [
   { project: "storefront", title: "Dark mode", agent: "codex", when: "2h", done: 1 },
-  { project: "help-center", title: "Order history pages", agent: "gemini", when: "2h", done: 2 },
+  { project: "help-center", title: "Order history pages", agent: "antigravity", when: "2h", done: 2 },
   { project: "ledger-api", title: "Flaky timezone test", agent: "cursor", when: "1d" },
   { project: "help-center", title: "React 19 upgrade", agent: "claude", when: "2d" },
   { project: "ledger-api", title: "Webhook retries", agent: "claude", when: "3d" },

@@ -28,7 +28,7 @@ const ending: TeamState = { goal: true, lead: 3, given: 3, done: [0, 1, 2], told
 const MATES = [
   { id: "codex", name: "Codex", part: "Checkout", work: "Move the charge call", lines: [46, 31] },
   { id: "cursor", name: "Cursor", part: "Tests", work: "Cover both routes", lines: [84, 0] },
-  { id: "gemini", name: "Gemini CLI", part: "Refunds", work: "Move the refund route", lines: [28, 19] },
+  { id: "antigravity", name: "Antigravity CLI", part: "Refunds", work: "Move the refund route", lines: [28, 19] },
 ] as const;
 /** The teammate with a question. */
 const ASKER = 2;
@@ -94,5 +94,5 @@ const load = () => import("./scripts").then((module) => module.team);
 
 export function TeamScene() {
   return <Stage name="a team on one goal" width={SHAPE.wide.width} height={SHAPE.wide.height} compactHeight={SHAPE.compact.height} initial={initial} poster={poster} ending={ending} load={load}
-    label="You ask for checkout to move to a new payments API. Claude Code leads and splits the work between Codex, Cursor and Gemini CLI. Codex tells Cursor that amounts are now in cents. Gemini CLI asks you whether to keep the old refund route, you answer, and all three parts are finished.">{draw}</Stage>;
+    label="You ask for checkout to move to a new payments API. Claude Code leads and splits the work between Codex, Cursor and Antigravity CLI. Codex tells Cursor that amounts are now in cents. Antigravity CLI asks you whether to keep the old refund route, you answer, and all three parts are finished.">{draw}</Stage>;
 }

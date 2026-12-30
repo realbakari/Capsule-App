@@ -21,7 +21,7 @@ const initial: SwitchState = { stopped: false, picking: false, agent: "claude", 
 const poster: SwitchState = { ...initial, stopped: true, picking: true, agent: "codex" };
 const ending: SwitchState = { ...initial, stopped: true, agent: "codex", asked: true, done: true };
 
-const AGENTS = [{ id: "claude", name: "Claude Code" }, { id: "codex", name: "Codex" }, { id: "gemini", name: "Gemini CLI" }] as const;
+const AGENTS = [{ id: "claude", name: "Claude Code" }, { id: "codex", name: "Codex" }, { id: "antigravity", name: "Antigravity CLI" }] as const;
 
 function draw(state: SwitchState, layout: Layout) {
   const compact = layout === "compact";
