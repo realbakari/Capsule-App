@@ -88,6 +88,12 @@ describe("runCapped", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it.skipIf(process.platform === "win32")("does not count what a command left running as the command going on", async () => {
+    const result = await runCapped(tmpdir(), "sleep 3 & echo done", { timeoutMs: 700, maxBytes: 1024 });
+    expect(result).toMatchObject({ output: "done\n", code: 0, timedOut: false });
+    await expect(runInDirectory(tmpdir(), "sleep 3 & echo done", 700)).resolves.toMatchObject({ code: 0 });
+  });
 });
 
 describe("a character that arrives in two pieces", () => {

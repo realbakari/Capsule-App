@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import type { Socket } from "node:net";
 import crossSpawn from "cross-spawn";
 
 // Handles PATH/PATHEXT and npm's .cmd shims without passing unescaped arguments
@@ -26,6 +27,35 @@ export function stopChild(child: ChildProcess, signal: NodeJS.Signals = "SIGTERM
     if (group) process.kill(-child.pid, signal);
     else child.kill(signal);
   } catch { /* The owned child already exited. */ }
+}
+
+/** How long the last output may take to arrive once a program has ended. */
+const LAST_OUTPUT_MS = 1_000;
+
+/**
+ * Calls back once, when a program has ended and its output is in. Something it
+ * left running can hold its output open for as long as it runs, so `close`
+ * alone may never come. That program goes on; what it prints is let go.
+ */
+export function onEnded(child: ChildProcess, ended: (code: number | null) => void): void {
+  let settled = false;
+  let last: ReturnType<typeof setTimeout> | undefined;
+  const settle = (code: number | null) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(last);
+    ended(code);
+  };
+  child.once("close", settle);
+  child.once("exit", (code) => {
+    last = setTimeout(() => {
+      settle(code);
+      for (const stream of [child.stdout, child.stderr]) {
+        stream?.removeAllListeners("data").resume();
+        (stream as Socket | null)?.unref();
+      }
+    }, LAST_OUTPUT_MS);
+  });
 }
 
 /**

@@ -50,6 +50,17 @@ describe.skipIf(process.platform === "win32")("cancelling a Git action", () => {
     expect(cancelGit(work)).toBe(false);
   });
 
+  it("ends a hook that takes no notice of being asked to stop", async () => {
+    const { work, hook, started, alive } = repository();
+    writeFileSync(path.join(work, "app.txt"), "two\n");
+    hook("pre-commit", "trap '' TERM; for _ in 1 2 3 4 5 6 7 8 9 10; do sleep 1; done");
+    const commit = cancellableGit(work, () => commitChanges(work, "Change", { paths: ["app.txt"] }));
+    await started();
+    cancelGit(work);
+    expect(await commit).toMatchObject({ ok: false });
+    await expect.poll(alive).toBe(false);
+  });
+
   it("says a commit was made when only the hook after it was stopped", async () => {
     const { work, git, hook, started } = repository();
     writeFileSync(path.join(work, "app.txt"), "two\n");

@@ -81,6 +81,10 @@ describe("a terminal's environment", () => {
     expect(terminalEnvironment({ TERM_PROGRAM: "Apple_Terminal", TERM_PROGRAM_VERSION: "1", TERM_SESSION_ID: "x", LANG: "de_DE.UTF-8" }, undefined, "darwin"))
       .toEqual({ TERM: "xterm-256color", TERM_PROGRAM: "Capsule", COLORTERM: "truecolor", LANG: "de_DE.UTF-8" });
   });
+  it("runs a program from the current folder as Windows does, though Capsule itself does not", () => {
+    expect(terminalEnvironment({ NoDefaultCurrentDirectoryInExePath: "1", PATH: "x" }, {}, "win32")).not.toHaveProperty("NoDefaultCurrentDirectoryInExePath");
+  });
+
   it("keeps any locale the person set, and adds none elsewhere", () => {
     for (const name of ["LANG", "LC_ALL", "LC_CTYPE"]) expect(terminalEnvironment({ [name]: "sv_SE.UTF-8" }, undefined, "darwin").LC_CTYPE).toBe(name === "LC_CTYPE" ? "sv_SE.UTF-8" : undefined);
     expect(terminalEnvironment({}, undefined, "linux").LC_CTYPE).toBeUndefined();

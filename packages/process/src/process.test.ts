@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { endLeftovers, spawnCommand, spawnCommandSync, stopChild } from "./index.js";
+import { endLeftovers, onEnded, spawnCommand, spawnCommandSync, stopChild } from "./index.js";
 
 const launchers = process.platform === "win32"
   ? ["executable", "global.cmd", "local.cmd", "wrapper.bat", "path.cmd"]
@@ -44,6 +44,23 @@ it.each(launchers)("preserves argv through %s in async and sync launches", async
     expect(result.status, result.stderr || result.error?.message).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual(args);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+it.skipIf(process.platform === "win32")("ends with the program, not with what it left running, and keeps its answer", async () => {
+  const child = spawnCommand("/bin/sh", ["-c", "echo said; sleep 30 & echo $!; exit 2"], { stdio: ["ignore", "pipe", "pipe"] });
+  let output = "";
+  child.stdout!.on("data", (chunk) => { output += chunk; });
+  const calls: Array<number | null> = [];
+  await new Promise<void>((resolve) => onEnded(child, (code) => { calls.push(code); resolve(); }));
+  const [said, left] = output.trim().split("\n");
+  expect([calls, said]).toEqual([[2], "said"]);
+  // Zero would be this test's own group.
+  expect(Number(left)).toBeGreaterThan(1);
+  // Still running, as it would be after the same command in a terminal.
+  expect(() => process.kill(Number(left), 0)).not.toThrow();
+  process.kill(Number(left));
+  await new Promise((resolve) => child.once("close", resolve));
+  expect(calls).toEqual([2]);
 });
 
 it.skipIf(process.platform === "win32").each([["one that stops when asked", ""], ["one that ignores the request", "process.on('SIGTERM', () => {});"]])("ends a server its parent left running: %s", async (_, ignores) => {

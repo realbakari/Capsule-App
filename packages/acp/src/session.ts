@@ -1,5 +1,5 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import { endLeftovers, spawnCommand as spawn, stopChild } from "@capsule/process";
+import { endLeftovers, onEnded, spawnCommand as spawn, stopChild } from "@capsule/process";
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
@@ -299,7 +299,7 @@ export class DirectAcpSession {
       this.fail(new Error(`The agent input pipe failed: ${error.message}`));
       void this.close().catch(() => undefined);
     });
-    child.on("close", (code) => {
+    onEnded(child, (code) => {
       this.closed = true;
       this.frames.clear();
       this.toolTitles.clear();

@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { spawn as spawnPty } from "node-pty";
-import { spawnCommand, stopChild } from "@capsule/process";
+import { onEnded, spawnCommand, stopChild } from "@capsule/process";
 import { commandShell, interactiveShellArgs, windowsPowerShell } from "./shell.js";
 
 export { windowsPowerShell };
@@ -128,7 +128,7 @@ export function runInDirectory(
     const shell = commandShell(text);
     const child = spawn(shell.file, shell.args, {
       cwd,
-      env: process.env,
+      env: forPeople(process.env),
       stdio: ["ignore", "pipe", "pipe"],
       detached: process.platform !== "win32",
       windowsHide: true,
@@ -158,7 +158,9 @@ export function runInDirectory(
       cleanup();
       reject(error);
     });
-    child.on("close", (code) => {
+    // It made it in time, even if something it left running still holds its output.
+    child.once("exit", () => clearTimeout(timer));
+    onEnded(child, (code) => {
       cleanup();
       if (failure) { reject(new Error(failure)); return; }
       resolve({
@@ -170,7 +172,7 @@ export function runInDirectory(
   });
 }
 
-/** Waits for a command to close, stopping it and what it started at the time limit. Its code is null when that happened. */
+/** Waits for a command to end, stopping it and what it started at the time limit. Its code is null when that happened. */
 function untilClosed(child: ChildProcess, timeoutMs: number, failed: (error: Error) => void, closed: (code: number | null, timedOut: boolean) => void): void {
   let timedOut = false;
   let killTimer: ReturnType<typeof setTimeout> | undefined;
@@ -181,7 +183,8 @@ function untilClosed(child: ChildProcess, timeoutMs: number, failed: (error: Err
   }, timeoutMs);
   const clear = () => { clearTimeout(timer); clearTimeout(killTimer); };
   child.on("error", (error) => { clear(); failed(error); });
-  child.on("close", (code) => { clear(); closed(timedOut ? null : code ?? 1, timedOut); });
+  child.once("exit", () => clearTimeout(timer));
+  onEnded(child, (code) => { clear(); closed(timedOut ? null : code ?? 1, timedOut); });
 }
 
 export interface CappedRun {
@@ -206,7 +209,7 @@ export function runCapped(cwd: string, command: string, limits: { timeoutMs: num
     const shell = commandShell(command);
     const child = spawn(shell.file, shell.args, {
       cwd,
-      env: process.env,
+      env: forPeople(process.env),
       stdio: ["ignore", "pipe", "pipe"],
       detached: process.platform !== "win32",
       windowsHide: true,
@@ -254,7 +257,7 @@ export function runWithInput(
     const shell = commandShell(command);
     const child = spawn(shell.file, shell.args, {
       cwd,
-      env: { ...process.env, ...options.env },
+      env: { ...forPeople(process.env), ...options.env },
       stdio: ["pipe", "pipe", "pipe"],
       detached: process.platform !== "win32",
       windowsHide: true,
@@ -300,7 +303,7 @@ export function runProgram(
   return new Promise((resolve, reject) => {
     const child = spawnCommand(file, [...args], {
       cwd,
-      env: { ...process.env, ...options.env },
+      env: { ...forPeople(process.env), ...options.env },
       stdio: ["ignore", "pipe", "pipe"],
       detached: process.platform !== "win32",
       windowsHide: true,
@@ -333,7 +336,7 @@ export function startInDirectory(
   const shell = commandShell(text);
   const child = spawn(shell.file, shell.args, {
     cwd,
-    env: { ...process.env, ...env },
+    env: { ...forPeople(process.env), ...env },
     detached: process.platform !== "win32",
     windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
@@ -459,9 +462,15 @@ export function preferredShell(env: NodeJS.ProcessEnv = process.env): string {
   return shell && existsSync(shell) ? shell : process.platform === "darwin" ? "/bin/zsh" : "/bin/sh";
 }
 
+/** Capsule keeps Windows from running a program it finds in the project folder. In a person's own commands that is how it should work. */
+function forPeople(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const { NoDefaultCurrentDirectoryInExePath: _, ...rest } = env;
+  return rest;
+}
+
 /** The app's own environment, plus what programs read to learn what this terminal can do. */
 export function terminalEnvironment(inherited: NodeJS.ProcessEnv, added: Record<string, string> = {}, platform: NodeJS.Platform = process.platform): Record<string, string> {
-  const env: NodeJS.ProcessEnv = { ...inherited, ...added, TERM: "xterm-256color", TERM_PROGRAM: "Capsule", COLORTERM: "truecolor" };
+  const env: NodeJS.ProcessEnv = { ...forPeople(inherited), ...added, TERM: "xterm-256color", TERM_PROGRAM: "Capsule", COLORTERM: "truecolor" };
   // These describe the terminal Capsule itself was started from.
   delete env.TERM_PROGRAM_VERSION;
   delete env.TERM_SESSION_ID;

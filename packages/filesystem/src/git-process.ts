@@ -2,6 +2,7 @@ import { execFile, spawn, type ChildProcess, type ExecFileException } from "node
 import { AsyncLocalStorage } from "node:async_hooks";
 import { realpath } from "node:fs/promises";
 import path from "node:path";
+import { onEnded } from "@capsule/process";
 import { localTimings } from "@capsule/shared";
 import { appleGit, GIT_MISSING } from "./apple-git.js";
 
@@ -312,6 +313,8 @@ export function gitWaiting(cwd: string, args: string[], options: { timeout: numb
     const finish = (code: number | null, error?: NodeJS.ErrnoException) => {
       clearTimeout(limit);
       clearTimeout(force);
+      // Git ends at once; a hook that takes no notice would go on changing files.
+      if (force) endGroup(child, "SIGKILL");
       if (action?.stop === stop) action.stop = undefined;
       end(code !== 0);
       const failure = late ? `${tookTooLong(operation, options.timeout).slice(0, -1)} and was stopped.` : "";
@@ -319,7 +322,7 @@ export function gitWaiting(cwd: string, args: string[], options: { timeout: numb
         exitCode: late || action?.cancelled ? undefined : code ?? undefined, ...(code !== 0 && action?.cancelled ? { cancelled: true } : {}) });
     };
     child.on("error", (error) => finish(null, error));
-    child.on("close", (code) => finish(code));
+    onEnded(child, finish);
   }));
 }
 

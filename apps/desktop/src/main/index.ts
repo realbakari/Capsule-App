@@ -207,6 +207,8 @@ import { Shutdown } from "./shutdown";
 import { Startup } from "./startup";
 
 ignoreLostOutput();
+// Windows looks for a program in the folder it is started in first, and that is often someone else's repository.
+if (process.platform === "win32") process.env.NoDefaultCurrentDirectoryInExePath = "1";
 
 const desktopWindow = new WindowReference<BrowserWindow>();
 const desktopEvents = new EventFanout(desktopWindow);
