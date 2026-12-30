@@ -30,6 +30,8 @@ app.whenReady().then(async () => {
   window.webContents.on("console-message", (event) => { if (event.level === "error") errors.push(event.message); });
   const evaluate = (script) => window.webContents.executeJavaScript(script);
   const send = (method, params) => window.webContents.debugger.sendCommand(method, params);
+  // The page's scripts start while the other parts load theirs, which takes a small hosted Mac longer than any later step.
+  const FIRST_LOAD = 20_000;
   async function waitFor(expression, patience = 5_000) {
     for (const end = Date.now() + patience; Date.now() < end; await pause(50)) if (await evaluate(expression)) return;
     throw new Error(`The site did not reach: ${expression}`);
@@ -83,7 +85,7 @@ app.whenReady().then(async () => {
 
       await resize(390);
       await open("/");
-      await waitFor("[...document.querySelectorAll('.stage')].every((stage) => stage.querySelectorAll('.stage-view').length === 1 && stage.querySelector('.stage-view').dataset.layout === 'compact')");
+      await waitFor("[...document.querySelectorAll('.stage')].every((stage) => stage.querySelectorAll('.stage-view').length === 1 && stage.querySelector('.stage-view').dataset.layout === 'compact')", FIRST_LOAD);
       for (const width of [1280, 900, 390, 380, 320]) { await resize(width); await fits(`Home at ${width}`); }
       await resize(390);
       assert.equal(await evaluate("document.querySelector('.site-shot').getBoundingClientRect().top < innerHeight"), true, "The first phone screen shows no picture");
@@ -107,7 +109,7 @@ app.whenReady().then(async () => {
 
     async scenes() {
       await open("/");
-      await waitFor("[...document.querySelectorAll('.stage')].every((stage) => stage.querySelectorAll('.stage-view').length === 1)");
+      await waitFor("[...document.querySelectorAll('.stage')].every((stage) => stage.querySelectorAll('.stage-view').length === 1)", FIRST_LOAD);
       // Every scene is one labelled picture that nothing can focus, with one control beside it, and fills its column.
       const scenes = await evaluate(`[...document.querySelectorAll("[data-scene]")].map((scene) => {
         const [fit, drawn] = [".stage-fit", ".stage-canvas"].map((part) => scene.querySelector(part).getBoundingClientRect());

@@ -210,8 +210,8 @@ export async function runChannelRegressions(host: HTMLElement) {
     try {
       for (const [timeFormat, wanted] of [["24h", false], ["12h", true]] as const) {
         setDisplayPrefs({ timeFormat }); mount(root, live, timeFormat);
-        const time = await until(() => host.querySelector('[data-seq="8"] header time')?.textContent, "No time");
-        assert(/[ap]m/i.test(time) === wanted, `The ${timeFormat} clock shows ${time}`);
+        // The view drawn before this one is still there until React replaces it.
+        await until(() => { const time = host.querySelector('[data-seq="8"] header time')?.textContent; return time && /[ap]m/i.test(time) === wanted; }, `The times are not in the ${timeFormat} clock`);
       }
     } finally { setDisplayPrefs({ timeFormat: "system" }); }
 
