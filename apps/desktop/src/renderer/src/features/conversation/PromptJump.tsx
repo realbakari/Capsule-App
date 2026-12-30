@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { promptIndex, type ChatMessage } from "@capsule/shared";
 import "./prompt-jump.css";
 
+/** Enough matches to choose from; with fewer, earlier messages are searched too. */
+const ENOUGH = 8;
+
 /**
  * A searchable list of this thread's prompts, opened from the shortcut or the
  * palette; Enter scrolls to the chosen turn. The turn minimap is the visible
@@ -43,6 +46,11 @@ export function PromptJump({ messages, open, hasOlder, loadingOlder, onLoadOlder
   useEffect(() => {
     list.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
   }, [active]);
+  /* A page at a time, each once: a page that did not load leaves the messages as they were, so it is not asked for again until the words change. */
+  const wanting = open && hasOlder && query.trim() !== "" && entries.length < ENOUGH;
+  const more = useRef(onLoadOlder);
+  more.current = onLoadOlder;
+  useEffect(() => { if (wanting) more.current(); }, [wanting, messages, query]);
   if (!open) return null;
   const choose = (messageId: string | undefined) => {
     if (!messageId) return;
@@ -64,7 +72,7 @@ export function PromptJump({ messages, open, hasOlder, loadingOlder, onLoadOlder
           if (event.key === "Enter") { event.preventDefault(); choose(entries[active]?.messageId); }
         }} />
       {entries.length === 0
-        ? <p className="prompt-jump-empty" role="status">{query.trim() ? "No prompt matches." : "No prompts loaded yet."}</p>
+        ? <p className="prompt-jump-empty" role="status">{wanting && loadingOlder ? "Looking through earlier messages…" : query.trim() ? "No prompt matches." : "No prompts loaded yet."}</p>
         : <ul id="prompt-jump-list" ref={list} role="listbox" aria-label="Prompts">{entries.map((entry, index) =>
           <li key={entry.messageId} id={`prompt-jump-${entry.messageId}`} role="option" aria-selected={index === active} data-index={index}
             onPointerMove={() => setActive(index)} onClick={() => choose(entry.messageId)}>

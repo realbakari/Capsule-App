@@ -68,7 +68,8 @@ you. It stops after three limits in a row.
 
 ## Read and reuse a reply
 
-- `⌘F` finds text and `⇧⌘J` jumps to an earlier prompt.
+- `⌘F` finds text and `⇧⌘J` jumps to an earlier prompt. Typing
+  there searches the whole conversation, from its first message.
 - Select text in a reply to quote it, comment on it, or ask about it in a side
   chat or a new conversation. In a comment, `Enter` adds it to your message and
   `⌘Enter` sends it at once.

@@ -1,5 +1,6 @@
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { parseUnifiedDiff, type GitPullRequest } from "@capsule/shared";
+import { parseUnifiedDiff, type ChatMessage, type GitPullRequest } from "@capsule/shared";
 import { PullRequestList } from "../features/shell/PullRequestList";
 import { GitPullRequestDetail } from "../features/shell/PullRequestDetail";
 import { FileDiff } from "../features/shell/FileDiff";
@@ -9,6 +10,7 @@ import { Toasts } from "../features/toasts/Toasts";
 import { ReviewCommitForm } from "../features/shell/ReviewCommitForm";
 import { HarnessCatalogRow } from "../features/harness/HarnessCatalogRow";
 import { ContextWindowMeter } from "../features/conversation/ContextWindowMeter";
+import { PromptJump } from "../features/conversation/PromptJump";
 import { until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value {
@@ -221,6 +223,22 @@ export async function runUiPolishRegressions(host: HTMLElement) {
       assert(!drawn()!.querySelector('[aria-label$=" above"]') && drawn()!.querySelector('[aria-label="Show the 7 lines below"]'), "The lines still left out are not counted from the whole file");
       assert(drawn()!.querySelectorAll(".diff-gutter-add-btn").length === notes, "A line outside the patch can be noted");
     }
+    // A prompt that is not loaded yet is still found, a page at a time.
+    const asked = (id: string, content: string) => ({ id, sessionId: "jump", role: "user", content, createdAt: "2026-01-01T00:00:00.000Z" }) as ChatMessage;
+    const pages = [[asked("new", "Tidy the header")], [asked("mid", "Write the tests")], [asked("old", "Rename the widget")]];
+    let loads = 0;
+    const Jump = () => {
+      const [count, setCount] = useState(1);
+      return <PromptJump messages={pages.slice(0, count).reverse().flat()} open hasOlder={count < pages.length} loadingOlder={false}
+        onLoadOlder={() => { loads += 1; setCount((value) => value + 1); }} onOpenChange={() => {}} onLocate={() => {}} />;
+    };
+    root.render(<Jump />);
+    await until(() => document.querySelector(".prompt-jump input"));
+    assert(loads === 0, "Opening the list loads the whole conversation");
+    const filter = document.querySelector<HTMLInputElement>(".prompt-jump input")!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(filter, "widget");
+    filter.dispatchEvent(new Event("input", { bubbles: true }));
+    await until(() => document.querySelector(".prompt-jump-text")?.textContent === "Rename the widget");
     // Without controls, a hunk at the top of its file has nothing to say.
     root.render(<FileDiff key="top" file={file} split={false} expanded />);
     await until(() => document.querySelector(".file-diff-body:not(.is-split) .diff-row"));
