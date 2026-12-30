@@ -187,6 +187,7 @@ import { startOnRememberedPort } from "./remote-port";
 import {
   DEFAULT_WINDOW_SIZE,
   isHexColor,
+  MIN_WINDOW_SIZE,
   parseWindowState,
   restoreWindowBounds,
   stepZoom,
@@ -603,10 +604,12 @@ let paintedBackground: string | undefined;
 
 function saveWindowState(window: BrowserWindow): void {
   if (window.isDestroyed()) return;
-  const maximized = window.isMaximized() || firstShow.isPending(window);
+  const fullScreen = window.isFullScreen() || firstShow.pending(window) === "full-screen";
+  const maximized = window.isMaximized() || firstShow.pending(window) === "maximized";
   // Minimized or full screen, its frame is not one to come back to: keep the last that was.
-  const state = window.isMinimized() || window.isFullScreen()
-    ? readWindowState()
+  const last = window.isMinimized() || fullScreen ? readWindowState() : undefined;
+  const state = window.isMinimized() || fullScreen
+    ? last && { ...last, ...(fullScreen ? { fullScreen } : {}) }
     // Its normal frame, not the maximised one: unmaximising has to land
     // somewhere.
     : { ...(maximized ? window.getNormalBounds() : window.getBounds()), maximized };
@@ -698,8 +701,8 @@ function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
     ...DEFAULT_WINDOW_SIZE,
     ...(restored ?? {}),
-    minWidth: 960,
-    minHeight: 640,
+    minWidth: MIN_WINDOW_SIZE.width,
+    minHeight: MIN_WINDOW_SIZE.height,
     title: "Capsule",
     // Keep native Windows caption controls, resize borders and snap layouts.
     ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: trafficLightPosition(windowZoom) } : {}),
@@ -927,7 +930,8 @@ function createWindow(): BrowserWindow {
   // header layout, so push it on both transitions and once at startup.
   window.on("enter-full-screen", reportFullscreen);
   window.on("leave-full-screen", reportFullscreen);
-  if (saved?.maximized) firstShow.maximizeWhenShown(window);
+  if (saved?.fullScreen) firstShow.whenShown(window, "full-screen");
+  else if (saved?.maximized) firstShow.whenShown(window, "maximized");
 
   let saveTimer: NodeJS.Timeout | undefined;
   const rememberBounds = () => {

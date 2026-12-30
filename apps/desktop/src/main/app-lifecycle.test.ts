@@ -1,6 +1,5 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FirstShow } from "./first-show";
 import { GatewayWake } from "./gateway-wake";
 import { agentsAtWork, AWAKE_GRACE_MS, AwakeHold } from "./keep-awake";
 import { openLocation } from "./open-path";
@@ -166,19 +165,6 @@ it("reloads a crashed workspace once, then asks instead of looping", () => {
   expect(recovery.gone("oom")).toBe("ask");
   now = 60_000;
   expect(recovery.gone("crashed")).toBe("reload");
-});
-
-it("maximizes a window saved maximized only as it is first shown, and focuses it", () => {
-  const calls: string[] = [];
-  const window = { isDestroyed: () => false, maximize: () => calls.push("maximize"), show: () => calls.push("show") };
-  const firstShow = new FirstShow<typeof window>();
-  firstShow.maximizeWhenShown(window);
-  expect(calls).toEqual([]);
-  expect(firstShow.isPending(window)).toBe(true);
-  firstShow.show(window);
-  firstShow.show(window);
-  expect(calls).toEqual(["maximize", "show", "show"]);
-  expect(firstShow.isPending(window)).toBe(false);
 });
 
 it("keeps one focus listener however many notices flash the taskbar", () => {

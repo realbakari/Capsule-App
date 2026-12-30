@@ -17,6 +17,7 @@ describe("parseWindowState", () => {
   });
 
   it("refuses anything that is not a window", () => {
+    expect(parseWindowState({ x: 0, y: 0, width: 700, height: 500, maximized: false, fullScreen: true })).toMatchObject({ width: 700, fullScreen: true });
     expect(parseWindowState(undefined)).toBeUndefined();
     expect(parseWindowState({ x: 0, y: 0, width: "wide", height: 900 })).toBeUndefined();
     // Smaller than the window's own minimum: restoring it would fight the

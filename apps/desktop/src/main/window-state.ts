@@ -14,6 +14,7 @@ export interface WindowBounds {
 
 export interface WindowState extends WindowBounds {
   maximized: boolean;
+  fullScreen?: boolean;
   /** How large everything is drawn. Left out at 100%. */
   zoom?: number;
   /**
@@ -31,8 +32,8 @@ export interface DisplayArea {
 }
 
 export const DEFAULT_WINDOW_SIZE = { width: 1280, height: 820 };
-const MIN_WIDTH = 960;
-const MIN_HEIGHT = 640;
+/** Half of a small laptop's screen, so Capsule can sit beside an editor. */
+export const MIN_WINDOW_SIZE = { width: 640, height: 480 };
 /** How much of the window has to land on a display for it to be reachable. */
 const MIN_VISIBLE = 80;
 
@@ -81,13 +82,14 @@ export function parseWindowState(raw: unknown): WindowState | undefined {
   if (!numbers.every((entry) => typeof entry === "number" && Number.isFinite(entry))) {
     return undefined;
   }
-  if ((value.width ?? 0) < MIN_WIDTH || (value.height ?? 0) < MIN_HEIGHT) return undefined;
+  if ((value.width ?? 0) < MIN_WINDOW_SIZE.width || (value.height ?? 0) < MIN_WINDOW_SIZE.height) return undefined;
   return {
     x: Math.round(value.x!),
     y: Math.round(value.y!),
     width: Math.round(value.width!),
     height: Math.round(value.height!),
     maximized: value.maximized === true,
+    ...(value.fullScreen === true ? { fullScreen: true } : {}),
     ...(value.zoom !== 1 && ZOOM_STEPS.some((step) => step === value.zoom) ? { zoom: value.zoom } : {}),
     ...(isHexColor(value.background) ? { background: value.background } : {}),
   };
