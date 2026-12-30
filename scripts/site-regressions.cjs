@@ -56,10 +56,10 @@ app.whenReady().then(async () => {
       await send("Emulation.setScriptExecutionDisabled", { value: true });
       await open("/");
       await send("Emulation.setScriptExecutionDisabled", { value: false });
-      await pause(1_300); // The first screen settles in.
+      // The first screen settles in.
+      await waitFor(`![...document.querySelectorAll("main :is(h1, h2, p)")].some((node) => getComputedStyle(node).opacity === "0" && node.getBoundingClientRect().top < innerHeight)`);
       assert.deepEqual(await evaluate(`[document.querySelectorAll("main h1").length, document.querySelectorAll("[data-scene]").length > 4,
-        document.querySelector(".site-theme").offsetParent, document.querySelector(".site-copy").offsetParent,
-        [...document.querySelectorAll("main :is(h1, h2, p)")].filter((node) => getComputedStyle(node).opacity === "0" && node.getBoundingClientRect().top < innerHeight).length]`), [1, true, null, null, 0]);
+        document.querySelector(".site-theme").offsetParent, document.querySelector(".site-copy").offsetParent]`), [1, true, null, null]);
       await open("/");
       await waitFor("!document.querySelector('.site-theme').hidden");
       const downloads = await evaluate("[...document.querySelectorAll('.site-download-grid a.site-btn')].map((link) => link.href)");
