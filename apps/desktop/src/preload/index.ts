@@ -45,6 +45,7 @@ const api = {
   getPathForFile: (file: File): string => webUtils.getPathForFile(file),
   listProjects: () => ipcRenderer.invoke(IPC_CHANNELS.listProjects),
   createProject: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.createProject, input),
+  startProject: (name: string) => ipcRenderer.invoke(IPC_CHANNELS.startProject, name),
   cloneRepository: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.cloneRepository, input),
   cancelClone: (id: string): Promise<boolean> => ipcRenderer.invoke(IPC_CHANNELS.cancelClone, id),
   listAgents: () => ipcRenderer.invoke(IPC_CHANNELS.listAgents),

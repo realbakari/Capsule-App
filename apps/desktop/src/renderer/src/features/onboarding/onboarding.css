@@ -107,6 +107,7 @@
   max-width: 55%;
   min-width: 0;
 }
+.first-run-section :is(.first-run-recheck, .first-run-change),
 .first-run-agent-action :is(.chip, .ghost, .send) {
   height: 1.75rem;
   padding: 0 0.65rem;
@@ -136,14 +137,14 @@
 @media (prefers-reduced-motion: reduce) { .first-run-recheck svg.spinning { animation: none; } }
 .first-run-choices {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
   gap: 0.6rem;
 }
 .first-run-choice {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.7rem;
-  padding: 0.85rem 0.9rem;
+  display: grid;
+  align-content: start;
+  gap: 0.55rem;
+  padding: 0.8rem 0.85rem;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--text) 3%, transparent);
@@ -288,3 +289,19 @@ select.first-run-start-in { justify-self: start; min-width: 0; max-width: 100%; 
   cursor: pointer;
 }
 .first-run-error { color: var(--red); }
+
+/* Ideas for a first message, on the line under the question. */
+.first-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4rem;
+  margin: 1.1rem 0 0;
+  padding: 0;
+  list-style: none;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+.first-prompts[data-shown] { visibility: visible; opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .first-prompts { transition: none; } }

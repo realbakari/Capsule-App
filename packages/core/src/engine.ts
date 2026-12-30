@@ -370,6 +370,7 @@ import {
   allocateThreadFolder,
   defaultProjectlessFolder,
   ensureProjectlessFolder,
+  newProjectFolder,
   isInboxProject,
 } from "./projectless.js";
 
@@ -1193,6 +1194,14 @@ export class CapsuleEngine {
     return project;
   }
 
+  /** A project from only a name: a new folder of its own beside the tasks started outside one. */
+  async startProject(name: string): Promise<Project> {
+    const workingDirectory = newProjectFolder(this.projectlessRoot(), name);
+    // Git is what lets a turn be reviewed and undone. Where it is not installed, the project works without.
+    await initializeRepository(workingDirectory);
+    return this.withProjectIcon(this.createProject({ name: name.trim(), workingDirectory }));
+  }
+
   private readonly clones = new Map<string, AbortController>();
 
   async cloneRepository(input: CloneRepositoryInput): Promise<Project> {
@@ -1358,6 +1367,7 @@ export class CapsuleEngine {
     this.assertDirectSignIn(harnessId);
     await this.direct.authenticate(harnessId, methodId);
     this.agentSignInChanged();
+    noteAuthRequired(harnessId, false);
   }
 
   /** The person closed the sign-in: end the agent process still waiting on the browser. */
@@ -1367,9 +1377,9 @@ export class CapsuleEngine {
 
   async agentSignOut(harnessId: HarnessId): Promise<void> {
     this.assertDirectSignIn(harnessId);
-    noteAuthRequired(harnessId, false);
     await this.direct.logout(harnessId);
     this.agentSignInChanged();
+    noteAuthRequired(harnessId, true);
   }
 
   /** Sign-in state changed outside a session (a login terminal finished): re-probe readiness. */
@@ -1379,7 +1389,6 @@ export class CapsuleEngine {
   }
 
   private assertDirectSignIn(harnessId: HarnessId): void {
-    noteAuthRequired(harnessId, true);
     const preset = presetFor(harnessId);
     if (!preset) throw new Error(`Unknown harness: ${harnessId}`);
     if (!this.useDirectMode(harnessId)) {

@@ -70,6 +70,7 @@ import { useImportSessions } from "../import/ImportSessions";
 import { copyText } from "../share/copy-text";
 import { MenuSelect } from "./MenuSelect";
 import { AddProjectPicker, type ProjectSourceId } from "./AddProjectPicker";
+import { NewProjectDialog } from "../onboarding/NewProjectDialog";
 import { CLONE_REPOSITORY_EVENT } from "../../lib/clone-request";
 import { CloneRepositoryDialog } from "./CloneRepositoryDialog";
 import { FirstRunHost } from "../onboarding/FirstRun";
@@ -341,11 +342,13 @@ export function Sidebar() {
     return () => window.removeEventListener(CLONE_REPOSITORY_EVENT, show);
   }, []);
   const [addProjectOpen, setAddProjectOpen] = useState(false);
+  const [newProjectOpen, setNewProjectOpen] = useState(false);
 
-  /* One entry point, three ways in. */
+  /* One entry point, four ways in. */
   function addProject(source: ProjectSourceId, address?: string) {
     setAddProjectOpen(false);
     if (source === "folder") void createProjectFromFolder();
+    else if (source === "new") setNewProjectOpen(true);
     else setCloneOpen({ source, address });
   }
 
@@ -1618,6 +1621,7 @@ export function Sidebar() {
       {addProjectOpen ? (
         <AddProjectPicker onPick={addProject} onClose={() => setAddProjectOpen(false)} />
       ) : null}
+      {newProjectOpen ? <NewProjectDialog onClose={() => setNewProjectOpen(false)} /> : null}
       {cloneOpen ? (
         <CloneRepositoryDialog source={cloneOpen.source} address={cloneOpen.address} onClose={() => setCloneOpen(undefined)} />
       ) : null}

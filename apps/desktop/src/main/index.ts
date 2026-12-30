@@ -1651,6 +1651,7 @@ function registerIpc(): void {
   handle(IPC_CHANNELS.createProject, (input) =>
     requireEngine().createProject(input as Parameters<CapsuleEngine["createProject"]>[0]),
   );
+  handle(IPC_CHANNELS.startProject, (name) => requireEngine().startProject(String(name)));
   handle(IPC_CHANNELS.cloneRepository, (input) =>
     requireEngine().cloneRepository(input as Parameters<CapsuleEngine["cloneRepository"]>[0]),
   );

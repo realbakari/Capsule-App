@@ -11,8 +11,10 @@ import { useAgentStore } from "../harness/agent-store";
 import { SignInDialog } from "../harness/SignInDialog";
 import { AgentGlyph } from "../shell/AgentGlyph";
 import { CloneRepositoryDialog } from "../shell/CloneRepositoryDialog";
-import { CheckIcon, FolderIcon, FolderOpenIcon, GitBranchIcon, RefreshIcon } from "../shell/icons";
-import { firstRunAgent, onFirstRunRequest, ownProjects, projectsWithFolder, shouldOpenFirstRun, updateSetupMarks } from "./setup-progress";
+import { CheckIcon, FolderIcon, FolderOpenIcon, FolderPlusIcon, GitBranchIcon, RefreshIcon } from "../shell/icons";
+import { focusComposer } from "./focus-composer";
+import { NewProjectDialog } from "./NewProjectDialog";
+import { firstRunAgent, onFirstRunRequest, ownProjects, projectsWithFolder, shouldOpenFirstRun, signInWanted, updateSetupMarks } from "./setup-progress";
 import "./onboarding.css";
 
 /** Opens first run for a new profile, and whenever the palette or the checklist asks. */
@@ -32,17 +34,6 @@ export function FirstRunHost() {
   return open ? <FirstRun onClose={() => setOpen(false)} /> : null;
 }
 
-/** Puts the caret in the new conversation's composer once it is on screen. */
-function focusComposer(): void {
-  let frames = 0;
-  const attempt = () => {
-    const field = document.querySelector<HTMLTextAreaElement>("textarea.composer-field");
-    if (field) { field.focus(); return; }
-    if (++frames < 30) requestAnimationFrame(attempt);
-  };
-  requestAnimationFrame(attempt);
-}
-
 /*
  * One page, not a wizard: the agent and the folder are independent, and
  * notifications already default to on, so asking about them first only
@@ -52,7 +43,7 @@ function focusComposer(): void {
 function FirstRun({ onClose }: { onClose: () => void }) {
   const { harnesses, projects, project, settings, updateSettings, createTask, agentId, setAgentId, openAgents } = useWorkspace();
   const [signInId, setSignInId] = useState<string>();
-  const [cloneOpen, setCloneOpen] = useState(false);
+  const [adder, setAdder] = useState<"new" | "clone">();
   const panel = useRef<HTMLDivElement>(null);
   const startButton = useRef<HTMLButtonElement>(null);
   const [progress, setProgress] = useState<AddingProgress>();
@@ -89,7 +80,7 @@ function FirstRun({ onClose }: { onClose: () => void }) {
     onClose();
   };
   /* A dialog opened from here owns the keyboard until it closes. */
-  useModalFocus(panel, !signInId && !cloneOpen, later);
+  useModalFocus(panel, !signInId && !adder, later);
 
   const finish = async () => {
     updateSetupMarks({ pending: false });
@@ -107,7 +98,7 @@ function FirstRun({ onClose }: { onClose: () => void }) {
     : !target
     ? "Choose a folder to start."
     : start
-      ? `Starts with ${start.name}.`
+      ? `Starts with ${start.name}.${signInWanted(start) ? " Sign in above if you haven't yet." : ""}`
       : "No agent is ready yet. The conversation shows how to finish setting one up.";
 
   return createPortal(
@@ -115,16 +106,16 @@ function FirstRun({ onClose }: { onClose: () => void }) {
       <div className="first-run" ref={panel} role="dialog" aria-modal="true" aria-labelledby="first-run-title" aria-describedby="first-run-detail" tabIndex={-1}>
         <p className="first-run-eyebrow">Welcome to Capsule</p>
         <h2 id="first-run-title">Choose an agent and a folder</h2>
-        <p id="first-run-detail" className="first-run-detail">Capsule drives a coding agent that runs on this computer, inside a folder you pick.</p>
+        <p id="first-run-detail" className="first-run-detail">An agent writes and runs code for you on this computer. Pick one you have an account for, and a folder for it to work in.</p>
 
         <section className="first-run-section" aria-labelledby="first-run-agents-title">
           <h3 id="first-run-agents-title">Agent</h3>
-          <AgentsSection onSignIn={setSignInId} onOpenAgents={adding ? undefined : () => { onClose(); openAgents(); }} />
+          <AgentsSection onSignIn={setSignInId} busy={Boolean(signInId || adder)} onOpenAgents={adding ? undefined : () => { onClose(); openAgents(); }} />
         </section>
         <section className="first-run-section" aria-labelledby="first-run-folder-title">
           <h3 id="first-run-folder-title">Folder</h3>
           {/* Suggestions stay until every one is added; the first to arrive is already a target. */}
-          <FolderSection busy={adding} target={adding ? undefined : target} others={added.flatMap((id) => usable.find((item) => item.id === id) ?? [])} onStartIn={(id) => { setPickedFrom(undefined); setStartIn(id); }} onPick={() => setPickedFrom({ id: project?.id })} onClone={() => setCloneOpen(true)}
+          <FolderSection busy={adding} target={adding ? undefined : target} others={added.flatMap((id) => usable.find((item) => item.id === id) ?? [])} onStartIn={(id) => { setPickedFrom(undefined); setStartIn(id); }} onPick={() => setPickedFrom({ id: project?.id })} onAdd={setAdder}
             onProgress={setProgress} onAdded={(ids) => { setAdded(ids); setPickedFrom(undefined); setStartIn(ids[0]); }} onProblems={setAddProblems} />
           {addProblems.length > 0 && <div role="alert">{addProblems.map((problem) => <p key={problem} className="first-run-hint first-run-error">{problem}</p>)}</div>}
         </section>
@@ -137,16 +128,24 @@ function FirstRun({ onClose }: { onClose: () => void }) {
         </div>
       </div>
       {signInHarness ? <SignInDialog harness={signInHarness} onClose={() => setSignInId(undefined)} /> : null}
-      {cloneOpen ? <CloneRepositoryDialog onClose={() => setCloneOpen(false)} /> : null}
+      {adder === "new" ? <NewProjectDialog onClose={() => setAdder(undefined)} /> : adder ? <CloneRepositoryDialog onClose={() => setAdder(undefined)} /> : null}
     </div>,
     document.body,
   );
 }
 
-function AgentsSection({ onSignIn, onOpenAgents }: { onSignIn: (harnessId: string) => void; onOpenAgents?: () => void }) {
+function AgentsSection({ onSignIn, busy, onOpenAgents }: { onSignIn: (harnessId: string) => void; busy: boolean; onOpenAgents?: () => void }) {
   const { api, harnesses, refresh } = useWorkspace();
   const { reload } = useAgentStore();
   const [checking, setChecking] = useState(false);
+  /* An agent someone installed here needs its account next, so its sign-in opens by itself. */
+  const [installed, setInstalled] = useState<string>();
+  const next = harnesses.find((item) => item.id === installed);
+  useEffect(() => {
+    if (!next || busy) return;
+    setInstalled(undefined);
+    if (signInWanted(next)) onSignIn(next.id);
+  }, [next, busy, onSignIn]);
   const featured = harnesses.filter(isFeaturedHarness);
   const shown = featured.length ? featured : harnesses.slice(0, 4);
   /* An agent installed in a terminal outside Capsule shows up only after a fresh look. */
@@ -162,7 +161,7 @@ function AgentsSection({ onSignIn, onOpenAgents }: { onSignIn: (harnessId: strin
   if (!shown.length) return <p className="first-run-hint">Looking for agents…</p>;
   return <>
     <ul className="first-run-agents">
-      {shown.map((harness) => <FirstRunAgent key={harness.id} harness={harness} onSignIn={() => onSignIn(harness.id)} onOpenAgents={onOpenAgents} />)}
+      {shown.map((harness) => <FirstRunAgent key={harness.id} harness={harness} onSignIn={() => onSignIn(harness.id)} onInstalled={() => setInstalled(harness.id)} onOpenAgents={onOpenAgents} />)}
     </ul>
     <button type="button" className="chip first-run-recheck" disabled={checking} onClick={() => void checkAgain()}>
       <RefreshIcon size={13} aria-hidden className={checking ? "spinning" : undefined} />{checking ? "Checking…" : "Check again"}
@@ -170,26 +169,26 @@ function AgentsSection({ onSignIn, onOpenAgents }: { onSignIn: (harnessId: strin
   </>;
 }
 
-function FirstRunAgent({ harness, onSignIn, onOpenAgents }: { harness: HarnessStatus; onSignIn: () => void; onOpenAgents?: () => void }) {
+function FirstRunAgent({ harness, onSignIn, onInstalled, onOpenAgents }: { harness: HarnessStatus; onSignIn: () => void; onInstalled: () => void; onOpenAgents?: () => void }) {
   const store = useAgentStore();
   const row = store.row(harness.id);
-  const ready = harnessCanStart(harness);
-  const signedOut = harness.readiness === "needs_login" && harness.loginState !== "config_invalid";
+  const signIn = signInWanted(harness);
+  const ready = harnessCanStart(harness) && !signIn;
   const missing = harness.readiness === "missing_cli";
   const storeCanHelp = row.kind === "offer" || row.kind === "busy" || row.kind === "failed";
   return <li className="first-run-agent" data-ready={ready || undefined}>
     <AgentGlyph id={harness.id} name={harness.name} size={22} />
     <span className="first-run-agent-copy">
       <b>{harness.name}</b>
-      <small>{ready ? harness.loginState === "logged_in" ? "Signed in" : "Installed" : harnessReadinessLabel(harness.readiness)}</small>
+      <small>{ready ? harness.loginState === "logged_in" ? "Signed in" : "Installed" : (signIn || missing) && harness.account ? harness.account : harnessReadinessLabel(harness.readiness)}</small>
     </span>
     <span className="first-run-agent-action">
       {ready
         ? <span className="first-run-ready"><CheckIcon size={12} aria-hidden />Ready</span>
-        : signedOut
+        : signIn
           ? <button type="button" className="chip" onClick={onSignIn}>Sign in</button>
           : missing && storeCanHelp
-            ? <AgentStoreControls harnessId={harness.id} name={harness.name} inline />
+            ? <AgentStoreControls harnessId={harness.id} name={harness.name} inline onInstalled={onInstalled} />
             : missing
               ? <>
                 {row.kind === "unavailable" ? <span className="first-run-agent-note" title={row.reason}>{row.reason}</span> : null}
@@ -210,7 +209,7 @@ interface AddingProjects {
   onProblems: (problems: string[]) => void;
 }
 
-function FolderSection({ busy, target, others, onStartIn, onPick, onClone, ...adding }: AddingProjects & {
+function FolderSection({ busy, target, others, onStartIn, onPick, onAdd, ...adding }: AddingProjects & {
   /** Projects are being added; where to start is settled after. */
   busy: boolean;
   target?: { id: string; name: string; workingDirectory?: string };
@@ -219,7 +218,7 @@ function FolderSection({ busy, target, others, onStartIn, onPick, onClone, ...ad
   onStartIn: (id: string) => void;
   /** Before the folder dialog opens. */
   onPick: () => void;
-  onClone: () => void;
+  onAdd: (way: "new" | "clone") => void;
 }) {
   const { api, createProjectFromFolder } = useWorkspace();
   if (target) {
@@ -240,13 +239,17 @@ function FolderSection({ busy, target, others, onStartIn, onPick, onClone, ...ad
   return <>
     <SuggestedProjects {...adding} />
     <div className="first-run-choices">
+      <button type="button" className="first-run-choice" disabled={busy} onClick={() => onAdd("new")}>
+        <FolderPlusIcon size={18} aria-hidden />
+        <span><b>New project</b><small>Starts empty, from a name</small></span>
+      </button>
       <button type="button" className="first-run-choice" disabled={busy} onClick={() => void createProjectFromFolder()}>
         <FolderOpenIcon size={18} aria-hidden />
-        <span><b>Open a folder</b><small>A project already on this computer</small></span>
+        <span><b>Open a folder</b><small>Already on this computer</small></span>
       </button>
-      <button type="button" className="first-run-choice" disabled={busy} onClick={onClone}>
+      <button type="button" className="first-run-choice" disabled={busy} onClick={() => onAdd("clone")}>
         <GitBranchIcon size={18} aria-hidden />
-        <span><b>Clone a repository</b><small>From a Git URL or GitHub</small></span>
+        <span><b>Copy from GitHub</b><small>Or another Git address</small></span>
       </button>
     </div>
   </>;
@@ -324,14 +327,14 @@ function SuggestedProjects({ onProgress, onAdded, onProblems }: AddingProjects) 
   };
   const count = chosen.size;
   return <div className="first-run-suggestions">
-    <p className="first-run-hint">Folders with recent agent sessions on this computer</p>
+    <p className="first-run-hint">Folders your agents worked in lately</p>
     <ul>
       {suggestions.map((item) => <li key={item.path}>
         <label className="first-run-suggestion">
           <input type="checkbox" checked={chosen.has(item.path)} onChange={() => toggle(item.path)} />
           <span className="first-run-agent-copy">
             <b>{item.name}</b>
-            <small className="mono" title={item.path}>{formatProjectRoot(item.path, { home: api.homeDir })} · {item.sessions} sessions in 30 days</small>
+            <small className="mono" title={item.path}>{formatProjectRoot(item.path, { home: api.homeDir })} · {item.sessions} {item.sessions === 1 ? "conversation" : "conversations"} in 30 days</small>
           </span>
         </label>
       </li>)}

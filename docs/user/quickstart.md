@@ -1,6 +1,6 @@
 # Quickstart
 
-Make your first change with a coding agent and review it. You need an account with an agent's provider and a project folder you can edit.
+Make your first change with a coding agent and review it. You need an account with an agent's provider. Capsule can make the project folder for you.
 
 ## Install Capsule
 
@@ -8,22 +8,17 @@ Make your first change with a coding agent and review it. You need an account wi
 
 ## Choose an agent and folder
 
-1. Under **Agent**, choose **Install** if your agent is missing, or **Sign in**. See [installing and signing in](providers.md#installing-and-signing-in) if it is not ready.
-2. Under **Folder**, open a folder on your computer or clone a repository. Use one you don't mind changing.
+1. Under **Agent**, pick one that you have an account for. The line under each name says what it needs. Choose **Install** if it is missing, and its sign-in opens when it is ready. Otherwise choose **Sign in**. See [installing and signing in](providers.md#installing-and-signing-in) if it is not ready.
+2. Under **Folder**, choose **New project** to start empty with only a name, **Open a folder** for work already on this computer, or **Copy from GitHub**. Use one you don't mind changing.
 3. Choose **Start a conversation**.
 
 ## Send a small task
 
 Check the row under the message box. It shows where the agent works and, at the end, its permissions: **Ask**, **Auto** or **Full**. **Ask** is the most careful.
 
-Paste this into the message box:
+The first conversation in a project suggests a few things to ask, above the message box. Choose one to fill the box, change the words if you like, then send it. Nothing is sent until you do.
 
-```text
-Read the README and suggest one improvement to the setup instructions.
-Show me the proposed change before editing anything.
-```
-
-If you like the suggestion, ask the agent to apply it. When it asks for approval, read the file or command, then choose **Approve once** or **Deny**.
+In a project with files, **Suggest three small fixes** is a good start: the agent waits for you to pick one before it edits anything. When it asks for approval, read the file or command, then choose **Approve once** or **Deny**.
 
 ## Review and commit
 

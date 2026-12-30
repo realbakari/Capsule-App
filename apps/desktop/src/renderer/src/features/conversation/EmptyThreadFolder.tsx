@@ -1,18 +1,20 @@
 import { useState } from "react";
 import { FOLDER_REQUIRED } from "../../lib/harness-preflight";
 import { useWorkspace } from "../../lib/workspace";
+import { NewProjectDialog } from "../onboarding/NewProjectDialog";
 import { CloneRepositoryDialog } from "../shell/CloneRepositoryDialog";
 
 /**
  * An empty thread with no folder: why that matters for the agent picked, and
  * the ways to give it one. A named project gets the folder attached to it; with
- * no project, or the Inbox, a folder or a clone becomes a project of its own.
+ * no project, or the Inbox, a new folder, one already here or a copy from
+ * GitHub becomes a project of its own.
  * Picking a folder is a dialog on the computer running Capsule, so a paired
  * device gets the words without the buttons.
  */
 export function EmptyThreadFolder() {
   const { api, project, sendBlockReason, pickProjectDirectory, createProjectFromFolder } = useWorkspace();
-  const [cloning, setCloning] = useState(false);
+  const [adder, setAdder] = useState<"new" | "clone">();
   const named = Boolean(project && project.name !== "Inbox");
   const local = api.isDesktop !== false;
   return <>
@@ -20,17 +22,18 @@ export function EmptyThreadFolder() {
       {named
         ? "Attach a folder so the agent can read files, run git, and make changes."
         : sendBlockReason === FOLDER_REQUIRED
-          ? "Agents work inside a folder on this computer. Open one, or clone a repository."
+          ? "Agents work inside a folder on this computer. Start a new one, or open one you have."
           : "Start typing, or open a folder when the work needs one."}
     </p>
     {local ? <div className="actions">
       {named
         ? <button className="send" onClick={() => void pickProjectDirectory()}>Attach folder</button>
         : <>
-          <button className="send" onClick={() => void createProjectFromFolder()}>Open a folder</button>
-          <button className="chip" onClick={() => setCloning(true)}>Clone a repository</button>
+          <button className="send" onClick={() => setAdder("new")}>New project</button>
+          <button className="chip" onClick={() => void createProjectFromFolder()}>Open a folder</button>
+          <button className="chip" onClick={() => setAdder("clone")}>Copy from GitHub</button>
         </>}
     </div> : null}
-    {cloning ? <CloneRepositoryDialog onClose={() => setCloning(false)} /> : null}
+    {adder === "new" ? <NewProjectDialog onClose={() => setAdder(undefined)} /> : adder ? <CloneRepositoryDialog onClose={() => setAdder(undefined)} /> : null}
   </>;
 }

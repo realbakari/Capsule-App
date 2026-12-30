@@ -109,7 +109,7 @@ export function Inspector() {
     activeRun,
     artifacts,
     git,
-    files,
+    files = [],
     pickProjectDirectory,
     openPath,
     mentionFile,

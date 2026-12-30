@@ -175,11 +175,13 @@ function ChangesLead({ onReview }: { onReview: () => void }) {
   if (!git) return null;
   if (!git.isRepo) {
     const folder = session?.workingDirectory ?? project?.workingDirectory;
-    if (!git.available || !folder || api.isDesktop === false) return null;
+    if (!folder) return null;
     return (
       <section className="details-lead" aria-label="Changes">
-        <p className="details-lead-title">Not a Git repository</p>
-        <button type="button" className="details-lead-start" onClick={() => void initializeGit()}>Initialize Git in this folder</button>
+        <p className="details-lead-title">{git.available ? "This folder does not use Git yet" : "Git is not installed"}</p>
+        {git.available && api.isDesktop !== false
+          ? <button type="button" className="details-lead-start" onClick={() => void initializeGit()}>Start Git in this folder</button>
+          : <p className="details-lead-note">Without it, Capsule can't show or undo what a turn changed.</p>}
       </section>
     );
   }

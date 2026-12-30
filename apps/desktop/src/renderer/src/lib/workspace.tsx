@@ -341,7 +341,8 @@ export interface WorkspaceValue {
   git?: GitStatus;
   /** Why the last background status read failed. Shown in Conversation details, never in the thread. */
   gitError?: string;
-  files: FileEntry[];
+  /** What is at the top of the folder being worked in. Undefined until it has been read. */
+  files?: FileEntry[];
   confirm?: ConfirmState;
   setConfirm: (value?: ConfirmState) => void;
   /** Choose the folder a project works in, replacing the one it has. */
@@ -350,6 +351,8 @@ export interface WorkspaceValue {
   openFolder: () => Promise<void>;
   pickFilesToMention: () => Promise<void>;
   createProjectFromFolder: () => Promise<void>;
+  /** A project from only a name, in a new folder of its own. Rejects when it could not be made. */
+  startProject: (name: string) => Promise<void>;
   /** Opens the new project, unless `watched` says the person has gone on to something else. */
   cloneRepository: (input: CloneRepositoryInput, watched?: () => boolean) => Promise<Project>;
   addProjectFolder: (projectId?: string) => Promise<void>;
@@ -759,7 +762,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   currentSelection.current = { projectId, sessionId };
   const [git, setGit] = useScopedState<GitStatus | undefined>(scope, undefined);
   const [gitError, setGitError] = useScopedState<string | undefined>(scope, undefined);
-  const [files, setFiles] = useScopedState<FileEntry[]>(scope, []);
+  const [files, setFiles] = useScopedState<FileEntry[] | undefined>(scope, undefined);
   const [confirm, setConfirm] = useScopedState<ConfirmState | undefined>(scope, undefined);
   const [pullRequestForm, setPullRequestForm] = useScopedState<{ title?: string } | undefined>(scope, undefined);
   /* On a narrow screen the sidebar is a drawer, so it starts closed whatever the desktop last chose. */
@@ -2211,6 +2214,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     if (existing) showToast({ key: `folder:${directory}`, tone: "info", title: `Opened “${existing.name}”`, detail: "That folder is already a project." });
   }
 
+  async function startProject(name: string) {
+    const created = await api.startProject(name);
+    setProjectId(created.id);
+    setView("chat");
+    setNotice(undefined);
+    await refresh();
+  }
+
   async function openFolder() {
     try {
       const directory = await api.pickDirectory();
@@ -2732,7 +2743,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   async function initializeGit() {
     if (!projectId) return;
     if (await performGit(() => api.gitInit(projectId))) {
-      toasts.show({ key: "git-init", tone: "success", title: "Git initialized", detail: "Create the first commit before using worktree conversations." });
+      toasts.show({ key: "git-init", tone: "success", title: "Git started", detail: "You can now see what each turn changes, and undo it." });
     }
   }
 
@@ -3419,6 +3430,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     openFolder,
     pickFilesToMention,
     createProjectFromFolder,
+    startProject,
     cloneRepository,
     addProjectFolder,
     removeProjectFolder,

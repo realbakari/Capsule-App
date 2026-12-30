@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HarnessStatus } from "@capsule/shared";
-import { checklistVisible, firstRunAgent, ownProjects, projectsWithFolder, setupChecklist, shouldOpenFirstRun } from "./setup-progress";
+import { checklistVisible, firstRunAgent, ownProjects, projectsWithFolder, setupChecklist, shouldOpenFirstRun, signInWanted } from "./setup-progress";
 
 const harness = (readiness: HarnessStatus["readiness"], id = "agent", featured = false) => ({ id, name: id, readiness, featured } as HarnessStatus);
 
@@ -61,6 +61,16 @@ describe("firstRunAgent", () => {
     expect(firstRunAgent([claude, opencode, codex], "claude")?.id).toBe("codex");
     expect(firstRunAgent([claude, opencode], "claude")?.id).toBe("opencode");
     expect(firstRunAgent([claude, codex], undefined)?.id).toBe("codex");
+  });
+
+  it("prefers an agent known to be signed in to one that never says", () => {
+    const muse = harness("ready", "muse", true);
+    const signedIn = { ...codex, loginProbeArgs: ["login", "status"] } as HarnessStatus;
+    expect(firstRunAgent([muse, signedIn], undefined)?.id).toBe("codex");
+    expect(signInWanted(muse)).toBe(true);
+    expect(signInWanted({ ...muse, loginState: "logged_in" })).toBe(false);
+    expect(signInWanted(signedIn)).toBe(false);
+    expect(signInWanted({ ...muse, readiness: "needs_login", loginState: "config_invalid" })).toBe(false);
   });
 
   it("leaves a Gateway or mock agent alone, and has nothing to offer when no agent is ready", () => {

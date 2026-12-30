@@ -222,8 +222,8 @@ async function panelBar(root: Root) {
 
       let started = 0;
       const plain = await show({ git: { isRepo: false, available: true, branches: [], files: [] }, initializeGit: async () => { started++; } });
-      assert(plain.querySelector(".details-lead")!.textContent!.includes("Not a Git repository"), "a folder without Git does not say so");
-      button(plain, "Initialize Git in this folder")!.click();
+      assert(plain.querySelector(".details-lead")!.textContent!.includes("does not use Git yet"), "a folder without Git does not say so");
+      button(plain, "Start Git in this folder")!.click();
       assert(started === 1, "Git was not started");
 
       const failed = await show({ gitError: "The index is locked." });

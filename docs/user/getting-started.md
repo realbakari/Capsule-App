@@ -6,7 +6,7 @@ The [quickstart](quickstart.md) takes you from install to a reviewed change. Thi
 
 - **Folders you already use.** Setup lists folders where Claude Code or Codex ran at least three sessions in the last 30 days. **Add** makes each one a project. Select **Bring in their recent conversations** to import that month's sessions too. The list comes from files on this computer.
 - **Set up later.** This skips setup and leaves **Finish setup** in the sidebar. **Set up Capsule** in the command palette (`⌘K`) opens it again.
-- **More projects.** Choose **Add project** beside the sidebar search.
+- **More projects.** Choose **Add project** beside the sidebar search. **New project** there makes an empty folder from a name.
 - **No agent ready.** You can still start a conversation. It shows how to install the agent or sign in.
 
 ## Choose where the agent works

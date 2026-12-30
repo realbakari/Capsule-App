@@ -7,6 +7,7 @@ import { FirstRunHost } from "../features/onboarding/FirstRun";
 import { SetupChecklist } from "../features/onboarding/SetupChecklist";
 import { requestFirstRun, updateSetupMarks } from "../features/onboarding/setup-progress";
 import { EmptyThreadFolder } from "../features/conversation/EmptyThreadFolder";
+import { FirstPrompts } from "../features/onboarding/FirstPrompts";
 import { FOLDER_REQUIRED } from "../lib/harness-preflight";
 import { assert, button, settle, until } from "./control-harness";
 
@@ -73,10 +74,10 @@ export async function runOnboardingRegressions(host: HTMLElement) {
 
     button(dialog, "Continue")!.click(); await settle();
     assert(dialog.querySelector(".sign-in-command")?.textContent?.includes("CLAUDE_LOGIN=1") && dialog.textContent?.includes("claude setup-token"), "Terminal sign-in did not show its exact command and env");
-    assert(bridge.calls.starts.length === 0, "A login command ran before Run was pressed");
-    button(dialog, "Run")!.click();
+    assert(bridge.calls.starts.length === 0, "A login command ran before Sign in was pressed");
+    button(dialog, "Sign in")!.click();
     const terminal = await until(() => dialog.querySelector<HTMLElement>(".login-terminal .xterm"), "Login terminal never attached");
-    assert(bridge.calls.starts.join() === "setup-token", "Run did not start the chosen method");
+    assert(bridge.calls.starts.join() === "setup-token", "Sign in did not start the chosen method");
     bridge.emit("terminalData", { id: "login-1", data: "Paste your token: " });
     await settle();
     const input = terminal.querySelector<HTMLTextAreaElement>("textarea");
@@ -89,7 +90,7 @@ export async function runOnboardingRegressions(host: HTMLElement) {
     await until(() => dialog.textContent?.includes("exit code 1"), "A failed login did not say so");
     assert(button(dialog, "Try again"), "A failed login offered no retry");
     button(dialog, "Try again")!.click(); await settle();
-    button(dialog, "Run")!.click();
+    button(dialog, "Sign in")!.click();
     await until(() => bridge.calls.starts.length === 2 && dialog.querySelector(".login-terminal"), "Try again did not run the command again");
     bridge.setReady(true);
     bridge.emit("terminalExit", { id: "login-2", code: 0 });
@@ -162,10 +163,11 @@ export async function runOnboardingRegressions(host: HTMLElement) {
     const patches: Partial<CapsuleSettings>[] = [];
     const picked: string[] = [];
     const tasks: string[] = [];
+    const started: string[] = [];
     const firstRunBase = {
       api: bridge.api, harnesses: [claude], projects: [], refresh: async () => {}, setConfirm: () => {}, setTerminalOpen: () => {},
       updateSettings: async (patch: Partial<CapsuleSettings>) => { patches.push(patch); return { ...DEFAULT_CAPSULE_SETTINGS, ...patch }; },
-      createTask: async (projectId?: string) => { tasks.push(projectId ?? ""); }, createProjectFromFolder: async () => {},
+      createTask: async (projectId?: string) => { tasks.push(projectId ?? ""); }, createProjectFromFolder: async () => {}, startProject: async (name: string) => { started.push(name); },
       agentId: "claude", setAgentId: (id: string) => { picked.push(id); },
     };
     window.testWorkspace = { ...firstRunBase, projects: [{ id: "p1", name: "Existing", workingDirectory: "/tmp/existing" }], settings: DEFAULT_CAPSULE_SETTINGS };
@@ -183,9 +185,18 @@ export async function runOnboardingRegressions(host: HTMLElement) {
     window.testWorkspace = { ...firstRunBase, settings: DEFAULT_CAPSULE_SETTINGS };
     root.render(<FirstRunHost />);
     const firstRun = await until(() => document.querySelector<HTMLElement>(".first-run"), "A new profile with no projects did not see first run");
-    assert(button(firstRun, "Sign in") && firstRun.querySelector(".first-run-choice")?.textContent?.startsWith("Open a folder"), "First run did not show the agent and the folder on one page");
+    assert(button(firstRun, "Sign in") && ["New project", "Open a folder", "Copy from GitHub"].every((way, index) => firstRun.querySelectorAll(".first-run-choice")[index]?.textContent?.startsWith(way)), "First run did not show the agent and the folder on one page");
     assert(button(firstRun, "Start a conversation")?.disabled && firstRun.textContent?.includes("Choose a folder to start."), "Start was offered with no folder, or did not say what it needs");
     assert(picked.length === 0, "First run switched agents with none ready");
+    assert(firstRun.textContent?.includes(claude.account!), "First run did not say which account an agent needs");
+    firstRun.querySelector<HTMLButtonElement>(".first-run-choice")!.click();
+    const naming = await until(() => document.querySelector<HTMLElement>("[aria-labelledby='new-project-title']"), "New project did not ask for a name");
+    assert(button(naming, "Create project")?.disabled && started.length === 0, "A project could be made with no name");
+    const nameField = naming.querySelector("input")!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(nameField, "Recipe book");
+    nameField.dispatchEvent(new Event("input", { bubbles: true })); await settle();
+    button(naming, "Create project")!.click();
+    await until(() => started.join() === "Recipe book" && !document.querySelector("[aria-labelledby='new-project-title']"), "New project did not make one from its name alone");
     button(firstRun, "Set up later")!.click(); await settle();
     assert(!document.querySelector(".first-run") && patches.some((patch) => patch.firstRunDone === true), "Set up later did not record firstRunDone and leave");
     root.render(null); await settle();
@@ -234,6 +245,46 @@ export async function runOnboardingRegressions(host: HTMLElement) {
     assert(patches.some((patch) => patch.firstRunDone === true && patch.defaultAgentId === "codex"), "Finishing did not keep the ready agent for new conversations");
     root.render(null); await settle();
 
+    const muse = { ...codex, loginProbeArgs: undefined, ...PRESET_HARNESSES.find((item) => item.id === "muse")! } as HarnessStatus;
+    const cliOnly = { ...bridge.api, agentSignInOptions: async () => ({ harnessId: "muse", canSignOut: false, methods: [{ kind: "cli", id: "cli-login", name: "Run muse", argv: ["muse"] }] }),
+      agentStoreList: async () => [{ harnessId: "muse", offer: { version: "1.0.0", kind: "binary", source: { kind: "registry", registryId: "muse-code" } } }] };
+    resetAgentStore();
+    bridge.setReady(true);
+    const starts = bridge.calls.starts.length;
+    const installing = { ...firstRunBase, api: cliOnly, settings: DEFAULT_CAPSULE_SETTINGS, harnesses: [{ ...muse, readiness: "missing_cli" }] };
+    window.testWorkspace = installing;
+    root.render(<FirstRunHost />);
+    const installer = await until(() => button(document.body, "Install"), "First run offered no Install");
+    installer.click(); await settle();
+    window.testWorkspace = { ...installing, harnesses: [muse] };
+    bridge.finishInstall();
+    const opened = await until(() => document.querySelector<HTMLElement>(".sign-in-dialog .sign-in-command") && document.querySelector<HTMLElement>(".sign-in-dialog"), "Installing an agent did not go on to its sign-in, straight to the only command there is");
+    assert(bridge.calls.starts.length === starts, "A sign-in command ran without Sign in being pressed");
+    button(opened, "I'm signed in")!.click();
+    await until(() => opened.textContent?.includes("Capsule can't check this sign-in"), "Capsule claimed a sign-in it cannot check");
+    button(opened, "Done")!.click(); await settle();
+    const row = document.querySelector<HTMLElement>(".first-run-agent")!;
+    assert(button(row, "Sign in") && !row.textContent?.includes("Ready"), "An agent that never says whether it is signed in was called Ready");
+    root.render(null); await settle();
+
+    const drafts: string[] = [];
+    const place = { id: "p9", name: "Recipes", workingDirectory: "/tmp/recipes" };
+    const blank = { ...firstRunBase, files: [], project: place, sessions: [], draft: "", setDraft: (value: string) => { drafts.push(value); } };
+    window.testWorkspace = blank;
+    root.render(<FirstPrompts />);
+    await until(() => host.querySelector("[data-shown]") && button(host, "Make a web page"), "An empty new project offered nothing to start from");
+    button(host, "Make a web page")!.click(); await settle();
+    assert(drafts.length === 1 && tasks.length === 1, "An idea did not fill the message box, or sent itself");
+    root.render(null); await settle();
+    window.testWorkspace = { ...blank, files: [{ name: "package.json" }] };
+    root.render(<FirstPrompts />);
+    await until(() => host.querySelector("[data-shown]") && button(host, "Explain this project"), "A project with files was offered ideas for an empty one");
+    root.render(null); await settle();
+    window.testWorkspace = { ...blank, sessions: [{ id: "s1", projectId: "p9" }] };
+    root.render(<FirstPrompts />); await settle();
+    assert(!host.querySelector(".first-prompts"), "Ideas for a first message came back in a project that already has conversations");
+    root.render(null); await settle();
+
     updateSetupMarks({ pending: true });
     window.testWorkspace = { ...firstRunBase, settings: { ...DEFAULT_CAPSULE_SETTINGS, firstRunDone: true } };
     root.render(<SetupChecklist fallback={<p>No projects yet</p>} />); await settle();
@@ -244,10 +295,10 @@ export async function runOnboardingRegressions(host: HTMLElement) {
 
     window.testWorkspace = { ...firstRunBase, sendBlockReason: FOLDER_REQUIRED };
     root.render(<EmptyThreadFolder />); await settle();
-    assert(host.textContent?.includes("Agents work inside a folder") && button(host, "Open a folder") && button(host, "Clone a repository"), "An empty thread with no folder did not say the agent needs one and offer both ways in");
+    assert(host.textContent?.includes("Agents work inside a folder") && ["New project", "Open a folder", "Copy from GitHub"].every((way) => button(host, way)), "An empty thread with no folder did not say the agent needs one and offer every way in");
     assert(!button(host, "Attach folder") && !button(host, "New project from folder"), "An empty thread offered two buttons that do the same thing");
-    button(host, "Clone a repository")!.click();
-    await until(() => document.querySelector(".clone-repository-dialog"), "Clone a repository did not open the clone dialog");
+    button(host, "Copy from GitHub")!.click();
+    await until(() => document.querySelector(".clone-repository-dialog"), "Copy from GitHub did not open the clone dialog");
     root.render(null); await settle();
     window.testWorkspace = { ...firstRunBase, project: { id: "p3", name: "Notes" }, sendBlockReason: FOLDER_REQUIRED };
     root.render(<EmptyThreadFolder />); await settle();

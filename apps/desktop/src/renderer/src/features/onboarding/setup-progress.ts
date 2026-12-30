@@ -32,18 +32,24 @@ export function setupChecklist(input: { harnesses: HarnessStatus[]; projectCount
   ];
 }
 
+/** Signed out, or an agent that never says: only Sign in can tell. */
+export function signInWanted(harness: HarnessStatus): boolean {
+  if (harness.readiness === "needs_login") return harness.loginState !== "config_invalid";
+  return harnessCanStart(harness) && harness.readiness !== "running" && !harness.loginProbeArgs && harness.loginState !== "logged_in";
+}
+
 /**
  * The agent the first conversation starts with. The one already picked stays
  * when it is ready. A picked agent that is not one of these presets (a Gateway
  * agent, or the mock runtime's) is left alone. Otherwise the first ready
- * featured agent, then any ready one, so the first message does not land on an
+ * featured agent, then any ready one, those known to be signed in first, so the first message does not land on an
  * agent that is not installed while another one is ready.
  */
 export function firstRunAgent(harnesses: HarnessStatus[], pickedId: string | undefined): HarnessStatus | undefined {
   const picked = harnesses.find((item) => item.id === pickedId);
   if (pickedId && !picked) return undefined;
   if (picked && harnessCanStart(picked)) return picked;
-  const ready = harnesses.filter(harnessCanStart);
+  const ready = harnesses.filter(harnessCanStart).sort((a, b) => Number(signInWanted(a)) - Number(signInWanted(b)));
   return ready.find((item) => item.featured) ?? ready[0];
 }
 

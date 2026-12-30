@@ -3,9 +3,9 @@ import { createPortal } from "react-dom";
 
 import { cloneAddress } from "../../lib/clone-url";
 import { useModalFocus } from "../../lib/modal-focus";
-import { FolderPlusIcon, GitBranchIcon, GlobeIcon, SearchIcon } from "./icons";
+import { FolderIcon, FolderPlusIcon, GitBranchIcon, GlobeIcon, SearchIcon } from "./icons";
 
-export type ProjectSourceId = "folder" | "git-url" | "github";
+export type ProjectSourceId = "folder" | "new" | "git-url" | "github";
 
 interface ProjectSource {
   id: ProjectSourceId;
@@ -21,7 +21,8 @@ interface ProjectSource {
  * a promise.
  */
 const SOURCES: ProjectSource[] = [
-  { id: "folder", label: "Local folder", detail: "Attach a folder on this computer", icon: FolderPlusIcon },
+  { id: "folder", label: "Local folder", detail: "Attach a folder on this computer", icon: FolderIcon },
+  { id: "new", label: "New project", detail: "Starts empty, from a name", icon: FolderPlusIcon },
   { id: "git-url", label: "Git URL", detail: "Clone from any host over HTTPS or SSH", icon: GlobeIcon },
   {
     id: "github",
@@ -49,7 +50,7 @@ export function AddProjectPicker({
     const needle = query.trim().toLowerCase();
     if (!needle) return SOURCES;
     const address = cloneAddress(query);
-    if (address) return [{ ...SOURCES[1]!, label: `Clone ${address}`, detail: "Choose where to put it next" }];
+    if (address) return [{ ...SOURCES.find((source) => source.id === "git-url")!, label: `Clone ${address}`, detail: "Choose where to put it next" }];
     return SOURCES.filter(
       (source) =>
         source.label.toLowerCase().includes(needle) || source.detail.toLowerCase().includes(needle),

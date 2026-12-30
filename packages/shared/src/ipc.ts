@@ -1,6 +1,7 @@
 export const IPC_CHANNELS = {
   listProjects: "capsule:listProjects",
   createProject: "capsule:createProject",
+  startProject: "capsule:startProject",
   cloneRepository: "capsule:cloneRepository",
   cancelClone: "capsule:cancelClone",
   listAgents: "capsule:listAgents",

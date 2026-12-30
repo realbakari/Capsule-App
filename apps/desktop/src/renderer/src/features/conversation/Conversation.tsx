@@ -56,6 +56,7 @@ import { useHandoff } from "../handoff/Handoff";
 import { SideChatWatch } from "../side-chat/use-side-chat";
 import { ThreadOrigin } from "../import/ThreadOrigin";
 import { EmptyThreadFolder } from "./EmptyThreadFolder";
+import { FirstPrompts } from "../onboarding/FirstPrompts";
 import { needsSignIn } from "./sign-in-failure";
 import { TurnFilesCard } from "./TurnFilesCard";
 import { LiveReply } from "./LiveReply";
@@ -774,7 +775,7 @@ export function Conversation() {
                   "What should we work on?"
                 )}
               </h1>
-              {!project?.workingDirectory && <EmptyThreadFolder />}
+              {project?.workingDirectory ? <FirstPrompts /> : <EmptyThreadFolder />}
             </div>
           ) : (
             <>

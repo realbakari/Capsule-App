@@ -76,6 +76,7 @@ describe("ipc scopes", () => {
       "gitMergePullRequestStack",
       "gitPullRequestAction",
       "cancelClone",
+      "startProject",
       "gitRebasePullRequestStack",
       "updateSettings",
       "deleteProject",

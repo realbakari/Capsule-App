@@ -914,6 +914,15 @@ Installed agents are the first section of Settings, Agents
 
 - Capabilities with the same answer for the same reason share one row in an agent's
   Advanced section.
+- **First run never sends anyone elsewhere.** `startProject` makes a folder from a name
+  under the projectless root and runs `git init` where Git exists. A finished install
+  opens that agent's sign-in. `HarnessPreset.account` says which account an agent needs,
+  and holds only what its maker's own pages say.
+- **Ready means known.** An agent with no `loginProbeArgs` keeps **Sign in** beside it
+  until a session or a sign-in has worked (`signInWanted`), and the sign-in dialog never
+  claims a sign-in that it cannot check.
+- `FirstPrompts` fills the draft and sends nothing. Its row keeps its height while hidden,
+  so the composer does not move.
 - **First run needs only a folder.** A missing agent never blocks it. It appears on
   the desktop when there are no projects and `firstRunDone` is unset.
 - It saves `defaultAgentId`. Otherwise the next start could fall back to an agent that

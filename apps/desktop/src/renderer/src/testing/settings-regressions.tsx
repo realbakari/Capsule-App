@@ -74,7 +74,7 @@ export async function runSettingsRegressions(host: HTMLElement) {
       { suggestProjects: async () => [{ name: "shop", path: "/home/me/shop", sessions: 4 }] });
     const dialog = await until(() => document.querySelector<HTMLElement>(".first-run"), "First run did not open for a profile with only the Inbox");
     assert(button(dialog, "Start a conversation")!.disabled, "The Inbox counted as the folder");
-    await until(() => dialog.textContent?.includes("4 sessions in 30 days"), "Suggested projects stayed hidden");
+    await until(() => dialog.textContent?.includes("4 conversations in 30 days"), "Suggested projects stayed hidden");
   });
 
   await check("one failed suggestion does not stop the rest", async (_scope, render) => {
@@ -461,7 +461,7 @@ export async function runSettingsRegressions(host: HTMLElement) {
     await until(() => dialog.textContent?.includes("Adding 1 of 2"), "No progress");
     assert(button(dialog, "Set up later")!.disabled, "Set up later can hide a failure");
     const choices = Array.from(dialog.querySelectorAll<HTMLButtonElement>(".first-run-choice"));
-    assert(choices.length === 2 && choices.every((choice) => choice.disabled), "A folder can be opened or cloned while projects are being added");
+    assert(choices.length === 3 && choices.every((choice) => choice.disabled), "A folder can be made, opened or cloned while projects are being added");
     dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); await settle();
     assert(document.querySelector(".first-run"), "Escape closed first run while adding");
     release(); await until(() => dialog.textContent?.includes("Adding 2 of 2"), "Progress stopped"); release();

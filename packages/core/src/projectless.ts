@@ -32,7 +32,18 @@ export function allocateThreadFolder(
     String(now.getMonth() + 1).padStart(2, "0"),
     String(now.getDate()).padStart(2, "0"),
   ].join("-");
-  const base = path.join(root, day, slugForTask(title));
+  return makeFreeFolder(path.join(root, day, slugForTask(title)));
+}
+
+/** A new folder for a project someone named, called what they called it. */
+export function newProjectFolder(root: string, name: string): string {
+  // What no file system takes in a name, and the leading dot that would hide the folder.
+  const folder = name.replace(/[\\/:*?"<>|\p{Cc}]+/gu, "-").replace(/^[\s.-]+|[\s.-]+$/g, "").slice(0, 60).trim();
+  if (!folder) throw new Error("Give the project a name first.");
+  return makeFreeFolder(path.join(root, folder));
+}
+
+function makeFreeFolder(base: string): string {
   let folder = base;
   let index = 2;
   while (fs.existsSync(folder)) {

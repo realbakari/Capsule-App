@@ -7,6 +7,9 @@ A project is a folder that your conversations work in.
 Choose **Add project** in the sidebar, then one of these:
 
 - **Local folder** adds a folder on this computer. `⌘O` does the same.
+- **New project** makes an empty folder from a name and starts Git in it. It goes in
+  **Documents/Capsule**, or in the folder you chose for conversations without a
+  project.
 - **Git URL** clones an HTTPS or SSH address.
 - **GitHub repository** clones by `owner/repo`. The address of any page in the
   repository works too, such as a branch or a pull request.
@@ -37,7 +40,7 @@ The choice is fixed after the first message. Set the default in **Settings >
 Agents > New conversations > Workspace**.
 
 If the folder is not a Git repository, open **Details** in the title bar and
-choose **Initialize Git in this folder**.
+choose **Start Git in this folder**.
 
 ### Pick the branch a worktree starts from
 

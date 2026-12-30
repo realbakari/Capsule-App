@@ -6,7 +6,7 @@ import { Conversation } from "./Conversation";
 import { ChangedFilesCard } from "./ChangedFilesCard";
 
 const workspace = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
-vi.mock("../../lib/workspace", () => ({ useWorkspace: () => workspace.value }));
+vi.mock("../../lib/workspace", () => ({ useWorkspace: () => workspace.value, useComposerDraft: () => ({ draft: "" }) }));
 vi.mock("./Composer", () => ({ Composer: () => null }));
 vi.mock("../terminal/TerminalDock", () => ({ PersistentTerminals: () => null }));
 // Render the loading boundary as a marker to assert its transcript position
