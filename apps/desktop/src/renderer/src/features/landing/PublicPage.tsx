@@ -49,14 +49,16 @@ function About() {
 function Updates() {
   return <div className="site-changelog">
     <article className="site-release">
-      <aside><span className="site-release-version">{RELEASE}</span><time dateTime={RELEASE_DATE}>December 28, 2026</time></aside>
+      <aside><span className="site-release-version">{RELEASE}</span><time dateTime={RELEASE_DATE}>December 30, 2026</time></aside>
       <div>
-        <h2>Switch agents in the same conversation</h2>
+        <h2>Pick up a long conversation where you left it</h2>
         <ul>
-          <li>Between turns, pick another agent beside Send. It gets the conversation so far, shortened if it is long, and your permission setting stays.</li>
-          <li>Codex replies no longer show raw codes. Replies you already have are cleaned the first time you open this version.</li>
-          <li>Conversations from newer Codex versions can be imported.</li>
-          <li>A reply that starts with a bold line no longer has a gap above it.</li>
+          <li>Compact a Claude Code or Codex conversation you reopen or import before you send anything.</li>
+          <li>In a Markdown file, pictures show in place and links open the file or heading they name.</li>
+          <li>Paste a name such as src/index.ts:3 into the file search to open it at that line.</li>
+          <li>Restoring files writes only the ones that changed, and is faster in large projects.</li>
+          <li>A worktree with a rebase or merge in progress is kept, and a damaged record no longer stops Capsule from opening.</li>
+          <li>New in 0.23: switch agents in the same conversation, between turns.</li>
           <li>New in 0.22: the agent’s plan in the conversation, agents that ask less, clearer Details and Review, and PDFs, sound and video in the panel.</li>
           <li>Updating from 0.21.0 or older changes the way your workspace is stored. Older versions cannot open it afterwards.</li>
         </ul>
