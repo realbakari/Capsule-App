@@ -147,7 +147,9 @@ async function publishedBuild({ plan, platform, arch, fetch: fetchImpl }: Instal
     return maybeRecord(await response.json()) ?? {};
   };
   const builds = Object.entries(maybeRecord((await manifest(packageName, version)).optionalDependencies) ?? {});
-  const [name, spec] = builds.find(([key]) => key === `${packageName}-${platform}-${arch}`) ?? [];
+  // Some makers put their builds under a name of their own, and call Windows by its name.
+  const own = builds.filter(([key]) => key.endsWith(`-${platform === "win32" ? "windows" : platform}-${arch}`));
+  const [name, spec] = builds.find(([key]) => key === `${packageName}-${platform}-${arch}`) ?? (own.length === 1 ? own[0]! : []);
   if (!name || typeof spec !== "string") throw new StoreError(`${plan.name} has no build for this computer.`);
   // An alias, `npm:<package>@<version>`, keeps every build under the main package's own name.
   const alias = spec.startsWith(`npm:${packageName}@`);

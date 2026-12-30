@@ -21,8 +21,13 @@ export const ACP_HARNESS_IDS = [
   "trae",
 ] as const;
 
-export const HARNESS_IDS = [...ACP_HARNESS_IDS, "muse"] as const;
+export const HARNESS_IDS = [...ACP_HARNESS_IDS, "muse", "cline"] as const;
 export type HarnessId = (typeof HARNESS_IDS)[number];
+
+/** Whether the agent runs only on this computer, because a Gateway cannot start it. */
+export function runsOnlyHere(id: string): boolean {
+  return !(ACP_HARNESS_IDS as readonly string[]).includes(id);
+}
 
 export const PRIMARY_HARNESS_IDS: HarnessId[] = ["claude", "codex", "grok"];
 
@@ -103,6 +108,8 @@ export interface HarnessPreset {
   /** User-installed local ACP adapter. Never registered in Gateway config. */
   directCommand?: { command: string; args?: string[] };
   directInstallHint?: string;
+  /** What it says it takes over ACP and then ignores, or would do behind Capsule's back. Never offered. */
+  withheld?: { settings: string[]; images?: true; servers?: true };
   /** Native direct-only transport; never register it as an ACP command. */
   nativeCommand?: { protocol: "msp" | "codex" | "claude"; command: string; args: string[] };
 }
@@ -250,6 +257,7 @@ function preset(
     acpxCommand?: { command: string; args?: string[] };
     directCommand?: HarnessPreset["directCommand"];
     directInstallHint?: string;
+    withheld?: HarnessPreset["withheld"];
     nativeCommand?: HarnessPreset["nativeCommand"];
   },
 ): HarnessPreset {
@@ -419,6 +427,21 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
     "https://opencode.ai",
     undefined,
     { directCommand: { command: "opencode", args: ["acp"] } },
+  ),
+  preset(
+    "cline",
+    "Cline",
+    "An open-source coding agent for many model providers.",
+    ["cline"],
+    "Install Cline on this computer, then sign in or give it a key: CLINE_API_KEY and CLINE_PROVIDER.",
+    "https://cline.bot/cli",
+    undefined,
+    {
+      directCommand: { command: "cline", args: ["--acp"] },
+      directInstallHint: "Install Cline, then sign in. Capsule finds it automatically.",
+      // A mode changed after the first message does nothing, and approving everything itself would skip the person's rules.
+      withheld: { settings: ["mode", "auto_approve"], images: true, servers: true },
+    },
   ),
   preset(
     "openclaw",

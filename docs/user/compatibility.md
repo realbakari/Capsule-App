@@ -18,6 +18,7 @@ What works depends on the agent, its version and where it runs. To see what Caps
 | On this computer | The default. Agents run through their own CLI. See [the list](providers.md#agents-and-their-commands). | You need the agent and an account with its provider. Claude Code and Codex conversations that began through an adapter still need it. |
 | Through a Gateway | Agents on an OpenClaw Gateway | The Gateway's computer does the work. A remote one does not use this computer's files. |
 | Muse Code | Messages, images, approvals, questions, models, reasoning and limits | This computer only. No messages during a turn and no browser tools. |
+| Cline | Messages, approvals, models and saved conversations | This computer only. No images, no Capsule tools or MCP servers. Not yet tried with a signed-in account. |
 | Continuing a conversation | Capsule reopens the agent's saved session. | If the agent cannot reopen it, Capsule starts a new session and passes the conversation along. Gateway conversations do this after each restart. |
 | Messages during a turn | Claude Code, Codex and OpenCode on this computer | Other agents get the message when the turn ends. |
 | Attachments | Up to eight files per message | On this computer, 2 MiB per file and about 3 MiB in total with the text. Larger pictures are sent as smaller copies. File types depend on the agent. |

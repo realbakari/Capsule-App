@@ -147,6 +147,16 @@ describe("installAgent", () => {
       expect(runShim("agent", "hi")).toBe("agent hi");
     });
 
+    it("finds a build its maker named differently, and does not guess between two", async () => {
+      const system = process.platform === "win32" ? "windows" : process.platform;
+      const { fetchImpl } = registry("bin/agent", SCRIPT);
+      const named = (...names: string[]): typeof fetch => async (url, init) => String(url).endsWith("fagent/3.0.0")
+        ? Response.json({ optionalDependencies: Object.fromEntries(names.map((name) => [`${name}-${system}-${process.arch}`, "3.0.0"])) }) : await fetchImpl(url, init);
+      await expect(install(plan("agent"), named("@else/one", "@else/two"))).rejects.toThrow("has no build for this computer");
+      await install(plan("agent"), named("@else/cli"));
+      expect(runShim("agent", "hi")).toBe("agent hi");
+    });
+
     it("follows a build published as a version of the main package", async () => {
       const { fetchImpl, asked } = registry("agent", SCRIPT, { spec: "npm:@maker/agent@3.0.0-mac" });
       await install(plan("agent"), fetchImpl);

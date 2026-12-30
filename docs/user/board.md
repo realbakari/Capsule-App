@@ -49,7 +49,7 @@ To let agents start the cards they create in a project, open **Agent tasks** in
 the board's toolbar and turn on **Let agents start the tasks they create**. An
 agent can start only its own cards, in its own project.
 
-Muse Code and all Gateway agents cannot create cards yet.
+Muse Code, Cline and all Gateway agents cannot create cards yet.
 
 ## On another device
 

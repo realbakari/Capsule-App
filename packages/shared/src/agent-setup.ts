@@ -36,6 +36,7 @@ export const AGENT_PACKAGE_SOURCES: Partial<Record<HarnessId, AgentPackageSource
   antigravity: { kind: "registry", registryId: "antigravity-acp", programs: ["antigravity", "cli_windows_x64", "cli_windows_arm64"] },
   gemini: { kind: "registry", registryId: "gemini" },
   "gemini-flash": { kind: "registry", registryId: "gemini" },
+  cline: { kind: "npm", packageName: "cline", standalone: true },
   kilocode: { kind: "registry", registryId: "kilo" },
   kimi: { kind: "registry", registryId: "kimi" },
   kiro: { kind: "registry", registryId: "kiro" },

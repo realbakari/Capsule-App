@@ -304,6 +304,13 @@ Facts learned the hard way:
   with `interaction_` and whose options are the answers. `readPermissionRequest`
   turns them into a question, so no permission setting answers for the person.
   acpx cancels them on the Gateway route.
+- **Cline reports more than it does.** It says it takes pictures and drops them,
+  stores a mode changed after the first message without applying it, and starts in
+  Act after a resume. Its own auto-approve switch would skip Capsule's rules. The
+  preset's `withheld` keeps all of these from being offered.
+- **Cline lists its work.** Permission requests carry `commands[]`, `files[]` or
+  `requests[]` and a shortened title. `permissionParts` judges each command by
+  itself, since each one runs by itself.
 - **Antigravity has no login probe.** `agy login --status` is newer than releases
   in use, where it exits as if signed out. Sign-in goes through ACP.
 - **Codex has two OpenClaw routes.** Capsule uses the explicit ACP one.

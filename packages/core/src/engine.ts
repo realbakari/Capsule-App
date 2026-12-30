@@ -294,6 +294,7 @@ import {
   type MessagePage,
   type PermissionRuleEdit,
   type PermissionSubject,
+  runsOnlyHere,
   type PluginInspection,
   type PluginsConfigureInput,
   type PluginsInstallInput,
@@ -5792,8 +5793,7 @@ export class CapsuleEngine {
   /** Whether this turn should be carried by the CLI directly. */
   private useDirectMode(harnessId?: HarnessId): boolean {
     if (this.usingMock) return false;
-    // Native session protocols are local-only; never send an MSP CLI to acpx.
-    if (harnessId && presetFor(harnessId)?.nativeCommand?.protocol === "msp") return true;
+    if (harnessId && runsOnlyHere(harnessId)) return true;
     const mode = this.settings.runtimeMode;
     if (mode === "openclaw") return false;
     // Other harnesses need a configured Gateway; never substitute a mock.

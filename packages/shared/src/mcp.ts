@@ -113,6 +113,7 @@ export function mcpDelivery(harnessId: string, route: "direct" | "gateway"): Mcp
     case "codex": return { stdio: "carried", http: "carried", note: "Added to the thread as configuration overrides, alongside the agent's own servers." };
     case "msp": return { stdio: "not-carried", http: "not-carried", note: "This agent's session protocol has no way to add servers yet." };
   }
+  if (preset?.withheld?.servers) return { stdio: "not-carried", http: "not-carried", note: "This agent uses only the servers in its own settings." };
   if (preset?.directCommand || preset?.acpxCommand) {
     return { stdio: "carried", http: "if-reported", note: "Every ACP agent takes local servers. HTTP servers reach agents that report HTTP support." };
   }

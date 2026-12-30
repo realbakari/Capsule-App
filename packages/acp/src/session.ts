@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 
-import type { AcpModelCatalog, AgentQuestionAnswers, DelegationDetails, ApprovalToolDetails, AgentCapabilityReport, ReportedContextUsage, ReportedTurnUsage, AgentPromptBlock, AgentCommand, ReportedGoal, RunTask } from "@capsule/shared";
+import type { AcpModelCatalog, AgentQuestionAnswers, DelegationDetails, HarnessPreset, ApprovalToolDetails, AgentCapabilityReport, ReportedContextUsage, ReportedTurnUsage, AgentPromptBlock, AgentCommand, ReportedGoal, RunTask } from "@capsule/shared";
 import { mcpElicitationRefusal, readAgentCapabilities, readMcpElicitation, readReportedTurnUsage, type ReturnedPictures, type ToolActivityDetails } from "@capsule/shared";
 import { withDeadline } from "./deadline.js";
 import { CHILD_UPDATE, CLIENT_EXTENSIONS, readChildUpdate } from "./extensions.js";
@@ -136,6 +136,9 @@ export interface DirectAcpOptions {
    * `mcpCapabilities.http` during initialization.
    */
   mcpServers?: AcpMcpServer[];
+  withheld?: HarnessPreset["withheld"];
+  /** For Claude: where a project's settings come from instead of `cwd`, and the rules of `cwd` that still make it ask or refuse. */
+  projectConfig?: { root: string; deny: string[]; ask: string[] };
 }
 
 /** An HTTP MCP server, in the shape `session/new` takes. */
@@ -366,7 +369,7 @@ export class DirectAcpSession {
       id: "capsule:session-model", category: "model", name: "Model", currentValue: this.legacyModels.currentModelId,
       choices: this.legacyModels.availableModels.map((model) => ({ value: model.modelId, name: model.name })),
     } : undefined;
-    this.legacyMode = readModeOption((created as { modes?: unknown })?.modes);
+    this.legacyMode = this.options.withheld?.settings.includes("mode") ? undefined : readModeOption((created as { modes?: unknown })?.modes);
     const configuration = (created as { configOptions?: unknown })?.configOptions;
     if (!this.capabilityReport || Array.isArray(configuration)) this.readConfiguration(configuration);
     this.includeLegacyMode();
@@ -797,7 +800,9 @@ export class DirectAcpSession {
 
   private readConfiguration(options: unknown): void {
     this.configurationRevision++;
-    this.capabilityReport = readAgentCapabilities(this.initialization, options);
+    const report = readAgentCapabilities(this.initialization, options);
+    const { withheld } = this.options;
+    this.capabilityReport = withheld ? { ...report, ...(withheld.images ? { images: false } : {}), configOptions: report.configOptions.filter(({ id }) => !withheld.settings.includes(id)) } : report;
     this.includeLegacyMode();
     this.includeLegacyModel();
     const model = this.capabilityReport.configOptions.find((option) => option.type !== "boolean" && (option.id === "model" || option.category === "model"));

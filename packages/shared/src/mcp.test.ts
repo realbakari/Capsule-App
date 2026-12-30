@@ -49,6 +49,7 @@ describe("mcpDelivery", () => {
     expect(mcpDelivery("codex", "direct")).toMatchObject({ stdio: "carried", http: "carried" });
     expect(mcpDelivery("grok", "direct")).toMatchObject({ stdio: "carried", http: "if-reported" });
     expect(mcpDelivery("muse", "direct")).toMatchObject({ stdio: "not-carried" });
+    expect(mcpDelivery("cline", "direct")).toMatchObject({ stdio: "not-carried", http: "not-carried" });
   });
 
   it("tells a patch from a definition", () => {

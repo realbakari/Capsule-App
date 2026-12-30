@@ -14,8 +14,8 @@ Project skills belong to one folder. If you change the conversation's folder, pi
 
 Open the skills library with `⇧⌘S`, or from **Settings → Skills & commands → Open skills library**. **Installed** lists skills from:
 
-- the global folders of Claude Code, Codex, OpenCode, Antigravity and Gemini, and `~/.agents/skills`
-- `.claude/skills`, `.agents/skills` and `.opencode/skills` in the conversation's folder
+- the global folders of Claude Code, Codex, OpenCode, Cline, Antigravity and Gemini, and `~/.agents/skills`
+- `.claude/skills`, `.agents/skills`, `.opencode/skills` and `.cline/skills` in the conversation's folder
 - plugins
 - the marketplace
 

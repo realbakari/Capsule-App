@@ -24,6 +24,7 @@ const MARKS = [
   "copilot",
   "cursor",
   "antigravity",
+  "cline",
   "gemini",
   "kilocode",
   "kimi",

@@ -91,6 +91,7 @@ export function projectSkillRoots(workingDirectory: string | undefined): GlobalS
       label: "This project",
       directory: path.join(workingDirectory, ".opencode", "skills"),
     },
+    { id: "project-cline", label: "This project", directory: path.join(workingDirectory, ".cline", "skills") },
   ];
 }
 
@@ -159,6 +160,7 @@ export function defaultGlobalSkillRoots(
       label: "OpenCode",
       directory: path.join(home, ".config", "opencode", "skills"),
     },
+    { id: "cline", label: "Cline", directory: path.join(home, ".cline", "skills") },
     { id: "agy-user", label: "Antigravity", directory: path.join(local, "global_skills") },
     { id: "agy-cli", label: "Antigravity", directory: path.join(cli, "skills") },
     { id: "gemini", label: "Gemini", directory: path.join(home, ".gemini", "skills") },

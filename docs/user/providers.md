@@ -30,6 +30,7 @@ Some agents, such as Grok Build and Muse Code, don't tell Capsule whether you ar
 | Antigravity CLI | `agy` | Yes |
 | Gemini CLI, Gemini Flash | `gemini` | Yes. Flash pins the Flash model. |
 | OpenCode | `opencode` | Yes |
+| Cline | `cline` | Yes, and only there |
 | Qwen Code | `qwen` | Yes |
 | Kimi | `kimi` | Yes |
 | Kilo Code | `kilo` | Yes |
@@ -96,6 +97,14 @@ npm install -g @agentclientprotocol/claude-agent-acp
 
 For Codex, install `codex-acp`. New conversations need no adapter.
 
+## Cline
+
+Cline asks before each command and change, and Capsule answers with the permission you picked. A few things work differently from other agents:
+
+- Pictures cannot be attached. Cline accepts them and then drops them.
+- Capsule's own tools and MCP servers are not offered to it. It uses the servers in its own settings.
+- Plan mode is asked for in words. Until you act on the plan, anything that could change a file still asks.
+
 ## Muse Code
 
 Install [Muse Code](https://dev.meta.ai/docs/muse-code) and choose **Sign in**, which starts it so you can follow its own steps. You need a build that supports `muse serve`. **Check this agent** finds the program, but does not test your sign-in.
@@ -135,6 +144,7 @@ OPENAI_API_KEY=… ANTHROPIC_API_KEY=… XAI_API_KEY=… openclaw gateway run
 | Codex | `CODEX_API_KEY` or `OPENAI_API_KEY` |
 | Grok Build | `XAI_API_KEY` |
 | Gemini CLI | `GEMINI_API_KEY` |
+| Cline | `CLINE_API_KEY`, with the provider in `CLINE_PROVIDER` |
 | Antigravity CLI | `GEMINI_API_KEY`, with `"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json` |
 
 A Gateway that runs as a background service does not read variables you export in a terminal.

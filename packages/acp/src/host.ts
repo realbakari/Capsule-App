@@ -88,6 +88,7 @@ export interface DirectSpawnInput {
   sessionKey?: string;
   model?: string;
   resume?: DirectSessionIdentity;
+  projectConfig?: DirectAcpOptions["projectConfig"];
 }
 
 export type DirectMcpOffer = AcpMcpServer[] | ((input: DirectSpawnInput) => {
@@ -204,7 +205,7 @@ export class DirectAcpHost {
     if (!command) throw new Error("This harness does not support local model discovery.");
     if (native && !this.nativeSession) throw new Error("The native session transport is unavailable.");
     const env = this.launchEnv(harnessId);
-    const options = { command: this.executable(command.command, harnessId), ...(preset ? { name: preset.name } : {}), args: [...(command.args ?? []), ...this.extras(harnessId).args], cwd, timeoutMs: 15_000, ...(env ? { env } : {}) };
+    const options = { command: this.executable(command.command, harnessId), ...(preset ? { name: preset.name } : {}), args: [...(command.args ?? []), ...this.extras(harnessId).args], cwd, timeoutMs: 15_000, ...(preset?.withheld ? { withheld: preset.withheld } : {}), ...(env ? { env } : {}) };
     const session: DirectAgentSession = native && this.nativeSession
       ? this.nativeSession({ ...options, protocol: native.protocol, model })
       : new DirectAcpSession(options);
@@ -421,7 +422,9 @@ export class DirectAcpHost {
       args,
       cwd,
       ...(env ? { env } : {}),
-      ...(offer.servers.length > 0 ? { mcpServers: offer.servers } : {}),
+      ...(offer.servers.length > 0 && !preset?.withheld?.servers ? { mcpServers: offer.servers } : {}),
+      ...(preset?.withheld ? { withheld: preset.withheld } : {}),
+      ...(input.projectConfig ? { projectConfig: input.projectConfig } : {}),
     };
     const session = native
       ? this.nativeSession!({ ...options, protocol: native.protocol, model: input.resume ? undefined : input.model })
