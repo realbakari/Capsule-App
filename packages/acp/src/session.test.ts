@@ -933,7 +933,7 @@ describe("what an agent says after its turn", () => {
     let asked;
     function handle(message) {
       if (message.method === "initialize") send({ id: message.id, result: { protocolVersion: 1 } });
-      if (message.method === "session/new") { send({ id: message.id, result: { sessionId: "s" } }); setTimeout(() => say("Welcome"), 5); }
+      if (message.method === "session/new") { send({ id: message.id, result: { sessionId: "s" } }); setTimeout(() => { say("Welcome"); update({ sessionUpdate: "plan", entries: [{ content: "Greeted", status: "completed", priority: "low" }] }); }, 5); }
       if (message.method === "session/cancel") { send({ id: asked, result: { stopReason: "cancelled" } }); setTimeout(() => say("still here"), 20); }
       if (message.method === "session/prompt") {
         const text = message.params.prompt[0].text;
@@ -952,8 +952,10 @@ describe("what an agent says after its turn", () => {
     const heard: string[] = []; const wakes: Array<Promise<{ stopReason?: string }>> = [];
     session.on("text", ({ text }) => heard.push(text)); session.on("message-end", () => heard.push("|"));
     session.on("wake", ({ finished }) => { heard.push("wake:"); wakes.push(finished); });
+    // The plan comes right behind the greeting, so the greeting is over too, however slow the machine.
+    const greeted = new Promise((resolve) => session.on("plan", resolve));
     await session.start();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await greeted;
     return { session, heard, wakes };
   };
 
