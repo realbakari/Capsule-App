@@ -42,6 +42,12 @@ function secretAccount(plugin: string, key: string): string {
   return `plugin.${plugin}.${key}`;
 }
 
+/** The address to look for updates at. One with a password or token in it is not written to the settings file. */
+function keptAddress(url: string): string | undefined {
+  const address = url.trim();
+  return /^https:\/\/[^/]*@/u.test(address) ? undefined : address;
+}
+
 function relative(root: string, file: string): string | undefined {
   const rel = path.relative(root, file);
   return rel && !rel.startsWith("..") ? rel.split(path.sep).join("/") : undefined;
@@ -123,7 +129,7 @@ export class PluginManager {
     this.stages.delete(token);
     try {
       const before = this.host.config.plugins().find((plugin) => plugin.name === stage.name);
-      const plugin = stage.dev ? this.host.config.registerDevPlugin(stage.root) : this.host.config.installPlugin(stage.root);
+      const plugin = stage.dev ? this.host.config.registerDevPlugin(stage.root) : this.host.config.installPlugin(stage.root, stage.source.kind === "git" ? keptAddress(stage.source.label) : undefined);
       await this.configure(plugin.name, values);
       const missing = this.missing(this.require(plugin.name));
       if (missing.length > 0) {
@@ -211,6 +217,7 @@ export class PluginManager {
         author: manifest?.author.name ?? "",
         root: plugin.root,
         dev: plugin.dev,
+        ...(plugin.from ? { from: plugin.from } : {}),
         enabled: plugin.enabled,
         mayApprove: plugin.mayApprove,
         contents: plugin.reading.contents,

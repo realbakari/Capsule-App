@@ -33,11 +33,11 @@ export function PluginsPanel() {
   const [failure, setFailure] = useState<string>();
   const [shown, setShown] = useState<{ inspection: PluginInspection; validate: boolean }>();
 
-  const inspect = useCallback((intent: PluginIntent | "git") => {
+  const inspect = useCallback((intent: PluginIntent | "git", address = url) => {
     setFailure(undefined);
-    setBusy(intent);
+    setBusy(address === url ? intent : address);
     const from = intent === "validate" ? "folder" : intent;
-    void api.pluginsInspect(from === "git" ? { from, url } : { from })
+    void api.pluginsInspect(from === "git" ? { from, url: address } : { from })
       .then((inspection) => { if (inspection) setShown({ inspection, validate: intent === "validate" }); })
       .catch((caught: unknown) => setFailure(formatUserError(caught)))
       .finally(() => setBusy(undefined));
@@ -69,7 +69,8 @@ export function PluginsPanel() {
       {config?.safeMode && <p className="muted">Safe mode is on, so no plugin loads.</p>}
       {plugins.length > 0 && (
         <ul className="commands-card-list plugins-list" aria-label="Installed plugins">
-          {plugins.map((plugin) => <PluginRow key={plugin.name} plugin={plugin} desktop={desktop} />)}
+          {plugins.map((plugin) => <PluginRow key={plugin.name} plugin={plugin} desktop={desktop} waits={Boolean(busy)}
+            {...(plugin.from ? { checking: busy === plugin.from, onUpdate: () => inspect("git", plugin.from) } : {})} />)}
         </ul>
       )}
       <details className="advanced">
@@ -81,12 +82,12 @@ export function PluginsPanel() {
           <button type="button" className="ghost" disabled={!desktop || Boolean(busy)} title={unavailable ?? "Runs the checks and lists what a folder adds, without installing it"} onClick={() => inspect("validate")}>Validate plugin folder…</button>
         </div>
       </details>
-      {shown && <PluginInstallDialog inspection={shown.inspection} validate={shown.validate} onClose={() => setShown(undefined)} />}
+      {shown && <PluginInstallDialog key={shown.inspection.token} inspection={shown.inspection} validate={shown.validate} onClose={() => setShown(undefined)} />}
     </div>
   );
 }
 
-function PluginRow({ plugin, desktop }: { plugin: PluginView; desktop: boolean }) {
+function PluginRow({ plugin, desktop, waits, checking, onUpdate }: { plugin: PluginView; desktop: boolean; /** Another plugin is being read. */ waits: boolean; checking?: boolean; onUpdate?: () => void }) {
   const { api, setConfirm } = useWorkspace();
   const [draft, setDraft] = useState<OptionDraft>({});
   const approveId = useId();
@@ -157,6 +158,7 @@ function PluginRow({ plugin, desktop }: { plugin: PluginView; desktop: boolean }
           </div>
         )}
         <div className="commands-card-actions">
+          {onUpdate && <button type="button" className="ghost" disabled={!desktop || busy || waits} title={desktop ? `Reads ${plugin.from} and shows what would change` : DESKTOP_ONLY} onClick={onUpdate}>{checking ? "Checking…" : "Check for update"}</button>}
           <button type="button" className="ghost" disabled={api.isDesktop !== true} onClick={() => run(() => api.openPath(plugin.root))}>Open folder</button>
           <button type="button" className="ghost plugin-uninstall" disabled={!desktop || busy} title={desktop ? undefined : DESKTOP_ONLY} onClick={remove}>{plugin.dev ? "Remove" : "Uninstall"}</button>
         </div>

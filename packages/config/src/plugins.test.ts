@@ -179,6 +179,19 @@ describe("ConfigService plugins", () => {
     expect(config.mayApprove(config.extended().hooks.PermissionRequest![0]!.source)).toBe(false);
   });
 
+  it("asks again when an update comes from another place, and only then", () => {
+    const source = temp();
+    writePlugin(source);
+    const config = service();
+    const place = "https://example.com/team/setup.git";
+    config.installPlugin(source, place);
+    config.setPluginEnabled("acme-dev", true);
+    config.setPluginMayApprove("acme-dev", true);
+    expect(config.installPlugin(source, place)).toMatchObject({ enabled: true, mayApprove: true, from: place });
+    expect(config.installPlugin(source, "https://example.org/other.git")).toMatchObject({ enabled: true, mayApprove: false, from: "https://example.org/other.git" });
+    expect(config.installPlugin(source).from).toBeUndefined();
+  });
+
   it("installs and uninstalls nothing while the settings file cannot be written", () => {
     const source = temp();
     writePlugin(source);

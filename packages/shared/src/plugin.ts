@@ -111,6 +111,8 @@ export interface PluginView {
   root: string;
   /** Registered in place from a folder, not copied; edits apply on save. */
   dev: boolean;
+  /** The Git address it was installed from, where a newer version can be looked for. */
+  from?: string;
   enabled: boolean;
   /** The person let this plugin's PermissionRequest hooks answer allow. */
   mayApprove: boolean;

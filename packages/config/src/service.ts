@@ -93,6 +93,7 @@ export interface KnownPlugin {
   name: string;
   root: string;
   dev: boolean;
+  from?: string;
   enabled: boolean;
   mayApprove: boolean;
   reading: PluginReading;
@@ -680,7 +681,7 @@ export class ConfigService {
    * A first install starts off; the caller turns it on once its options are
    * filled in. The settings entry and data folder of an update are kept.
    */
-  installPlugin(staged: string): KnownPlugin {
+  installPlugin(staged: string, from?: string): KnownPlugin {
     if (this.safeMode) throw new Error(SAFE_MODE_WRITE_ERROR);
     const reading = this.inspectPluginFolder(staged);
     const name = this.assertInstallable(reading);
@@ -689,8 +690,8 @@ export class ConfigService {
     mkdirSync(this.pluginsDir, { recursive: true });
     const target = path.join(this.pluginsDir, name);
     // First, so a settings file that cannot be written installs nothing. An entry left from an
-    // earlier plugin of this name does not let this one approve requests.
-    if (!existing) this.writePluginSetting(name, { enabled: false, mayApprove: undefined });
+    // earlier plugin of this name, or one from another place, does not let this one approve requests.
+    this.writePluginSetting(name, { ...(existing ? {} : { enabled: false, from: undefined }), ...(existing && existing.from === from ? {} : { mayApprove: undefined }) });
     const incoming = path.join(this.pluginsDir, `.incoming-${name}-${process.pid}`);
     const outgoing = path.join(this.pluginsDir, `.outgoing-${name}-${process.pid}`);
     rmSync(incoming, { recursive: true, force: true });
@@ -699,6 +700,8 @@ export class ConfigService {
     if (existsSync(target)) renameSync(target, outgoing);
     renameSync(incoming, target);
     rmSync(outgoing, { recursive: true, force: true });
+    // Last, so an update that failed does not say the old copy came from the new address.
+    this.writePluginSetting(name, { from });
     this.readPlugins();
     return this.requirePlugin(name);
   }
@@ -866,6 +869,7 @@ export class ConfigService {
         name, root, dev,
         enabled: setting.enabled === true,
         mayApprove: setting.mayApprove === true,
+        ...(!dev && typeof setting.from === "string" ? { from: setting.from } : {}),
         reading, values,
         dataDir: this.pluginDataDir(name),
         stamp: pluginFolderStamp(root),

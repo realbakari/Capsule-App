@@ -11,6 +11,8 @@ A plugin adds a set of commands, profiles, styles, themes, skills, hooks, MCP se
 
 **Hooks and shell commands in a plugin run with your account's rights.** Install only plugins you trust. Capsule runs nothing from a plugin before you install it. It installs a copy, so later changes to the source do not reach you until you install again. Installing a newer version keeps your options.
 
+A plugin installed from a Git address has **Check for update** under **What it adds**. It shows what the newest version adds before you install it. Capsule does not keep an address that holds a password or token, so install that plugin again to update it.
+
 A plugin can be up to 5,000 files and 50 MB.
 
 ## Turn off or remove

@@ -143,6 +143,7 @@ describe("PluginManager", () => {
     const updated = await manager.install(fromGit.token!);
     expect(updated.reading.manifest?.version).toBe("1.1.0");
     expect(existsSync(path.join(updated.root, ".git"))).toBe(false);
+    expect(manager.views()[0]?.from).toBe(`file://${source}`);
   });
 
   it("refuses an address that is not a repository URL before running git", async () => {

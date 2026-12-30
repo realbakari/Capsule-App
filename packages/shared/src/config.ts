@@ -326,11 +326,12 @@ export interface AutomationConfig {
 /** Other tools' folders read as Markdown only, each opt-in. */
 export type CommandSourceId = "claude-commands" | "claude-skills" | "codex-prompts";
 
-/** A plugin's entry in the user file. `path` registers a folder in place, for development. */
+/** A plugin's entry in the user file. `path` registers a folder in place, for development; `from` is the Git address it was installed from. */
 export interface PluginSetting {
   enabled?: boolean;
   mayApprove?: boolean;
   path?: string;
+  from?: string;
 }
 
 export interface ExtendedConfig {
