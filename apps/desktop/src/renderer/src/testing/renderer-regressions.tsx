@@ -630,7 +630,7 @@ window.runRendererRegressions = async (part) => {
   const largeFile: DiffFile = { path: "large.ts", status: "modified", binary: false, additions: 20_000, deletions: 0, hunks: [{
     header: "@@ -0,0 +1,20000 @@", oldStart: 0, newStart: 1, lines: Array.from({ length: 20_000 }, (_, index) => ({ kind: "add", text: `const value${index} = ${index};`, newLine: index + 1 })),
   }] };
-  const notes: Array<[string, number, string]> = [];
+  const notes: Array<[string, number, string, boolean]> = [];
   root.render(<FileDiff file={largeFile} split={false} onAddComment={(...args) => notes.push(args)} />);
   await until(() => document.querySelectorAll(".diff-row--add").length === 160);
   button("Next").click();

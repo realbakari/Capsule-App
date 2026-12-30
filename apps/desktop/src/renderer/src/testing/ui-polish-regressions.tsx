@@ -196,8 +196,8 @@ export async function runUiPolishRegressions(host: HTMLElement) {
     root.render(<FileDiff file={file} split expanded onAddComment={(...line) => noted.push(line)} />);
     await until(() => document.querySelector(".file-diff-body.is-split .diff-gutter-add-btn"));
     const row = Array.from(document.querySelectorAll(".diff-split-row")).find((item) => item.textContent?.includes("keep"))!;
-    for (const add of Array.from(row.querySelectorAll<HTMLButtonElement>(".diff-gutter-add-btn"))) add.click();
-    assert(JSON.stringify(noted) === JSON.stringify([["a.ts", 2, "right"], ["a.ts", 2, "right"]]), `An unchanged line was noted as ${JSON.stringify(noted)}`);
+    for (const add of Array.from(row.querySelectorAll<HTMLButtonElement>(".diff-gutter-add-btn"))) add.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: noted.length > 0 }));
+    assert(JSON.stringify(noted) === JSON.stringify([["a.ts", 2, "right", false], ["a.ts", 2, "right", true]]), `An unchanged line was noted as ${JSON.stringify(noted)}`);
 
     // A hunk says which lines it is in words. Git's own heading stays in the tooltip, and a count of nothing is left out.
     const placed = parseUnifiedDiff("diff --git a/b.ts b/b.ts\n--- a/b.ts\n+++ b/b.ts\n@@ -20,2 +20,3 @@ function read() {\n keep\n+added\n last\n")[0]!;

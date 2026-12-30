@@ -84,7 +84,8 @@ From the keyboard, `Tab` to a block's heading. Then use `j` for the next block,
 
 ## Leave notes for the agent
 
-Point at a line and choose **+** to write a note. **Add to message** puts all
+Point at a line and choose **+** to write a note. To cover several lines, hold
+`⇧` and choose **+** on another line while the note is open. **Add to message** puts all
 your notes into the message you are writing, with their file and line. Capsule
 does not send it. Notes last until you quit Capsule.
 

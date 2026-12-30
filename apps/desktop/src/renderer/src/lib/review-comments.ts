@@ -11,6 +11,8 @@ export interface ReviewComment {
   id: string;
   path: string;
   line: number;
+  /** The first line, when the note covers several and ends at `line`. */
+  from?: number;
   side: "left" | "right";
   /** What the line read when the note was written; a number alone drifts with every edit and scope. */
   lineText: string;
@@ -67,8 +69,15 @@ export function reviewDrafts(thread: string): readonly ReviewComment[] {
   return drafts.get(thread) ?? NONE;
 }
 
-/** Start a note on a line, or return to the one already begun there. */
-export function startReviewDraft(thread: string, line: DiffPlace): void {
+/** Start a note on a line, or return to the one already begun there. To extend is to stretch the last one begun in that file to the line. */
+export function startReviewDraft(thread: string, line: DiffPlace, extend = false): void {
+  const last = extend ? reviewDrafts(thread).findLast((draft) => draft.path === line.path && draft.side === line.side) : undefined;
+  if (last) {
+    const from = Math.min(last.from ?? last.line, line.line);
+    const end = line.line > last.line ? line : last;
+    put(drafts, thread, reviewDrafts(thread).map((draft) => draft === last ? { ...draft, line: end.line, lineText: end.lineText, from: from < end.line ? from : undefined } : draft));
+    return;
+  }
   if (reviewDrafts(thread).some((draft) => sameLine(draft, line))) return;
   sequence += 1;
   put(drafts, thread, [...reviewDrafts(thread), { ...line, text: "", id: `draft-${sequence}` }]);
@@ -90,7 +99,7 @@ export function saveReviewDraft(thread: string, id: string, text: string): void 
   const draft = reviewDrafts(thread).find((item) => item.id === id);
   if (!draft) return;
   dropReviewDraft(thread, id);
-  addReviewComment(thread, { path: draft.path, line: draft.line, side: draft.side, lineText: draft.lineText, text });
+  addReviewComment(thread, { path: draft.path, line: draft.line, from: draft.from, side: draft.side, lineText: draft.lineText, text });
 }
 
 export function removeReviewComment(thread: string, id: string): void {
@@ -110,7 +119,8 @@ export function useReviewDrafts(thread: string): readonly ReviewComment[] {
 }
 
 function where(comment: ReviewComment): string {
-  return `${comment.path}:${comment.line}${comment.side === "left" ? " (removed line)" : ""}`;
+  return comment.from ? `${comment.path}:${comment.from}-${comment.line}${comment.side === "left" ? " (removed lines)" : ""}`
+    : `${comment.path}:${comment.line}${comment.side === "left" ? " (removed line)" : ""}`;
 }
 
 const QUOTE_CHARS = 80;

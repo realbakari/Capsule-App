@@ -78,7 +78,7 @@ function moveNoteButton(event: KeyboardEvent<HTMLButtonElement>) {
   buttons[buttons.indexOf(event.currentTarget) + step]?.focus();
 }
 
-function NoteButton({ line, tabStop, onAdd }: { line: number; tabStop: boolean; onAdd: () => void }) {
+function NoteButton({ line, tabStop, onAdd }: { line: number; tabStop: boolean; onAdd: (extend: boolean) => void }) {
   return (
     <button
       type="button"
@@ -88,9 +88,9 @@ function NoteButton({ line, tabStop, onAdd }: { line: number; tabStop: boolean; 
       aria-label={`Add review note on line ${line}`}
       onClick={(e) => {
         e.stopPropagation();
-        onAdd();
+        onAdd(e.shiftKey);
       }}
-      title="Add review note"
+      title="Add review note. ⇧-click stretches an open one to this line."
     >
       +
     </button>
@@ -147,7 +147,7 @@ function UnifiedHunk({
   found?: DiffLine;
   pairs: LinePairs;
   filePath: string;
-  onAddComment?: (filePath: string, line: number, side: "left" | "right") => void;
+  onAddComment?: (filePath: string, line: number, side: "left" | "right", extend: boolean) => void;
   lineNote?: LineNote;
 }) {
   return (
@@ -165,7 +165,7 @@ function UnifiedHunk({
             <span className="diff-gutter">
               <span className="diff-gutter-num">{line.newLine ?? ""}</span>
               {lineNum && onAddComment && !extra?.has(line) ? (
-                <NoteButton line={lineNum} tabStop={index === 0} onAdd={() => onAddComment(filePath, lineNum, line.kind === "del" ? "left" : "right")} />
+                <NoteButton line={lineNum} tabStop={index === 0} onAdd={(extend) => onAddComment(filePath, lineNum, line.kind === "del" ? "left" : "right", extend)} />
               ) : null}
             </span>
             <code className="diff-text" data-found={line === found ? "" : undefined}>
@@ -196,7 +196,7 @@ function SplitCell({
   /** Holds the hunk's one Tab stop. */
   first?: boolean;
   filePath: string;
-  onAddComment?: (filePath: string, line: number, side: "left" | "right") => void;
+  onAddComment?: (filePath: string, line: number, side: "left" | "right", extend: boolean) => void;
 }) {
   const tone = line ? `diff-half--${line.kind}` : "diff-half--empty";
   const edge = side === "left" ? "diff-cell--edge" : "";
@@ -211,7 +211,7 @@ function SplitCell({
           {line ? (lineNum ?? "") : ""}
         </span>
         {line && target.line && onAddComment ? (
-          <NoteButton line={target.line} tabStop={first} onAdd={() => onAddComment(filePath, target.line!, target.side)} />
+          <NoteButton line={target.line} tabStop={first} onAdd={(extend) => onAddComment(filePath, target.line!, target.side, extend)} />
         ) : null}
       </span>
       <code className={`diff-text ${tone} ${edge}`} data-side={side} data-found={line && line === found ? "" : undefined}>{line ? <LineText line={line} pairs={pairs} filePath={filePath} /> : " "}</code>
@@ -241,7 +241,7 @@ function SplitHunk({
   slot?: HunkSlot;
   rows: ReturnType<typeof splitRows>;
   filePath: string;
-  onAddComment?: (filePath: string, line: number, side: "left" | "right") => void;
+  onAddComment?: (filePath: string, line: number, side: "left" | "right", extend: boolean) => void;
   lineNote?: LineNote;
 }) {
   return (
@@ -288,7 +288,7 @@ function FileDiffBody({ file, split, wrap, hunkSlot, onAddComment, lineNote, fou
   readWhole?: () => Promise<DiffFile | undefined>;
   found?: FoundLine;
   file: DiffFile; split: boolean; wrap: boolean; hunkSlot?: HunkSlot;
-  onAddComment?: (filePath: string, line: number, side: "left" | "right") => void;
+  onAddComment?: (filePath: string, line: number, side: "left" | "right", extend: boolean) => void;
   lineNote?: LineNote;
 }) {
   /* Kept while the file's changes stay as they were, so a refresh that brings the same ones leaves the lines open. */
@@ -381,7 +381,7 @@ export function FileDiff({
   defaultOpen?: boolean;
   expanded?: boolean;
   onExpandedChange?: (open: boolean) => void;
-  onAddComment?: (filePath: string, line: number, side: "left" | "right") => void;
+  onAddComment?: (filePath: string, line: number, side: "left" | "right", extend: boolean) => void;
   lineNote?: LineNote;
   hunkSlot?: HunkSlot;
   /** File-wide controls shown above the hunks while the file is open. */

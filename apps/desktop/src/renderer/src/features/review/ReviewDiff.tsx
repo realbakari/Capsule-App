@@ -435,7 +435,7 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
                     <button type="button" className="icon-btn" title="Copy path" aria-label={`Copy path of ${file.path}`} onClick={() => copyPath(file.path)}><CopyIcon size={13} /></button>
                     {openInEditor && file.status !== "deleted" ? <button type="button" className="icon-btn" title="Open in editor" aria-label={`Open ${file.path} in editor`} onClick={() => openInEditor(file.path, firstChange(file))}><ExternalLinkIcon size={13} /></button> : null}
                   </>}
-                  onAddComment={readOnly ? undefined : (_path, line, side) => { const target = diffPlace(file, line, side); if (target) startReviewDraft(thread, target); }}
+                  onAddComment={readOnly ? undefined : (_path, line, side, extend) => { const target = diffPlace(file, line, side); if (target) startReviewDraft(thread, target, extend); }}
                   lineNote={(line, side) => {
                     if (readOnly || (!comments.length && !drafts.length)) return null;
                     const target = diffPlace(file, line, side);
