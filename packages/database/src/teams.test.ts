@@ -39,6 +39,27 @@ describe("notes and teams", () => {
     expect(repos.listTeamMessages("t", 0, 1).map((message) => message.text)).toEqual(["three"]);
   });
 
+  it("pages a channel by the posts that begin a thread, and keeps tasks and threads apart", () => {
+    const { repos } = connect();
+    repos.saveTeam({ ...team("c", ""), name: "launch" });
+    const [first, task] = [repos.appendTeamMessage(say("c", "one")), repos.appendTeamMessage({ ...say("c", "do it"), task: { state: "open", owner: "codex" } })];
+    const reply = repos.appendTeamMessage({ ...say("c", "on it"), from: "codex", thread: task.seq, mentions: ["you"], runId: "run-1" });
+    repos.appendTeamMessage({ ...say("d", "elsewhere"), thread: task.seq });
+    expect(repos.listTeamPosts("c", 9)).toEqual([{ ...first, replies: 0 }, { ...task, replies: 1, lastReply: { seq: reply.seq, at, from: "codex", text: "on it", runId: "run-1" } }]);
+    expect(repos.listTeamPosts("c", 1).map((post) => post.text)).toEqual(["do it"]);
+    expect(repos.listTeamThread("c", task.seq)).toEqual([task, reply]);
+    expect(repos.getTeamMessage("d", task.seq)).toBeUndefined();
+    expect([0, reply.seq].map((after) => repos.countTeamUnread("c", after))).toEqual([{ unread: 1, asked: 1 }, { unread: 0, asked: 0 }]);
+    repos.saveTeamTask("c", task.seq, { state: "done", owner: "codex", result: "Done" });
+    const next = repos.appendTeamMessage({ ...say("c", "next"), task: { state: "open" } });
+    expect(repos.listTeamTasks("c").map((item) => [item.seq, item.task!.state])).toEqual([[next.seq, "open"], [task.seq, "done"]]);
+    repos.deleteProject("p");
+    expect(repos.listTeams()).toHaveLength(1);
+    repos.deleteTeam("c");
+    expect([repos.listTeams(), repos.listTeamMessages("c")]).toEqual([[], []]);
+    expect(repos.listTeamMessages("d")).toHaveLength(1);
+  });
+
   it("deletes a project's notes, teams and boards with it, and no other's", () => {
     const { repos } = connect();
     for (const [id, projectId] of [["t", "p"], ["u", "q"]] as const) {

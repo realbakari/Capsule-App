@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { harnessCanStart, mcpDelivery, readMentions, sanitizeUntrusted, TEAM_MAX, TEAM_MESSAGE_LIMIT, type HarnessId, type TeamMember, type TeamMemberState, type TeamMessage, type TeamView } from "@capsule/shared";
+import { harnessCanStart, mcpDelivery, readMentions, sanitizeUntrusted, TEAM_MAX, TEAM_MESSAGE_LIMIT, type HarnessId, type HarnessStatus, type TeamMember, type TeamMemberState, type TeamMessage, type TeamView } from "@capsule/shared";
 import { copyAnchor, type MenuAnchor } from "../../lib/action-menu";
 import { useWorkspace } from "../../lib/workspace";
 import { MarkdownBody } from "../conversation/MarkdownBody";
 import { ActionMenu } from "../shell/ActionMenu";
 import { AgentGlyph } from "../shell/AgentGlyph";
-import { ArrowUpIcon, PlusIcon, UsersIcon } from "../shell/icons";
+import { ArrowUpIcon, PlusIcon, StopIcon, UsersIcon } from "../shell/icons";
 import { RelativeTime } from "../shell/RelativeTime";
 import { useTeams } from "./Teams";
 import "./teams.css";
@@ -13,6 +13,13 @@ import "./teams.css";
 const STATE: Record<TeamMemberState, string> = {
   "not-started": "Not started", working: "Working", "needs-you": "Needs you", queued: "Up next", idle: "Idle", stopped: "Stopped", gone: "Deleted",
 };
+
+export function MemberState({ state }: { state: TeamMemberState }) {
+  return <span className="team-member-state" data-state={state}><i aria-hidden />{STATE[state]}</span>;
+}
+
+/** Whether Stop has anything to stop. */
+export const isBusyMember = (state: TeamMemberState | undefined) => state === "working" || state === "needs-you" || state === "queued";
 
 /** The team a conversation is on: who does what, and what they have told each other. */
 export function TeamPane() {
@@ -48,13 +55,14 @@ function Board({ view }: { view: TeamView }) {
                 <AgentGlyph id={member.harnessId} name={member.name} size={14} />
                 <span className="team-member-name">{member.name}</span>
                 <span className="team-member-role">{member.role ?? (index === 0 ? "Leads" : "")}</span>
-                <span className="team-member-state" data-state={state}><i aria-hidden />{STATE[state]}</span>
+                <MemberState state={state} />
               </button>
             </li>;
           })}
         </ul>
         {writable && open ? <div className="team-actions">
           <AddMember view={view} />
+          {team.members.some((member) => isBusyMember(states[member.sessionId])) ? <button type="button" className="chip" onClick={() => void apply(team.id, { type: "stop" })}><StopIcon size={12} />Stop everyone</button> : null}
           <button type="button" className="link-btn" onClick={() => setConfirm({
             title: "End this team?",
             detail: `Its agents stop starting turns for each other. Their conversations and files stay as they are.${working ? " Turns already running finish." : ""}`,
@@ -132,8 +140,7 @@ function AddMember({ view }: { view: TeamView }) {
   const { harnesses, status } = useWorkspace();
   const { apply } = useTeams();
   const [anchor, setAnchor] = useState<MenuAnchor>();
-  const mock = status?.kind === "mock";
-  const able = (harnesses ?? []).filter((agent) => mock || canJoin(agent.id) && harnessCanStart(agent) && agent.runtimeRoute === "direct");
+  const able = ableToJoin(harnesses, status?.kind === "mock");
   if (view.team.members.length >= TEAM_MAX || !able.length) return null;
   return <>
     <button type="button" className="chip" aria-haspopup="menu" aria-expanded={Boolean(anchor)}
@@ -142,6 +149,11 @@ function AddMember({ view }: { view: TeamView }) {
       onClose={() => setAnchor(undefined)}
       onSelect={(id) => { setAnchor(undefined); void apply(view.team.id, { type: "add", member: { harnessId: id as HarnessId } }); }} /> : null}
   </>;
+}
+
+/** The agents that can be on a board now. The test runtime answers for every one. */
+export function ableToJoin(harnesses: readonly HarnessStatus[] | undefined, mock: boolean): HarnessStatus[] {
+  return (harnesses ?? []).filter((agent) => mock || canJoin(agent.id) && harnessCanStart(agent) && agent.runtimeRoute === "direct");
 }
 
 /** The board is reached with Capsule's own tools, so an agent that cannot be given them cannot join. */

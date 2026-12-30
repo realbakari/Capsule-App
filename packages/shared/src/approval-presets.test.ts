@@ -115,6 +115,9 @@ describe("direct approval decisions", () => {
     const tool = (profile: string, ownTool: string, more = {}) => directApprovalDecision(profile, { kind: "other", locations: [], ownTool, ...more }, root);
     for (const read of ["capsule-team/list_team", "capsule-team/read_messages", "capsule-notes/read_notes"]) expect([tool("default", read), tool("strict", read)]).toEqual(["allow", "allow"]);
     for (const write of ["capsule-team/post_message", "capsule-notes/remember"]) expect([tool("default", write, { planning: true }), tool("strict", write)]).toEqual(["allow", "ask"]);
+    // Talking in a channel is not an action on the computer, so it never waits. Only Capsule's own server counts.
+    expect(["channel_post", "channel_finish_task"].map((name) => tool("strict", `capsule-channel/${name}`))).toEqual(["allow", "allow"]);
+    expect([tool("strict", "other/channel_post"), tool("strict", "capsule-channel/run"), tool("strict", "capsule-channel/channel_post", { insists: true })]).toEqual(["ask", "ask", "ask"]);
     expect([tool("default", "tracker/read_notes"), tool("default", "capsule-browser/open"), tool("default", "capsule-team/other"), tool("default", "capsule-team/list_team", { insists: true })]).toEqual(["ask", "ask", "ask", "ask"]);
   });
 

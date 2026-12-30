@@ -2,12 +2,12 @@ import { createPortal } from "react-dom";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { groupBoardCards, type BoardCard, type BoardCardOp, type BoardContext, type Run, type Session } from "@capsule/shared";
 
+import { useLatestSteps } from "../../lib/latest-steps";
 import { useWorkspace } from "../../lib/workspace";
 import { compactRelativeTime, formatWorkingDurationLabel, isWorkingHarnessState, latestSidebarRuns, threadActivityAt } from "../../lib/sidebar";
 import {
   BOARD_SCOPE_KEY,
   NEW_BOARD_CARD_EVENT,
-  latestStep,
   moveBoardFocus,
   promptPreview,
   readBoardScope,
@@ -58,9 +58,10 @@ export function BoardView() {
     context,
   ), [sessions, projectNames, scoped, projectId, context]);
   const cards = useMemo(() => columns.flatMap((column) => column.cards), [columns]);
+  const active = useMemo(() => cards.filter((card) => STEP_COLUMNS.has(card.state.column)).slice(0, STEP_LIMIT).map((card) => card.session.id), [cards]);
   // One tab stop for the whole board; arrow keys move between cards from there.
   const tabStop = focused && cards.some((card) => card.session.id === focused) ? focused : cards[0]?.session.id;
-  const { steps, loading } = useLatestSteps(api, cards, latestRuns);
+  const { steps, loading } = useLatestSteps(api, active, latestRuns);
 
   useEffect(() => {
     const open = () => { if (takeNewBoardCardRequest() && canEdit) setCreating(true); };
@@ -402,38 +403,3 @@ function DependsOnMenu({ anchor, card, candidates, onClose, toggle, setAutoStart
   );
 }
 
-const inProgress = (run: Run) => run.status === "running" || run.status === "queued" || run.status === "waiting";
-
-/** The newest step of each card that has done something, read from its run's events, and the cards whose first one is on its way. */
-function useLatestSteps(api: typeof window.capsule, cards: BoardCard[], latestRuns: ReadonlyMap<string, Run>): { steps: Map<string, string>; loading: Set<string> } {
-  const [steps, setSteps] = useState(() => new Map<string, string>());
-  const loaded = useRef(new Map<string, string>());
-  const wanted = useMemo(() => cards
-    .filter((card) => STEP_COLUMNS.has(card.state.column) && latestRuns.has(card.session.id))
-    .slice(0, STEP_LIMIT)
-    .map((card) => ({ sessionId: card.session.id, run: latestRuns.get(card.session.id)! })), [cards, latestRuns]);
-  const [tick, setTick] = useState(0);
-  const anyRunning = wanted.some(({ run }) => inProgress(run));
-  useEffect(() => {
-    if (!anyRunning) return;
-    const timer = setInterval(() => setTick((value) => value + 1), 4000);
-    return () => clearInterval(timer);
-  }, [anyRunning]);
-  useEffect(() => {
-    for (const { sessionId, run } of wanted) {
-      const running = inProgress(run);
-      const key = `${run.id}:${run.updatedAt}:${running ? tick : "settled"}`;
-      if (loaded.current.get(sessionId) === key) continue;
-      loaded.current.set(sessionId, key);
-      void api.listRunEventPage(run.id).then((page) => {
-        const step = latestStep(page.events, !running) ?? (run.status === "completed" ? "Finished" : "");
-        setSteps((current) => current.get(sessionId) === step ? current : new Map(current).set(sessionId, step));
-      }).catch(() => {
-        loaded.current.delete(sessionId);
-        // Nothing to show until a later read works, rather than a load that never ends.
-        setSteps((current) => current.has(sessionId) ? current : new Map(current).set(sessionId, ""));
-      });
-    }
-  }, [api, wanted, tick]);
-  return { steps, loading: new Set(wanted.map(({ sessionId }) => sessionId).filter((id) => !steps.has(id))) };
-}

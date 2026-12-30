@@ -9,7 +9,6 @@ import {
   type AgentMessage,
   type AgentRuntime,
   type ApprovalRequest,
-  type ChannelBinding,
   type CreateSessionInputRuntime,
   type MockScenario,
   type ReportedGoal,
@@ -75,10 +74,6 @@ export class MockAgentRuntime implements AgentRuntime {
 
   async listAgents(): Promise<Agent[]> {
     return this.agents.map((agent) => ({ ...agent }));
-  }
-
-  async listChannels(): Promise<ChannelBinding[]> {
-    return [];
   }
 
   async createSession(input: CreateSessionInputRuntime): Promise<Session> {
@@ -167,7 +162,6 @@ export class MockAgentRuntime implements AgentRuntime {
     if (lower.includes("[verify]")) return "verification_failure";
     if (lower.includes("[multi]")) return "multi_agent";
     if (lower.includes("[long]")) return "long_running";
-    if (lower.includes("[buzz]")) return "buzz_message";
     if (lower.includes("[tool]")) return "tool_failure";
     if (lower.includes("[work]")) return "tool_run";
     if (lower.includes("[visual]")) return "visual_reply";
@@ -343,11 +337,7 @@ export class MockAgentRuntime implements AgentRuntime {
       await this.finishSuccess(run.id, ["Mock runtime plan. Nothing was edited.", "", ...MOCK_PLAN_STEPS.map((step, index) => `${index + 1}. ${step}`)].join("\n"));
       return;
     }
-    const output =
-      scenario === "buzz_message"
-        ? "Handled an inbound channel message and traced it to this Capsule run."
-        : await this.describeMockReply();
-    await this.finishSuccess(run.id, output, scenario === "verification_failure");
+    await this.finishSuccess(run.id, await this.describeMockReply(), scenario === "verification_failure");
   }
 
   private async describeMockReply(): Promise<string> {

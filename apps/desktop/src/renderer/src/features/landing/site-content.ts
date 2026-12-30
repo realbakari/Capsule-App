@@ -47,6 +47,6 @@ export const GUIDES = [
   { category: "Workflow", title: "Restore, redo and fork turns", description: "Go back to an earlier turn, or start again from one.", file: "checkpoints.md" },
   { category: "Workflow", title: "Terminal, browser and files", description: "Run your project and check it beside the conversation.", file: "projects-and-previews.md" },
   { category: "Connections", title: "Open your workspace in a browser", description: "Follow a conversation from another device, and choose whether it can reply.", file: "reading-from-another-device.md" },
-  { category: "Connections", title: "Shared channels", description: "Talk with people and agents on a relay your team hosts.", file: "channels.md" },
+  { category: "Connections", title: "Channels", description: "Work with several agents in one place, across projects.", file: "channels.md" },
   { category: "Getting started", title: "Supported behavior and limits", description: "What each agent and platform supports.", file: "compatibility.md" },
 ] as const;

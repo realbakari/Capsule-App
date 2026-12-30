@@ -31,7 +31,7 @@ Paths that begin with `features/` or `lib/` are under
 | Agent processes, routes, presets, plan mode, goals | [harness.md](./harness.md) |
 | Settings files, commands, rules, themes, plugins, automations | [config.md](./config.md) |
 | The phone app | [mobile.md](./mobile.md) |
-| Shared channels | [channels.md](./channels.md) |
+| Channels | [channels.md](./channels.md) |
 | Browser access, share links, analytics | [web-access-and-analytics.md](./web-access-and-analytics.md) |
 | Update delivery | [updating.md](./updating.md) |
 | The public website | [site.md](./site.md) |
@@ -651,6 +651,8 @@ Toasts:
 
 - At most three show. When full, the one with the least at stake goes first, and one
   with an Undo stays longest. The same key updates a toast in place.
+- An agent's message in a channel is a toast with `from`: a bubble beside the agent's
+  mark. All of it is one button. It lasts 8 seconds, or 15 if it asks the person.
 - They last 5 seconds, 8 for an error and 10 with an Undo. The timer runs only while
   the window is focused and visible and nobody is pointing at them.
 - After 8 seconds a slow request is named by what the person waits on, never by a
@@ -701,7 +703,7 @@ desktop.
 
 **Run on…** also starts a team (`features/teams/`), which needs no Git project. The
 Team panel holds the roster, the board and a field. A turn started by the board is
-labelled **From the team board**, because the person did not write it.
+labelled **From the team**, or with its channel's name, because the person did not write it.
 
 A review conversation (`origin.kind === "review"`) ends with **Send findings to…** in
 place of **Act on this plan**, so a reviewer is never asked to make the change itself.
@@ -946,22 +948,7 @@ devices.
 
 ## Channels
 
-The adapter and its limits are in [channels.md](./channels.md). The interface keeps
-these rules:
-
-- Channels replace the project sidebar without unmounting local work.
-- **Nothing is invented.** Unknown people, presence and ownership stay unknown.
-- Drafts and pending sends live in a store outside the view, so drawing it again
-  cannot send twice. A success clears only the revision that was sent.
-- Stars, mutes and read marks stay on this device, per relay and identity.
-- Archive and Leave ask first. Delete needs the channel's name typed.
-- **Run with Capsule is always the person's choice and starts Supervised.** Sharing
-  the reply is a second choice.
-- When an agent is connected to a channel, only new messages addressed to it by the
-  connected identity run. Other members cannot use this computer's agent.
-- **Remember** needs protected credential storage. Disconnect keeps the details, and
-  Forget removes them. A key never returns to the renderer.
-- Channels are not available to paired devices.
+How channels work, and the rules for drawing them, are in [channels.md](./channels.md).
 
 ## Usage
 
@@ -1018,7 +1005,7 @@ Server rules are in
 - `CAPSULE_MOCK_RUNTIME=1` runs without agents or a Gateway. **Mock is always chosen,
   never a fallback**, and its results are labelled.
 - The mock reads these words in a prompt: `[approval]`, `[question]`, `[fail]`,
-  `[verify]`, `[multi]`, `[long]`, `[buzz]`, `[tool]`, `[visual]`, `[work]`.
+  `[verify]`, `[multi]`, `[long]`, `[tool]`, `[visual]`, `[work]`.
 - Rebuild the native SQLite and terminal modules after changing the Electron version.
 - The packaged smoke test takes `CAPSULE_SMOKE_EXECUTABLE` and
   `CAPSULE_SMOKE_SEED_DATABASE`, copies the database with `VACUUM INTO`, and must pass

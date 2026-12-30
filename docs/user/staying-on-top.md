@@ -38,9 +38,10 @@ reply.
 ## Notifications
 
 Capsule notifies you when a turn finishes, fails or reaches a usage limit, when
-an agent needs an approval or an answer, when a command runs long, and when a
-snooze ends. While you work in Capsule, notices appear in the corner. Otherwise
-you get a desktop notification.
+an agent needs an approval or an answer, when a command runs long, when an
+agent writes in a [channel](channels.md), and when a snooze ends. While you work
+in Capsule, notices appear in the corner. Otherwise you get a desktop
+notification.
 
 **Settings > General > Notify me** sets what reaches you in the background:
 

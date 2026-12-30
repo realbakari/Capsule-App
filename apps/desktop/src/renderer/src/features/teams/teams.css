@@ -15,6 +15,7 @@
 .team-member-role { min-width: 0; overflow: hidden; color: var(--text-muted); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
 .team-member-state { display: inline-flex; align-items: center; gap: 0.375rem; color: var(--text-muted); font-size: var(--text-xs); }
 .team-member-state i { width: 0.375rem; height: 0.375rem; border-radius: var(--radius-full); background: var(--text-faint); }
+.team-member-state[data-state="idle"] i { opacity: 0.45; }
 .team-member-state[data-state="working"] { color: var(--text); }
 .team-member-state[data-state="working"] i { background: var(--text); animation: soft-pulse 1.6s ease-in-out infinite; }
 .team-member-state[data-state="needs-you"] { color: var(--text); font-weight: var(--weight-medium); }

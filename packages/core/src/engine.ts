@@ -3,7 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import { checkRun } from "./run-verification.js";
 import { FolderActivity, foldersOverlap } from "./folder-activity.js";
-import { directAttachmentProblem, isAgentCommand, trimMessage, mcpDelivery, notesForAgent, ownToolKind, ownToolQuestion, readableToolName, TEAM_WAKE_OPEN, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type ToolStatus, type VerificationResult, withoutApostrophes } from "@capsule/shared";
+import { directAttachmentProblem, isAgentCommand, trimMessage, mcpDelivery, notesForAgent, ownToolKind, ownToolQuestion, isChannel, readableToolName, readWake, type ChannelOp, type ChannelPage, type ChannelView, type CreateChannelInput, type TeamMessage, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type ToolStatus, type VerificationResult, withoutApostrophes } from "@capsule/shared";
 import { ACTIVE_RUN_STATUSES, ENDED_RUN_STATUSES, requestedTool, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
 import { cleanReply, localTimings, TextBudget, OUTPUT_LIMIT_ERROR, foldText, searchSessionTitles, searchTerms } from "@capsule/shared";
 import type { FollowUpOp, FollowUps } from "@capsule/shared";
@@ -21,6 +21,7 @@ import { recentSessionSightings, repositoryRoot, suggestProjects, SUGGESTION_WIN
 import { Handoff } from "./handoff.js";
 import { ProjectMemory, type ToolResult } from "./project-memory.js";
 import { SecondOpinion } from "./second-opinion.js";
+import { Channels } from "./channels.js";
 import { Teams } from "./teams.js";
 import { SideChats } from "./side-chats.js";
 import { ThreadPauses } from "./thread-pause.js";
@@ -59,8 +60,6 @@ import { ProjectIconCache } from "./project-icon-cache.js";
 import { worktreesDirectory, worktreeTop } from "./worktree-location.js";
 import { checkoutBusyMessage, checkoutUser, type FolderUser } from "./checkout-use.js";
 import { SetupWaits } from "./setup-wait.js";
-import { ChannelHarness } from "./channel-harness.js";
-import { ChannelRoutes } from "./channel-routes.js";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { prepareDirectPrompt, type ShrinkPicture } from "./direct-prompt.js";
@@ -127,7 +126,6 @@ import {
   whichBinary,
 } from "@capsule/harness";
 
-import { createBuzzAdapter, SharedRelayClient } from "@capsule/buzz";
 import { GitWriter, pullRequestBase, writingFolder } from "./git-writer.js";
 import { buildContract } from "@capsule/contracts";
 import { projectOfFolders, sinceDaysAgo } from "./usage/aggregate.js";
@@ -254,7 +252,6 @@ import {
   SETTINGS_SECTION_KEYS,
   TOKEN_FROM_ENVIRONMENT_MASK,
   TOKEN_PRESENT_MASK,
-  type ConnectionState,
   type CloneRepositoryInput,
   type CreateProjectInput,
   type CreateSessionInput,
@@ -360,7 +357,6 @@ import { ConfigService, createTrustStore, migrateDatabaseSettings, SAFE_MODE_WRI
 import { commitWithSecrets, type SecretChange } from "./settings-secrets.js";
 import { LongCommandWatch } from "./long-commands.js";
 import { approvalPreset, directApprovalDecision, OWN_REVIEW, stricterPermission } from "@capsule/shared";
-import { createRelayCredentialStore } from "./relay-credentials.js";
 import {
   CAPSULE_KEYCHAIN_SERVICE,
   GATEWAY_TOKEN_ACCOUNT,
@@ -445,9 +441,6 @@ const PR_FIX_LIMIT = 3;
 const prWatchKey = (projectId: string, cwd: string) => `${projectId}:${cwd}`;
 
 export class CapsuleEngine {
-  readonly sharedChannels: SharedRelayClient;
-  readonly channelHarness: ChannelHarness;
-  readonly channelRoutes: ChannelRoutes;
   readonly events = new EventEmitter();
   readonly db: CapsuleDatabase;
   readonly repos: CapsuleRepositories;
@@ -608,7 +601,7 @@ export class CapsuleEngine {
     sessionExists: (sessionId) => Boolean(this.repos.getSession(sessionId)),
     isBusy: (sessionId) => this.sessionBusy(sessionId),
     send: async (sessionId, prompt, recorded) => {
-      await this.sendMessage({ sessionId, ...prompt }, "automatic", () => { recorded(); if (prompt.content.startsWith(TEAM_WAKE_OPEN)) this.teams.received(sessionId); });
+      await this.sendMessage({ sessionId, ...prompt }, "automatic", () => { recorded(); if (readWake(prompt.content)) this.teams.received(sessionId); });
     },
     blocker: (sessionId) => this.turnBlocker(sessionId),
     emit: (sessionId, followUps) => this.events.emit("state", { command: "follow-ups-updated", sessionId, followUps }),
@@ -795,6 +788,7 @@ export class CapsuleEngine {
   private readonly sideChats: SideChats;
   private readonly projectMemory: ProjectMemory;
   private readonly teams: Teams;
+  private readonly channels: Channels;
   private readonly secondOpinion: SecondOpinion;
 
   private branchingHost(): import("./branching.js").BranchingHost {
@@ -894,7 +888,9 @@ export class CapsuleEngine {
       changed: () => this.events.emit("state", { command: "notes-updated" }),
       now: nowIso,
     });
-    this.teams = new Teams(this.teamHost());
+    const boards = this.boardHost();
+    this.teams = new Teams(boards);
+    this.channels = new Channels(boards, this.teams);
     this.secondOpinion = new SecondOpinion({
       repos: this.repos,
       assertWorkAllowed: () => this.assertWorkAllowed(),
@@ -947,9 +943,6 @@ export class CapsuleEngine {
     });
     this.bestOfN = new BestOfNService(this.bestOfNHost());
     this.keychain = createKeychainAdapter(options.userDataDir, options.secretEncryptor);
-    this.sharedChannels = new SharedRelayClient(undefined, createRelayCredentialStore(options.userDataDir, options.secretEncryptor));
-    this.channelHarness = new ChannelHarness(this.sharedChannels, this);
-    this.channelRoutes = new ChannelRoutes(this.sharedChannels, this, this.repos);
     this.settings = normalizeCapsuleSettings({
       ...DEFAULT_CAPSULE_SETTINGS,
       gatewayUrl: options.gatewayUrl ?? defaultGatewayEndpoint().url,
@@ -1004,7 +997,6 @@ export class CapsuleEngine {
     if (!this.usingMock) this.runtime = this.openclaw;
     await this.connectPreferredRuntime();
     this.bindAcpReplies();
-    this.channelRoutes.start();
     this.events.on("run", (run: Run) => {
       // One that could not be saved is announced again when it is; only that one counts as ended.
       if (this.stopped || !ENDED_RUN_STATUSES.has(run.status) || this.unsavedEnds.has(run.id)) return;
@@ -1086,7 +1078,6 @@ export class CapsuleEngine {
 
   private async stopOnce(): Promise<void> {
     for (const clone of this.clones.values()) clone.abort();
-    this.sharedChannels.disconnect();
     // What a direct agent has said so far lives only in memory until its turn
     // ends, and this turn will not: keep it as the reply it was.
     for (const run of this.repos.listActiveRuns()) {
@@ -1108,7 +1099,6 @@ export class CapsuleEngine {
     this.automations.stop();
     this.statusLines.stop();
     this.config.close();
-    const channelRoutesStopped = this.channelRoutes.stop();
     // Resolve approval records while the database is still open. Closing the
     // transport later cannot safely update those persisted requests.
     const approvalRuns = new Set(Array.from(this.directApprovals.values(), (pending) => pending.runId));
@@ -1130,7 +1120,6 @@ export class CapsuleEngine {
     // Keep the database alive while owned sessions and saved work finish.
     // Disconnecting the Gateway client never stops the user's Gateway process.
     const cleanup = await Promise.allSettled([
-      channelRoutesStopped,
       this.settingsWrite,
       this.direct.closeAll(),
       this.runtime.disconnect(),
@@ -1145,11 +1134,9 @@ export class CapsuleEngine {
 
   async getSubsystemStatus(): Promise<SubsystemStatus> {
     const runtimeStatus = await this.runtime.getStatus().catch(() => undefined);
-    const buzz = createBuzzAdapter(() => this.runtime.listChannels());
     return {
       capsuleCore: "connected",
       openclawGateway: this.usingMock ? "disconnected" : (runtimeStatus?.state ?? "disconnected"),
-      buzz: await buzz.getStatus().catch(() => "disconnected" as ConnectionState),
       database: "connected",
       keychain: "connected",
     };
@@ -2144,6 +2131,7 @@ export class CapsuleEngine {
       await this.cleanupSessionWorktree(session, project);
     }
     const files = this.attachmentFiles.usedBy(this.repos.listSessions(id).map((session) => session.id));
+    for (const session of sessions) this.teams.forget(session.id);
     this.repos.deleteProject(id);
     if (this.repos.listProjects().length === 0) {
       this.createProject({
@@ -2742,15 +2730,41 @@ export class CapsuleEngine {
     return this.teams.apply(teamId, op);
   }
 
-  onTeam(sessionId: string): boolean {
-    return Boolean(this.teams.of(sessionId));
+  /** Which board a conversation is on, and so which of the board tools its agent is given. */
+  boardOf(sessionId: string): "team" | "channel" | undefined {
+    const team = this.teams.of(sessionId);
+    return team && (isChannel(team) ? "channel" : "team");
+  }
+
+  listChannels(): ChannelView[] {
+    return this.channels.list();
+  }
+
+  createChannel(input: CreateChannelInput): Promise<ChannelView> {
+    return this.channels.create(input);
+  }
+
+  updateChannel(id: string, op: ChannelOp): Promise<ChannelView> {
+    return this.channels.apply(id, op);
+  }
+
+  readChannel(id: string, limit?: number): ChannelPage {
+    return this.channels.read(id, limit);
+  }
+
+  readChannelThread(id: string, root: number): TeamMessage[] {
+    return this.channels.readThread(id, root);
+  }
+
+  deleteChannel(id: string): void {
+    this.channels.delete(id);
   }
 
   /** The notes and board tools, called by an agent for the thread it runs in. Never reachable from the renderer. */
   async callTeamTool(threadId: string, name: string, args: Record<string, unknown>): Promise<ToolResult> {
     if (name === "remember") return this.projectMemory.suggest(threadId, args.note);
     if (name === "read_notes") return this.projectMemory.read(threadId);
-    return this.teams.call(threadId, name, args);
+    return name.startsWith("channel_") ? this.channels.call(threadId, name, args) : this.teams.call(threadId, name, args);
   }
 
   startSecondOpinion(input: SecondOpinionInput): Promise<Session> {
@@ -2765,24 +2779,36 @@ export class CapsuleEngine {
     return this.admittingSessions.has(sessionId) || this.repos.listRunOutlines(sessionId).some((run) => ACTIVE_RUN_STATUSES.has(run.status));
   }
 
-  private teamHost(): import("./teams.js").TeamHost {
-    const waiting = (sessionId: string) => this.followUps.get(sessionId).queue.find((item) => item.content.startsWith(TEAM_WAKE_OPEN));
+  private boardHost(): import("./channels.js").ChannelHost {
+    const waiting = (sessionId: string) => this.followUps.get(sessionId).queue.find((item) => readWake(item.content));
     return {
       list: () => this.repos.listTeams(),
       save: (team) => this.repos.saveTeam(team),
       append: (message) => this.repos.appendTeamMessage(message),
       messages: (teamId, after, limit) => this.repos.listTeamMessages(teamId, after, limit),
+      message: (teamId, seq) => this.repos.getTeamMessage(teamId, seq),
+      posts: (teamId, limit) => this.repos.listTeamPosts(teamId, limit),
+      thread: (teamId, root) => this.repos.listTeamThread(teamId, root),
+      tasks: (teamId) => this.repos.listTeamTasks(teamId),
+      saveTask: (teamId, seq, task) => this.repos.saveTeamTask(teamId, seq, task),
+      countUnread: (teamId, after) => this.repos.countTeamUnread(teamId, after),
+      remove: (teamId) => this.repos.deleteTeam(teamId),
+      rename: (sessionId, title) => {
+        this.repos.updateSession({ ...this.requireSession(sessionId), title });
+        this.events.emit("state", { command: "sessions-updated" });
+      },
+      projectName: (id) => this.repos.getProject(id)?.name,
       assertWorkAllowed: () => this.assertWorkAllowed(),
       requireProject: (id) => this.requireProject(id),
       refusal: (harnessId) => {
         if (this.usingMock) return undefined;
         const name = presetFor(harnessId)?.name ?? harnessId;
         // The board is reached with Capsule's own tools, which only this computer's agents can be given.
-        if (!this.useDirectMode(harnessId) || mcpDelivery(harnessId, "direct").http === "not-carried") return `${name} can’t use the team board, so it can’t join a team.`;
+        if (!this.useDirectMode(harnessId) || mcpDelivery(harnessId, "direct").http === "not-carried") return `${name} can’t use the board, so it can’t join.`;
         return this.harnessStartRefusal(undefined, harnessId, true);
       },
-      createLead: async ({ project, candidate, title, worktree }) => {
-        const session = await this.createSession({ projectId: project.id, agentId: candidate.harnessId, mode: "code", title, workspaceMode: worktree ? "worktree" : "local" });
+      createConversation: async ({ project, candidate, title, worktree, origin }) => {
+        const session = await this.createSession({ projectId: project.id, agentId: candidate.harnessId, mode: "code", title, workspaceMode: worktree ? "worktree" : "local" }, origin);
         return candidate.model ? this.patchSession(session, { modelOverride: candidate.model }) : session;
       },
       createMember: (lead, candidate, title) => {
@@ -2804,6 +2830,7 @@ export class CapsuleEngine {
       latestRun: (sessionId) => this.repos.listRuns(sessionId).reduce<Run | undefined>((last, run) => (!last || run.createdAt > last.createdAt ? run : last), undefined),
       replyOf: (run) => this.repos.listMessages(run.sessionId).filter((message) => message.runId === run.id && message.role === "assistant" && message.content.trim()).at(-1)?.content,
       send: (sessionId, content) => this.sendMessage({ sessionId, content }),
+      stopTurn: async (sessionId) => { for (const run of this.repos.listRunOutlines(sessionId)) if (ACTIVE_RUN_STATUSES.has(run.status)) await this.stopRun(run.id); },
       queueWake: (sessionId, content, release) => {
         const prompt = { content, attachments: [], automatic: true as const };
         const item = waiting(sessionId);
@@ -2817,9 +2844,9 @@ export class CapsuleEngine {
         if (item) this.followUps.apply(sessionId, { type: "remove", id: item.id });
       },
       wakeWaiting: (sessionId) => Boolean(waiting(sessionId)),
-      personWroteAt: (sessionId) => this.repos.listMessages(sessionId).filter((message) => message.role === "user" && !message.content.includes(TEAM_WAKE_OPEN)).at(-1)?.createdAt,
+      personWroteAt: (sessionId) => this.repos.listMessages(sessionId).filter((message) => message.role === "user" && !readWake(message.content)).at(-1)?.createdAt,
       stopped: () => this.stopped,
-      emit: () => this.events.emit("state", { command: "teams-updated" }),
+      emit: (said) => this.events.emit("state", { command: "teams-updated", ...(said ? { said } : {}) }),
       log: (message) => this.log(message),
       now: nowIso,
     };

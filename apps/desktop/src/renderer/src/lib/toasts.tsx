@@ -17,12 +17,16 @@ export interface ToastAction {
   undo?: boolean;
 }
 
+/** The agent whose words these are. The toast is then a bubble that `action` opens. */
+export interface ToastSpeaker { name: string; harnessId: string; place: string; asks: boolean }
+
 export interface ToastInput {
   /** A toast with the same key replaces the one on screen instead of stacking. */
   key?: string;
   tone?: ToastTone;
   title: string;
   detail?: string;
+  from?: ToastSpeaker;
   action?: ToastAction;
   /** A lesser choice beside `action`, such as Release notes beside Retry. */
   secondaryAction?: ToastAction;
@@ -34,6 +38,7 @@ export interface Toast extends Required<Pick<ToastInput, "tone" | "title">> {
   id: string;
   key: string;
   detail?: string;
+  from?: ToastSpeaker;
   action?: ToastAction;
   secondaryAction?: ToastAction;
   timeoutMs: number;
@@ -103,6 +108,7 @@ export function createToast(input: ToastInput): Toast {
     tone,
     title: input.title,
     detail: input.detail,
+    from: input.from,
     action: input.action,
     secondaryAction: input.secondaryAction,
     timeoutMs: input.timeoutMs ?? fallback,

@@ -113,17 +113,10 @@ app.whenReady().then(async () => {
         await window.webContents.executeJavaScript(`window.renderWorktreeStoragePreview(${JSON.stringify(theme)})`);
         await capture(`worktree-storage-${theme}-${width}`);
       }
-      for (const [width, theme, surface] of [[1280, "dark", "connecting"], [380, "light", "connecting"], [380, "dark", "connection-error"], [1280, "dark", "channel"], [1280, "dark", "thread"], [1280, "dark", "members"], [1280, "dark", "empty"], [1280, "dark", "settings"], [1280, "dark", "mentions"], [1280, "dark", "reactions"], [380, "light", "thread"], [380, "dark", "mentions"], [380, "light", "settings"], [1280, "dark", "harness"], [380, "light", "harness"], [1280, "dark", "route"], [380, "light", "route"]]) {
+      for (const surface of ["feed", "thread", "tasks", "agents", "asking", "paused", "naming", "create", "empty", "first"]) for (const [width, theme] of [[1180, "dark"], [1180, "light"], [380, "light"]]) {
         window.setContentSize(width, 800);
         await window.webContents.executeJavaScript(`window.renderChannelPreview(${JSON.stringify(surface)}, ${JSON.stringify(theme)})`);
         await capture(`channels-${surface}-${theme}-${width}`);
-        if (surface === "channel") {
-          await window.webContents.executeJavaScript(`document.querySelector('[aria-label="View Alex profile"]').click(); new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
-          await window.webContents.executeJavaScript(`(() => { const box = document.querySelector('.channel-profile-heading .channel-avatar').getBoundingClientRect(); if (Math.abs(box.width - box.height) > 1) throw new Error('Profile avatar is not square'); })()`);
-          await capture("channel-profile");
-          await window.webContents.executeJavaScript(`document.querySelector('[aria-label="Close profile"]').click(); document.querySelector('[aria-label="Formatting options"]').click(); new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
-          await capture("channel-formatting");
-        }
       }
       for (const [width, expanded, theme] of [[900, false, "dark"], [900, true, "dark"], [380, true, "light"]]) {
         window.setContentSize(width, 650);

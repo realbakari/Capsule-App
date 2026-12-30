@@ -386,7 +386,7 @@ live, and on the Gateway arrive as a thread reply. The new thread carries it as
 
 Main offers each direct session an authenticated MCP server on loopback HTTP:
 `capsule-browser`, `capsule-simulator` (macOS), `capsule-tasks`, `capsule-notes`
-and, for a session on a team, `capsule-team`. Each process
+and, for a session on a team or in a channel, `capsule-team` or `capsule-channel`. Each process
 gets its own revocable token, which resolves only its thread and ends with the
 process. The transport checks the token, Host, Origin, method, path and body
 type. The Gateway route gets none of them.
@@ -555,6 +555,8 @@ request.
   `capsule-notes`), which change nothing outside Capsule. Reading them goes ahead
   under Ask too. Only a server Capsule gave that conversation counts, because a
   project can name one of its own the same.
+- Talking in a channel (`capsule-channel`) never asks, under any preset. See
+  [Tools](./channels.md#tools).
 - `resolveApproval` refuses an answer it does not know, so a wrong word never
   counts as a yes.
 - `isEverydayCommand` lists what is known to be safe and asks about the rest, so
@@ -813,6 +815,9 @@ turn mode. The board is the `team_messages` table.
   without that setting.
 - Gateway routes and agents whose `mcpDelivery` carries no HTTP server are
   refused, because they cannot reach the board.
+
+**Channels** (`packages/core/src/channels.ts`) use the same board and queue, across
+projects and without a lead. See [Channels](./channels.md).
 
 **Project notes** (`packages/core/src/project-memory.ts`). Kept notes go into the
 standing instructions, so every route gets them. The `remember` tool saves only a

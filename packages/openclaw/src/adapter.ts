@@ -25,8 +25,6 @@ import {
   type AgentMessage,
   type AgentRuntime,
   type ApprovalRequest,
-  type ChannelBinding,
-  type ChannelName,
   type ConnectionState,
   type CreateSessionInputRuntime,
   type HarnessId,
@@ -147,17 +145,6 @@ async function stopClient(client: GatewayClient): Promise<void> {
 
 function asOptionalString(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
-function mapChannel(id: string): ChannelName {
-  const lower = id.toLowerCase();
-  if (lower.includes("buzz")) return "buzz";
-  if (lower.includes("telegram")) return "telegram";
-  if (lower.includes("discord")) return "discord";
-  if (lower.includes("slack")) return "slack";
-  if (lower.includes("whatsapp")) return "whatsapp";
-  if (lower.includes("web")) return "web";
-  return "other";
 }
 
 export class OpenClawAdapter implements AgentRuntime {
@@ -396,15 +383,6 @@ export class OpenClawAdapter implements AgentRuntime {
       });
     }
     return this.cachedAgents;
-  }
-
-  async listChannels(): Promise<ChannelBinding[]> {
-    try {
-      const payload = await this.request<{ channels?: unknown[] }>("channels.status", {});
-      return (payload.channels ?? []).map((row) => this.mapChannelBinding(row));
-    } catch {
-      return [];
-    }
   }
 
   async hasAcpxPlugin(): Promise<boolean> {
@@ -1179,20 +1157,6 @@ export class OpenClawAdapter implements AgentRuntime {
       permissions: {},
       status: record.hasActiveRun ? "running" : "idle",
       kind: record.kind === "system" ? "system" : "agent",
-    };
-  }
-
-  private mapChannelBinding(row: unknown): ChannelBinding {
-    const record = asRecord(row);
-    const id = asString(record.id, asString(record.channel, "channel"));
-    return {
-      id,
-      channel: mapChannel(id),
-      channelId: asString(record.accountId, id),
-      displayName: asString(record.name, id),
-      room: asOptionalString(record.room),
-      thread: asOptionalString(record.thread),
-      status: record.connected === false ? "disconnected" : "connected",
     };
   }
 

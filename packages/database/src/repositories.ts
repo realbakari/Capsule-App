@@ -2,6 +2,8 @@ import type {
   ProjectNote,
   Team,
   TeamMessage,
+  TeamTask,
+  ChannelPost,
   ThreadGroup,
   Agent,
   ApprovalRequest,
@@ -428,25 +430,82 @@ export class CapsuleRepositories {
     return rows.map((row) => parseJson<Team | undefined>(row.body, undefined)).filter((team): team is Team => Boolean(team));
   }
 
+  /** A channel's members come from many projects, so it belongs to none. */
   saveTeam(team: Team): void {
     this.db.sqlite
       .prepare("INSERT INTO teams (id, project_id, body, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET body = excluded.body")
       .run(team.id, team.projectId, JSON.stringify(team), team.createdAt);
   }
 
+  deleteTeam(id: string): void {
+    this.transaction(() => {
+      this.db.sqlite.prepare("DELETE FROM team_messages WHERE team_id = ?").run(id);
+      this.db.sqlite.prepare("DELETE FROM teams WHERE id = ?").run(id);
+    });
+  }
+
   appendTeamMessage(message: Omit<TeamMessage, "seq">): TeamMessage {
     const { lastInsertRowid } = this.db.sqlite
-      .prepare("INSERT INTO team_messages (team_id, author, text, mentions, created_at) VALUES (?, ?, ?, ?, ?)")
-      .run(message.teamId, message.from, message.text, JSON.stringify(message.mentions), message.createdAt);
+      .prepare("INSERT INTO team_messages (team_id, author, text, mentions, created_at, thread, task, run_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(message.teamId, message.from, message.text, JSON.stringify(message.mentions), message.createdAt, message.thread ?? null, message.task ? JSON.stringify(message.task) : null, message.runId ?? null);
     return { ...message, seq: Number(lastInsertRowid) };
+  }
+
+  saveTeamTask(teamId: string, seq: number, task: TeamTask): void {
+    this.db.sqlite.prepare("UPDATE team_messages SET task = ? WHERE team_id = ? AND seq = ?").run(JSON.stringify(task), teamId, seq);
   }
 
   /** The newest `limit` messages after `after`, oldest first. */
   listTeamMessages(teamId: string, after = 0, limit = 500): TeamMessage[] {
+    return this.teamMessages("team_id = ? AND seq > ? ORDER BY seq DESC LIMIT ?", teamId, after, limit).reverse();
+  }
+
+  /** The message a thread began with, then the newest `limit` replies, oldest first. */
+  listTeamThread(teamId: string, root: number, limit = 500): TeamMessage[] {
+    return [...this.teamMessages("team_id = ? AND seq = ?", teamId, root), ...this.teamMessages("team_id = ? AND thread = ? ORDER BY seq DESC LIMIT ?", teamId, root, limit).reverse()];
+  }
+
+  getTeamMessage(teamId: string, seq: number): TeamMessage | undefined {
+    return this.teamMessages("team_id = ? AND seq = ?", teamId, seq)[0];
+  }
+
+  /** Open tasks, then the latest finished ones, newest first in each. */
+  listTeamTasks(teamId: string, finished = 20): TeamMessage[] {
+    const state = "json_extract(task, '$.state')";
+    return [
+      ...this.teamMessages(`team_id = ? AND task IS NOT NULL AND ${state} = 'open' ORDER BY seq DESC LIMIT 200`, teamId),
+      ...this.teamMessages(`team_id = ? AND task IS NOT NULL AND ${state} <> 'open' ORDER BY seq DESC LIMIT ?`, teamId, finished),
+    ];
+  }
+
+  /** The newest `limit` messages that begin a thread, oldest first, each with how many replies it has. */
+  listTeamPosts(teamId: string, limit: number): ChannelPost[] {
+    const posts = this.teamMessages("team_id = ? AND thread IS NULL ORDER BY seq DESC LIMIT ?", teamId, limit).reverse();
+    const replies = new Map((this.db.sqlite
+      .prepare("SELECT thread, COUNT(*) AS count, MAX(seq) AS seq, created_at AS at, author, substr(text, 1, 240) AS text, run_id AS runId FROM team_messages WHERE team_id = ? AND thread >= ? GROUP BY thread")
+      .all(teamId, posts[0]?.seq ?? 0) as Array<{ thread: number; count: number; seq: number; at: string; author: string; text: string; runId: string | null }>).map((row) => [row.thread, row]));
+    return posts.map((post) => {
+      const below = replies.get(post.seq);
+      return below ? { ...post, replies: below.count, lastReply: { seq: below.seq, at: below.at, from: below.author, text: below.text, ...(below.runId ? { runId: below.runId } : {}) } } : { ...post, replies: 0 };
+    });
+  }
+
+  /** What others wrote after a place, and how much of it asks the person something. */
+  countTeamUnread(teamId: string, after: number): { unread: number; asked: number } {
+    return this.db.sqlite
+      .prepare(`SELECT COUNT(*) AS unread, COUNT(CASE WHEN EXISTS (SELECT 1 FROM json_each(mentions) WHERE value = 'you') THEN 1 END) AS asked
+        FROM team_messages WHERE team_id = ? AND seq > ? AND author <> 'you'`)
+      .get(teamId, after) as { unread: number; asked: number };
+  }
+
+  private teamMessages(where: string, teamId: string, ...values: number[]): TeamMessage[] {
     const rows = this.db.sqlite
-      .prepare("SELECT seq, author, text, mentions, created_at AS createdAt FROM team_messages WHERE team_id = ? AND seq > ? ORDER BY seq DESC LIMIT ?")
-      .all(teamId, after, limit) as Array<{ seq: number; author: string; text: string; mentions: string; createdAt: string }>;
-    return rows.reverse().map((row) => ({ seq: row.seq, teamId, from: row.author, text: row.text, mentions: parseJson<string[]>(row.mentions, []), createdAt: row.createdAt }));
+      .prepare(`SELECT seq, author, text, mentions, created_at AS createdAt, thread, task, run_id AS runId FROM team_messages WHERE ${where}`)
+      .all(teamId, ...values) as Array<{ seq: number; author: string; text: string; mentions: string; createdAt: string; thread: number | null; task: string | null; runId: string | null }>;
+    return rows.map((row) => {
+      const task = row.task ? parseJson<TeamTask | undefined>(row.task, undefined) : undefined;
+      return { seq: row.seq, teamId, from: row.author, text: row.text, mentions: parseJson<string[]>(row.mentions, []), createdAt: row.createdAt, ...(row.thread ? { thread: row.thread } : {}), ...(task ? { task } : {}), ...(row.runId ? { runId: row.runId } : {}) };
+    });
   }
 
   /** All of it or none: a quit half way must not leave messages with no conversation to delete them from. */

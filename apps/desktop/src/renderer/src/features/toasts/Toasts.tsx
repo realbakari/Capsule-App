@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useToasts, type Toast, type ToastAction } from "../../lib/toasts";
 import { AlertTriangleIcon, CheckIcon, CopyIcon, XIcon } from "../shell/icons";
+import { AgentGlyph } from "../shell/AgentGlyph";
 import { copyText } from "../share/copy-text";
 import { isMac } from "../../lib/keybindings";
 import "./toasts.css";
@@ -151,6 +152,16 @@ function ToastRow({ toast, paused, leaving = false, onDismiss }: { toast: Toast;
   }, [toast.title, toast.detail, expanded]);
 
   const run = (action: ToastAction) => { onDismiss(); void action.run(); };
+  if (toast.from) return (
+    <div className={`toast toast-said${leaving ? " is-leaving" : ""}`} role={leaving ? undefined : "status"} aria-hidden={leaving || undefined} inert={leaving || undefined}>
+      <span className="toast-face" aria-hidden><AgentGlyph id={toast.from.harnessId} name={toast.from.name} size={17} /></span>
+      <button type="button" className="toast-bubble" title={toast.action?.label} onClick={() => toast.action && run(toast.action)}>
+        <span className="toast-who"><b>{toast.from.name}</b> <span data-asks={toast.from.asks || undefined}>{toast.from.asks ? "asks you " : ""}in {toast.from.place}</span></span>
+        <span className="toast-words">{toast.detail}</span>
+      </button>
+      <button type="button" className="icon-btn toast-close" aria-label="Dismiss" onClick={onDismiss}><XIcon size={12} /></button>
+    </div>
+  );
   return (
     <div
       className={`toast toast-${toast.tone}${leaving ? " is-leaving" : ""}${expanded ? " is-expanded" : ""}`}

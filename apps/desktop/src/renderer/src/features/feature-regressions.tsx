@@ -1,6 +1,6 @@
 import { type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { DEFAULT_CAPSULE_SETTINGS, PRESET_HARNESSES, type AgentSignInOptions, type ChannelMessage, type GroupComparison, type HarnessStatus, type PluginView, type RemoteAccessStatus, type Run, type Session, type SharedChannel, type ThemeState } from "@capsule/shared";
+import { DEFAULT_CAPSULE_SETTINGS, PRESET_HARNESSES, type AgentSignInOptions, type GroupComparison, type HarnessStatus, type PluginView, type RemoteAccessStatus, type Run, type Session, type ThemeState } from "@capsule/shared";
 import { setDisplayPrefs } from "../lib/display-prefs";
 import { ToastProvider } from "../lib/toasts";
 import { assert, button, each, fill, pause, settle, until, workspace } from "../testing/control-harness";
@@ -10,11 +10,6 @@ import { AutomationsSettings } from "./automations/AutomationsSettings";
 import { BestOfNProvider } from "./best-of-n/BestOfN";
 import { ComparePane } from "./best-of-n/ComparePane";
 import { BoardView } from "./board/BoardView";
-import { ChannelHarnessAction } from "./channels/ChannelHarnessAction";
-import { ChannelMessageActions } from "./channels/ChannelMessageActions";
-import { ChannelFeed } from "./channels/ChannelMessages";
-import { ChannelRouteControl } from "./channels/ChannelRouteControl";
-import { ChannelsView } from "./channels/ChannelsView";
 import { CopyButton } from "./conversation/CopyButton";
 import { McpServersSettings } from "./customization/McpServersSettings";
 import { NewPullRequest } from "./git-writing/NewPullRequest";
@@ -37,27 +32,12 @@ const thread = (id: string, extra: Partial<Session> = {}): Session => ({
 });
 const project = { id: "p", name: "Project", workingDirectory: "/work" };
 const alerts = (scope: ParentNode) => Array.from(scope.querySelectorAll('[role="alert"]'), (node) => node.textContent ?? "").join(" | ");
-const post = (id: string, content: string, createdAt: number, extra: Partial<ChannelMessage> = {}): ChannelMessage => ({ id: id.repeat(64), author: "a".repeat(64), content, createdAt, ...extra });
 
 async function withClipboard(value: unknown, body: () => Promise<void>) {
   const own = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   Object.defineProperty(navigator, "clipboard", { configurable: true, value });
   try { await body(); }
   finally { if (own) Object.defineProperty(navigator, "clipboard", own); else delete (navigator as { clipboard?: unknown }).clipboard; }
-}
-
-/** Two channels this person has not joined, on a relay that refuses to let them in. */
-async function showChannels(scope: HTMLElement, render: Render) {
-  const channels: SharedChannel[] = ["one", "two"].map((name) => ({ id: name, name, description: "", joined: false }));
-  const messages = { reads: 0 };
-  await render(<ChannelsView />, { projects: [project], projectId: "p" }, {
-    relayStatus: async () => ({ connected: true, url: "https://relay.example", preferenceScope: "https://relay.example:feature" }),
-    listSharedChannels: async () => channels, channelMembers: async () => [], channelMessages: async () => { messages.reads++; return []; },
-    listChannelHarnessJobs: async () => [], channelRouteStatus: async () => ({ jobs: [] }), channelAvatar: async () => undefined,
-    channelMembership: async () => { throw new Error("The relay did not accept this change."); },
-  });
-  await until(() => scope.querySelectorAll(".channel-link").length === 2, "No channels");
-  return messages;
 }
 
 /** The sign-in dialog with its command running, and a way to print in it. */
@@ -148,41 +128,6 @@ const checks: Record<string, Body> = {
     for (const handler of heard) handler();
     await until(() => scope.textContent?.includes("version 2"), "The old patch stayed on screen");
   },
-  "a channel run's failed check clears, and a refused action stays": async (scope, render) => {
-    let reads = 0;
-    await render(<ChannelHarnessAction channelId="c" message={post("c", "Look at this", 1)} />, { projects: [project], projectId: "p", harnesses: [{ id: "codex", name: "Codex" }] }, {
-      listChannelHarnessJobs: async () => { if (!reads++) throw new Error("Read failed"); return []; },
-      runChannelHarness: async () => { throw new Error("Agent refused"); },
-    });
-    scope.querySelector("button")!.click();
-    const dialog = await until(() => document.querySelector<HTMLElement>(".channel-harness-dialog"), "No dialog");
-    await until(() => alerts(dialog).includes("Read failed"), "A failed check says nothing");
-    await until(() => reads > 1 && !alerts(dialog), "A later check left the old error");
-    fill(dialog.querySelectorAll<HTMLSelectElement>("select")[1]!, "codex"); await settle();
-    dialog.querySelector("form")!.requestSubmit();
-    await until(() => alerts(dialog).includes("Agent refused"), "A refusal says nothing");
-    const seen = reads;
-    await until(() => reads > seen + 1, "The checks stopped");
-    await settle();
-    assert(alerts(dialog).includes("Agent refused"), "The next check wiped the refusal");
-  },
-  "a message's copy error goes with the next action": async (scope, render) => {
-    let refuse = true;
-    await withClipboard({ writeText: async () => { if (refuse) throw new Error("denied"); } }, async () => {
-      await render(<ChannelMessageActions message={post("d", "Copy me", 1)} author="Alex" />, {}, { channelReactions: async () => { throw new Error("Reactions unavailable"); } });
-      const copy = scope.querySelector<HTMLButtonElement>('[aria-label="Copy message"]')!;
-      copy.click();
-      await until(() => alerts(scope).includes("Could not copy"), "A refused copy says nothing");
-      refuse = false;
-      copy.click(); await settle();
-      assert(!alerts(scope), `A copy that worked left ${alerts(scope)}`);
-      refuse = true;
-      copy.click();
-      await until(() => alerts(scope).includes("Could not copy"), "A refused copy says nothing");
-      scope.querySelector<HTMLButtonElement>('[aria-label="Reactions"]')!.click();
-      await until(() => alerts(scope).includes("Reactions unavailable"), "The copy error hides why reactions failed");
-    });
-  },
   "the backdrop card follows light and dark": async (scope, render) => {
     const root = document.documentElement;
     const before = root.dataset.surface;
@@ -196,59 +141,6 @@ const checks: Record<string, Body> = {
       root.dataset.surface = "light"; await settle();
       assert(chosen() === "dots", `Light still shows ${chosen()}`);
     } finally { if (before) root.dataset.surface = before; else delete root.dataset.surface; }
-  },
-  "a channel agent's failed check clears, and a refused change stays": async (scope, render) => {
-    let reads = 0;
-    await render(<ChannelRouteControl channelId="c" useHarness={false} change={() => {}} initialize={() => {}} disabled={false} />, { projects: [project], projectId: "p", harnesses: [{ id: "codex", name: "Codex" }] }, {
-      channelRouteStatus: async () => { if (!reads++) throw new Error("Identity unavailable"); return { jobs: [] }; },
-      configureChannelRoute: async () => { throw new Error("Agent refused"); },
-    });
-    await until(() => alerts(scope).includes("Identity unavailable"), "A failed check says nothing");
-    await until(() => reads > 1 && !alerts(scope), "A later check left the old error");
-    button(scope, "Connect an agent")!.click(); await settle();
-    const dialog = document.querySelector<HTMLElement>(".channel-route-dialog")!;
-    fill(dialog.querySelectorAll<HTMLSelectElement>("select")[1]!, "codex"); await settle();
-    dialog.querySelector<HTMLButtonElement>(".primary")!.click();
-    await until(() => alerts(dialog).includes("Agent refused"), "A refusal says nothing");
-    const seen = reads;
-    await until(() => reads > seen + 1, "The checks stopped");
-    await settle();
-    assert(alerts(dialog).includes("Agent refused"), "The next check wiped the refusal");
-  },
-  "Alt+Down starts at the first channel": async (scope, render) => {
-    await showChannels(scope, render);
-    const current = () => scope.querySelector('.channel-link[aria-current="page"]')?.textContent;
-    const down = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true }));
-    assert(!current(), `A channel is already open: ${current()}`);
-    down();
-    await until(() => current()?.startsWith("one"), "Alt+Down did not open the first channel");
-    down();
-    await until(() => current()?.startsWith("two"), "A second Alt+Down did not open the next one");
-  },
-  "a refused join stays on screen": async (scope, render) => {
-    const messages = await showChannels(scope, render);
-    scope.querySelector<HTMLButtonElement>(".channel-link")!.click();
-    await until(() => messages.reads, "The channel's messages were not read");
-    (await until(() => button(scope, "Join"), "No Join")).click();
-    await until(() => alerts(scope).includes("did not accept"), "A refused join says nothing");
-    const seen = messages.reads;
-    for (let waited = 0; messages.reads === seen && waited < 8000; waited += 100) await pause(100);
-    await settle();
-    assert(messages.reads > seen, "The messages were not read again");
-    assert(alerts(scope).includes("did not accept"), "The next read wiped why the join was refused");
-  },
-  "a thread's last reply uses the chosen clock": async (scope, render) => {
-    const first = post("e", "Question", 1_790_170_000);
-    const feed = () => <ChannelFeed messages={[first, post("f", "Answer", 1_790_170_600, { rootId: first.id })]} members={[]} loaded reply={() => {}} />;
-    const last = () => scope.querySelector(".channel-replies")?.textContent?.match(/Last reply (.*)$/)?.[1] ?? "";
-    try {
-      setDisplayPrefs({ timeFormat: "24h" });
-      await render(feed());
-      assert(last() && !/[ap]m/i.test(last()), `The 24-hour clock shows ${last()}`);
-      setDisplayPrefs({ timeFormat: "12h" });
-      await render(<div>{feed()}</div>);
-      assert(/[ap]m/i.test(last()), `The 12-hour clock shows ${last()}`);
-    } finally { setDisplayPrefs({ timeFormat: "system" }); }
   },
   "a pull request from the default branch keeps its form through the move": async (_scope, render) => {
     const git = { available: true, isRepo: true, branch: "main", dirty: false, changed: 0, summary: "", files: [], branches: ["main"], defaultBranch: "main", ahead: 0, behind: 0, ghAvailable: true };

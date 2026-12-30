@@ -1,6 +1,6 @@
 import type { CapsuleRepositories } from "@capsule/database";
 import { createSessionRecord } from "@capsule/sessions";
-import { SECOND_OPINION_OPEN, secondOpinionPrompt, secondOpinionReturn, TEAM_WAKE_OPEN, type ChatMessage, type HarnessId, type Project, type Session, type SecondOpinionInput } from "@capsule/shared";
+import { SECOND_OPINION_OPEN, secondOpinionPrompt, secondOpinionReturn, readWake, type ChatMessage, type HarnessId, type Project, type Session, type SecondOpinionInput } from "@capsule/shared";
 
 export interface SecondOpinionHost {
   repos: CapsuleRepositories;
@@ -80,6 +80,6 @@ export class SecondOpinion {
 
 /** What the person asked for: how it began, and the last thing they said. Not what teammates or an earlier review wrote. */
 function askedFor(messages: readonly ChatMessage[]): string | undefined {
-  const asked = messages.filter((message) => message.role === "user" && message.content.trim() && !message.content.startsWith(TEAM_WAKE_OPEN) && !message.content.includes(SECOND_OPINION_OPEN)).map((message) => message.content.trim());
+  const asked = messages.filter((message) => message.role === "user" && message.content.trim() && !readWake(message.content) && !message.content.includes(SECOND_OPINION_OPEN)).map((message) => message.content.trim());
   return [...new Set([asked[0], asked.at(-1)])].filter(Boolean).join("\n\n") || undefined;
 }

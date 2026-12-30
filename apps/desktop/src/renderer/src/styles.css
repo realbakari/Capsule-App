@@ -9720,11 +9720,12 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
  * marked by its fill gets a line instead. Focus keeps its own thicker ring.
  */
 @media (forced-colors: active) {
-  :is(.thread-row, .project-row, .list-item, .settings-nav button, .icon-btn, .menu-select-pop button, .search-dialog-item, .panel-tree-item, .terminal-tab, .channel-link).active:not(:focus-visible),
+  :is(.thread-row, .project-row, .list-item, .settings-nav button, .icon-btn, .menu-select-pop button, .search-dialog-item, .panel-tree-item, .terminal-tab).active:not(:focus-visible),
   [data-highlighted="true"]:not(:focus-visible),
   [aria-selected="true"]:not(:focus-visible),
   button[aria-pressed="true"]:not(:focus-visible),
   .choice-row[aria-checked="true"]:not(:focus-visible),
+  .channel-link[aria-current]:not(:focus-visible),
   .question-option.selected:not(:focus-visible) {
     outline: 1px solid Highlight;
     outline-offset: -1px;

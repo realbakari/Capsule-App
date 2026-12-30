@@ -1,7 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { TeamCandidate, TeamOp, TeamView } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
+import { useBoardReads } from "./use-board-reads";
 
 /*
  * Teams in the renderer: the one list of them, and the writes, so the
@@ -28,20 +29,7 @@ export function TeamsProvider({ children }: { children: ReactNode }) {
   const [teams, setTeams] = useState<TeamView[]>([]);
   const writable = api.isDesktop !== false;
 
-  useEffect(() => {
-    let current = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const read = () => void api.listTeams?.().then((value) => { if (current) setTeams(value); }, () => undefined);
-    /* A turn announces itself many times a second; one read per burst is enough. */
-    const soon = () => { clearTimeout(timer); timer = setTimeout(read, 150); };
-    read();
-    const offState = api.on("state", (payload) => {
-      const { command } = payload as { command?: string };
-      if (command === "teams-updated" || command === "sessions-updated" || command === "follow-ups-updated") soon();
-    });
-    const offRun = api.on("run", soon);
-    return () => { current = false; clearTimeout(timer); offState(); offRun(); };
-  }, [api]);
+  useBoardReads(() => api.listTeams?.(), setTeams);
 
   const place = useCallback((view: TeamView) => setTeams((current) => [view, ...current.filter((item) => item.team.id !== view.team.id)]), []);
 

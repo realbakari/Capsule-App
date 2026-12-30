@@ -124,9 +124,14 @@ export interface PermissionAsk {
   ownTool?: string;
 }
 
-/** Capsule's own tools that change nothing outside Capsule: the team board, and notes a person still has to keep. */
+/** Capsule's own tools that change nothing outside Capsule: the team board, channels, and notes a person still has to keep. */
 const OWN_READS = new Set(["capsule-team/list_team", "capsule-team/read_messages", "capsule-notes/read_notes"]);
 const OWN_WRITES = new Set(["capsule-team/post_message", "capsule-notes/remember"]);
+/**
+ * The person put the agent in the channel to talk there, and these tools reach nothing else.
+ * What an agent named there may do is asked about in its own conversation.
+ */
+const OWN_CHANNEL = /^capsule-channel\/channel_[a-z_]+$/u;
 
 /**
  * The person allows the browser for one conversation, in its panel, and that
@@ -156,7 +161,7 @@ export function directApprovalDecision(
   if (preset === "approve-all") return "allow";
   if (ask.insists) return "ask";
   // Reading what Capsule already holds is neither an edit nor a command, so Ask has nothing to ask.
-  if (ask.ownTool && OWN_READS.has(ask.ownTool)) return "allow";
+  if (ask.ownTool && (OWN_READS.has(ask.ownTool) || OWN_CHANNEL.test(ask.ownTool))) return "allow";
   if (ask.ownTool && OWN_BROWSER.test(ask.ownTool) && !(ask.planning && BROWSER_ACTIONS.has(ask.ownTool))) return "allow";
   if (preset === "strict") return "ask";
   if (ask.ownTool && OWN_WRITES.has(ask.ownTool)) return "allow";

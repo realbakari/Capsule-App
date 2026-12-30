@@ -99,8 +99,7 @@ server of ours in the path.
 
 - `RELEASE` in `site-content.ts` pins the version behind the download buttons.
   Change it only after checking that the release's files exist.
-- Do not advertise a feature before it ships. Shared-channel routing is not
-  announced.
+- Do not advertise a feature before it ships.
 - `scripts/showcase-regressions.test.mjs` checks the page's structure. It does
   not prove that a deployment worked.
 - Analytics rules are in

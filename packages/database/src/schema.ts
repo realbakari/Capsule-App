@@ -632,4 +632,15 @@ export const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    // Channels: a board with threads, where a message can ask for a piece of work.
+    version: 151,
+    sql: "",
+    run: (db) => {
+      addColumnIfMissing(db, "team_messages", "thread", "INTEGER");
+      addColumnIfMissing(db, "team_messages", "task", "TEXT");
+      addColumnIfMissing(db, "team_messages", "run_id", "TEXT");
+      db.exec("CREATE INDEX IF NOT EXISTS idx_team_threads ON team_messages(thread, seq) WHERE thread IS NOT NULL;");
+    },
+  },
 ];

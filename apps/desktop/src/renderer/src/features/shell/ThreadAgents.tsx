@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ACTIVE_RUN_STATUSES, delegatedTasks, sanitizeUntrusted, type DelegatedTask, type Run, type RunEvent, type RunEventPage } from "@capsule/shared";
+import { ACTIVE_RUN_STATUSES, delegatedTasks, sanitizeUntrusted, turnPrompt, type DelegatedTask, type Run, type RunEvent, type RunEventPage } from "@capsule/shared";
 import { useWorkspace } from "../../lib/workspace";
 import { formatUserError } from "../../lib/errors";
 import { delegationTime } from "../../lib/live-status";
@@ -75,7 +75,7 @@ function Turn({ run, tasks, partial, active, onShow }: { run: Run; tasks: Delega
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [going]);
-  const prompt = oneLine(run.prompt ?? "", 200) || "Turn";
+  const prompt = oneLine(turnPrompt(run.prompt ?? ""), 200) || "Turn";
   return (
     <section className="subagent-turn" aria-label={prompt}>
       <header>

@@ -46,7 +46,9 @@ export function latestStep(events: RunEvent[], finished: boolean): string | unde
   const line = (phase.detail ?? phase.label).split("\n").find((part) => part.trim())?.trim();
   // A finished turn is no longer writing; its words are the news.
   if (finished && phase.label === ACTIVITY_LABELS.message && phase.detail) return line;
-  return line && line !== phase.label && phase.detail ? `${phase.label} · ${line}` : line;
+  // A step names its tool and file, so a count of tools before it says nothing more.
+  const named = Object.values(ACTIVITY_LABELS).includes(phase.label);
+  return named && line && line !== phase.label && phase.detail ? `${phase.label} · ${line}` : line;
 }
 
 /** The first line of a draft's prompt, for a card that has not done anything yet. */

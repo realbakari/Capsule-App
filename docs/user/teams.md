@@ -38,10 +38,15 @@ quit while a teammate was working.
 If a teammate's turn failed or you stopped it, other agents cannot start it
 again. The board says so. Name it in a message to let it go on.
 
+**Stop everyone** ends every turn the team is running, and what was waiting does not start. **Continue** starts what the board had asked for again.
+
 ## End a team
 
 Choose **End team**. The agents stop starting turns for each other. Their
 conversations and files stay.
+
+To keep agents together after a goal is done, or across projects, use a
+[channel](channels.md).
 
 To have agents try the same task apart and keep the best result, see [Running
 one prompt on several agents](best-of-n.md).

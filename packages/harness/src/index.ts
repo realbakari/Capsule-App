@@ -247,9 +247,9 @@ export function launchExtras(harnessId: string): { args: string[]; env?: Record<
 }
 
 /*
- * Sign-in probing, modelled on how Buzz gates its harnesses: ask the CLI
- * itself (`claude auth status`, `codex login status`) before a run rather than
- * letting a turn fail mid-flight with an opaque "Authentication required".
+ * Sign-in probing: ask the CLI itself (`claude auth status`, `codex login
+ * status`) before a run, rather than letting a turn fail mid-flight with an
+ * opaque "Authentication required".
  *
  * Capsule never reads credentials — it only reads the CLI's exit code.
  */

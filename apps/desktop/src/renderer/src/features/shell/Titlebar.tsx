@@ -49,9 +49,9 @@ export function Titlebar() {
   const sessionTitle = session?.title ?? "";
 
   return (
-    <header className={`page-header ${sidebarCollapsed || view === "channels" ? "with-traffic" : ""}${sidebarCollapsed ? " with-history" : ""}`}>
+    <header className={`page-header ${sidebarCollapsed ? "with-traffic" : ""}${sidebarCollapsed ? " with-history" : ""}`}>
       {view === "chat" ? <h1 className="sr-only">{sessionTitle || projectName}</h1> : null}
-      {sidebarCollapsed || view === "channels" ? <SidebarToggle /> : null}
+      {sidebarCollapsed ? <SidebarToggle /> : null}
       {/* With the sidebar away, its back and forward arrows come here, beside the toggle that brings it back. */}
       {sidebarCollapsed ? (
         <span className="titlebar-history">
@@ -77,7 +77,7 @@ export function Titlebar() {
               ) : null}
             </div>
           ) : (
-            <div className="topbar-breadcrumb">{view === "channels" && <button className="ghost" onClick={() => setView("chat")}>Back to conversations</button>}{view === "settings" ? <>
+            <div className="topbar-breadcrumb">{view === "settings" ? <>
               <span className="breadcrumb-segment">Settings</span><span className="breadcrumb-separator">/</span>
               <b>{SETTINGS_SECTION_LABELS[settingsTab]}</b>
             </> : view === "project" ? <>

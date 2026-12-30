@@ -30,7 +30,7 @@ const WAITING_ON: ReadonlyArray<readonly [RegExp, string]> = [
   [/Gateway|^getStatus$/, "the Gateway"],
   [/Browser/, "the browser"],
   [/Simulator/, "the simulator"],
-  [/Channel|Relay/, "the channel"],
+  [/Channel/, "the channel"],
   [/Skill/, "skills"],
   [/File|Attachment|Directory|searchContents|openPath|Image/, "files"],
   [/Project/, "the project"],

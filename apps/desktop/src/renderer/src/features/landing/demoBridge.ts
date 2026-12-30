@@ -279,6 +279,7 @@ export function createDemoBridge(): CapsuleApi {
     },
     listThreadGroups: () => ok([]),
     listTeams: () => ok([]),
+    listChannels: () => ok([]),
     listProjectNotes: () => ok([]),
     getSideChat: () => ok(undefined),
     getFollowUps: () => ok({ queue: [] }),

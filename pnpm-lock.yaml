@@ -175,12 +175,6 @@ importers:
         specifier: workspace:*
         version: link:../shared
 
-  packages/buzz:
-    dependencies:
-      '@capsule/shared':
-        specifier: workspace:*
-        version: link:../shared
-
   packages/claude:
     dependencies:
       '@anthropic-ai/claude-agent-sdk':
@@ -234,9 +228,6 @@ importers:
       '@capsule/agents':
         specifier: workspace:*
         version: link:../agents
-      '@capsule/buzz':
-        specifier: workspace:*
-        version: link:../buzz
       '@capsule/claude':
         specifier: workspace:*
         version: link:../claude

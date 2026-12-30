@@ -21,7 +21,7 @@ import { showNativeContextMenu } from "../../lib/bridge";
 import { RunElapsed } from "../conversation/RunElapsed";
 import { ThreadPullRequestMark, ThreadTemporaryMark } from "../threads/ThreadMarks";
 import { NewConversationButton } from "../threads/NewConversationMenu";
-import { CHANNEL_PREFS_EVENT, loadChannelPrefs, unreadChannelCount } from "../../lib/channel-prefs";
+import { useChannels } from "../channels/Channels";
 import {
   formatWorkingDurationLabel,
   isWorkingHarnessState,
@@ -100,6 +100,7 @@ import {
   ArrowRightIcon,
   FolderPlusIcon,
   GitBranchIcon,
+  HashIcon,
   MessageSquareIcon,
   MoreHorizontalIcon,
   PauseIcon,
@@ -124,7 +125,7 @@ import { useBestOfN } from "../best-of-n/BestOfN";
  * command palette. Usage earns its place because it is read often.
  */
 const LIBRARY: Array<{ id: View; label: string; icon: typeof CpuIcon }> = [
-  { id: "channels", label: "Channels", icon: MessageSquareIcon },
+  { id: "channels", label: "Channels", icon: HashIcon },
   { id: "usage", label: "Usage", icon: ChartIcon },
 ];
 
@@ -376,12 +377,7 @@ export function Sidebar() {
   /* Lists sort by the latest turn: a rename, pin or new title never makes a thread look new. */
   const activityOf = (session: Session) => threadActivityAt(session, latestRuns.get(session.id));
   const askingRuns = useMemo(() => new Set(approvals.filter((item) => item.status === "pending" && item.details?.questions?.length).map((item) => item.runId)), [approvals]);
-  const [channelUnread, setChannelUnread] = useState(() => unreadChannelCount(loadChannelPrefs()));
-  useEffect(() => {
-    const sync = () => setChannelUnread(unreadChannelCount(loadChannelPrefs()));
-    window.addEventListener(CHANNEL_PREFS_EVENT, sync);
-    return () => window.removeEventListener(CHANNEL_PREFS_EVENT, sync);
-  }, []);
+  const channelUnread = (useChannels().channels ?? []).reduce((sum, { channel, unread }) => sum + (channel.endedAt ? 0 : unread), 0);
 
   /* `#tag` or `tag:name` in the search keeps only threads with that tag, in every grouping. */
   const threadQuery = useMemo(() => parseThreadQuery(query), [query]);

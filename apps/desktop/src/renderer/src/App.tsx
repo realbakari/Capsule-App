@@ -1,5 +1,6 @@
 import { useEffect, type CSSProperties } from "react";
 import { Conversation } from "./features/conversation/Conversation";
+import { ChannelsProvider } from "./features/channels/Channels";
 import { ChannelsView } from "./features/channels/ChannelsView";
 import { ProjectView } from "./features/project/ProjectView";
 import { SkillsDirectory } from "./features/library/SkillsDirectory";
@@ -86,7 +87,7 @@ function Shell() {
   }
   return (
     <div
-      className={`app ${sidebarCollapsed ? "sidebar-collapsed" : ""} ${view === "channels" ? "channels-shell" : ""}`}
+      className={`app ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}
       style={style}
     >
       <Sidebar />
@@ -145,6 +146,7 @@ export default function App() {
           <ThreadShareProvider>
             <BestOfNProvider>
               <TeamsProvider>
+              <ChannelsProvider>
               <ImportSessionsProvider>
                 <HandoffProvider>
                   <ThreadActionsProvider>
@@ -152,6 +154,7 @@ export default function App() {
                   </ThreadActionsProvider>
                 </HandoffProvider>
               </ImportSessionsProvider>
+              </ChannelsProvider>
               </TeamsProvider>
             </BestOfNProvider>
           </ThreadShareProvider>

@@ -47,7 +47,7 @@ describe("teams", { timeout: 60_000 }, () => {
     const { engine, project } = await open();
     await engine.startTeam({ projectId: project.id, goal: "Go", members: [{ harnessId: "claude" }, { harnessId: "codex" }] });
     const other = await engine.createSession({ projectId: project.id });
-    expect(engine.onTeam(other.id)).toBe(false);
+    expect(engine.boardOf(other.id)).toBeUndefined();
     expect(await engine.callTeamTool(other.id, "post_message", { text: "@claude hello" })).toMatchObject({ ok: false });
     expect(engine.listTeams()[0]!.messages).toHaveLength(0);
   });

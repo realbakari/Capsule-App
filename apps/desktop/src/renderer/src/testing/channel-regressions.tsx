@@ -1,428 +1,229 @@
-import { createRoot } from "react-dom/client";
+import { createRoot, type Root } from "react-dom/client";
+import { channelRecipients, type ApprovalRequest, type ChannelOp, type ChannelPage, type ChannelPost, type ChannelView, type CreateChannelInput, type HarnessId, type Run, type RunEvent, type Session, type TeamMemberState, type TeamMessage } from "@capsule/shared";
+import { likelyMember } from "../features/channels/ChannelComposer";
+import { ChannelsProvider } from "../features/channels/Channels";
 import { ChannelsView } from "../features/channels/ChannelsView";
-import { ChannelAvatar, ChannelFeed } from "../features/channels/ChannelMessages";
-import type { ChannelHarnessInput, ChannelHarnessJob, ChannelPost, ChannelRouteInput, ChannelUpdate, RelayConnectionInput, SavedChannelRoute, SharedChannel } from "@capsule/shared";
+import { setDisplayPrefs } from "../lib/display-prefs";
 import { assert, fill, settle, until } from "./control-harness";
 
-const first = "11111111-2222-3333-4444-555555555555";
-const second = "22222222-2222-3333-4444-555555555555";
-const human = "a".repeat(64), agent = "b".repeat(64), parent = "c".repeat(64);
-const profileImage = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9WQAAAAASUVORK5CYII=";
-function fixture() {
-  const channels: SharedChannel[] = [
-    { id: first, name: "engineering", description: "Plan, build, and review together.", joined: true },
-    { id: second, name: "design", description: "Interface reviews", joined: false },
+const minutes = (ago: number) => new Date(Date.now() - ago * 60_000).toISOString();
+const projects = [{ id: "web", name: "Tidebook web", workingDirectory: "/work/web" }, { id: "api", name: "Tidebook API", workingDirectory: "/work/api" }];
+const people = [
+  { sessionId: "s-claude", name: "claude", harnessId: "claude" as HarnessId, projectId: "web", role: "Interface", readTo: 0 },
+  { sessionId: "s-codex", name: "codex", harnessId: "codex" as HarnessId, projectId: "api", role: "Service and tests", readTo: 0 },
+  { sessionId: "s-cursor", name: "cursor", harnessId: "cursor" as HarnessId, projectId: "web", role: "Docs", readTo: 0 },
+];
+
+/** A channel that keeps what is written in it, with three agents in two projects. */
+function fixture(more: { empty?: boolean; none?: boolean; /** How many requests wait. */ asking?: number; busy?: boolean; paused?: boolean } = {}) {
+  let seq = 0;
+  const say = (from: string, text: string, ago: number, extra: Partial<TeamMessage> = {}): TeamMessage => ({ seq: ++seq, teamId: "launch", from, text, mentions: [], createdAt: minutes(ago), ...extra });
+  const messages: TeamMessage[] = more.empty ? [] : [
+    say("you", "Tide alerts ship on Friday. @codex add the alerts endpoint, and keep the old one working.", 1_500, { task: { state: "done", owner: "codex", result: "Done" } }),
+    say("codex", "Added `POST /alerts`. The old route still answers, and all 48 tests pass.", 1_470, { thread: 1, runId: "run-endpoint" }),
+    say("you", "@claude build the settings page on top of it.", 42, { task: { state: "open", owner: "claude" } }),
+    say("claude", "@codex does an alert keep its time zone, or do I send one?", 38, { thread: 3 }),
+    say("codex", "Send one. I store it as given:\n\n```ts\n{ harbor: \"north\", before: 30, zone: \"Europe/Oslo\" }\n```", 35, { thread: 3, runId: "run-zone" }),
+    say("claude", "The page is up behind the `alerts` flag. Three states are left: empty, saving and refused.", 12, { runId: "run-page" }),
+    say("claude", "@you should a refused alert keep what was typed? I would keep it.", 11, { runId: "run-page" }),
+    say("cursor", "I’m drafting the guide. It needs two pictures once the page is final.", 4),
   ];
-  const posts: ChannelPost[] = [];
-  const actions: string[] = [];
-  const runs: ChannelHarnessInput[] = [];
-  const shares: string[] = [];
-  let job: ChannelHarnessJob | undefined;
-  let route: ChannelRouteInput | undefined;
-  let savedRoutes: SavedChannelRoute[] = [{ id: "old-route", url: "https://old-relay.example", identity: human, configuration: { channelId: second, projectId: "channel-project", harnessId: "codex", enabled: false }, removable: true }];
-  let reacted = false, archived = false;
-  let connected = true, remembered = false, reject = false, rejectReads = false, reads = 0;
-  let pendingPost: Promise<void> | undefined;
-  const connections: RelayConnectionInput[] = [];
-  const status = () => ({ connected, remembered, hasSaved: remembered, canRemember: true, preferenceScope: connected ? `https://relay.example:${human}` : undefined, url: connected || remembered ? "https://relay.example" : undefined });
-  const api = {
-    isDesktop: true,
-    channelRouteStatus: async () => ({ configuration: route, jobs: [] }),
-    configureChannelRoute: async (input: ChannelRouteInput) => {
-      if (reject) throw new Error("Harness unavailable");
-      route = { ...input }; return { configuration: route, jobs: [] };
-    },
-    listChannelHarnessJobs: async (channelId: string, messageId?: string) => job && job.channelId === channelId && (!messageId || job.messageId === messageId) ? [job] : [],
-    listSavedChannelRoutes: async () => savedRoutes,
-    removeChannelRoute: async (id: string) => { savedRoutes = savedRoutes.filter((item) => item.id !== id); actions.push("remove-route"); },
-    runChannelHarness: async (input: ChannelHarnessInput) => {
-      if (reject) throw new Error("Harness unavailable");
-      runs.push(input);
-      job = { ...input, id: "channel-job", sessionId: "channel-session", runId: "channel-run", status: "completed", result: "Reviewed locally", publication: "unshared" };
-      return job;
-    },
-    shareChannelHarnessReply: async (_id: string, content: string) => { shares.push(content); job = { ...job!, publication: "shared" }; return job; },
-    relayStatus: async () => { reads++; return status(); },
-    connectRelay: async (input: RelayConnectionInput) => { connections.push(input); connected = true; remembered = !!input.remember; return status(); },
-    disconnectRelay: async () => { connected = false; return status(); },
-    rememberRelay: async () => { remembered = true; return status(); },
-    forgetRelay: async () => { connected = false; remembered = false; return status(); },
-    channelAvatar: async () => profileImage,
-    sharedChannelDetails: async () => ({ id: first, name: "engineering", description: "Plan, build, and review together.", visibility: "private" as const, channelType: "stream", archived }),
-    updateSharedChannel: async (input: ChannelUpdate) => { Object.assign(channels.find((channel) => channel.id === input.channelId)!, { name: input.name, description: input.description }); actions.push("update"); },
-    manageSharedChannel: async (_id: string, action: string) => { if (reject) throw new Error("The relay did not accept this change."); archived = action === "archive"; actions.push(action); },
-    channelReactions: async () => reacted ? [{ emoji: "👍", count: 1, mine: true }] : [],
-    reactToChannelMessage: async (_id: string, _emoji: string, action: string) => { if (reject) throw new Error("The relay did not accept this change."); reacted = action === "add"; actions.push(action); },
-    listSharedChannels: async () => channels.map((channel) => ({ ...channel })),
-    createSharedChannel: async () => first,
-    channelMembership: async (id: string, action: string) => { channels.find((channel) => channel.id === id)!.joined = action === "join"; },
-    channelMembers: async () => [{ pubkey: human, name: "Alex", role: "member", emojiAvatar: { emoji: "😆", color: "#FFE75C" } }, { pubkey: agent, name: "Reviewer", role: "bot" }],
-    channelMessages: async (channelId: string, root?: string) => { if (rejectReads) throw new Error("Refresh unavailable"); return channelId === second ? [] : [
-      { id: parent, author: human, content: "Please review the keyboard navigation before we release.\n\n- Check focus order.\n- Keep the changes scoped to the dialog.", createdAt: 1_790_170_000 },
-      ...(root ? [{ id: "d".repeat(64), author: agent, content: "I’ll check the dialog and report the results here.\n\n```ts\nconst canClose = !pending;\n```", createdAt: 1_790_170_010, rootId: parent, replyTo: parent }] : []),
-    ]; },
-    postChannelMessage: async (post: ChannelPost) => { if (reject) throw new Error("The relay did not accept this change."); posts.push(post); await pendingPost; return "e".repeat(64); },
-    inviteChannelMember: async () => {},
-    removeChannelMember: async () => {},
+  let view: ChannelView = {
+    channel: { id: "launch", projectId: "", name: "tide-alerts", goal: "Ship tide alerts on Friday, without breaking the current app", members: more.empty ? people.slice(0, 2) : people, wakes: 0, seenTo: more.empty ? undefined : 5, createdAt: minutes(2_000), ...(more.paused ? { paused: "You stopped everyone. Choose Continue to start that work again, or write what to do instead.", stopped: true as const } : {}) },
+    states: { "s-claude": more.asking ? "needs-you" : more.busy ? "working" : "idle", "s-codex": more.busy ? "working" : "idle", "s-cursor": "idle" }, unread: more.empty ? 0 : 3, asked: more.empty ? 0 : 1,
   };
-  return { api, posts, actions, connections, runs, shares, deferPost: (promise?: Promise<void>) => { pendingPost = promise; }, fail: (value: boolean) => { reject = value; }, failReads: (value: boolean) => { rejectReads = value; }, reads: () => reads };
+  const quiet: ChannelView = { channel: { id: "design", projectId: "", name: "design-review", goal: "", members: people.slice(0, 1), wakes: 0, createdAt: minutes(9_000) }, states: { "s-claude": "idle" as TeamMemberState }, unread: 0, asked: 0 };
+  let list = more.none ? [] : [view, quiet];
+  const ops: ChannelOp[] = [], created: CreateChannelInput[] = [], calls: string[] = [];
+  let refuse: string | undefined;
+  const heard = new Set<(payload: unknown) => void>();
+  const change = () => { for (const handler of heard) handler({ command: "teams-updated" }); };
+  const place = (next: ChannelView) => { view = next; list = list.map((item) => item.channel.id === next.channel.id ? next : item); return next; };
+  const page = (limit: number): ChannelPage => {
+    const posts: ChannelPost[] = messages.filter((message) => !message.thread).map((message) => {
+      const below = messages.filter((item) => item.thread === message.seq), last = below.at(-1);
+      return { ...message, replies: below.length, ...(last ? { lastReply: { seq: last.seq, at: last.createdAt, from: last.from, text: last.text, runId: last.runId } } : {}) };
+    });
+    return { posts: posts.slice(-limit), more: posts.length > limit, tasks: messages.filter((message) => message.task).reverse() };
+  };
+  const changed: Record<string, Array<{ path: string; added: number; removed: number }>> = {
+    "run-endpoint": [{ path: "src/alerts.ts", added: 84, removed: 3 }, { path: "src/routes.ts", added: 6, removed: 1 }, { path: "test/alerts.test.ts", added: 61, removed: 0 }],
+    "run-page": [{ path: "src/settings/Alerts.tsx", added: 132, removed: 8 }, { path: "src/settings/alerts.css", added: 40, removed: 0 }],
+  };
+  const api = {
+    isDesktop: true, homeDir: "/home",
+    on: (event: string, handler: (payload: unknown) => void) => { if (event === "state") heard.add(handler); return () => heard.delete(handler); },
+    listChannels: async () => list,
+    readChannel: async (id: string, limit: number) => id === "launch" ? page(limit) : { posts: [], more: false, tasks: [] },
+    readChannelThread: async (_id: string, root: number) => messages.filter((message) => message.seq === root || message.thread === root),
+    createChannel: async (input: CreateChannelInput) => { if (refuse) throw new Error(refuse); created.push(input); const next = { ...quiet, channel: { ...quiet.channel, id: "new", name: input.name, goal: input.topic } }; list = [next, ...list]; return next; },
+    updateChannel: async (id: string, op: ChannelOp) => {
+      ops.push(op);
+      if (refuse) throw new Error(refuse);
+      const target = list.find((item) => item.channel.id === id)!;
+      if (op.type === "post") {
+        const thread = op.replyTo;
+        messages.push(say("you", op.text, 0, { ...(thread ? { thread } : {}), ...(op.task ? { task: { state: "open", owner: channelRecipients(op.text, view.channel)[0] } } : {}) }));
+      }
+      if (op.type === "task") { const at = messages.findIndex((message) => message.seq === op.seq); messages[at] = { ...messages[at]!, task: { ...messages[at]!.task, state: op.state } }; }
+      if (op.type === "stop") view = { ...view, states: { "s-claude": "stopped", "s-codex": "stopped", "s-cursor": "idle" }, channel: { ...view.channel, paused: "You stopped everyone. Choose Continue to start that work again, or write what to do instead.", stopped: true } };
+      if (op.type === "continue") view = { ...view, channel: { ...view.channel, paused: undefined, stopped: undefined } };
+      const next = id === "launch" ? place({ ...view, ...(op.type === "seen" ? { unread: 0, asked: 0 } : {}) }) : target;
+      setTimeout(change);
+      return next;
+    },
+    deleteChannel: async (id: string) => { calls.push(`delete:${id}`); list = list.filter((item) => item.channel.id !== id); },
+    turnDiff: async (runId: string) => ({ patch: "", files: changed[runId] ?? [], available: Boolean(changed[runId]) }),
+    listRunEventPage: async (runId: string) => { const title = runId === "now-claude" ? "Edit src/settings/Alerts.tsx" : "pnpm test alerts"; return { hasMore: false, events: [{ id: runId, runId, type: "tool.started", timestamp: minutes(0), message: title, data: { streamKind: "tool", toolCallId: runId, title, status: "running" } }] as RunEvent[] }; },
+    resolveApproval: async (id: string, decision: string) => { calls.push(`${decision}:${id}`); },
+  };
+  const session = (id: string, projectId: string, harnessId: string) => ({ id, title: `#tide-alerts · ${harnessId}`, projectId, harnessId, agentId: harnessId, createdAt: minutes(2_000), updatedAt: minutes(1) }) as Session;
+  const run = (id: string, sessionId: string) => ({ id, sessionId, projectId: "web", agentId: "a", prompt: "", status: "running", createdAt: minutes(1), updatedAt: minutes(1) }) as Run;
+  const approval = { id: "ask", runId: "now-claude", sessionId: "s-claude", agentId: "claude", agentName: "claude", action: "execute", target: "pnpm add @tidebook/charts", reason: "The page draws the tide curve with it.", status: "pending", createdAt: minutes(0), details: { command: "pnpm add @tidebook/charts" } } as unknown as ApprovalRequest;
+  const harness = (id: string, name: string) => ({ id, name, installed: true, readiness: "ready", runtimeRoute: "direct", detail: "" });
+  const workspace = {
+    api, projects, projectId: "web", sessions: [session("s-claude", "web", "claude"), session("s-codex", "api", "codex"), session("s-cursor", "web", "cursor")],
+    projectRuns: more.busy || more.asking ? [run("now-claude", "s-claude"), run("now-codex", "s-codex")] : [], approvals: Array.from({ length: more.asking ?? 0 }, (_, index) => index ? { ...approval, id: `ask-${index}` } : approval), harnesses: [harness("claude", "Claude Code"), harness("codex", "Codex"), harness("cursor", "Cursor")],
+    status: { kind: "gateway" }, refresh: async () => undefined, setNotice: (text: string) => calls.push(`notice:${text}`), openFile: () => undefined,
+    setView: (view: string) => calls.push(`view:${view}`), setProjectId: (_project: string, id: string) => calls.push(`open:${id}`), openInspector: (tab: string) => calls.push(`inspect:${tab}`),
+    setConfirm: (confirm?: { title: string; onConfirm: () => void }) => { if (confirm) { calls.push(`confirm:${confirm.title}`); confirm.onConfirm(); } },
+  };
+  return { workspace, ops, created, calls, change, refuse: (why?: string) => { refuse = why; }, hear: (from: string, text: string) => { messages.push(say(from, text, 0)); change(); }, view: () => view };
 }
 
-const harnessWorkspace = { projectId: "channel-project", projects: [{ id: "channel-project", name: "Example project" }], harnesses: [{ id: "codex", name: "Codex", runtimeRoute: "direct" }] };
+const click = (scope: ParentNode, label: string) => {
+  const found = Array.from(scope.querySelectorAll<HTMLButtonElement>("button")).find((node) => node.getAttribute("aria-label") === label || node.textContent?.trim().startsWith(label));
+  assert(found, `No button: ${label}`);
+  found!.click();
+};
+const key = (target: EventTarget, name: string, more: KeyboardEventInit = {}) => target.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...more }));
+
+function mount(root: Root, fixed: ReturnType<typeof fixture>, name: string) {
+  window.testWorkspace = fixed.workspace as never;
+  root.render(<ChannelsProvider key={name}><div style={{ height: "100vh", display: "flex", minWidth: 0 }}><ChannelsView /></div></ChannelsProvider>);
+}
 
 export async function runChannelRegressions(host: HTMLElement) {
   const previous = window.testWorkspace;
   const root = createRoot(host);
-  const test = fixture();
-  window.testWorkspace = { ...previous, ...harnessWorkspace, api: test.api };
+  const field = (scope: ParentNode = host.querySelector(".channel-main")!) => scope.querySelector<HTMLTextAreaElement>(".channel-composer textarea")!;
+  const starts = () => host.querySelector(".channel-main .channel-starts")?.textContent;
+  localStorage.removeItem("capsule.channel");
   try {
-    let rejectStatus: ((error: Error) => void) | undefined;
-    window.testWorkspace = { ...previous, ...harnessWorkspace, api: { ...test.api, relayStatus: () => new Promise((_, reject) => { rejectStatus = reject; }) } };
-    root.render(<div style={{ height: "100vh", display: "flex" }}><ChannelsView /></div>);
-    await until(() => host.querySelector(".channels-connection-state [role=status]") && rejectStatus);
-    rejectStatus!(new Error("Connection unavailable"));
-    await until(() => host.querySelector(".channels-connection-state [role=alert]"));
-    assert(!host.textContent?.includes("Checking connection"), "Failed connection still announced loading");
-    window.testWorkspace = { ...previous, ...harnessWorkspace, api: test.api };
-    host.querySelector<HTMLButtonElement>(".channels-connection-state button")!.click();
-    await until(() => host.querySelector(".channel-post"));
-    root.render(null); await settle();
-    root.render(<ChannelsView />);
-    await until(() => host.querySelector(".channel-post"));
-    const draft = host.querySelector<HTMLTextAreaElement>("textarea")!;
-    assert(host.querySelector(".channel-post .channel-avatar")?.textContent === "😆", "Published emoji avatar was replaced with initials");
-    const harnessAction = host.querySelector<HTMLButtonElement>('[aria-label="Run with Capsule"]')!;
-    harnessAction.focus(); harnessAction.click();
-    await until(() => document.querySelector(".channel-harness-dialog form"));
-    const harnessDialog = document.querySelector<HTMLDialogElement>(".channel-harness-dialog")!;
-    assert(harnessDialog.open && harnessDialog.contains(document.activeElement), "Harness dialog did not contain focus");
-    fill(harnessDialog.querySelectorAll<HTMLSelectElement>("select")[1]!, "codex"); await settle();
-    assert(!Array.from(harnessDialog.querySelectorAll("option")).some((option) => /Local|Gateway|route/.test(option.textContent ?? "")), "Agent choices still name a route");
-    test.fail(true); harnessDialog.querySelector("form")!.requestSubmit();
-    await until(() => harnessDialog.querySelector('[role="alert"]'));
-    assert(test.runs.length === 0 && harnessDialog.querySelectorAll<HTMLSelectElement>("select")[1]!.value === "codex", "Failed admission lost the harness selection");
-    test.fail(false); harnessDialog.querySelector("form")!.requestSubmit();
-    await until(() => harnessDialog.querySelector("textarea"));
-    assert(Number(test.runs.length) === 1 && test.runs[0]!.projectId === "channel-project" && test.runs[0]!.messageId === parent && test.shares.length === 0, "Running a message changed its identity or published without consent");
-    assert(harnessDialog.querySelector('[role="status"]')?.textContent === "Codex · Done", "The run named its agent by id or its status in raw words");
-    fill(harnessDialog.querySelector("textarea")!, "Reviewed safe reply"); await settle();
-    Array.from(harnessDialog.querySelectorAll("button")).find((button) => button.textContent === "Share reply to thread")!.click();
-    await until(() => harnessDialog.textContent?.includes("Reply shared"));
-    assert(test.shares[0] === "Reviewed safe reply", "Sharing ignored the reviewed reply");
-    document.querySelector<HTMLButtonElement>('[aria-label="Close channel run"]')!.click(); await settle();
-    await until(() => document.activeElement === harnessAction, "Harness dialog did not restore focus");
-    await until(() => host.querySelector(".channel-job-status")?.textContent?.includes("Reply shared"));
-    host.querySelector<HTMLButtonElement>(".channel-job-status")!.click(); await until(() => document.querySelector(".channel-harness-dialog")?.textContent?.includes("Reply shared"));
-    assert(Number(test.runs.length) === 1, "Reopening a run started another agent");
-    document.querySelector<HTMLButtonElement>('[aria-label="Close channel run"]')!.click(); await settle();
-    host.querySelector<HTMLElement>('[aria-label="Connection options"]')!.click(); await settle();
-    Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent === "Saved channel agents")!.click();
-    await until(() => document.querySelector(".channel-saved-routes li"));
-    const savedDialog = document.querySelector<HTMLDialogElement>('[aria-label="Saved channel agents"]')!;
-    assert(savedDialog.open && savedDialog.contains(document.activeElement), "Saved harness dialog did not contain focus");
-    Array.from(savedDialog.querySelectorAll("button")).find((button) => button.textContent === "Remove local connection")!.click(); await settle();
-    assert(!test.actions.includes("remove-route"), "Saved harness removal skipped confirmation");
-    Array.from(savedDialog.querySelectorAll("button")).find((button) => button.textContent === "Confirm removal")!.click();
-    await until(() => savedDialog.textContent?.includes("No saved channel agents."));
-    assert(test.actions.filter((action) => action === "remove-route").length === 1, "Saved harness was not removed exactly once");
-    savedDialog.querySelector<HTMLButtonElement>('[aria-label="Close saved agents"]')!.click(); await settle();
-    host.querySelector<HTMLElement>('[aria-label="Connection options"]')!.click(); await settle();
-    host.querySelector<HTMLButtonElement>('[aria-label="View Alex profile"]')!.click();
-    await until(() => document.querySelector(".channel-profile-dialog[open]"));
-    assert(document.querySelector(".channel-profile-dialog .channel-avatar")?.textContent === "😆", "Profile avatar differs from the transcript");
-    document.querySelector<HTMLButtonElement>('[aria-label="Close profile"]')!.click(); await settle();
-    fill(draft, "format me"); await settle(); draft.setSelectionRange(0, 6);
-    host.querySelector<HTMLButtonElement>('[aria-label="Formatting options"]')!.click(); await settle();
-    host.querySelector<HTMLButtonElement>('[aria-label="Bold"]')!.click(); await settle();
-    assert(String(draft.value) === "**format** me", "Formatting lost the selected text");
-    host.querySelector<HTMLButtonElement>('[aria-label="Hide formatting"]')!.click(); await settle();
-    draft.setSelectionRange(draft.value.length, draft.value.length);
-    host.querySelector<HTMLButtonElement>('[aria-label="Insert emoji"]')!.click(); await settle();
-    host.querySelector<HTMLButtonElement>('[aria-label="Insert 👍"]')!.click(); await settle();
-    assert(draft.value.endsWith("👍") && Number(test.posts.length) === 0, "Emoji insertion submitted the form or lost the caret");
-    fill(draft, "A draft for this channel"); await settle();
-    host.querySelector<HTMLButtonElement>('[aria-label="Mention a channel member"]')!.click(); await settle();
-    host.querySelectorAll<HTMLButtonElement>(".channel-mention-menu button")[1]!.click(); await settle();
-    test.fail(true);
-    host.querySelector<HTMLFormElement>(".channel-composer")!.requestSubmit(); await settle();
-    await until(() => host.querySelector('[role="alert"]'));
-    assert(draft.value === "A draft for this channel @Reviewer ", "Rejected channel post lost its draft or selected mention");
-    test.fail(false);
-    host.querySelector<HTMLFormElement>(".channel-composer")!.requestSubmit();
-    await until(() => test.posts.length === 1 && !draft.value);
-    assert(test.posts[0]!.mentions[0] === agent && test.posts[0]!.channelId === first, "A mention lost its explicit identity or channel");
-    fill(draft, "Keep while browsing"); await settle();
-    host.querySelectorAll<HTMLButtonElement>(".channel-link")[1]!.click(); await settle();
-    assert(host.querySelector<HTMLTextAreaElement>("textarea")!.disabled, "Non-member could compose a message");
-    host.querySelectorAll<HTMLButtonElement>(".channel-link")[0]!.click(); await settle();
-    assert(host.querySelector<HTMLTextAreaElement>("textarea")!.value === "Keep while browsing", "Switching channel dropped its draft");
-    await until(() => host.querySelector('[aria-label="Reply to Alex in thread"]'));
-    host.querySelector<HTMLButtonElement>('[aria-label="Reply to Alex in thread"]')!.click();
-    await until(() => host.querySelectorAll(".channel-thread .channel-post").length === 2);
-    assert(host.querySelectorAll('.channel-thread [aria-label="Run with Capsule"]').length === 2, "Thread replies lost the harness entry point");
-    fill(host.querySelector<HTMLTextAreaElement>(".channel-thread textarea")!, "Thanks, reviewer"); await settle();
-    host.querySelector<HTMLFormElement>(".channel-thread .channel-composer")!.requestSubmit();
-    await until(() => test.posts.length === 2);
-    assert(test.posts[1]!.replyTo === parent && test.posts[1]!.channelId === first, "Reply was sent to the channel instead of the thread");
-    assert(host.scrollWidth <= host.clientWidth + 1, "Channel thread overflows the window");
-    host.querySelector<HTMLButtonElement>('[aria-label="Close thread"]')!.click(); await settle();
-    assert(host.querySelector(".channel-replies")?.textContent?.includes("1 reply") && host.querySelector(".channel-reply-avatars"), "Loaded thread summary lost its count or participant avatar");
-    const currentDraft = host.querySelector<HTMLTextAreaElement>("textarea")!;
-    fill(currentDraft, "Keyboard send"); await settle();
-    currentDraft.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true })); await settle();
-    assert(test.posts.length === 2, "Shift Enter sent a channel message");
-    currentDraft.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true })); await settle();
-    assert(test.posts.length === 2, "Composing an input-method character sent a message");
-    currentDraft.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-    await until(() => test.posts.length === 3);
+    const live = fixture({ busy: true });
+    mount(root, live, "live");
+    await until(() => host.querySelectorAll(".channel-link:not(.channel-create)").length === 2, "No channels");
+    assert(host.querySelector(".channel-link em[data-asked]")?.textContent === "3", "The list does not show what is new");
+    key(window, "ArrowDown", { altKey: true });
+    await until(() => host.querySelector('.channel-link[aria-current="page"]')?.textContent?.startsWith("tide-alerts"), "Alt+Down did not open the first channel");
+    await until(() => live.ops.some((op) => op.type === "seen"), "Opening a channel does not mark it read");
+    await until(() => host.querySelectorAll(".channel-message").length === 5, "The feed is not shown");
+    assert(host.querySelectorAll(".channel-message[data-joined]").length === 1, "One author's messages a minute apart are not one block");
+    assert(host.querySelector(".channel-new"), "Nothing marks where the new messages begin");
+    assert(host.querySelector('.channel-mention[data-you]')?.textContent === "@you", "A name is not set apart");
+    await until(() => host.querySelectorAll(".channel-changes").length === 2, "What the turns changed is not shown once each");
+    assert(host.querySelector(".channel-changes")!.textContent?.includes("3 files"), "The changes are not counted");
+    await until(() => host.querySelector(".channel-now")?.textContent?.includes("Alerts.tsx"), "The line above the box does not say what an agent is doing");
 
-    fill(currentDraft, "Please @Rev"); await settle();
-    assert(host.querySelectorAll(".channel-mention-menu button").length === 1, "Typing @ did not filter member suggestions");
-    currentDraft.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true })); await settle();
-    assert(currentDraft.value === "Please @Rev" && Number(test.posts.length) === 3, "IME confirmation selected or sent a mention");
-    currentDraft.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await settle();
-    assert(String(currentDraft.value) === "Please @Reviewer " && Number(test.posts.length) === 3, "Enter sent instead of selecting a typed mention");
-    assert(host.querySelector(".channel-mentions")?.textContent?.includes("@Reviewer"), "Selected mention lost its identity chip");
-    fill(currentDraft, "Please review this"); await settle();
-    assert(!host.querySelector(".channel-mentions"), "Deleting a mention retained its recipient");
-    currentDraft.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-    await until(() => test.posts.length === 4);
-    assert(test.posts[3]!.mentions.length === 0, "Deleted mention still notified its identity");
+    // Who a message starts is said before it is sent.
+    fill(field(), "The service tests are slow"); await settle();
+    assert(starts() === "Starts no one", `Naming nobody says ${starts()}`);
+    click(host, "Ask codex"); await settle();
+    assert(field().value === "@codex The service tests are slow" && starts() === "Starts codex", `Asking codex says ${starts()}`);
+    assert(likelyMember("the interface of the service", people, () => undefined) === undefined, "A guess was made between two equal matches");
+    fill(field(), "@c"); field().setSelectionRange(2, 2); field().dispatchEvent(new Event("select", { bubbles: true }));
+    await until(() => host.querySelectorAll('.channel-names [role="option"]').length === 3, "No agents are offered after @");
+    key(field(), "ArrowDown"); await settle(); key(field(), "Enter"); await settle();
+    assert(field().value === "@codex " && !live.ops.some((op) => op.type === "post"), `Choosing a name wrote ${field().value}`);
+    fill(field(), "@codex speed them up"); host.querySelector<HTMLButtonElement>(".channel-main .channel-as-task")!.click(); await settle();
+    live.refuse("The disk is full."); key(field(), "Enter");
+    await until(() => live.calls.includes("notice:The disk is full."), "A refusal says nothing");
+    assert(field().value === "@codex speed them up", "A refused message was lost");
+    live.refuse(); await settle(); key(field(), "Enter");
+    await until(() => host.querySelectorAll(".channel-message").length === 6 && !field().value, "The message was not sent");
+    assert(JSON.stringify(live.ops.filter((op) => op.type === "post").at(-1)) === JSON.stringify({ type: "post", text: "@codex speed them up", task: true }), "The message was not sent as a task");
+    assert(!host.querySelector(".channel-new"), "Writing left the mark for new messages");
 
-    fill(currentDraft, "Select a recipient"); await settle();
-    host.querySelector<HTMLButtonElement>('[aria-label="Mention a channel member"]')!.click(); await settle();
-    const memberInput = host.querySelector<HTMLInputElement>('[aria-label="Search members"]')!;
-    fill(memberInput, "Reviewer"); await settle();
-    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
-    memberInput.dispatchEvent(enter); await settle();
-    assert(enter.defaultPrevented && Number(test.posts.length) === 4 && currentDraft.value.includes("@Reviewer"), "Picker Enter did not prevent form submission and select the recipient");
+    // A thread answers whoever spoke there last, and gives the focus back.
+    const asked = host.querySelector<HTMLButtonElement>('[data-seq="3"] .channel-replies')!;
+    asked.click();
+    const thread = await until(() => host.querySelector<HTMLElement>('.channel-aside[aria-label="Thread"] .channel-composer') && host.querySelector<HTMLElement>(".channel-aside"), "The thread did not open");
+    await until(() => document.activeElement === field(thread), "The thread's box is not ready to write in");
+    fill(field(thread), "Thanks"); await settle();
+    assert(thread.querySelector(".channel-starts")?.textContent === "Starts codex", "A reply does not say whom it starts");
+    key(field(thread), "Enter");
+    await until(() => live.ops.some((op) => op.type === "post" && op.replyTo === 3), "The reply left its thread");
+    key(field(thread), "Escape");
+    await until(() => !host.querySelector(".channel-aside") && document.activeElement === asked, "Closing the thread lost the place");
 
-    let finishPost!: () => void;
-    test.deferPost(new Promise<void>((resolve) => { finishPost = resolve; }));
-    host.querySelector<HTMLFormElement>(".channel-composer")!.requestSubmit(); await settle();
-    host.querySelectorAll<HTMLButtonElement>(".channel-link")[1]!.click(); await settle();
-    host.querySelectorAll<HTMLButtonElement>(".channel-link")[0]!.click(); await settle();
-    const restoredDraft = host.querySelector<HTMLTextAreaElement>("textarea")!;
-    assert(restoredDraft.disabled && restoredDraft.value.includes("@Reviewer"), "Remount lost pending send admission");
-    host.querySelector<HTMLFormElement>(".channel-composer")!.requestSubmit(); await settle();
-    assert(Number(test.posts.length) === 5, "Remount submitted a duplicate message");
-    finishPost(); test.deferPost();
-    await until(() => !restoredDraft.disabled && !restoredDraft.value);
+    // A task, the agents, and Stop.
+    click(host, "Tasks"); await until(() => host.querySelectorAll(".channel-tasks li").length === 3, "The tasks are not listed");
+    click(host.querySelector(".channel-tasks")!, "Mark as done");
+    await until(() => live.ops.some((op) => op.type === "task" && op.state === "done"), "A task cannot be finished");
+    click(host.querySelector(".channel-main")!, "3 agents"); await until(() => host.querySelectorAll(".channel-agent").length === 3, "The agents are not listed");
+    click(host, "Remove cursor"); await until(() => live.ops.some((op) => op.type === "remove"), "An agent cannot be removed");
+    click(host, "codexTidebook API"); assert(live.calls.includes("open:s-codex"), "An agent does not open its conversation");
+    click(host, "3 files"); assert(live.calls.includes("inspect:changes"), "The changes do not open in Review");
+    click(host, "Stop everyone"); await until(() => host.querySelector(".channel-note")?.textContent?.includes("You stopped everyone") && !host.querySelector(".channel-now"), "Stop did not stop everyone");
+    click(host, "Continue"); await until(() => !host.querySelector(".channel-note"), "Continue did not go on");
+    live.hear("codex", "The tests take 9 seconds now.");
+    await until(() => Array.from(host.querySelectorAll(".channel-message[data-arrived]")).at(-1)?.textContent?.includes("9 seconds"), "A message that came is not shown");
+    try {
+      for (const [timeFormat, wanted] of [["24h", false], ["12h", true]] as const) {
+        setDisplayPrefs({ timeFormat }); mount(root, live, timeFormat);
+        const time = await until(() => host.querySelector('[data-seq="8"] header time')?.textContent, "No time");
+        assert(/[ap]m/i.test(time) === wanted, `The ${timeFormat} clock shows ${time}`);
+      }
+    } finally { setDisplayPrefs({ timeFormat: "system" }); }
 
-    const browse = host.querySelector<HTMLButtonElement>(".channel-browse")!;
-    browse.focus(); browse.click(); await settle();
-    const browser = document.querySelector<HTMLDialogElement>('[aria-label="Browse channels"]')!;
-    assert(browser.open && browser.contains(document.activeElement), "Channel browser did not receive modal focus");
-    fill(browser.querySelector<HTMLInputElement>('[aria-label="Find channels"]')!, "Interface reviews"); await settle();
-    assert(browser.querySelectorAll(".channel-browser-results button").length === 1, "Browser did not search descriptions");
-    browser.dispatchEvent(new Event("cancel", { cancelable: true })); await settle();
-    await until(() => document.activeElement === browse, "Channel browser failed to restore focus");
+    // What an agent asks is answered here.
+    const asking = fixture({ asking: 4 });
+    mount(root, asking, "asking");
+    await until(() => host.querySelector(".channel-now .conversation-approval"), "A request does not reach the channel");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    const reach = host.querySelector(".channel-now-row .chip")!.getBoundingClientRect(), writing = host.querySelector(".channel-composer")!.getBoundingClientRect();
+    assert(host.querySelectorAll(".channel-asks .conversation-approval").length === 4 && reach.height > 0 && reach.bottom <= writing.top, "Several requests hide Stop");
+    click(host, "Approve once"); await until(() => asking.calls.includes("approved_once:ask"), "A request cannot be answered in the channel");
 
-    host.querySelector<HTMLButtonElement>('[aria-label="Reactions"]')!.click();
-    await until(() => host.querySelector<HTMLButtonElement>('[aria-label="Add 👍 reaction"]')?.disabled === false);
-    test.fail(true); host.querySelector<HTMLButtonElement>('[aria-label="Add 👍 reaction"]')!.click();
-    await until(() => host.querySelector(".channel-action-notice[role='alert']"));
-    assert(!test.actions.includes("add"), "Rejected reaction appeared as accepted");
-    test.fail(false); host.querySelector<HTMLButtonElement>('[aria-label="Add 👍 reaction"]')!.click();
-    await until(() => host.querySelector('[aria-label="Remove 👍 reaction"]'));
-    assert(host.querySelector(".channel-reaction-entry")?.textContent?.includes("You reacted"), "Own reaction state was not displayed");
-    host.querySelector<HTMLButtonElement>('[aria-label="Remove 👍 reaction"]')!.click();
-    await until(() => host.querySelector('[aria-label="Add 👍 reaction"]'));
-    host.querySelector<HTMLButtonElement>('[aria-label="Close reactions"]')!.click(); await settle();
+    // Making one: a refusal keeps what was written.
+    localStorage.removeItem("capsule.channel");
+    const none = fixture({ none: true });
+    mount(root, none, "none");
+    await until(() => host.querySelector(".channels-empty"), "No first screen");
+    none.refuse("There is already a channel named #release-plan."); click(host, "New channel");
+    const dialog = await until(() => document.querySelector<HTMLFormElement>(".channel-dialog"), "No form");
+    fill(dialog.querySelector("input")!, "Release plan"); click(dialog, "Add agent"); await settle();
+    assert(dialog.textContent?.includes("Shown as #release-plan"), "The form does not show the name it will have");
+    dialog.requestSubmit(); await until(() => dialog.querySelector('[role="alert"]')?.textContent?.includes("already a channel"), "A refusal says nothing");
+    none.refuse(); dialog.requestSubmit(); await until(() => !document.querySelector(".channel-dialog") && none.created.length === 1, "The channel was not made");
+    assert(none.created[0]!.name === "release-plan" && none.created[0]!.members.length === 2, `The form sent ${JSON.stringify(none.created[0])}`);
 
-    Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent?.startsWith("Members ("))!.click(); await settle();
-    const memberSearch = host.querySelector<HTMLInputElement>('[aria-label="Search channel members"]')!;
-    fill(memberSearch, "review"); await settle();
-    assert(host.querySelectorAll(".channel-members li").length === 1 && host.querySelector(".channel-members li")?.textContent?.includes("Reviewer"), "Member search did not filter profiles");
-    host.querySelector<HTMLButtonElement>('.channel-members [aria-label="View Reviewer profile"]')!.click();
-    await until(() => document.querySelector(".channel-profile-dialog[open]"));
-    assert(document.querySelector(".channel-profile-dialog")?.textContent?.includes("not to an agent on this computer"), "Agent profile implied local execution");
-    document.querySelector<HTMLButtonElement>('[aria-label="Close profile"]')!.click(); await settle();
-    host.querySelector<HTMLButtonElement>('[aria-label="Close members"]')!.click(); await settle();
-
-    host.querySelector<HTMLButtonElement>('[aria-label="Channel settings"]')!.click();
-    await until(() => host.querySelector(".channel-facts"));
-    assert(host.querySelector(".channel-facts")?.textContent?.includes("Private"), "Channel settings did not show relay visibility");
-    const settingsButton = (label: string) => Array.from(host.querySelectorAll<HTMLButtonElement>(".channel-details button")).find((button) => button.textContent === label)!;
-    settingsButton("Archive channel").click(); await settle();
-    assert(!test.actions.includes("archive"), "Opening archive confirmation performed a write");
-    settingsButton("Cancel").click(); await settle();
-    settingsButton("Archive channel").click(); await settle(); settingsButton("Confirm archive").click();
-    await until(() => settingsButton("Unarchive channel"));
-    settingsButton("Unarchive channel").click(); await settle(); settingsButton("Confirm unarchive").click();
-    await until(() => settingsButton("Archive channel"));
-    settingsButton("Delete channel").click(); await settle();
-    assert(settingsButton("Confirm delete").disabled && !test.actions.includes("delete"), "Channel deletion bypassed typed confirmation");
-    settingsButton("Cancel").click(); await settle();
-    host.querySelector<HTMLButtonElement>('[aria-label="Close channel settings"]')!.click(); await settle();
-
-    test.failReads(true); fill(restoredDraft, "Keep the last successful snapshot"); await settle();
-    host.querySelector<HTMLFormElement>(".channel-composer")!.requestSubmit();
-    await until(() => host.textContent?.includes("Refresh unavailable"));
-    assert(host.querySelector(".channel-post") && !host.querySelector(".channel-welcome"), "A failed refresh erased loaded messages or claimed an empty channel");
-    test.failReads(false); fill(restoredDraft, "Refresh again"); await settle();
-    host.querySelector<HTMLFormElement>(".channel-composer")!.requestSubmit();
-    await until(() => !host.textContent?.includes("Refresh unavailable"));
-
-    const create = host.querySelector<HTMLButtonElement>('[aria-label="Create channel"]')!;
-    create.focus(); create.click(); await settle();
-    const dialog = document.querySelector<HTMLDialogElement>(".channel-dialog")!;
-    assert(dialog.open && dialog.contains(document.activeElement), "Create channel did not trap focus in its dialog");
-    dialog.dispatchEvent(new Event("cancel", { cancelable: true })); await settle();
-    assert(!document.querySelector(".channel-dialog") && document.activeElement === create, "Closing the dialog did not return focus");
-
-    const routeButton = () => host.querySelector<HTMLButtonElement>(".channel-route-heading button")!;
-    const routeAction = (text: string) => Array.from(document.querySelectorAll<HTMLButtonElement>(".channel-route-settings button")).find((button) => button.textContent === text)!;
-    host.querySelector<HTMLButtonElement>('[aria-label="Reply to Alex in thread"]')!.click();
-    await until(() => host.querySelectorAll(".channel-route-control").length === 2);
-    routeButton().click(); await settle();
-    const routeSelectors = document.querySelectorAll<HTMLSelectElement>(".channel-route-settings select");
-    const routeDialog = document.querySelector<HTMLDialogElement>(".channel-route-dialog")!;
-    assert(routeDialog.open && routeDialog.contains(document.activeElement), "Channel agent setup did not contain keyboard focus");
-    fill(routeSelectors[1]!, "codex"); await settle();
-    test.fail(true); routeAction("Turn on agent and automatic replies").click();
-    await until(() => host.querySelector(".channel-route-control [role=alert]"));
-    assert(routeSelectors[1]!.value === "codex" && !host.querySelector('[aria-label="Channel message destination"]'), "Failed route setup lost selections or enabled execution");
-    test.fail(false); routeAction("Turn on agent and automatic replies").click();
-    await until(() => host.querySelector('[aria-label="Channel message destination"]'));
-    await until(() => host.querySelector(".channel-thread .channel-route-heading")?.textContent?.includes("Capsule ·"));
-    host.querySelector<HTMLButtonElement>(".channel-thread .channel-route-heading button")!.click(); await settle();
-    assert(document.querySelectorAll<HTMLSelectElement>(".channel-route-settings select")[1]?.value === "codex" && !routeAction("Pause channel agent").disabled, "Thread control did not synchronize enabled harness configuration");
-    document.querySelector<HTMLButtonElement>('[aria-label="Close channel agent setup"]')!.click(); await settle();
-    host.querySelector<HTMLButtonElement>('[aria-label="Close thread"]')!.click(); await settle();
-    const postsBeforeRoute = test.posts.length;
-    fill(restoredDraft, "Run locally"); await settle();
-    host.querySelector<HTMLFormElement>(".channel-composer")!.requestSubmit();
-    await until(() => test.posts.length === postsBeforeRoute + 1);
-    assert(test.posts.at(-1)!.content === "@capsule Run locally" && test.posts.at(-1)!.mentions.length === 0, "Ask Capsule did not address the local route or notified another agent");
-    fill(host.querySelector<HTMLSelectElement>('[aria-label="Channel message destination"]')!, "channel"); await settle();
-    fill(restoredDraft, "Just chat"); await settle();
-    host.querySelector<HTMLFormElement>(".channel-composer")!.requestSubmit();
-    await until(() => test.posts.length === postsBeforeRoute + 2);
-    assert(test.posts.at(-1)!.content === "Just chat", "Chat only still routed an ordinary message to the harness");
-    fill(restoredDraft, "Still just chatting"); await settle();
-    host.querySelectorAll<HTMLButtonElement>(".channel-link")[1]!.click(); await settle();
-    host.querySelectorAll<HTMLButtonElement>(".channel-link")[0]!.click();
-    await until(() => host.querySelector('[aria-label="Channel message destination"]'));
-    assert(host.querySelector<HTMLSelectElement>('[aria-label="Channel message destination"]')!.value === "channel", "Restoring a draft silently changed its destination");
-    host.querySelector<HTMLFormElement>(".channel-composer")!.requestSubmit();
-    await until(() => test.posts.length === postsBeforeRoute + 3);
-    assert(test.posts.at(-1)!.content === "Still just chatting", "Restored chat draft started local execution");
-    await until(() => !routeButton().disabled);
-    routeButton().click(); await until(() => routeAction("Pause channel agent")); routeAction("Pause channel agent").click();
-    await until(() => !host.querySelector('[aria-label="Channel message destination"]'));
-
-    host.querySelector<HTMLElement>(".channel-connection-menu summary")!.click(); await settle();
-    const remember = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent === "Remember on this device")!;
-    remember.click(); await until(() => host.textContent?.includes("Remembered securely"));
-    const disconnect = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent === "Disconnect")!;
-    disconnect.click(); await until(() => host.querySelector(".channels-setup"));
-    assert(!host.querySelector(".channel-post"), "Disconnect retained private channel content");
-    assert(host.querySelector<HTMLInputElement>('input[type="url"]')!.value === "https://relay.example", "Disconnect lost the saved relay URL");
-    assert(!host.querySelector<HTMLInputElement>('input[type="password"]')!.value, "Saved key was sent back to the renderer");
-    host.querySelector<HTMLFormElement>(".channels-setup")!.requestSubmit();
-    await until(() => host.querySelector(".channel-post"));
-    assert(test.connections[0]?.privateKey === "" && test.connections[0]?.url === "https://relay.example", "Reconnect required re-entering saved credentials");
-    host.querySelector<HTMLElement>(".channel-connection-menu summary")!.click(); await settle();
-    Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent === "Forget connection")!.click();
-    await until(() => host.querySelector(".channels-setup"));
-    assert(host.querySelector<HTMLInputElement>('input[type="url"]')!.value !== "https://relay.example", "Forget retained the saved relay URL");
-    assert(host.querySelector<HTMLInputElement>('input[type="password"]')!.required, "Forget still allowed using a saved key");
-
-    root.render(<ChannelAvatar identity={human} member={{ pubkey: human, name: "Alex", role: "member", picture: "https://relay.example/photo" }} />);
-    await until(() => host.querySelector(".channel-avatar img"));
-    assert(host.querySelector<HTMLImageElement>("img")!.src === profileImage, "Avatar did not use the relay-provided image bytes");
-    host.querySelector<HTMLImageElement>("img")!.dispatchEvent(new Event("error")); await settle();
-    assert(!host.querySelector("img") && host.textContent === "A", "Broken profile image did not fall back to initials");
-    root.render(<ChannelAvatar identity={agent} member={{ pubkey: agent, name: "Reviewer", role: "bot" }} />); await settle();
-    assert(!host.querySelector("img, svg") && String(host.textContent) === "R", "Agent without a profile received a made-up avatar");
-
-    root.render(null); await settle();
-    const reads = test.reads();
-    window.testWorkspace = { ...previous, api: { ...test.api, isDesktop: false } };
-    root.render(<ChannelsView />); await settle();
-    assert(test.reads() === reads && !host.querySelector("input"), "A paired viewer reached the shared identity");
-
-    // Repeated server snapshots must not jump a reader to the bottom.
-    const messages = Array.from({ length: 30 }, (_, index) => ({ id: String(index), author: human, content: `Message ${index}`, createdAt: 1_790_170_000 + index }));
-    let acknowledgments = 0;
-    const renderFeed = () => root.render(<div style={{ display: "flex", height: 200 }}><ChannelFeed messages={[...messages]} members={[]} onCaughtUp={() => { acknowledgments++; }} /></div>);
-    renderFeed(); await settle();
-    assert(acknowledgments === 1, "Opening history did not acknowledge the latest message");
-    renderFeed(); await settle();
-    assert(acknowledgments === 1, "Unrelated rerender or identical poll would undo manual unread");
-    const feed = host.querySelector<HTMLDivElement>(".channel-feed")!;
-    assert(feed.scrollTop > 0, "Initial channel history did not open at the latest message");
-    feed.scrollTop = 0; feed.dispatchEvent(new Event("scroll", { bubbles: true })); await settle();
-    messages.push({ id: "new", author: human, content: "New message", createdAt: 1_790_170_099 });
-    renderFeed(); await settle();
-    assert(feed.scrollTop === 0 && host.querySelector(".channel-latest"), "Polling pulled the reader away from older messages");
-    feed.scrollTop = feed.scrollHeight; feed.dispatchEvent(new Event("scroll", { bubbles: true })); await settle();
-    assert(Number(acknowledgments) === 2, "Manually reaching the bottom did not acknowledge unread activity");
-    feed.scrollTop = 0; feed.dispatchEvent(new Event("scroll", { bubbles: true })); await settle();
-    host.querySelector<HTMLButtonElement>(".channel-latest")!.click(); await settle();
-    assert(feed.scrollTop > 0, "Latest messages did not return to the end");
-    root.render(null); await settle();
-    const history = [{ id: "root", author: human, content: "Root", createdAt: 10 }, { id: "child", rootId: "root", author: human, content: "Needle in reply", createdAt: 12 }];
-    root.render(<ChannelFeed messages={history} members={[]} reply={() => {}} filter="needle" />); await settle();
-    assert(host.querySelectorAll(".channel-post").length === 1 && host.querySelector(".channel-post")?.textContent?.includes("Needle in reply"), "Search hid an already loaded reply");
-    root.render(null); await settle();
-    root.render(<ChannelFeed messages={history} members={[]} lastRead={11} onCaughtUp={() => {}} />); await settle();
-    root.render(<ChannelFeed messages={history} members={[]} lastRead={12} onCaughtUp={() => {}} />); await settle();
-    assert(host.querySelector(".channel-unread-rule"), "Acknowledging a room erased its opening unread boundary");
-  } finally { root.unmount(); window.testWorkspace = previous; }
+    // A paired device reads.
+    localStorage.setItem("capsule.channel", "launch");
+    const paired = fixture({ busy: true }); (paired.workspace.api as { isDesktop: boolean }).isDesktop = false;
+    mount(root, paired, "paired");
+    await until(() => host.querySelectorAll(".channel-message").length === 5, "A paired device cannot read");
+    assert(!host.querySelector(".channel-composer, .channel-create, .channel-now .chip, [aria-label='Channel options'], [aria-label='Make this a task']") && !paired.ops.length, "A paired device is offered a change");
+  } finally {
+    root.unmount(); window.testWorkspace = previous; localStorage.removeItem("capsule.channel");
+  }
 }
 
-export async function renderChannelPreview(root: ReturnType<typeof createRoot>, host: HTMLElement, surface: "channel" | "thread" | "members" | "empty" | "settings" | "mentions" | "reactions" | "harness" | "route" | "connecting" | "connection-error") {
+export type ChannelPreview = "feed" | "thread" | "tasks" | "agents" | "asking" | "empty" | "first" | "naming" | "create" | "paused";
+/** One state of the page, for a picture of it. */
+export async function renderChannelPreview(root: Root, host: HTMLElement, surface: ChannelPreview) {
   root.render(null); await settle();
-  window.testWorkspace = { ...window.testWorkspace, ...harnessWorkspace, api: fixture().api };
-  if (surface === "connecting" || surface === "connection-error") {
-    window.testWorkspace.api = { ...fixture().api, relayStatus: () => surface === "connecting" ? new Promise(() => {}) : Promise.reject(new Error(`The saved relay connection could not be restored: ${"unavailable-".repeat(25)}`)) };
-    root.render(<div style={{ height: "100vh", display: "flex", minWidth: 0 }}><ChannelsView /></div>);
-    await until(() => host.querySelector(`.channels-connection-state [role=${surface === "connecting" ? "status" : "alert"}]`));
-    const state = host.querySelector<HTMLElement>(".channels-connection-state > div")!.getBoundingClientRect();
-    assert(state.left >= 16 && state.right <= window.innerWidth - 16, "Connection status lost its horizontal inset");
-    assert(Math.abs((state.left + state.right) / 2 - window.innerWidth / 2) < 2, "Connection status is not centered");
-    assert(host.scrollWidth <= host.clientWidth + 1, "Connection status overflows the window");
-    return;
-  }
-  root.render(<div style={{ height: "100vh", display: "flex", minWidth: 0 }}><ChannelsView /></div>);
-  await until(() => host.querySelector('[aria-label="Reply to Alex in thread"]'));
-  if (surface === "thread") {
-    host.querySelector<HTMLButtonElement>('[aria-label="Reply to Alex in thread"]')!.click();
-    await until(() => host.querySelectorAll(".channel-thread .channel-post").length === 2);
-  }
-  if (surface === "settings") { host.querySelector<HTMLButtonElement>('[aria-label="Channel settings"]')!.click(); await until(() => host.querySelector(".channel-facts")); }
-  if (surface === "harness") {
-    host.querySelector<HTMLButtonElement>('[aria-label="Run with Capsule"]')!.click();
-    await until(() => document.querySelector(".channel-harness-dialog form"));
-    const dialog = document.querySelector<HTMLDialogElement>(".channel-harness-dialog")!;
-    assert(dialog.scrollWidth <= dialog.clientWidth + 1, "Harness dialog overflows horizontally");
-  }
-  if (surface === "route") {
-    host.querySelector<HTMLButtonElement>(".channel-route-heading button")!.click();
-    await until(() => document.querySelector(".channel-route-settings"));
-    fill(document.querySelectorAll<HTMLSelectElement>(".channel-route-settings select")[1]!, "codex");
-  }
-  if (surface === "mentions") { fill(host.querySelector<HTMLTextAreaElement>("textarea")!, "Please @"); await until(() => host.querySelector(".channel-mention-menu")); }
-  if (surface === "reactions") { host.querySelector<HTMLButtonElement>('[aria-label="Reactions"]')!.click(); await until(() => host.querySelector<HTMLButtonElement>('[aria-label="Add 👍 reaction"]')?.disabled === false); }
-  if (surface === "members") {
-    Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent?.startsWith("Members ("))!.click();
-    await until(() => host.querySelector(".channel-member-drawer"));
-  }
-  if (surface === "empty") { host.querySelectorAll<HTMLButtonElement>(".channel-link")[1]!.click(); await until(() => host.querySelector(".channel-welcome")); }
+  document.querySelector<HTMLElement>(":focus")?.blur();
+  if (surface === "first") localStorage.removeItem("capsule.channel"); else localStorage.setItem("capsule.channel", "launch");
+  mount(root, fixture({ busy: surface !== "asking" && surface !== "paused", asking: surface === "asking" ? 1 : 0, empty: surface === "empty", none: surface === "first", paused: surface === "paused" }), `${surface}-${Date.now()}`);
+  await until(() => host.querySelector(surface === "first" ? ".channels-empty" : surface === "empty" ? ".channel-first" : ".channel-changes"));
+  if (surface === "thread") { host.querySelector<HTMLButtonElement>('[data-seq="3"] .channel-replies')!.click(); await until(() => host.querySelector(".channel-aside .channel-composer")); }
+  if (surface === "tasks") click(host, "Tasks");
+  if (surface === "agents") click(host.querySelector(".channel-main")!, "3 agents");
+  if (surface === "create" ) { click(host, "New channel"); await until(() => document.querySelector(".channel-dialog")); }
+  if (surface === "naming") { const field = host.querySelector<HTMLTextAreaElement>(".channel-composer textarea")!; field.focus(); fill(field, ""); await settle(); fill(field, "Is the service ready? @"); field.setSelectionRange(23, 23); field.dispatchEvent(new Event("select", { bubbles: true })); await until(() => host.querySelector(".channel-names")); }
   await settle();
-  assert(host.scrollWidth <= host.clientWidth + 1, "Channel preview overflows horizontally");
-  const compose = host.querySelector<HTMLElement>(surface === "thread" ? ".channel-thread .channel-composer" : ".channel-main .channel-composer")!;
-  assert(compose.getBoundingClientRect().bottom <= window.innerHeight + 1, "Composer is outside the viewport");
-  const field = compose.querySelector<HTMLTextAreaElement>("textarea")!;
-  const tools = compose.querySelector<HTMLElement>(".channel-composer-tools")!;
-  assert(tools.getBoundingClientRect().top >= field.getBoundingClientRect().bottom, "Composer toolbar overlaps the writing area");
-  if (!field.value) assert(field.getBoundingClientRect().height < 80, "Empty composer retained its hidden placeholder measurement");
-  if (surface === "thread") {
-    const main = host.querySelector<HTMLElement>(".channel-main")!;
-    const thread = host.querySelector<HTMLElement>(".channel-thread")!;
-    if (window.innerWidth >= 1280) assert(main.getBoundingClientRect().right <= thread.getBoundingClientRect().left + 1, "Desktop thread overlays the channel instead of splitting it");
-    else assert(getComputedStyle(main).display === "none", "Narrow thread leaves hidden channel controls focusable");
-  }
+  assert(host.scrollWidth <= host.clientWidth + 1, `The ${surface} page is wider than its window`);
+  const box = Array.from(host.querySelectorAll<HTMLElement>(".channel-composer")).at(-1);
+  if (box) assert(box.getBoundingClientRect().bottom <= window.innerHeight + 1, `The message box is below the window (${surface})`);
 }

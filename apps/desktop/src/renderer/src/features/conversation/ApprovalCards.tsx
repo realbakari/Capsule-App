@@ -18,6 +18,8 @@ const focusComposer = () => document.querySelector<HTMLTextAreaElement>(".compos
 interface CardProps {
   session?: Session;
   readOnly: boolean;
+  /** What the agent is called here, where several may ask. */
+  asker?: string;
   onReply?: () => void;
 }
 
@@ -44,12 +46,12 @@ export function ApprovalCards({ requests, ...props }: CardProps & { requests: re
   return <div ref={list} className="conversation-requests" {...guard}
     onClick={() => { answering.current = true; }} onSubmit={() => { answering.current = true; }}>
     {shown.map((request) => request.details?.questions?.length
-      ? <QuestionCard key={request.id} approval={request} sessionId={props.session?.id} />
+      ? <QuestionCard key={request.id} approval={request} sessionId={props.session?.id} asker={props.asker} />
       : <ApprovalCard {...props} key={request.id} approval={request} />)}
   </div>;
 }
 
-function ApprovalCard({ approval, session, readOnly, onReply = focusComposer }: CardProps & { approval: ApprovalRequest }) {
+function ApprovalCard({ approval, session, readOnly, asker, onReply = focusComposer }: CardProps & { approval: ApprovalRequest }) {
   const { api, harnesses, projects } = useWorkspace();
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -94,7 +96,7 @@ function ApprovalCard({ approval, session, readOnly, onReply = focusComposer }: 
     <ApprovalDetails approval={approval} summary={summary} />
     {error && <p ref={failureNote} role="alert" className="approval-error">{error}</p>}
     <div className="approval-foot">
-    <p className="approval-asker"><bdi>{harnessDisplayName(harnesses, approval.agentName, approval.agentName)}</bdi>{reasons.map((text) => <span key={text}><VisibleText text={text} /></span>)}</p>
+    <p className="approval-asker"><bdi>{asker ?? harnessDisplayName(harnesses, approval.agentName, approval.agentName)}</bdi>{reasons.map((text) => <span key={text}><VisibleText text={text} /></span>)}</p>
     {readOnly
       ? <p className="approval-readonly">This device can only read. Answer on the computer running Capsule.</p>
       : <fieldset className="approval-buttons" disabled={!!busy}>

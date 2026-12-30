@@ -99,6 +99,9 @@ const READ_CHANNELS: ChannelName[] = [
   // A project's notes and a team's board: words a reader already sees in the conversations they came from.
   "listProjectNotes",
   "listTeams",
+  "listChannels",
+  "readChannel",
+  "readChannelThread",
   "rendererReady",
   "windowBackground",
   // Names and icons of installed apps the system reports; opening one is a write.

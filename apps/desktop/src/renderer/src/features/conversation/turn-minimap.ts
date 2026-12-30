@@ -1,3 +1,4 @@
+import { turnPrompt } from "@capsule/shared";
 import type { Turn } from "../../lib/turns";
 import { isCompactionTurn } from "./CompactionDivider";
 
@@ -46,7 +47,7 @@ export function turnMinimap(turns: readonly Turn[]): TurnMinimapModel {
         turnId: turn.id,
         messageId: turn.prompt.id,
         number: items.length + 1,
-        prompt: oneLine(turn.prompt.content) ?? (attachment ? `Attached ${attachment}` : "Empty prompt"),
+        prompt: oneLine(turnPrompt(turn.prompt.content)) ?? (attachment ? `Attached ${attachment}` : "Empty prompt"),
         reply: oneLine(turn.messages.findLast((message) => message.role === "assistant" && message.content.trim())?.content),
       });
     }

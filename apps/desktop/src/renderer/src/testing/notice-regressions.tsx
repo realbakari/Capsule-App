@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { DEFAULT_CAPSULE_SETTINGS, type ApprovalRequest, type Run, type Session } from "@capsule/shared";
+import { ChannelsProvider } from "../features/channels/Channels";
 import { BackgroundActivity } from "../features/triage/BackgroundActivity";
 import { Toasts } from "../features/toasts/Toasts";
 import { ToastProvider } from "../lib/toasts";
@@ -14,14 +15,16 @@ export async function runNoticeRegressions(host: HTMLElement) {
   const container = host.appendChild(document.createElement("div"));
   const root = createRoot(container);
   const previous = window.testWorkspace;
+  const openChannel = localStorage.getItem("capsule.channel");
+  localStorage.setItem("capsule.channel", "c");
   const sessions = [
     { id: "open", title: "Open thread", projectId: "p", state: "active" },
     { id: "other", title: "Login fix", projectId: "p", state: "active" },
   ] as Session[];
-  let opened: string | undefined;
-  let stateListener: ((payload: unknown) => void) | undefined;
+  let opened: string | undefined, view: string | undefined;
+  const stateListeners = new Set<(payload: unknown) => void>();
   const base = {
-    api: { on: (channel: string, listener: (payload: unknown) => void) => { if (channel === "state") stateListener = listener; return () => undefined; } },
+    api: { on: (channel: string, listener: (payload: unknown) => void) => { if (channel === "state") stateListeners.add(listener); return () => { stateListeners.delete(listener); }; }, listChannels: async () => [{ channel: { id: "c", name: "launch", members: [{ sessionId: "other", name: "codex", projectId: "p", harnessId: "codex", readTo: 0 }] } }] },
     approvals: [] as ApprovalRequest[],
     projectRuns: [{ id: "r1", sessionId: "other", status: "running" }, { id: "r2", sessionId: "open", status: "running" }] as Run[],
     sessions,
@@ -29,14 +32,14 @@ export async function runNoticeRegressions(host: HTMLElement) {
     view: "chat",
     settings: DEFAULT_CAPSULE_SETTINGS,
     setProjectId: (_project: string, session?: string) => { opened = session; },
-    setView: () => undefined,
+    setView: (next: string) => { view = next; },
   };
   let state = base;
   // Each render commits before the next, as separate workspace updates do.
   const render = async (patch: Partial<typeof base>) => {
     state = { ...state, ...patch };
     window.testWorkspace = state;
-    root.render(<ToastProvider><Toasts /><BackgroundActivity /></ToastProvider>);
+    root.render(<ToastProvider><ChannelsProvider><Toasts /><BackgroundActivity /></ChannelsProvider></ToastProvider>);
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   };
   try {
@@ -58,7 +61,7 @@ export async function runNoticeRegressions(host: HTMLElement) {
     await render({ approvals: [{ id: "a1", runId: "r4", sessionId: "other", agentId: "x", agentName: "Agent", action: "run", target: "make", reason: "", status: "pending", createdAt: later(), details: { questions: [{ question: "Which branch?" }] } } as unknown as ApprovalRequest] });
     await until(() => toastTexts(container).some((text) => text.includes("“Login fix” has a question") && text.includes("Which branch?")), "question toast");
 
-    stateListener?.({ command: "long-command", sessionId: "other", detail: "make build has run for 30 seconds without approval" });
+    for (const listener of stateListeners) listener({ command: "long-command", sessionId: "other", detail: "make build has run for 30 seconds without approval" });
     await until(() => toastTexts(container).some((text) => text.includes("is running a long command")), "long-command toast");
 
     // Opening the thread reads its news.
@@ -78,6 +81,23 @@ export async function runNoticeRegressions(host: HTMLElement) {
     await new Promise((resolve) => setTimeout(resolve, 50));
     assert(!announced().includes("Open thread"), "The background announcer spoke for the thread on screen");
 
+    // What an agent writes in a channel arrives as a bubble, whichever project it works in, and opens its thread.
+    const said = { channelId: "c", channel: "launch", thread: 4, from: "codex", sessionId: "elsewhere", harnessId: "codex", text: "Both tests pass.", asks: false };
+    const hear = (more = {}) => { for (const listener of stateListeners) listener({ command: "teams-updated", said: { ...said, ...more } }); };
+    await render({ settings: DEFAULT_CAPSULE_SETTINGS });
+    hear();
+    const bubble = await until(() => container.querySelector<HTMLButtonElement>(".toast-said:not(.is-leaving) .toast-bubble"), "The message has no bubble");
+    assert(bubble.textContent === "codex in #launchBoth tests pass.", `The bubble says ${bubble.textContent}`);
+    hear({ asks: true, text: "Which store?" });
+    await until(() => container.querySelectorAll(".toast-said:not(.is-leaving)").length === 1 && container.querySelector(".toast-who [data-asks]")?.textContent === "asks you in #launch", "An agent's next message did not take the place of its last");
+    container.querySelector<HTMLButtonElement>(".toast-said:not(.is-leaving) .toast-bubble")!.click();
+    await until(() => !container.querySelector(".toast-said:not(.is-leaving)") && view === "channels", "The bubble did not open its channel");
+    await render({ view: "channels" });
+    hear({ sessionId: "other" });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert(!container.querySelector(".toast-said:not(.is-leaving)"), "A message in the channel on screen got a bubble");
+    await render({ view: "chat", settings: { ...DEFAULT_CAPSULE_SETTINGS, inAppNotifications: false } });
+
     // Two threads can settle in one update, as after a reconnect; both are read.
     const pair = [...sessions, { ...sessions[1]!, id: "third", title: "Signup fix" }];
     await render({ sessions: pair, projectRuns: [{ id: "r9", sessionId: "other", status: "completed", completedAt: later() }, { id: "r10", sessionId: "third", status: "completed", completedAt: later() }] as Run[] });
@@ -89,9 +109,21 @@ export async function runNoticeRegressions(host: HTMLElement) {
     // "Only in the app" turns every desktop notification off; toasts stay.
     await render({ settings: { ...DEFAULT_CAPSULE_SETTINGS, notifyRunComplete: false, notifyApprovals: false, notifyLongCommands: false }, projectRuns: [{ id: "r6", sessionId: "other", status: "completed", completedAt: later() }] as Run[] });
     await until(() => toastTexts(container).some((text) => text.includes("“Login fix” finished")), "toast with desktop notifications off");
+
+    // The channel on screen shows its agents' work, so a pop-up would say it twice. Another page does not show it.
+    const failed = (id: string) => [{ id, sessionId: "other", status: "failed", completedAt: later(), error: "Channel turn failed" }] as Run[];
+    const told = () => Array.from(container.querySelectorAll(".toast")).some((toast) => toast.textContent?.includes("Channel turn failed"));
+    await render({ view: "channels" });
+    await render({ projectRuns: failed("r12") });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert(!told(), "A pop-up repeated what the channel on screen shows");
+    await render({ view: "board" });
+    await render({ projectRuns: failed("r13") });
+    await until(told, "a pop-up for an agent whose channel is not on screen");
   } finally {
     root.unmount();
     container.remove();
     window.testWorkspace = previous;
+    if (openChannel === null) localStorage.removeItem("capsule.channel"); else localStorage.setItem("capsule.channel", openChannel);
   }
 }

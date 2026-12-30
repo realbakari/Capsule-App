@@ -20,7 +20,7 @@ const ALL_ON: NoticeSettings = {
   bounceDockOnAttention: true,
 };
 
-const KINDS: NoticeKind[] = ["finished", "failed", "usage-limit", "needs-approval", "question", "long-command", "snooze-ended"];
+const KINDS: NoticeKind[] = ["finished", "failed", "usage-limit", "needs-approval", "question", "long-command", "message", "snooze-ended"];
 
 describe("which channels carry a notice", () => {
   it("says nothing about the thread you are reading", () => {
@@ -139,6 +139,15 @@ describe("a burst of notices", () => {
     ])?.title).toBe("2 conversations finished");
     expect(coalesceNotices([])).toBeUndefined();
   });
+});
+
+it("tells a channel's message in its own words, and opens the channel", () => {
+  const message = { kind: "message" as const, sessionId: "a", threadTitle: "claude in #tides", detail: "Both tests pass.", channel: { id: "c", thread: 4 } };
+  expect(coalesceNotices([message])).toEqual({ title: "claude in #tides", body: "Both tests pass.", sessionId: "a", channel: { id: "c", thread: 4 } });
+  expect(coalesceNotices([message, { kind: "finished", sessionId: "b", threadTitle: "Docs" }])).toMatchObject({ title: "1 conversation finished, 1 new message", body: "claude in #tides · “Docs” finished" });
+  // The message is the news, so the turn that wrote it is not told as well.
+  expect(runNotice({ status: "completed", prompt: "New in the channel #tides:\n\n> @claude look" })).toBeUndefined();
+  expect(runNotice({ status: "completed", prompt: "New in the harbour" })).toEqual({ kind: "finished" });
 });
 
 it("does not call woken conversations finished", () => {

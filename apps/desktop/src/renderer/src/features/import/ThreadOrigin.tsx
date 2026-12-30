@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { Session } from "@capsule/shared";
 import { harnessDisplayName } from "../../lib/harness";
 import { useWorkspace } from "../../lib/workspace";
+import { useChannels } from "../channels/Channels";
 import { agentName } from "./ImportSessions";
 
 function Note({ lead, children }: { lead: ReactNode; children?: ReactNode }) {
@@ -15,6 +16,7 @@ function Note({ lead, children }: { lead: ReactNode; children?: ReactNode }) {
 /** Where this thread came from, and what that means for its next message. Nothing for a thread started here. */
 export function ThreadOrigin({ session }: { session: Session }) {
   const { sessions, harnesses, setProjectId, setView } = useWorkspace();
+  const { channels, open } = useChannels();
   const origin = session.origin;
   if (!origin) return null;
   if (origin.kind === "import") {
@@ -28,6 +30,10 @@ export function ThreadOrigin({ session }: { session: Session }) {
         </span>
       </Note>
     );
+  }
+  if (origin.kind === "channel") {
+    const channel = channels?.find((view) => view.channel.id === origin.channelId)?.channel;
+    return <Note lead={<>Works in {channel ? <button type="button" className="link-button" onClick={() => open(channel.id)}>#{channel.name}</button> : "a channel that no longer exists"}</>}>{channel ? <span>It starts a turn when you or another agent names it there.</span> : null}</Note>;
   }
   const source = sessions.find((item) => item.id === origin.sessionId);
   const from = source ? <button type="button" className="link-button" onClick={() => { setProjectId(source.projectId, source.id); setView("chat"); }}>{source.title}</button> : "a conversation that no longer exists";

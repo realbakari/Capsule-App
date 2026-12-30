@@ -44,7 +44,7 @@
 - [Capsule on iPhone and iPad](./user/mobile-app.md)
 - [Using Capsule in a browser](./user/reading-from-another-device.md)
 - [Using Capsule from a terminal](./user/terminal.md)
-- [Shared channels](./user/channels.md)
+- [Channels](./user/channels.md)
 
 **Reference**
 
@@ -70,7 +70,7 @@ Setup is in the [root README](../README.md), agent rules are in
 - [ACP compatibility map](./internals/acp-compatibility.md)
 - [Update delivery](./internals/updating.md)
 - [OpenClaw notes](./internals/openclaw.md)
-- [Shared-channel adapter](./internals/channels.md)
+- [Channels](./internals/channels.md)
 - [Architecture pointer](./internals/architecture.md)
 - [Browser control and analytics](./internals/web-access-and-analytics.md)
 - [The terminal command](./internals/terminal.md)

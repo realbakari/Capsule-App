@@ -14,7 +14,7 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) before substantial changes and flag inte
 ## Product and architecture
 
 - Capsule is a workspace. Reuse OpenClaw for agent loops, providers, session management, channel protocols, plugin execution and scheduling. Add only thin abstractions where needed. Map channel → session → run.
-- Use public Gateway client, protocol and plugin SDK paths. Never import OpenClaw internals. OpenClawAdapter alone constructs GatewayClient. BuzzAdapter filters channel rows. FilesystemAdapter confines paths to the project root.
+- Use public Gateway client, protocol and plugin SDK paths. Never import OpenClaw internals. OpenClawAdapter alone constructs GatewayClient. FilesystemAdapter confines paths to the project root.
 - The renderer may use only @capsule/shared and @capsule/ui from the workspace. Keep Node, SQLite, Keychain, filesystem and Gateway access in main via @capsule/core. Add named IPC channels in shared with validated handlers in main. Never expose a generic shell.
 - Treat new channels as writes unless explicitly classified as reads. Verify remote scope, authorization and denial on the host. Preserve the read-only viewer.
 - Keep the default UI simple, with governance behind disclosure. Use original, generic examples. Keep personal projects and competitor comparisons out of product copy, fixtures, docs and commits.

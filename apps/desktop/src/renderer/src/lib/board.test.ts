@@ -32,6 +32,10 @@ describe("what a card says it is doing", () => {
     expect(step).toBe("All tests pass");
   });
 
+  it("names the step without counting the tools", () => {
+    expect(latestStep([event("tool.started", "Edit src/a.ts", { streamKind: "tool", toolCallId: "1", title: "Edit src/a.ts", status: "running" })], false)).toBe("Edit src/a.ts");
+  });
+
   it("says nothing before the agent has done anything", () => {
     expect(latestStep([], false)).toBeUndefined();
   });

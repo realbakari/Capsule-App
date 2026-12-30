@@ -1,0 +1,108 @@
+import { memo, useMemo, type ReactNode } from "react";
+import { messagePreview, sanitizeUntrusted, TEAM_MESSAGE_LIMIT, type Channel, type ChannelPost, type TeamMember, type TeamMemberState, type TeamMessage } from "@capsule/shared";
+import { copyText } from "../share/copy-text";
+import { formatClock, formatFullStamp, formatStamp } from "../../lib/display-prefs";
+import { useWorkspace } from "../../lib/workspace";
+import { MarkdownBody } from "../conversation/MarkdownBody";
+import { AgentGlyph } from "../shell/AgentGlyph";
+import { CheckIcon, CopyIcon, ListTodoIcon, MessageSquareIcon, UserIcon } from "../shell/icons";
+import { isBusyMember } from "../teams/TeamPane";
+import { useChannels } from "./Channels";
+import { changesOf, TurnChanges } from "./TurnChanges";
+
+/** Only what is known of the task itself. Its owner may be busy with something else, which the line above the message box shows. */
+export const taskState = ({ task }: TeamMessage) => task?.state === "done" ? "Done" : "Open";
+
+export function TaskCheck({ message, channelId }: { message: TeamMessage; channelId: string }) {
+  const { apply, writable } = useChannels();
+  const open = message.task?.state === "open";
+  const label = open ? "Mark as done" : "Open again";
+  return <button type="button" role="checkbox" aria-checked={message.task?.state === "done"} aria-label={label} title={writable ? label : undefined}
+    className="channel-check" disabled={!writable} onClick={() => void apply(channelId, { type: "task", seq: message.seq, state: open ? "done" : "open" })}>
+    <CheckIcon size={11} />
+  </button>;
+}
+
+/** Who wrote something, or who is here: the agent's own mark on a tile, and the person's reversed. */
+export function Face({ name, members, size = 15 }: { name: string; members: readonly TeamMember[]; size?: number }) {
+  return <span className="channel-face" data-you={name === "you" || undefined} aria-hidden>
+    {name === "you" ? <UserIcon size={size} /> : <AgentGlyph id={members.find((member) => member.name === name)?.harnessId ?? name.replace(/-\d+$/, "")} name={name} size={size} />}
+  </span>;
+}
+
+/** Sets the names of people here apart from the words around them. */
+function useMentions(members: readonly TeamMember[]): (text: string) => ReactNode {
+  const names = members.map((member) => member.name).join("|");
+  return useMemo(() => {
+    const pattern = new RegExp(`(?<![\\w@/.])(@(?:${[...names.split("|").filter(Boolean), "all", "you"].join("|")}))(?![\\w/-])`, "giu");
+    return (text) => text.split(pattern).map((part, index) => index % 2 ? <span key={index} className="channel-mention" data-you={part.toLowerCase() === "@you" || undefined}>{part}</span> : part);
+  }, [names]);
+}
+
+const GROUP_MS = 5 * 60_000;
+/** One author's messages a few minutes apart read as one block. */
+export function continues(before: TeamMessage | undefined, message: TeamMessage): boolean {
+  return Boolean(before && before.from === message.from && message.from !== "capsule" && !before.task && !message.task
+    && Date.parse(message.createdAt) - Date.parse(before.createdAt) < GROUP_MS && new Date(before.createdAt).getDate() === new Date(message.createdAt).getDate());
+}
+
+export const ChannelMessage = memo(function ChannelMessage({ message, channel, states, joined, onThread, news, arrived, last = true }: {
+  message: TeamMessage & Partial<Pick<ChannelPost, "replies" | "lastReply">>;
+  channel: Channel;
+  states: Record<string, TeamMemberState>;
+  /** Follows its author's last message, so it needs no name again. */
+  joined?: boolean;
+  /** In the feed, where a message opens its thread. */
+  onThread?: (seq: number) => void;
+  /** Its thread has replies the person has not seen. */
+  news?: boolean;
+  /** Came while the channel was open. */
+  arrived?: boolean;
+  /** The last message of its turn, which carries what the turn changed. */
+  last?: boolean;
+}) {
+  const { openFile, projects, setNotice } = useWorkspace();
+  const { apply, writable } = useChannels();
+  const mentions = useMentions(channel.members);
+  if (message.from === "capsule") return <p className="channel-event" data-arrived={arrived || undefined}>{mentions(sanitizeUntrusted(message.text, { maxChars: 1_000 }))}</p>;
+  const author = channel.members.find((member) => member.name === message.from);
+  const project = author?.projectId && projects.find((item) => item.id === author.projectId)?.name;
+  const { task, replies = 0, lastReply } = message;
+  const own = last ? changesOf(message, channel) : undefined;
+  const below = lastReply && lastReply.runId !== message.runId ? changesOf(lastReply, channel) : undefined;
+  const busy = (member: TeamMember) => isBusyMember(states[member.sessionId]);
+  return (
+    <article className="channel-message" data-joined={joined || undefined} data-arrived={arrived || undefined} data-seq={message.seq}>
+      {joined ? <time className="channel-aside-time" aria-hidden>{formatClock(message.createdAt)}</time> : <Face name={message.from} members={channel.members} size={16} />}
+      <div className="channel-message-main">
+        <header className={joined ? "sr-only" : undefined}>
+          <strong>{message.from === "you" ? "You" : message.from}</strong>
+          {project ? <span>{project}</span> : null}
+          <time dateTime={message.createdAt} title={formatFullStamp(message.createdAt)}>{onThread ? formatClock(message.createdAt) : formatStamp(message.createdAt)}</time>
+        </header>
+        <MarkdownBody content={sanitizeUntrusted(message.text, { maxChars: TEAM_MESSAGE_LIMIT })} onOpenFile={openFile} renderText={mentions} />
+        {task || own ? <div className="channel-foot">
+          {task ? <div className="channel-task" data-state={task.state}>
+            <TaskCheck message={message} channelId={channel.id} />
+            <span>{task.owner ? <>Task for <b>{task.owner}</b></> : "Task"}</span>
+            <span className="channel-task-state">{taskState(message)}</span>
+          </div> : null}
+          {own ? <TurnChanges {...own} busy={busy(own.member)} /> : null}
+        </div> : null}
+        {onThread && replies && lastReply ? <div className="channel-foot">
+          <button type="button" className="channel-replies" data-new={news || undefined} onClick={() => onThread(message.seq)}>
+            {lastReply.from === "capsule" ? null : <Face name={lastReply.from} members={channel.members} size={11} />}
+            <span className="channel-reply-text">{lastReply.from === "capsule" ? null : <b>{lastReply.from === "you" ? "You" : lastReply.from}</b>}{messagePreview(lastReply.text, 240)}</span>
+            {replies === 1 && lastReply.from === "capsule" && !news ? null : <span className="channel-reply-count">{replies > 1 ? `${replies} replies` : lastReply.from === "capsule" ? null : "1 reply"}{news ? <i><span className="sr-only">, new</span></i> : null}</span>}
+          </button>
+          {below ? <TurnChanges {...below} busy={busy(below.member)} /> : null}
+        </div> : null}
+      </div>
+      <div className="channel-message-actions">
+        {onThread ? <button type="button" className="icon-btn" aria-label="Reply in a thread" title="Reply in a thread" onClick={() => onThread(message.seq)}><MessageSquareIcon size={14} /></button> : null}
+        {writable && !task ? <button type="button" className="icon-btn" aria-label="Make this a task" title="Make this a task" onClick={() => void apply(channel.id, { type: "task", seq: message.seq, state: "open" })}><ListTodoIcon size={14} /></button> : null}
+        <button type="button" className="icon-btn" aria-label="Copy message" title="Copy message" onClick={() => void Promise.resolve(copyText(message.text)).catch(() => setNotice("Couldn’t copy the message."))}><CopyIcon size={14} /></button>
+      </div>
+    </article>
+  );
+});

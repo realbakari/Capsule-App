@@ -42,7 +42,7 @@ import { runNoticeRegressions } from "./notice-regressions";
 import { runFeatureReviewRegressions } from "./feature-review-regressions";
 import { runToastRegressions } from "./toast-regressions";
 import { runProjectActionRegressions } from "./project-action-regressions";
-import { runChannelRegressions, renderChannelPreview } from "./channel-regressions";
+import { renderChannelPreview, runChannelRegressions, type ChannelPreview } from "./channel-regressions";
 import { runComposerLayoutRegressions, runModelPickerRegressions } from "./composer-layout-regressions";
 import { runDictationRegressions } from "./dictation-regressions";
 import { runSurfaceRegressions } from "./surface-regressions";
@@ -105,7 +105,7 @@ declare global {
     renderActivityPreview: (closing: boolean, theme: "dark" | "light") => Promise<void>;
     renderWorktreeStoragePreview: (theme: "dark" | "light") => Promise<void>;
     renderTurnDetailsPreview: (expanded: boolean, theme: "dark" | "light") => Promise<void>;
-    renderChannelPreview: (surface: "channel" | "thread" | "members" | "empty" | "settings" | "mentions" | "reactions" | "harness" | "route" | "connecting" | "connection-error", theme: "dark" | "light") => Promise<void>;
+    renderChannelPreview: (surface: ChannelPreview, theme: "dark" | "light") => Promise<void>;
     renderWorkspacePreview: (surface: "sidebar" | "quota" | "runtime", theme: "dark" | "light") => Promise<void>;
     renderSkillsPreview: (theme: "dark" | "light") => Promise<void>;
     renderSimulatorPreview: (theme: "dark" | "light") => Promise<void>;

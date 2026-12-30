@@ -15,7 +15,6 @@ import type {
   Agent,
   AgentMessage,
   AgentMode,
-  ChannelBinding,
   CreateSessionInput,
   Run,
   RunEvent,
@@ -37,7 +36,6 @@ export interface AgentRuntime {
   disconnect(): Promise<void>;
   getStatus(): Promise<RuntimeStatus>;
   listAgents(): Promise<Agent[]>;
-  listChannels(): Promise<ChannelBinding[]>;
   createSession(input: CreateSessionInputRuntime): Promise<Session>;
   sendMessage(input: AgentMessage): Promise<Run>;
   cancelRun(runId: string): Promise<void>;

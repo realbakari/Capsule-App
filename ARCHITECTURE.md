@@ -43,7 +43,7 @@ and retains lifecycle ownership. Its `direct:msp:muse:` keys cannot be confused
 with ACP sessions. Muse still owns authentication, policy and tool execution;
 Capsule adds no provider API or agent loop.
 
-The OpenClaw Gateway owns its sessions and channel connections. Capsule connects to it as an operator client over WebSocket. Direct sessions belong to the local ACP host; a thread keeps the route encoded in its session key. Gateway channel integrations remain Gateway-owned. An optional shared-channel workspace uses an installed relay CLI; Capsule does not implement the messaging protocol or host agents for that relay.
+The OpenClaw Gateway owns its sessions and channel connections. Capsule connects to it as an operator client over WebSocket. Direct sessions belong to the local ACP host; a thread keeps the route encoded in its session key. Gateway channel integrations remain Gateway-owned. Capsule's own channels are local: people and agents share a board in SQLite, and no messaging protocol is involved.
 
 Capsule is a TypeScript pnpm workspace, licensed MIT.
 
@@ -64,11 +64,11 @@ Capsule is a TypeScript pnpm workspace, licensed MIT.
 ┌─────────────────────────────────────────────────────────────┐
 │                      Capsule Core                           │
 │  Routing · Governance · Workspace · SQLite · Keychain       │
-└───────────────┬─────────────────────────────┬───────────────┘
-                │                             │
-                ▼                             ▼
-        OpenClawAdapter                 BuzzAdapter
-                │                       (channel map)
+└───────────────┬─────────────────────────────────────────────┘
+                │
+                ▼
+        OpenClawAdapter
+                │
                 ▼
 ┌─────────────────────────────────────────────────────────────┐
 │                   OpenClaw Gateway                          │
@@ -166,7 +166,6 @@ packages/
   claude              Official session SDK adapter behind the direct host
   openclaw            Gateway adapter + mock runtime
   harness             Claude Code / Codex / Grok ACP lifecycle (doctor, spawn, steer, cancel, close)
-  buzz                Gateway channel mapping and optional relay CLI adapter
   ui                  Shared tokens
 ```
 
@@ -258,48 +257,15 @@ Channel room
 
 Capsule shows source metadata (channel, room, thread, sender) and links it to a Capsule run. It does not speak those channel protocols, hold their identities, or store their private keys.
 
-### Optional shared-channel workspace
+### Capsule's own channels
 
-This intentionally extends the former Gateway-only channel contract. The
-desktop Channels view connects to a self-hosted relay through the installed
-`buzz` CLI, independently of either local runtime route. `SharedRelayClient`
-owns validated, bounded operations; the upstream CLI owns signing, identity
-authorization, membership and protocol details. No Capsule messaging server,
-provider loop is added. An opt-in local route can dispatch the authenticated
-user's new `@capsule` messages through the existing workspace pipeline.
-
-The identity key is passed to the CLI through an explicit environment variable,
-never argv or ordinary settings. Remember on this device stores the URL/key
-pair using platform-backed encryption without a plaintext fallback. Opening
-Channels restores it once; Disconnect and engine shutdown abort owned operations
-and drop active credentials, while Forget also removes the encrypted record.
-Text is sent on stdin. Remote origins require HTTPS; HTTP is loopback-only.
-Profile pictures use a bounded main-process raster loader; fixed-format inline
-emoji artwork is decoded to inert text and a hex color, never rendered as SVG.
-Untrusted non-relay
-hosts must resolve to public addresses. Every related IPC method, including
-reads and image lookup, is denied to read-only paired viewers.
-
-The renderer polls recent text and thread windows while visible. Relay events
-remain on the relay unless explicitly delegated to a local conversation. Mentioning an
-existing agent relies on its separately configured host; Capsule does not
-provision that host, grant repository access, or claim to track its execution
-as a local run. **Run with Capsule** deliberately extends this boundary: the
-desktop user selects a message, project and harness; main validates the source
-against the connected relay and delegates to the existing session/run pipeline.
-The new conversation is Supervised and uses the project folder, not worktree
-setup. Results stay private until explicit reviewed publication to the original
-thread. Separately, **Connect a Capsule harness** enables a persistent route
-scoped to relay origin, authenticated public identity and channel. Core polls
-the installed CLI's bounded message window; only that identity's new messages
-starting with `@capsule` are admitted. Each root thread reuses a Supervised
-conversation, queues serially, and automatically publishes a labelled result
-under the connected identity. This intentionally extends the former ban on
-automatic channel dispatch, not the agent or protocol boundaries. Other members
-cannot start local work. Saved admission and delivery state prevents replay;
-uncertain sends are never retried. Pause and disconnect stop new admission and
-publication without killing a running agent.
-See [shared channels](docs/internals/channels.md).
+The Channels view is separate from Gateway channels and local to this computer. A
+channel is a team record without a lead or an end, whose members work in different
+projects. Each member is an ordinary session, so its route, approvals, Stop, checkpoints
+and Review are the ones every conversation has. Capsule adds a board, mentions that put a
+turn in a member's queue, and a limit on turns that agents start for each other. It adds
+no agent loop and no protocol.
+See [channels](docs/internals/channels.md).
 
 ---
 
@@ -309,7 +275,7 @@ SQLite holds workspaces, projects (including saved project actions and custom
 icon paths), sessions (including local/worktree cwd selection and pinned
 ordering), messages (including validated local-file attachment metadata),
 agents, skills, runs, events, contracts, policies, approvals, artifacts, and
-channel bindings. Unsent drafts and prompt stashes are renderer-local
+the boards of teams and channels. Unsent drafts and prompt stashes are renderer-local
 preferences, not Gateway sessions. Live project-action processes and their
 bounded output are intentionally in memory; they stop with the app.
 
@@ -352,7 +318,7 @@ Capsule is graphite and off-white, matching its mark, with no purple. Sizes use 
 | 2 | Execution replay UI | Events are stored; a dedicated replay viewer is not shipped. |
 | 3 | Remote pairing UI | Loopback auto-approves Capsule's persisted Ed25519 identity; remote/non-local pairing still needs `openclaw devices approve`. |
 | 4 | Bonjour discovery | Local TCP probe and config-file hints work; mDNS browsing is not wired. |
-| 5 | Channel-to-run live ingest | Shared relay text has its own workspace; inbound messages do not auto-create local runs. Gateway channel status remains metadata-only. |
+| 5 | Channel-to-run live ingest | Messages in a Gateway's channels do not create local runs. Gateway channel status remains metadata-only. |
 | 6 | Release assurance | Apple Silicon packaging supports signing/notarization with configured credentials and an unsigned fallback. In-place updates require a compatible build/feed; verify each release artifact. |
 | 7 | Dual Node/Electron native ABI | `better-sqlite3` is rebuilt for Electron. `pnpm test` runs Vitest under Electron so SQLite loads. |
 

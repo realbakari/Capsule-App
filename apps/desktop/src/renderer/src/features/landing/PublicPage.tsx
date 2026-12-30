@@ -12,7 +12,7 @@ const QUESTIONS = [
   { group: "Your work", question: "Can I undo what an agent did?", answer: "Yes, in a Git project. Preview an earlier checkpoint, then restore the files, the conversation, or both. Keep a separate backup of your project.", file: "checkpoints.md" },
   { group: "Other devices", question: "Can I use Capsule from a browser or phone?", answer: "Yes. Pair a browser with the computer running Capsule. It starts in read-only mode, and you can grant permission to reply. Your agents keep running on the computer.", file: "reading-from-another-device.md" },
   { group: "Other devices", question: "Does Capsule run on Windows?", answer: "An unsigned preview is available for Windows 10 and 11 on x64. Agent support varies. Check the installation notes before you start.", file: "windows.md" },
-  { group: "Other devices", question: "Can a shared channel use my local agent?", answer: "Yes. Connect the channel through a relay, choose a local agent for it, and keep Capsule running on your computer.", file: "channels.md" },
+  { group: "Other devices", question: "Can different agents work together?", answer: "Yes. Put them in a channel. They hand each other work, each in its own project, and ask you when they need you.", file: "channels.md" },
 ] as const;
 
 function SiteQuestions() {
@@ -107,7 +107,7 @@ const MORE = [
   { title: "Automations", text: "Send a prompt or a command on a schedule. Each run starts a new conversation.", file: "automations.md" },
   { title: "Skills", text: "Attach written instructions to a message so the agent follows them.", file: "skills.md" },
   { title: "Commands and hooks", text: "Save prompts as commands, and run scripts when something happens in a conversation.", file: "commands.md" },
-  { title: "Shared channels", text: "Talk with people and agents on a relay your team hosts.", file: "channels.md" },
+  { title: "Channels", text: "Work with several agents in one place, across projects, for as long as you need.", file: "channels.md" },
   { title: "Simulator", text: "Run your iOS app in Simulator beside the conversation. Needs a Mac with Xcode.", file: "simulator.md" },
   { title: "Paired browsers", text: "Follow a conversation from another browser. It is read-only until you allow replies.", file: "reading-from-another-device.md" },
   { title: "Settings files", text: "Keep project settings in Git and your own on your computer.", file: "settings-files.md" },

@@ -35,5 +35,42 @@ export const TEAM_TOOLS = [
   },
 ] as const;
 
+/** `capsule-channel`: offered only to a conversation that is in a channel. */
+export const CHANNEL_TOOLS = [
+  {
+    name: "channel_members",
+    description: "Who is in your channel, which project each works in, and who is working now.",
+    inputSchema: toolSchema(),
+  },
+  {
+    name: "channel_read",
+    description: "Read the channel's latest messages, or one whole thread. Each message has a number.",
+    inputSchema: toolSchema({ thread: { type: "integer", minimum: 1, description: "The number of any message in the thread." } }),
+  },
+  {
+    name: "channel_post",
+    description: "Post in the channel. Name an agent with @ to start a turn for it, @all for everyone, @you to ask the person. A message that names nobody starts nothing.",
+    inputSchema: toolSchema({
+      text: { type: "string", maxLength: TEAM_MESSAGE_LIMIT },
+      reply_to: { type: "integer", minimum: 1, description: "The number of the message you are answering. Leave it out to begin a new thread." },
+      task: { type: "boolean", description: "True when this asks for a piece of work. The first agent you name has it." },
+    }, ["text"]),
+  },
+  {
+    name: "channel_tasks",
+    description: "List the channel's tasks: the open ones, then the latest finished with their results.",
+    inputSchema: toolSchema(),
+  },
+  {
+    name: "channel_finish_task",
+    description: "Mark a task you were given as done. The result is posted in its thread, and an agent that asked for it is told.",
+    inputSchema: toolSchema({
+      task: { type: "integer", minimum: 1, description: "The task's number." },
+      result: { type: "string", maxLength: TEAM_MESSAGE_LIMIT, description: "What you did, and how you checked it." },
+    }, ["task", "result"]),
+  },
+] as const;
+
 export const startNotesMcpServer = startThreadMcpServer("capsule-notes", NOTE_TOOLS);
 export const startTeamMcpServer = startThreadMcpServer("capsule-team", TEAM_TOOLS);
+export const startChannelMcpServer = startThreadMcpServer("capsule-channel", CHANNEL_TOOLS);

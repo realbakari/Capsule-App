@@ -1,0 +1,223 @@
+import {
+  channelRecipients, createId, isChannel, memberName, readMentions,
+  CHANNEL_MEMBER_MAX, CHANNEL_PAGE, CHANNEL_PAGE_MAX, TEAM_MESSAGE_LIMIT,
+  type Channel, type ChannelCandidate, type ChannelOp, type ChannelPage, type ChannelPost, type ChannelView,
+  type CreateChannelInput, type TeamMember, type TeamMessage, type TeamTask,
+} from "@capsule/shared";
+import type { ToolResult } from "./project-memory.js";
+import type { TeamHost, Teams } from "./teams.js";
+
+/**
+ * Channels: boards that stay, with threads and tasks, whose members work in
+ * any of the person's projects. Posting, waking, stopping and what each member
+ * has read are the team board's; this adds only what a team does not have.
+ */
+export interface ChannelHost extends TeamHost {
+  posts(id: string, limit: number): ChannelPost[];
+  thread(id: string, root: number): TeamMessage[];
+  tasks(id: string): TeamMessage[];
+  saveTask(id: string, seq: number, task: TeamTask): void;
+  countUnread(id: string, after: number): { unread: number; asked: number };
+  remove(id: string): void;
+  rename(sessionId: string, title: string): void;
+}
+
+const RECENT = 30;
+const titleIn = (channel: string) => `#${channel} · `;
+
+export class Channels {
+  constructor(private readonly host: ChannelHost, private readonly teams: Teams) {}
+
+  list(): ChannelView[] {
+    return this.host.list().filter(isChannel).map((channel) => this.view(channel));
+  }
+
+  async create(input: CreateChannelInput): Promise<ChannelView> {
+    this.host.assertWorkAllowed();
+    this.assertFree(input.name);
+    const id = createId("chan");
+    const members: TeamMember[] = [];
+    try {
+      for (const candidate of input.members) members.push(await this.join(id, input.name, members, candidate));
+    } catch (error) {
+      for (const member of members.reverse()) await this.host.deleteSession(member.sessionId).catch(() => undefined);
+      throw error;
+    }
+    // Two made at once could both have found the name free.
+    this.assertFree(input.name);
+    this.teams.save({ id, projectId: "", name: input.name, goal: input.topic, members, wakes: 0, createdAt: this.host.now() });
+    return this.view(this.require(id));
+  }
+
+  async apply(id: string, op: ChannelOp): Promise<ChannelView> {
+    const channel = this.require(id);
+    switch (op.type) {
+      case "seen": this.teams.save({ ...channel, seenTo: this.last(id) }); break;
+      case "edit":
+        if (op.name !== channel.name) this.assertFree(op.name);
+        this.teams.save({ ...channel, name: op.name, goal: op.topic });
+        // Their conversations are called after the channel, unless the person renamed them.
+        for (const { sessionId } of channel.members) {
+          const title = this.host.session(sessionId)?.title, was = titleIn(channel.name);
+          if (title?.startsWith(was)) this.host.rename(sessionId, titleIn(op.name) + title.slice(was.length));
+        }
+        break;
+      case "stop": this.teams.stop(channel); break;
+      case "archive":
+        this.teams.stop(channel);
+        this.teams.save({ ...this.require(id), endedAt: this.host.now() });
+        break;
+      case "restore": this.teams.save({ ...this.teams.cleared(channel), endedAt: undefined }); break;
+      case "remove": {
+        const member = channel.members.find((item) => item.name === op.name);
+        if (member) this.host.dropWake(member.sessionId);
+        this.teams.save({ ...channel, members: channel.members.filter((item) => item !== member) });
+        break;
+      }
+      case "task": this.setTask(channel, op.seq, op.state); break;
+      case "add": case "continue": case "post":
+        this.host.assertWorkAllowed();
+        if (channel.endedAt) throw new Error("This channel is archived. Restore it to write in it.");
+        if (op.type === "add") await this.add(channel, op.member);
+        else if (op.type === "post") this.say(channel, op);
+        else this.teams.resume(channel);
+    }
+    return this.view(this.require(id));
+  }
+
+  /** The newest posts that begin a thread, and the channel's tasks. */
+  read(id: string, limit = CHANNEL_PAGE): ChannelPage {
+    this.require(id);
+    const wanted = Math.min(Math.max(1, limit), CHANNEL_PAGE_MAX);
+    const posts = this.host.posts(id, wanted + 1);
+    return { posts: posts.slice(-wanted), more: posts.length > wanted, tasks: this.host.tasks(id) };
+  }
+
+  readThread(id: string, root: number): TeamMessage[] {
+    this.require(id);
+    return this.host.thread(id, root);
+  }
+
+  /** The channel and its messages go. The conversations its agents worked in stay. */
+  delete(id: string): void {
+    const channel = this.require(id);
+    this.teams.stop(channel);
+    this.host.remove(id);
+    this.host.emit();
+  }
+
+  /** The channel tools, called by an agent for the conversation it runs in. */
+  call(sessionId: string, name: string, args: Record<string, unknown>): ToolResult {
+    const channel = this.teams.of(sessionId);
+    const me = channel?.members.find((member) => member.sessionId === sessionId);
+    if (!channel || !isChannel(channel) || !me) return { ok: false, detail: "This conversation is not in a channel." };
+    switch (name) {
+      case "channel_members": {
+        const states = this.teams.states(channel);
+        return { ok: true, detail: `You are @${me.name} in #${channel.name}.`, data: channel.members.map((member) => ({ name: member.name, ...(member.projectId ? { project: this.host.projectName(member.projectId) } : {}), ...(member.role ? { role: member.role } : {}), state: states[member.sessionId] })) };
+      }
+      case "channel_read": {
+        if (typeof args.thread === "number") {
+          const messages = this.host.thread(channel.id, this.root(channel, args.thread) ?? args.thread);
+          return messages.length ? { ok: true, detail: `${messages.length} in this thread.`, data: messages.map(toolMessage) } : { ok: false, detail: `There is no message ${args.thread} in this channel.` };
+        }
+        const recent = this.host.messages(channel.id, 0, RECENT);
+        const missed = this.teams.unread(channel, me).filter((message) => message.seq < (recent[0]?.seq ?? 0));
+        this.teams.markRead(channel, me);
+        // What it just read would only be sent to it again.
+        this.host.dropWake(sessionId);
+        return { ok: true, detail: recent.length ? `The latest ${recent.length}.` : "Nothing has been posted yet.", data: [...missed, ...recent].map(toolMessage) };
+      }
+      case "channel_post": {
+        const text = typeof args.text === "string" ? args.text.trim() : "";
+        if (!text) return { ok: false, detail: "Write the message in text." };
+        if (text.length > TEAM_MESSAGE_LIMIT) return { ok: false, detail: `Keep a message under ${TEAM_MESSAGE_LIMIT} characters. Put long results in a file and name it.` };
+        const thread = typeof args.reply_to === "number" ? this.root(channel, args.reply_to) : undefined;
+        if (args.reply_to !== undefined && !thread) return { ok: false, detail: `There is no message ${String(args.reply_to)} in this channel.` };
+        const mentions = readMentions(text, channel.members, me.name);
+        const { message, stuck } = this.teams.post(channel.id, me.name, text, mentions, { thread, runId: this.host.latestRun(sessionId)?.id, ...(args.task === true ? { task: newTask(mentions) } : {}) });
+        return { ok: true, detail: `Posted as ${message.task ? "task" : "message"} ${message.seq}. ${this.teams.outcome(channel.id, mentions, stuck)}` };
+      }
+      case "channel_tasks":
+        return { ok: true, detail: "Open tasks first, then the latest finished.", data: this.host.tasks(channel.id).map(toolMessage) };
+      case "channel_finish_task": {
+        const task = typeof args.task === "number" ? this.host.message(channel.id, args.task) : undefined;
+        const result = typeof args.result === "string" ? args.result.trim() : "";
+        if (!task?.task) return { ok: false, detail: `There is no task ${String(args.task)} in this channel. channel_tasks lists them.` };
+        if (!result || result.length > TEAM_MESSAGE_LIMIT) return { ok: false, detail: `Say what you did and how you checked it in result, in under ${TEAM_MESSAGE_LIMIT} characters.` };
+        if (task.task.state !== "open") return { ok: false, detail: `Task ${task.seq} is already ${task.task.state}.` };
+        if (task.task.owner && task.task.owner !== me.name) return { ok: false, detail: `Task ${task.seq} is @${task.task.owner}'s to finish.` };
+        this.host.saveTask(channel.id, task.seq, { state: "done", owner: me.name, result });
+        // Whoever asked for it hears; the person sees it in the channel.
+        const asker = channel.members.filter((member) => member.name === task.from && member !== me).map((member) => member.name);
+        const { stuck } = this.teams.post(channel.id, me.name, result, asker, { thread: task.thread ?? task.seq, runId: this.host.latestRun(sessionId)?.id });
+        return { ok: true, detail: `Task ${task.seq} is done.${asker.length ? ` ${this.teams.outcome(channel.id, asker, stuck)}` : ""}` };
+      }
+      default: return { ok: false, detail: `No such tool: ${name}.` };
+    }
+  }
+
+  private say(channel: Channel, op: Extract<ChannelOp, { type: "post" }>): void {
+    const thread = op.replyTo === undefined ? undefined : this.root(channel, op.replyTo);
+    if (op.replyTo !== undefined && !thread) throw new Error("The message you are answering no longer exists.");
+    const to = channelRecipients(op.text, channel, thread ? this.host.thread(channel.id, thread) : []);
+    const message = this.teams.say(channel, op.text, to, { thread, ...(op.task ? { task: newTask(to) } : {}) });
+    // Their own words are not news to them, nor what they were answering.
+    if (!thread) this.teams.save({ ...this.require(channel.id), seenTo: message.seq });
+  }
+
+  private setTask(channel: Channel, seq: number, state: TeamTask["state"]): void {
+    const message = this.host.message(channel.id, seq);
+    if (!message) throw new Error("That message no longer exists.");
+    this.host.saveTask(channel.id, seq, { ...(message.task ?? newTask(message.mentions)), state });
+    this.host.emit();
+  }
+
+  private async add(channel: Channel, candidate: ChannelCandidate): Promise<void> {
+    if (channel.members.length >= CHANNEL_MEMBER_MAX) throw new Error(`A channel has at most ${CHANNEL_MEMBER_MAX} agents.`);
+    const member = await this.join(channel.id, channel.name, channel.members, candidate);
+    const now = this.require(channel.id);
+    // It is not sent what was said before it came. It can read that.
+    this.teams.save({ ...now, members: [...now.members, { ...member, name: memberName(candidate.harnessId, now.members.map((item) => item.name)), readTo: this.last(now.id) }] });
+  }
+
+  private async join(channelId: string, channel: string, members: readonly TeamMember[], candidate: ChannelCandidate): Promise<TeamMember> {
+    const project = this.host.requireProject(candidate.projectId);
+    const refusal = this.host.refusal(candidate.harnessId);
+    if (refusal) throw new Error(refusal);
+    const name = memberName(candidate.harnessId, members.map((member) => member.name));
+    const session = await this.host.createConversation({ project, candidate, title: titleIn(channel) + (candidate.role ?? name), origin: { kind: "channel", channelId } });
+    return { sessionId: session.id, name, harnessId: candidate.harnessId, projectId: project.id, ...(candidate.role ? { role: candidate.role } : {}), readTo: 0 };
+  }
+
+  private last(id: string): number {
+    return this.host.messages(id, 0, 1).at(-1)?.seq ?? 0;
+  }
+
+  /** The message a thread began with, for any message in it. */
+  private root(channel: Channel, seq: number): number | undefined {
+    const message = this.host.message(channel.id, seq);
+    return message && (message.thread ?? message.seq);
+  }
+
+  private view(channel: Channel): ChannelView {
+    return { channel, states: this.teams.states(channel), ...this.host.countUnread(channel.id, channel.seenTo ?? 0) };
+  }
+
+  private assertFree(name: string): void {
+    if (this.host.list().some((team) => isChannel(team) && team.name === name)) throw new Error(`There is already a channel named #${name}.`);
+  }
+
+  private require(id: string): Channel {
+    const team = this.teams.require(id);
+    if (!isChannel(team)) throw new Error("That channel no longer exists.");
+    return team;
+  }
+}
+
+const newTask = (mentions: readonly string[]): TeamTask => {
+  const owner = mentions.find((name) => name !== "you");
+  return { state: "open", ...(owner ? { owner } : {}) };
+};
+
+const toolMessage = ({ seq, thread, from, text, createdAt, task }: TeamMessage) => ({ number: seq, ...(thread ? { thread } : {}), from, text, at: createdAt, ...(task ? { task } : {}) });

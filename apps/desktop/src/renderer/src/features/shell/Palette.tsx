@@ -26,7 +26,8 @@ import { useTeams } from "../teams/Teams";
 import { useSessionActions } from "../triage/session-actions";
 import { REOPEN_PANEL_EVENT } from "../triage/useReopenPanel";
 import { ACTION_ICONS } from "./ActionMenu";
-import { ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, ChartIcon, ColumnsIcon, CompareIcon, CpuIcon, DiffIcon, FileIcon, FolderIcon, GitBranchIcon, GitCommitIcon, GitPullRequestIcon, GlobeIcon, HistoryIcon, InfoIcon, LaptopIcon, ListIcon, ListTodoIcon, MessageSquareIcon, MessageSquarePlusIcon, MoonIcon, MousePointerClickIcon, PanelLeftIcon, PanelRightIcon, PlusIcon, RedoIcon, RefreshIcon, KeyboardIcon, LinkIcon, SearchIcon, SettingsIcon, ShieldIcon, SmartphoneIcon, SparkIcon, StarIcon, StopIcon, SunIcon, TerminalIcon, UsersIcon } from "./icons";
+import { useChannels } from "../channels/Channels";
+import { ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, ChartIcon, ColumnsIcon, CompareIcon, CpuIcon, DiffIcon, FileIcon, FolderIcon, GitBranchIcon, GitCommitIcon, GitPullRequestIcon, GlobeIcon, HashIcon, HistoryIcon, InfoIcon, LaptopIcon, ListIcon, ListTodoIcon, MessageSquareIcon, MessageSquarePlusIcon, MoonIcon, MousePointerClickIcon, PanelLeftIcon, PanelRightIcon, PlusIcon, RedoIcon, RefreshIcon, KeyboardIcon, LinkIcon, SearchIcon, SettingsIcon, ShieldIcon, SmartphoneIcon, SparkIcon, StarIcon, StopIcon, SunIcon, TerminalIcon, UsersIcon } from "./icons";
 import { SearchDialog, type SearchDialogItem } from "./SearchDialog";
 import { useGitActions } from "./use-git-actions";
 import { requestCommit } from "../../lib/commit-draft";
@@ -129,6 +130,7 @@ function DesktopPaletteDialog() {
 
 function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> }) {
   const workspace = useWorkspace();
+  const { channels = [], open: openChannel } = useChannels();
   const {
     api, paletteQuery, setPalette, setPaletteQuery, setView, createTask, canGoBack, canGoForward, goBack, goForward, setThreadFind,
     openFolder, view, pickFilesToMention, projects, settings, updateSettings,
@@ -447,7 +449,8 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
       ...gitEntries(),
       { id: "board", label: "Board", group: "Go to", icon: icon(ColumnsIcon), keywords: "tasks cards", run: () => setView("board") },
       { id: "chat", label: "Open conversation", group: "Go to", icon: icon(MessageSquareIcon), run: () => setView("chat") },
-      { id: "channels", label: "Shared channels", group: "Go to", icon: icon(MessageSquareIcon), disabledReason: desktopOnly, run: () => setView("channels") },
+      { id: "channels", label: "Channels", group: "Go to", icon: icon(HashIcon), keywords: "agents together team", run: () => setView("channels") },
+      ...channels.filter(({ channel }) => !channel.endedAt).map(({ channel }) => ({ id: `channel-${channel.id}`, label: `#${channel.name}`, group: "Go to", icon: icon(HashIcon), keywords: `channel ${channel.goal}`, run: () => openChannel(channel.id) })),
       { id: "skills", label: "Skills", group: "Go to", icon: icon(SparkIcon), run: () => setView("skills") },
       { id: "harness", label: "Agents", group: "Go to", icon: icon(CpuIcon), keywords: "harness", run: openAgents },
       { id: "shortcuts", label: "Keyboard shortcuts", group: "Go to", icon: icon(KeyboardIcon), command: "show-shortcuts", keywords: "keys", run: () => window.dispatchEvent(new CustomEvent(SHOW_SHORTCUTS_EVENT)) },

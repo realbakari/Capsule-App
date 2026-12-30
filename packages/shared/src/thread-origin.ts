@@ -53,6 +53,11 @@ export type ThreadOrigin =
     sessionId: string;
   }
   | {
+    kind: "channel";
+    /** The channel this one was made for. */
+    channelId: string;
+  }
+  | {
     kind: "review";
     /** The conversation whose changes this one was asked to look at. */
     sessionId: string;

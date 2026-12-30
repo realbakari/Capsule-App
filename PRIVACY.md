@@ -32,7 +32,7 @@ for a development build. A custom profile uses the selected user-data directory.
 | Window size and position, appearance | `state/window-state.json` | |
 | Skills directory cache | `state/skill-catalog.json` | Public listings, cached so the app does not refetch on every launch. |
 | Gateway and skills.sh tokens | `state/secrets/secrets.json` | Encrypted when platform secure storage is available; see the fallback below. |
-| Remembered shared-channel connection | `state/secrets/shared-relay.json` | Relay URL and identity key, encrypted with platform protected storage. No plaintext fallback. |
+| Shared-channel connection from an earlier version | `state/secrets/shared-relay.json` | Relay URL and identity key, encrypted. No longer used. You can delete the file. |
 | Per-turn checkpoints | Inside your project's own `.git` | Hidden refs under `refs/capsule/checkpoints/`, excluded from Capsule's normal pushes. |
 | Drafts, stashes, browser history and site data | Electron profile storage | Browser pages use an isolated partition; clearing their data does not clear drafts. |
 | Pasted clipboard images | `attachments/` | Local files retained for message attachments. |
@@ -44,9 +44,7 @@ records. Quit before managing app files and back up anything you need. Token
 encryption depends on platform safeStorage; the adapter can fall back to a
 plaintext file when encryption is unavailable. On Unix this fallback requests
 mode 0600; Windows access follows the containing user profile's permissions.
-Shared-channel keys do not use this fallback: remembering a connection requires
-protected storage. Disconnect keeps remembered details; Forget connection
-removes them. Saved channel details are not sent to paired viewers.
+Paired devices can read channels, but not write in them.
 
 Workspace browsing is scoped to selected roots. Other features also read chosen
 attachments and icons, global skill directories, CLI transcripts for Usage,
@@ -144,32 +142,15 @@ can read files and make their own network requests with your permissions.
 Gateway plugins and connected services have their own policies. Capsule's
 local-command and web preferences are not an operating-system network sandbox.
 
-**8. Shared channels, when you connect.** The installed relay CLI authenticates
-to the relay you choose. Channel messages, replies, mentions and membership
-changes go to that relay and are available according to its access rules.
-Ordinary channel history remains on the relay, not in Capsule's local conversation database.
-A remembered connection reconnects when you open Channels after restarting.
-Incoming messages do not start local agents or grant file access by default.
-If you enable a channel's Capsule harness and automatic replies, your own new
-messages beginning with `@capsule` are saved locally and sent to the selected
-project harness and its provider. Capsule automatically publishes the resulting
-answer to the same channel thread as your relay identity. Answers can contain
-private project information; enable this only in channels where you intend to
-share that information. Other members cannot trigger local work. Bindings,
-pending prompts, run links and delivery state are saved in the local database.
-Pausing stops new work and automatic replies, but does not stop an active run.
-Choosing **Run with Capsule** copies the selected message into a saved local
-project conversation and sends it to the chosen harness and its provider under
-the normal project permissions. Other members cannot trigger this manual action. Generated
-results remain local until you explicitly choose **Share reply to thread**;
-review them for private project information before publishing under your relay
-identity. Disconnecting does not delete that saved local conversation.
+**8. Channels.** Channels and their messages are saved in the local database.
+When a message names an agent, Capsule sends it the messages in the channel that it
+has not seen, and the agent sends them to its provider. An agent can also read the rest
+of the channel. The agents in a channel can work in different projects, so what one
+writes there can reach the providers of the others.
+Deleting a channel deletes its messages. The agents' conversations stay.
 
-Visible profile pictures may be fetched from the connected relay or a public
-HTTPS host named in a member's profile. Those hosts receive normal network
-connection information, including your IP address. Capsule sends no relay key,
-cookies or referrer with image requests. Profile images are cached in memory,
-not saved to disk, and missing or unsupported images use initials.
+Earlier versions could connect to a shared-channel relay. Capsule no longer does, and
+does not read or delete what was remembered then. See the table above for the file.
 
 ## Dictation
 

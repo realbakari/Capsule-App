@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import type { RestoreScope, Run, TurnDiffResult } from "@capsule/shared";
+import { turnPrompt, type RestoreScope, type Run, type TurnDiffResult } from "@capsule/shared";
 import { useModalFocus } from "../../../lib/modal-focus";
 import { useWorkspace } from "../../../lib/workspace";
 import { formatUserError } from "../../../lib/errors";
@@ -70,7 +70,7 @@ export function RestoreDialog({ target, onClose, onRestore }: {
     }
   };
 
-  const prompt = target.run.prompt.replace(/\s+/g, " ").trim();
+  const prompt = turnPrompt(target.run.prompt).replace(/\s+/g, " ").trim();
   return (
     <div className="palette-backdrop center" onClick={close}>
       <div className="dialog restore-dialog" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="restore-title" aria-describedby="restore-prompt" tabIndex={-1} onClick={(event) => event.stopPropagation()}>

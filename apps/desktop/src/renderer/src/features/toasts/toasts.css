@@ -89,4 +89,18 @@
 @keyframes toast-exit {
   to { opacity: 0; transform: translateY(-0.25rem); }
 }
+
+/* An agent's words, in a bubble that points at who said them. */
+.toast-said { position: relative; align-items: flex-start; padding: 0; border: 0; background: none; box-shadow: none; transform-origin: 1rem 1rem; }
+.toast-said:not(.is-leaving) { animation-name: toast-say; }
+@keyframes toast-say { from { opacity: 0; transform: scale(0.9); } }
+.toast-face { display: grid; flex: none; place-items: center; width: 2.125rem; height: 2.125rem; border: 1px solid var(--border-color); border-radius: var(--radius-full); background: var(--bg-elevated); box-shadow: var(--shadow-raised); }
+.toast-bubble { display: grid; gap: 0.125rem; min-width: 0; padding: 0.5rem 2.25rem 0.625rem 0.875rem; border: 1px solid var(--border-color); border-radius: var(--radius-xl); border-start-start-radius: var(--radius-xs); background: var(--bg-elevated); box-shadow: var(--shadow-raised); color: var(--text); font: inherit; line-height: 1.45; text-align: start; cursor: pointer; }
+.toast-bubble:hover { background: color-mix(in srgb, var(--text) 4%, var(--bg-elevated)); }
+.toast-bubble:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.toast-who { overflow: hidden; color: var(--text-muted); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
+.toast-who b { color: var(--text); font-weight: var(--weight-semibold); }
+.toast-who [data-asks] { color: var(--yellow); font-weight: var(--weight-medium); }
+.toast-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.toast-said .toast-close { position: absolute; inset-block-start: 0.375rem; inset-inline-end: 0.5rem; border-radius: var(--radius-full); }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }

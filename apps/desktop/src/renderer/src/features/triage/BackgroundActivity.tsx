@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { approvalNotice, noticeChannels, runNotice, threadShelf, toastText, type Notice, type Run } from "@capsule/shared";
+import { approvalNotice, noticeChannels, runNotice, saidBy, threadShelf, toastText, type ChannelNews, type Notice, type Run } from "@capsule/shared";
 import { settledRuns } from "../../lib/background-activity";
 import { useToasts } from "../../lib/toasts";
 import { useWorkspace } from "../../lib/workspace";
+import { useChannels } from "../channels/Channels";
 
 const TONE: Record<Notice["kind"], "info" | "success" | "error"> = {
   finished: "success",
@@ -11,6 +12,7 @@ const TONE: Record<Notice["kind"], "info" | "success" | "error"> = {
   "needs-approval": "info",
   question: "info",
   "long-command": "info",
+  message: "info",
   "snooze-ended": "info",
 };
 
@@ -32,25 +34,30 @@ export function BackgroundActivity() {
   const seenApprovals = useRef<Set<string> | undefined>(undefined);
   const since = useRef(new Date().toISOString());
   const mountedAt = useRef(since.current);
-  const onScreen = view === "chat" ? sessionId : undefined;
+  const { channels, open, openId } = useChannels();
+  /* The thread on screen, or the ones whose work the channel on screen shows. One string, so it only changes when they do. */
+  const onScreen = (view === "chat" ? [sessionId] : view === "channels" ? channels?.find((item) => item.channel.id === openId)?.channel.members.map((member) => member.sessionId) ?? [] : []).filter(Boolean).join();
   const [announcement, setAnnouncement] = useState<{ id: number; texts: string[] }>({ id: 0, texts: [] });
   /* News since the last render: one update can bring several, and all of them are read. */
   const unread = useRef<string[]>([]);
   useEffect(() => { unread.current = []; }, [announcement]);
 
+  /** Read by a screen reader when nothing is drawn. A new node each time, so the same words twice are still read twice. */
+  const announce = (text: { title: string; detail?: string }) => {
+    const texts = [...unread.current, text.detail ? `${text.title}. ${text.detail}` : text.title];
+    unread.current = texts;
+    setAnnouncement((previous) => ({ id: previous.id + 1, texts }));
+  };
+
   const tell = useCallback((threadId: string | undefined, notice: Pick<Notice, "kind" | "detail">) => {
     const session = sessions.find((entry) => entry.id === threadId);
     if (!session || session.state !== "active" || !settings) return;
-    const focus = !document.hasFocus() ? "background" : session.id === onScreen ? "thread" : "app";
+    const seen = onScreen.split(",").includes(session.id);
+    const focus = !document.hasFocus() ? "background" : seen ? "thread" : "app";
     const shelf = threadShelf(session);
     const text = toastText({ ...notice, threadTitle: session.title });
     if (!noticeChannels(notice.kind, focus, settings, shelf !== "active").toast) {
-      if (session.id !== onScreen && shelf !== "snoozed") {
-        // A new node each time, so the same words twice are still read twice.
-        const texts = [...unread.current, text.detail ? `${text.title}. ${text.detail}` : text.title];
-        unread.current = texts;
-        setAnnouncement((previous) => ({ id: previous.id + 1, texts }));
-      }
+      if (!seen && shelf !== "snoozed") announce(text);
       return;
     }
     toasts.show({
@@ -62,9 +69,23 @@ export function BackgroundActivity() {
       action: { label: "Open", run: () => { setProjectId(session.projectId, session.id); setView("chat"); } },
     });
   }, [onScreen, sessions, setProjectId, setView, settings, toasts]);
+  /* An agent wrote in a channel that is not on screen: its words, in a bubble that opens the thread. */
+  const hear = (said: ChannelNews) => {
+    const seen = onScreen.split(",").includes(said.sessionId);
+    const text = { title: saidBy(said), detail: said.text };
+    if (!settings || seen) return;
+    if (!noticeChannels("message", document.hasFocus() ? "app" : "background", settings).toast) return announce(text);
+    toasts.show({
+      ...text, key: `activity:${said.sessionId}`, timeoutMs: said.asks ? 15_000 : 8_000,
+      from: { name: said.from, harnessId: said.harnessId, place: `#${said.channel}`, asks: said.asks },
+      action: { label: said.thread ? "Open the thread" : "Open the channel", run: () => open(said.channelId, said.thread) },
+    });
+  };
   // Read through a ref, so a renamed thread or a settings change is not mistaken for news.
   const tellRef = useRef(tell);
   tellRef.current = tell;
+  const hearRef = useRef(hear);
+  hearRef.current = hear;
 
   useEffect(() => {
     const previous = seenRuns.current;
@@ -92,7 +113,8 @@ export function BackgroundActivity() {
 
   useEffect(() => {
     const off = api.on("state", (payload) => {
-      const event = payload as { command?: string; sessionId?: string; detail?: string } | undefined;
+      const event = payload as { command?: string; sessionId?: string; detail?: string; said?: ChannelNews } | undefined;
+      if (event?.said) hearRef.current(event.said);
       if (event?.command === "long-command") tellRef.current(event.sessionId, { kind: "long-command", detail: event.detail });
     });
     return () => { off(); };
@@ -100,7 +122,7 @@ export function BackgroundActivity() {
 
   // Opening the thread is reading the news; its toast has nothing left to say.
   useEffect(() => {
-    if (onScreen) toasts.dismissKey(`activity:${onScreen}`);
+    if (onScreen) for (const id of onScreen.split(",")) toasts.dismissKey(`activity:${id}`);
   }, [onScreen, toasts]);
 
   return (

@@ -78,7 +78,7 @@ import { secureBrowserSession } from "./browser-security";
 import { startBrowserMcpServer, type BrowserMcpServer } from "./browser-mcp";
 import { startSimulatorMcpServer, type SimulatorMcpServer } from "./simulator-mcp";
 import { startTasksMcpServer, type TaskTarget } from "./tasks-mcp";
-import { startNotesMcpServer, startTeamMcpServer } from "./team-mcp";
+import { startChannelMcpServer, startNotesMcpServer, startTeamMcpServer } from "./team-mcp";
 import type { LocalMcpConnection, LocalMcpServer } from "./local-mcp";
 import { Updater, mergeUpdateStatus, notAppliedVersion, type InstallRecord } from "./updater";
 import { UpdateAdmission } from "./update-admission";
@@ -106,6 +106,8 @@ import {
   readStartBestOfN,
   readStartTeam,
   readTeamOp,
+  readChannelOp,
+  readCreateChannel,
   isNewerRelease,
   pickReleaseAsset,
   PRESET_HARNESSES,
@@ -114,6 +116,8 @@ import {
   approvalNotice,
   longCommandNotice,
   noticeChannels,
+  saidBy,
+  type ChannelNews,
   runNotice,
   threadShelf,
   type Notice,
@@ -302,6 +306,7 @@ let simulatorMcp: SimulatorMcpServer | undefined;
 let tasksMcp: LocalMcpServer<TaskTarget> | undefined;
 let notesMcp: LocalMcpServer<TaskTarget> | undefined;
 let teamMcp: LocalMcpServer<TaskTarget> | undefined;
+let channelMcp: LocalMcpServer<TaskTarget> | undefined;
 const dictation = new DictationHelper(app.isPackaged ? path.join(process.resourcesPath, "capsule-voice") : path.join(__dirname, "../../native/capsule-voice"));
 
 export const browserTarget: BrowserTarget = {
@@ -1203,10 +1208,10 @@ function requestAttention(): void {
 }
 
 const desktopNotices = new DesktopNotices({
-  show: ({ title, body, silent, sessionId, side }) => {
+  show: ({ title, body, silent, sessionId, side, channel }) => {
     if (!Notification.isSupported()) return undefined;
     const notification = new Notification({ title, body, silent });
-    if (sessionId) notification.on("click", () => windowCommands.run({ command: "open-session", sessionId, ...(side ? { side } : {}) }));
+    if (sessionId) notification.on("click", () => windowCommands.run(channel ? { command: "open-channel", ...channel } : { command: "open-session", sessionId, ...(side ? { side } : {}) }));
     notification.show();
     return notification;
   },
@@ -1229,6 +1234,15 @@ function notifyThread(sessionId: string | undefined, notice: Pick<Notice, "kind"
   // A side chat opens in the conversation it sits beside.
   const parent = isSideChat(session) && session.origin?.kind === "side" ? session.origin.sessionId : undefined;
   desktopNotices.push({ ...notice, sessionId: parent ?? session.id, ...(parent ? { side: true } : {}), threadTitle: parent ? `Side chat: ${session.title}` : session.title, project }, channels.sound);
+  if (channels.attention) requestAttention();
+}
+
+/** An agent wrote in a channel. The window shows it as a bubble, so this is only for the background. */
+function notifyChannel(said: ChannelNews): void {
+  const settings = engine?.getSettings();
+  const channels = settings && noticeChannels("message", windowFocused() ? "app" : "background", settings);
+  if (!channels?.desktop) return;
+  desktopNotices.push({ kind: "message", sessionId: said.sessionId, threadTitle: saidBy(said), detail: said.text, channel: { id: said.channelId, thread: said.thread } }, channels.sound);
   if (channels.attention) requestAttention();
 }
 
@@ -1631,39 +1645,6 @@ function registerIpc(): void {
   };
 
   handle(IPC_CHANNELS.listProjects, () => requireEngine().listProjects());
-  // Deliberately absent from the remote read allowlist: a paired viewer is
-  // not the relay identity and must not inherit its private channel access.
-  handle(IPC_CHANNELS.relayStatus, async () => { const relay = requireEngine().sharedChannels; await relay.restore(); return relay.viewStatus(); });
-  handle(IPC_CHANNELS.connectRelay, async (input) => { const relay = requireEngine().sharedChannels; await relay.connect(input as import("@capsule/shared").RelayConnectionInput); return relay.viewStatus(); });
-  handle(IPC_CHANNELS.disconnectRelay, () => { const relay = requireEngine().sharedChannels; relay.disconnect(); return relay.status(); });
-  handle(IPC_CHANNELS.rememberRelay, () => { const relay = requireEngine().sharedChannels; relay.remember(); return relay.viewStatus(); });
-  handle(IPC_CHANNELS.forgetRelay, () => requireEngine().sharedChannels.forget());
-  handle(IPC_CHANNELS.channelAvatar, (pubkey) => requireEngine().sharedChannels.avatar(pubkey as string));
-  handle(IPC_CHANNELS.sharedChannelDetails, (channel, name) => requireEngine().sharedChannels.details(channel as string, name as string));
-  handle(IPC_CHANNELS.updateSharedChannel, (input) => requireEngine().sharedChannels.update(input as import("@capsule/shared").ChannelUpdate));
-  handle(IPC_CHANNELS.manageSharedChannel, (channel, action) => requireEngine().sharedChannels.manage(channel as string, action as import("@capsule/shared").ChannelManagementAction));
-  handle(IPC_CHANNELS.channelReactions, (message) => requireEngine().sharedChannels.reactions(message as string));
-  handle(IPC_CHANNELS.reactToChannelMessage, (message, emoji, action) => requireEngine().sharedChannels.react(message as string, emoji as string, action as "add" | "remove"));
-  handle(IPC_CHANNELS.listSharedChannels, () => requireEngine().sharedChannels.channels());
-  handle(IPC_CHANNELS.createSharedChannel, (input) => requireEngine().sharedChannels.create(input as import("@capsule/shared").NewSharedChannel));
-  handle(IPC_CHANNELS.channelMembership, (channel, action) => requireEngine().sharedChannels.membership(channel as string, action as "join" | "leave"));
-  handle(IPC_CHANNELS.channelMembers, (channel) => requireEngine().sharedChannels.members(channel as string));
-  handle(IPC_CHANNELS.inviteChannelMember, (input) => requireEngine().sharedChannels.invite(input as import("@capsule/shared").ChannelInvitation));
-  handle(IPC_CHANNELS.removeChannelMember, (channel, pubkey) => requireEngine().sharedChannels.removeMember(channel as string, pubkey as string));
-  handle(IPC_CHANNELS.channelMessages, (channel, parent) => requireEngine().sharedChannels.messages(channel as string, parent as string | undefined));
-  handle(IPC_CHANNELS.postChannelMessage, async (input) => {
-    const engine = requireEngine();
-    const message = await engine.sharedChannels.post(input as import("@capsule/shared").ChannelPost);
-    void engine.channelRoutes.tick();
-    return message;
-  });
-  handle(IPC_CHANNELS.channelRouteStatus, (channel) => requireEngine().channelRoutes.status(channel as string));
-  handle(IPC_CHANNELS.configureChannelRoute, (input) => requireEngine().channelRoutes.configure(input));
-  handle(IPC_CHANNELS.listSavedChannelRoutes, () => requireEngine().channelRoutes.saved());
-  handle(IPC_CHANNELS.removeChannelRoute, (id) => requireEngine().channelRoutes.remove(id));
-  handle(IPC_CHANNELS.runChannelHarness, (input) => requireEngine().channelHarness.start(input as import("@capsule/shared").ChannelHarnessInput));
-  handle(IPC_CHANNELS.listChannelHarnessJobs, (channel, message) => requireEngine().channelHarness.list(channel as string, message as string));
-  handle(IPC_CHANNELS.shareChannelHarnessReply, (id, content) => requireEngine().channelHarness.share(id as string, content as string));
   handle(IPC_CHANNELS.createProject, (input) =>
     requireEngine().createProject(input as Parameters<CapsuleEngine["createProject"]>[0]),
   );
@@ -2659,6 +2640,25 @@ function registerIpc(): void {
     if (!parsed) throw new Error("That didn't reach the team. Try again.");
     return requireEngine().updateTeam(id(teamId, IPC_CHANNELS.updateTeam, 0), parsed);
   });
+  handle(IPC_CHANNELS.listChannels, () => requireEngine().listChannels());
+  handle(IPC_CHANNELS.readChannel, (channelId, limit) =>
+    requireEngine().readChannel(id(channelId, IPC_CHANNELS.readChannel, 0), Number.isSafeInteger(limit) ? limit as number : undefined));
+  handle(IPC_CHANNELS.readChannelThread, (channelId, root) =>
+    requireEngine().readChannelThread(id(channelId, IPC_CHANNELS.readChannelThread, 0), Number.isSafeInteger(root) ? root as number : 0));
+  handle(IPC_CHANNELS.createChannel, (input) => {
+    const parsed = readCreateChannel(input);
+    if (!parsed) throw new Error("Give the channel a name and pick at least one agent.");
+    return requireEngine().createChannel(parsed);
+  });
+  handle(IPC_CHANNELS.updateChannel, (channelId, op) => {
+    const parsed = readChannelOp(op);
+    if (!parsed) throw new Error("That didn't reach the channel. Try again.");
+    const changed = requireEngine().updateChannel(id(channelId, IPC_CHANNELS.updateChannel, 0), parsed);
+    // Reading the channel is reading what its agents said there.
+    if (parsed.type === "seen") void changed.then(({ channel }) => desktopNotices.viewed((sessionId) => channel.members.some((member) => member.sessionId === sessionId) ? new Date().toISOString() : undefined), () => undefined);
+    return changed;
+  });
+  handleArgs(IPC_CHANNELS.deleteChannel, [id], (channelId: string) => requireEngine().deleteChannel(channelId));
   handle(IPC_CHANNELS.startSecondOpinion, (input) => {
     const parsed = readSecondOpinion(input);
     if (!parsed) throw new Error("Pick an agent to review these changes.");
@@ -2720,8 +2720,9 @@ function bindEngineEvents(): void {
   engine.events.on("long-command", notifyLongCommand);
   engine.events.on("message", (message) => send(IPC_EVENTS.message, message));
   engine.events.on("reply", (progress) => send(IPC_EVENTS.reply, progress));
-  engine.events.on("state", (payload: { command?: string } | undefined) => {
+  engine.events.on("state", (payload: { command?: string; said?: ChannelNews } | undefined) => {
     send(IPC_EVENTS.state, payload);
+    if (payload?.said) notifyChannel(payload.said);
     // Read, settle and snooze change what is waiting; settings may turn the badge off.
     const command = payload?.command;
     if (command === "sessions-updated" || command === "settings-updated" || command === "config-updated") waitingChanged();
@@ -2816,7 +2817,7 @@ function toElectronMenu(items: TrayMenuItem[]): Electron.MenuItemConstructorOpti
 
 let trayMenuShown: string | undefined;
 function buildTrayMenu(): void {
-  if (!tray) return;
+  if (!tray || process.platform === "darwin") return;
   try {
     let input: TrayMenuInput = {
       summary: { items: [], counts: { "needs-input": 0, blocked: 0, ready: 0, running: 0 } },
@@ -2891,9 +2892,9 @@ async function startEngine(): Promise<void> {
 /** Closes what a failed start opened, so the next one is not sharing the file with it. */
 async function discardEngine(): Promise<void> {
   const half = engine;
-  const servers = [browserMcp, simulatorMcp, tasksMcp, notesMcp, teamMcp];
+  const servers = [browserMcp, simulatorMcp, tasksMcp, notesMcp, teamMcp, channelMcp];
   engine = undefined;
-  browserMcp = simulatorMcp = tasksMcp = notesMcp = teamMcp = undefined;
+  browserMcp = simulatorMcp = tasksMcp = notesMcp = teamMcp = channelMcp = undefined;
   for (const result of await Promise.allSettled([half?.stop(), ...servers.map((server) => server?.close())])) {
     if (result.status === "rejected") console.error("Could not close a failed start", result.reason);
   }
@@ -2959,16 +2960,18 @@ async function startEngineOnce(): Promise<void> {
       (threadId, name, args) => engine ? engine.callAgentTaskTool(threadId, name, args) : Promise.resolve({ ok: false, detail: "Capsule is closing." }),
       (operation) => updateAdmission.run(IPC_CHANNELS.createBoardCard, operation),
     ).catch(unavailable("Task tools"));
-    /* Notes for every conversation in a project; the team board only for one that is on a team. */
+    /* Notes for every conversation in a project; the team board or the channel only for one that is on it. */
     const teamCall = (threadId: string, name: string, args: Record<string, unknown>) =>
       engine ? engine.callTeamTool(threadId, name, args) : Promise.resolve({ ok: false, detail: "Capsule is closing." });
     notesMcp = await startNotesMcpServer(teamCall, (operation) => updateAdmission.run(IPC_CHANNELS.updateProjectNotes, operation)).catch(unavailable("Note tools"));
     teamMcp = await startTeamMcpServer(teamCall, (operation) => updateAdmission.run(IPC_CHANNELS.updateTeam, operation)).catch(unavailable("Team tools"));
+    channelMcp = await startChannelMcpServer(teamCall, (operation) => updateAdmission.run(IPC_CHANNELS.updateChannel, operation)).catch(unavailable("Channel tools"));
     engine.offerDirectMcpServers(({ threadId, harnessId }) => {
       if (!threadId || !browserMcp) return { servers: [], dispose: () => {} };
       const tasks = tasksMcp?.register({ threadId });
       const notes = notesMcp?.register({ threadId });
-      const team = engine?.onTeam(threadId) ? teamMcp?.register({ threadId }) : undefined;
+      const on = engine?.boardOf(threadId);
+      const board = on && { server: `capsule-${on}`, connection: (on === "team" ? teamMcp : channelMcp)?.register({ threadId }) };
       const local = (name: string, connection: LocalMcpConnection | undefined) => connection ? [{
         type: "http" as const, name, url: connection.url, headers: Object.entries(connection.headers).map(([key, value]) => ({ name: key, value })),
       }] : [];
@@ -2982,7 +2985,7 @@ async function startEngineOnce(): Promise<void> {
         threadId,
         allowed: () => engine?.getSettings().agentSimulatorAccess === true,
       });
-      return { servers: [...local("capsule-browser", connection), ...local("capsule-simulator", simulator), ...local("capsule-tasks", tasks), ...local("capsule-notes", notes), ...local("capsule-team", team)], dispose: () => { connection.dispose(); simulator?.dispose(); tasks?.dispose(); notes?.dispose(); team?.dispose(); backgroundBrowsers.revokeAgent(threadId); browserAccess.revoke(threadId); } };
+      return { servers: [...local("capsule-browser", connection), ...local("capsule-simulator", simulator), ...local("capsule-tasks", tasks), ...local("capsule-notes", notes), ...(board ? local(board.server, board.connection) : [])], dispose: () => { connection.dispose(); simulator?.dispose(); tasks?.dispose(); notes?.dispose(); board?.connection?.dispose(); backgroundBrowsers.revokeAgent(threadId); browserAccess.revoke(threadId); } };
     });
   } catch (error) {
     console.warn("Browser tools unavailable:", error instanceof Error ? error.message : error);
@@ -3188,7 +3191,7 @@ const shutdown = new Shutdown(async () => {
   backgroundBrowsers.closeAll();
   const results = await Promise.allSettled([
     ...endingTerminals,
-    engine?.stop(), browserMcp?.close(), simulatorMcp?.close(), tasksMcp?.close(), notesMcp?.close(), teamMcp?.close(), remoteAccess.set("off"), terminalAccess.stop(), import("./simulator.js").then((m) => m.stopSimulatorBridges()),
+    engine?.stop(), browserMcp?.close(), simulatorMcp?.close(), tasksMcp?.close(), notesMcp?.close(), teamMcp?.close(), channelMcp?.close(), remoteAccess.set("off"), terminalAccess.stop(), import("./simulator.js").then((m) => m.stopSimulatorBridges()),
   ]);
   for (const result of results) {
     if (result.status === "rejected") console.error("Capsule shutdown cleanup failed", result.reason);

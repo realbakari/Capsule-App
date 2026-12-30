@@ -10,30 +10,55 @@ export interface TeamMember {
   /** What the others call it after an @: `codex`, or `codex-2` for a second one. */
   name: string;
   harnessId: HarnessId;
+  /** The project a channel's member works in. A team shares its own. */
+  projectId?: string;
   /** What the person wants it to look after, in a few words. */
   role?: string;
   /** The last message this member has been given or has read. */
   readTo: number;
   /** Where its unread messages began when the wake now waiting in its queue was written. */
   wakeFrom?: number;
+  /** Where they began for the turn it was last given, so Continue can give it again after Stop. */
+  turnFrom?: number;
 }
 
 export interface Team {
   id: string;
+  /** The project a team works in. Empty for a channel, whose members bring their own. */
   projectId: string;
+  /** Set for a channel, which has a name and no lead, and stays. */
+  name?: string;
+  /** What the lead was asked for, or what a channel is about. */
   goal: string;
+  /** The last message in a channel the person has seen. */
+  seenTo?: number;
   members: TeamMember[];
   /** Turns the members started for each other since the person last spoke. */
   wakes: number;
   /** Why the team has stopped waking its members. The person's next message lifts it. */
   paused?: string;
+  /** The person stopped everyone. What was under way or waiting starts again only on Continue. */
+  stopped?: true;
   createdAt: string;
   endedAt?: string;
+}
+
+/** The state of a message that asks for a piece of work. Its replies are the talk about it. */
+export interface TeamTask {
+  state: "open" | "done";
+  /** The member who has it. */
+  owner?: string;
+  result?: string;
 }
 
 export interface TeamMessage {
   seq: number;
   teamId: string;
+  /** The message that began the thread this one replies in. Only a channel has threads. */
+  thread?: number;
+  task?: TeamTask;
+  /** The turn a channel's member wrote it in, which leads to what that turn changed. */
+  runId?: string;
   /** A member's name, `you` for the person, or `capsule` for what the app noticed. */
   from: string;
   text: string;
@@ -53,7 +78,7 @@ export interface TeamView {
 
 export interface TeamCandidate { harnessId: HarnessId; model?: string; role?: string }
 export interface StartTeamInput { projectId: string; goal: string; members: TeamCandidate[]; worktree?: boolean }
-export type TeamOp = { type: "post"; text: string } | { type: "add"; member: TeamCandidate } | { type: "continue" } | { type: "end" };
+export type TeamOp = { type: "post"; text: string } | { type: "add"; member: TeamCandidate } | { type: "stop" } | { type: "continue" } | { type: "end" };
 
 export const TEAM_MIN = 2;
 export const TEAM_MAX = 4;
@@ -100,6 +125,9 @@ function readCandidate(value: unknown): TeamCandidate | undefined {
   return { harnessId, ...(model !== undefined ? { model: text(model, 256)! } : {}), ...(role !== undefined ? { role: text(role, TEAM_ROLE_LIMIT)! } : {}) };
 }
 
+export const readTeamText = text;
+export const readTeamCandidate = readCandidate;
+
 export function readStartTeam(value: unknown): StartTeamInput | undefined {
   if (!value || typeof value !== "object") return undefined;
   const { projectId, goal, members, worktree } = value as Record<string, unknown>;
@@ -114,7 +142,7 @@ export function readStartTeam(value: unknown): StartTeamInput | undefined {
 export function readTeamOp(value: unknown): TeamOp | undefined {
   if (!value || typeof value !== "object") return undefined;
   const op = value as Record<string, unknown>;
-  if (op.type === "continue" || op.type === "end") return { type: op.type };
+  if (op.type === "stop" || op.type === "continue" || op.type === "end") return { type: op.type };
   if (op.type === "post") { const said = text(op.text, TEAM_MESSAGE_LIMIT); return said ? { type: "post", text: said } : undefined; }
   if (op.type === "add") { const member = readCandidate(op.member); return member ? { type: "add", member } : undefined; }
   return undefined;
@@ -138,10 +166,15 @@ export function teamBrief(team: Team, sessionId: string): string | undefined {
   ].join("\n\n");
 }
 
-/** The first line of every wake, which is how one waiting in a queue is known. */
+/** The first line of a wake from a team. */
 export const TEAM_WAKE_OPEN = "New on the team board:";
 
-/** The turn a mention starts: everything on the board this member has not seen. Every line of a message is quoted, so no message can hold a line that names another author. */
+/** Every line of a message is quoted, so no message can hold a line that names another author. */
+export function quoteMessage(message: TeamMessage, note = ""): string {
+  return `**${message.from === "you" ? "The person" : `@${message.from}`}**${note}:\n${message.text.split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/u).map((line) => `> ${line}`).join("\n")}`;
+}
+
+/** The turn a mention starts: everything on the board this member has not seen. */
 export function wakePrompt(messages: readonly TeamMessage[]): string {
-  return [TEAM_WAKE_OPEN, ...messages.map((message) => `**${message.from === "you" ? "The person" : `@${message.from}`}**:\n${message.text.split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/u).map((line) => `> ${line}`).join("\n")}`)].join("\n\n");
+  return [TEAM_WAKE_OPEN, ...messages.map((message) => quoteMessage(message))].join("\n\n");
 }

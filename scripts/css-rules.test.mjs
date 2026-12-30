@@ -119,7 +119,7 @@ describe("keyboard focus", () => {
     ["styles.css", ".preview-address-input:focus-visible"],
     ["styles.css", ".file-editor-area:focus-visible"],
     ["styles.css", ".terminal-dock-rail:focus-visible"],
-    ["features/channels/channels.css", ".channel-message-search:has(input:focus-visible)"],
+    ["features/channels/channels.css", ".channel-scroll:focus-visible"],
     ["features/board/board.css", ".board-menu button:focus-visible"],
     ["features/board/board.css", ".board-dialog-list button:focus-visible"],
     ["features/conversation/stash-panel.css", ".stash-search:has(input:focus-visible)"],

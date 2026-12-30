@@ -9,13 +9,14 @@ function board(change: Partial<Team> = {}) {
   const member = (name: "claude" | "codex" | "grok") => ({ sessionId: name, name, harnessId: name, readTo: 0 });
   let team: Team = { id: "t", projectId: "p", goal: "Go", wakes: 0, createdAt: now(), members: [member("claude"), member("codex"), member("grok")], ...change };
   const messages: TeamMessage[] = [];
-  const queues = new Map<string, string>(), held = new Set<string>(), full = new Set<string>(), sent: string[] = [];
+  const queues = new Map<string, string>(), held = new Set<string>(), full = new Set<string>(), sent: string[] = [], stopped: string[] = [];
   const host: TeamHost = {
     list: () => [team], save: (next) => { team = next; },
     append: (message) => { const added = { ...message, seq: messages.length + 1 }; messages.push(added); return added; },
     messages: (_team, after = 0) => messages.filter((message) => message.seq > after),
     assertWorkAllowed: () => undefined, requireProject: () => { throw new Error("unused"); }, refusal: () => undefined,
-    createLead: () => { throw new Error("unused"); }, createMember: () => { throw new Error("unused"); }, deleteSession: async () => undefined,
+    message: () => undefined, projectName: () => undefined, stopTurn: async (id) => { stopped.push(id); },
+    createConversation: () => { throw new Error("unused"); }, createMember: () => { throw new Error("unused"); }, deleteSession: async () => undefined,
     session: (id) => ({ id }) as Session, latestRun: () => undefined, replyOf: () => "Added the tests.", send: async () => undefined,
     queueWake: (id, content, release) => {
       if (full.has(id)) throw new Error("The queue is full.");
@@ -29,7 +30,7 @@ function board(change: Partial<Team> = {}) {
     stopped: () => false, emit: () => undefined, log: () => undefined, now,
   };
   const teams = new Teams(host);
-  return { teams, messages, queues, held, full, sent, now, team: () => team, say: (from: string, text: string) => teams.call(from, "post_message", { text }).detail };
+  return { teams, messages, queues, held, full, sent, stopped, now, team: () => team, say: (from: string, text: string) => teams.call(from, "post_message", { text }).detail };
 }
 const run = (sessionId: string, createdAt: string, status: Run["status"] = "completed") => ({ id: `run-${sessionId}`, sessionId, projectId: "p", status, createdAt }) as Run;
 
@@ -63,6 +64,39 @@ describe("team hand-offs", () => {
     expect(sent).toEqual([]);
     held.clear();
     expect(say("claude", "@codex now")).toContain("@codex will get a turn.");
+  });
+
+  it("stops everyone at once, and starts only who the person names after that", () => {
+    const { teams, messages, queues, sent, stopped, now, team, say } = board();
+    const startedAt = now();
+    say("claude", "@codex write the tests");
+    teams.apply("t", { type: "stop" });
+    expect(stopped).toEqual(["claude", "codex", "grok"]);
+    expect(queues.size).toBe(0);
+    const posted = messages.length;
+    teams.runEnded(run("claude", startedAt, "cancelled"));
+    expect(messages).toHaveLength(posted);
+    expect(say("claude", "@grok go on")).toContain("You stopped everyone");
+    sent.length = 0;
+    teams.apply("t", { type: "post", text: "@grok only you" });
+    expect(sent).toEqual(["grok"]);
+    expect(team()).toMatchObject({ paused: undefined, stopped: undefined });
+  });
+
+  it("starts again what Stop left waiting when the person presses Continue", () => {
+    const { teams, sent, say } = board();
+    say("claude", "@codex write the tests");
+    teams.apply("t", { type: "stop" });
+    sent.length = 0;
+    teams.apply("t", { type: "continue" });
+    expect(sent).toEqual(["codex"]);
+  });
+
+  it("says on the board when one member was stopped, and starts nobody for it", () => {
+    const { teams, messages, sent, now } = board();
+    teams.runEnded(run("codex", now(), "cancelled"));
+    expect(messages.at(-1)).toMatchObject({ from: "capsule", text: "@codex was stopped before finishing.", mentions: [] });
+    expect(sent).toEqual([]);
   });
 
   it("lets a held member go when the person presses Continue", () => {

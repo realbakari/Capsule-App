@@ -7,7 +7,7 @@ describe("ipc scopes", () => {
   it("limits conversation control to named operations, never administration", () => {
     for (const channel of ["sendMessage", "createSession", "stopRun", "forceStopRun", "resolveApproval", "listSessions"]) expect(isChannelAllowed(channel, ["control"])).toBe(true);
     expect(isChannelAllowed("forceStopRun", ["read"])).toBe(false);
-    for (const channel of ["terminalStart", "updateSettings", "remotePair", "remoteRevoke", "writeFile", "deleteSession", "connectRelay", "analyticsStatus", "constructor"]) expect(isChannelAllowed(channel, ["control"])).toBe(false);
+    for (const channel of ["terminalStart", "updateSettings", "remotePair", "remoteRevoke", "writeFile", "deleteSession", "analyticsStatus", "constructor"]) expect(isChannelAllowed(channel, ["control"])).toBe(false);
     // Tidying threads is reversible and allowed; deleting one is not.
     for (const channel of ["renameSession", "archiveSession", "restoreSession", "pinSession"]) {
       expect(isChannelAllowed(channel, ["control"])).toBe(true);
@@ -38,32 +38,6 @@ describe("ipc scopes", () => {
   it("keeps the machine out of a viewer's reach", () => {
     for (const channel of [
       "sendMessage",
-      "relayStatus",
-      "connectRelay",
-      "disconnectRelay",
-      "rememberRelay",
-      "forgetRelay",
-      "channelAvatar",
-      "sharedChannelDetails",
-      "updateSharedChannel",
-      "manageSharedChannel",
-      "channelReactions",
-      "reactToChannelMessage",
-      "listSharedChannels",
-      "createSharedChannel",
-      "channelMembership",
-      "channelMembers",
-      "inviteChannelMember",
-      "removeChannelMember",
-      "channelMessages",
-      "postChannelMessage",
-      "channelRouteStatus",
-      "configureChannelRoute",
-      "listSavedChannelRoutes",
-      "removeChannelRoute",
-      "runChannelHarness",
-      "listChannelHarnessJobs",
-      "shareChannelHarnessReply",
       "terminalStart",
       "terminalInput",
       "terminalAcknowledge",

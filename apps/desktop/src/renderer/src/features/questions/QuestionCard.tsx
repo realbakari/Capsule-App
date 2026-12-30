@@ -50,7 +50,7 @@ function isAnswered(draft: Draft | undefined): boolean {
  * or answer on their own. "Don't answer" lets the
  * agent carry on with its own judgement.
  */
-export function QuestionCard({ approval, sessionId }: { approval: ApprovalRequest; sessionId?: string }) {
+export function QuestionCard({ approval, sessionId, asker }: { approval: ApprovalRequest; sessionId?: string; asker?: string }) {
   const { api, approvals, harnesses, openPath, session } = useWorkspace();
   const questions = useMemo(() => approval.details?.questions ?? [], [approval.details?.questions]);
   const [index, setIndex] = useState(() => questionProgress(approval.id).index);
@@ -244,7 +244,7 @@ export function QuestionCard({ approval, sessionId }: { approval: ApprovalReques
       }}
     >
       <header className="question-head">
-        <span className="question-kicker">{harnessDisplayName(harnesses, approval.agentName, "The agent")} asks</span>
+        <span className="question-kicker">{asker ?? harnessDisplayName(harnesses, approval.agentName, "The agent")} asks</span>
         {questions.length > 1 && <span className="question-progress">Question {index + 1} of {questions.length}</span>}
       </header>
       {question.header && <span className="question-tag">{question.header}</span>}

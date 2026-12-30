@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { turnPrompt } from "@capsule/shared";
 import { canSteerTurn } from "../../lib/harness";
 import { useWorkspace } from "../../lib/workspace";
 import "./queued-prompts.css";
@@ -36,7 +37,7 @@ export function QueuedPrompts() {
       <ol className="queued-prompts-list">
         {queue.slice(0, all || queue.length <= QUEUE_SHOWN + 1 ? undefined : QUEUE_SHOWN).map((item, index) => (
           <li key={item.id} className="queued-prompt" aria-current={queuedEdit?.id === item.id ? "true" : undefined}>
-            <span className="queued-prompt-text" title={item.content}>{item.content || "(attachments only)"}</span>
+            <span className="queued-prompt-text" title={turnPrompt(item.content)}>{turnPrompt(item.content) || "(attachments only)"}</span>
             {item.attachments.length > 0 && <span className="queued-prompt-meta">{item.attachments.length} file{item.attachments.length === 1 ? "" : "s"}</span>}
             {queuedEdit?.id === item.id && <span className="queued-prompt-meta">Editing</span>}
             {!readOnly && <span className="queued-prompt-actions">

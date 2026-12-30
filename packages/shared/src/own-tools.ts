@@ -2,7 +2,7 @@ import type { ToolKind } from "./tool-run-summary.js";
 
 /*
  * Capsule gives agents tools of its own: the browser, the simulator, the board,
- * notes and the team. An agent reports one by its name for programs, such as
+ * notes, the team and channels. An agent reports one by its name for programs, such as
  * `mcp__capsule-browser__browser_click`. People read what it does instead.
  */
 
@@ -43,9 +43,14 @@ const OWN_TOOLS: Record<string, { words: Words; kind?: ToolKind }> = {
   list_team: { words: ["Check the team", "Checking the team", "Checked the team"] },
   read_messages: { words: ["Read the team board", "Reading the team board", "Read the team board"] },
   post_message: { words: ["Post on the team board", "Posting on the team board", "Posted on the team board"] },
+  channel_members: { words: ["See who is in the channel", "Checking who is in the channel", "Checked who is in the channel"] },
+  channel_read: { words: ["Read the channel", "Reading the channel", "Read the channel"] },
+  channel_post: { words: ["Post in the channel", "Posting in the channel", "Posted in the channel"] },
+  channel_tasks: { words: ["Read the channel’s tasks", "Reading the channel’s tasks", "Read the channel’s tasks"] },
+  channel_finish_task: { words: ["Finish a task in the channel", "Finishing a task in the channel", "Finished a task in the channel"] },
 };
 
-const SERVERS = "capsule[-_](?:browser|simulator|tasks|notes|team)";
+const SERVERS = "capsule[-_](?:browser|simulator|tasks|notes|team|channel)";
 /** Every way an agent writes one: `mcp__server__tool`, `server: tool`, `server/tool`, `server.tool` and `tool (server MCP Server)`. */
 const NAMED = [new RegExp(`^(?:mcp__)?${SERVERS}(?:__|[:/.]\\s*|\\s+)(\\w+)$`, "u"), new RegExp(`^(\\w+)\\s+\\(${SERVERS}(?:\\s+MCP(?:\\s+server)?)?\\)$`, "iu")];
 

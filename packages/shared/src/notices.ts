@@ -1,6 +1,7 @@
 import type { CapsuleSettings } from "./runtime.js";
 import type { ApprovalRequest, Run } from "./types.js";
 import { reportsTarget, requestedTool, requestOperation } from "./request-operation.js";
+import { isChannelTurn } from "./channels.js";
 import { detectUsageLimit, formatResetTime } from "./usage-limit.js";
 
 /**
@@ -24,6 +25,7 @@ export type NoticeKind =
   | "needs-approval"
   | "question"
   | "long-command"
+  | "message"
   | "snooze-ended";
 
 /** Where the person is when it happens. */
@@ -61,6 +63,7 @@ const RULES: Record<NoticeKind, NoticeRule> = {
   "usage-limit": { setting: "notifyRunComplete", toast: true, rank: 1, verb: "hit a usage limit" },
   "long-command": { setting: "notifyLongCommands", toast: true, rank: 1, verb: "is running a long command" },
   finished: { setting: "notifyRunComplete", toast: true, rank: 2, verb: "finished" },
+  message: { setting: "notifyRunComplete", toast: true, rank: 2, verb: "has a message" },
   "snooze-ended": { setting: "notifyRunComplete", toast: false, rank: 2, verb: "is back from snooze" },
 };
 
@@ -86,6 +89,9 @@ export interface Notice {
   sessionId?: string;
   /** About the side chat beside that thread; opening it opens the side chat. */
   side?: boolean;
+  /** A message in a channel; opening it opens the channel, at its thread. */
+  channel?: { id: string; thread?: number };
+  /** The conversation, or for a message who wrote it and where. */
   threadTitle: string;
   project?: string;
   /** The specifics: the question, what wants approving, why it failed, when a limit lifts. */
@@ -100,11 +106,11 @@ function firstLine(text: string | undefined): string | undefined {
   return line.length > DETAIL_LIMIT ? `${line.slice(0, DETAIL_LIMIT - 1)}…` : line;
 }
 
-/** What a settled run has to say, or nothing: stopping a turn yourself is not news. */
-export function runNotice(run: Pick<Run, "status" | "error">, now = new Date()): Pick<Notice, "kind" | "detail"> | undefined {
+/** What a settled run has to say, or nothing: stopping a turn yourself is not news, and a channel's turn ends in a message that is. */
+export function runNotice(run: Pick<Run, "status" | "error"> & { prompt?: string }, now = new Date()): Pick<Notice, "kind" | "detail"> | undefined {
   switch (run.status) {
     case "completed":
-      return { kind: "finished" };
+      return isChannelTurn(run.prompt) ? undefined : { kind: "finished" };
     case "failed": {
       const limit = detectUsageLimit(run.error, now);
       if (limit.limited) return { kind: "usage-limit", detail: limit.resetsAt ? `Resets at ${formatResetTime(limit.resetsAt, now)}` : undefined };
@@ -133,6 +139,7 @@ export function longCommandNotice(command: { title: string; seconds: number }): 
 }
 
 export function toastText(notice: Notice): { title: string; detail?: string } {
+  if (notice.kind === "message") return { title: notice.threadTitle, detail: notice.detail };
   return { title: `“${notice.threadTitle}” ${RULES[notice.kind].verb}`, detail: notice.detail };
 }
 
@@ -142,6 +149,7 @@ function capitalize(text: string): string {
 
 /** The thread's name leads, because "Finished" alone does not say which of a dozen threads it was. */
 export function desktopText(notice: Notice): { title: string; body: string } {
+  if (notice.kind === "message") return { title: notice.threadTitle, body: notice.detail ?? "" };
   const what = notice.detail ? `${capitalize(RULES[notice.kind].verb)}: ${notice.detail}` : capitalize(RULES[notice.kind].verb);
   return { title: notice.threadTitle, body: notice.project ? `${notice.project} · ${what}` : what };
 }
@@ -152,7 +160,7 @@ export function desktopText(notice: Notice): { title: string; body: string } {
  * its latest notice, since an approval followed by a finish was answered, and
  * clicking opens the most urgent thread.
  */
-export function coalesceNotices(notices: readonly Notice[]): { title: string; body: string; sessionId?: string; side?: boolean } | undefined {
+export function coalesceNotices(notices: readonly Notice[]): { title: string; body: string } & Pick<Notice, "sessionId" | "side" | "channel"> | undefined {
   const byThread = new Map<string, Notice>();
   notices.forEach((notice, index) => {
     const key = notice.sessionId ? `${notice.sessionId}${notice.side ? ":side" : ""}` : `notice:${index}`;
@@ -162,14 +170,20 @@ export function coalesceNotices(notices: readonly Notice[]): { title: string; bo
   const ordered = [...byThread.values()].sort((left, right) => RULES[left.kind].rank - RULES[right.kind].rank);
   const [first] = ordered;
   if (!first) return undefined;
-  if (ordered.length === 1) return { ...desktopText(first), sessionId: first.sessionId, ...(first.side ? { side: true } : {}) };
+  const target = { sessionId: first.sessionId, ...(first.side ? { side: true } : {}), ...(first.channel ? { channel: first.channel } : {}) };
+  if (ordered.length === 1) return { ...desktopText(first), ...target };
   const needYou = ordered.filter((notice) => RULES[notice.kind].rank < 2).length;
   const woke = ordered.filter((notice) => notice.kind === "snooze-ended").length;
-  const finished = ordered.length - woke;
+  const messages = ordered.filter((notice) => notice.kind === "message").length;
+  const finished = ordered.length - woke - messages;
+  const parts = [
+    finished && `${finished} conversation${finished === 1 ? "" : "s"} finished`,
+    messages && `${messages} new message${messages === 1 ? "" : "s"}`,
+    woke && `${woke} ${finished || messages ? woke === 1 ? "is" : "are" : "conversations are"} back from snooze`,
+  ].filter(Boolean);
   const title = needYou > 0
     ? `${needYou} conversation${needYou === 1 ? " needs" : "s need"} you`
-    : !finished ? `${woke} conversations are back from snooze`
-      : `${finished} conversation${finished === 1 ? "" : "s"} finished${woke ? `, ${woke} ${woke === 1 ? "is" : "are"} back from snooze` : ""}`;
+    : parts.join(", ");
   const body = ordered.map((notice) => toastText(notice).title).join(" · ");
-  return { title, body, sessionId: first.sessionId, ...(first.side ? { side: true } : {}) };
+  return { title, body, ...target };
 }

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { isDiffScope, type DiffScope, type ReviewCommit, type Run } from "@capsule/shared";
+import { isDiffScope, turnPrompt, type DiffScope, type ReviewCommit, type Run } from "@capsule/shared";
 import { clip } from "./next-step";
 import { StoredMap } from "./stored-map";
 
@@ -88,7 +88,7 @@ export function reviewTurns(runs: readonly Run[]): ReviewTurn[] {
   return ordered
     .map((run, index) => ({ run, number: index + 1 }))
     .filter(({ run }) => Boolean(run.checkpointRef))
-    .map(({ run, number }) => ({ runId: run.id, number, label: `Turn ${number} · ${promptExcerpt(run.prompt)}` }))
+    .map(({ run, number }) => ({ runId: run.id, number, label: `Turn ${number} · ${promptExcerpt(turnPrompt(run.prompt))}` }))
     .reverse();
 }
 

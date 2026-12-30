@@ -44,15 +44,6 @@ export type PolicyScope =
   | "skill"
   | "task";
 
-export type ChannelName =
-  | "buzz"
-  | "telegram"
-  | "discord"
-  | "slack"
-  | "whatsapp"
-  | "web"
-  | "other";
-
 export type MockScenario =
   | "successful_run"
   | "failed_run"
@@ -60,7 +51,6 @@ export type MockScenario =
   | "verification_failure"
   | "multi_agent"
   | "long_running"
-  | "buzz_message"
   | "tool_failure"
   | "tool_run"
   | "visual_reply"
@@ -85,7 +75,6 @@ export interface RuntimeStatus {
 export interface SubsystemStatus {
   capsuleCore: ConnectionState;
   openclawGateway: ConnectionState;
-  buzz: ConnectionState;
   database: ConnectionState;
   keychain: ConnectionState;
 }
@@ -1126,19 +1115,6 @@ export interface Run {
   createdAt: string;
   updatedAt: string;
   completedAt?: string;
-}
-
-export interface ChannelBinding {
-  id: string;
-  channel: ChannelName;
-  channelId: string;
-  displayName: string;
-  room?: string;
-  thread?: string;
-  sessionId?: string;
-  runId?: string;
-  sender?: string;
-  status: ConnectionState;
 }
 
 export interface CreateProjectInput {
