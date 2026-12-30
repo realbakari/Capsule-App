@@ -86,6 +86,8 @@ describe("teams", { timeout: 60_000 }, () => {
     const { engine, project } = await open();
     const { team } = await engine.startTeam({ projectId: project.id, goal: "Go", members: [{ harnessId: "claude" }, { harnessId: "codex" }] });
     const lead = team.members[0]!;
+    // A lead asks during its turn, so the goal that began it is never the answer.
+    await vi.waitFor(() => expect(engine.listRuns(lead.sessionId)).toHaveLength(1));
     await engine.callTeamTool(lead.sessionId, "post_message", { text: "@you which port?" });
     expect(engine.listTeams()[0]!.asked?.text).toContain("which port");
     expect(engine.updateTeam(team.id, { type: "post", text: "8080" }).asked).toBeUndefined();
