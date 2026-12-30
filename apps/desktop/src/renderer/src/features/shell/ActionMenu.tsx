@@ -158,10 +158,12 @@ export function ActionMenu({
       onCloseRef.current();
     };
     const onResize = () => onCloseRef.current();
-    window.addEventListener("scroll", onScroll, true);
+    /* The next frame first tells of scrolls from before the menu opened, as when a conversation goes to its end. */
+    const listening = requestAnimationFrame(() => window.addEventListener("scroll", onScroll, true));
     window.addEventListener("resize", onResize);
     window.addEventListener("blur", onResize);
     return () => {
+      cancelAnimationFrame(listening);
       window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("blur", onResize);
