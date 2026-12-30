@@ -1,3 +1,6 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { CapsuleEngine } from "./engine.js";
 import { engineIn, temp } from "./test-fixture.js";
@@ -39,6 +42,26 @@ describe("board chains", { timeout: 20_000 }, () => {
     await settled(engine, c.id);
     expect(turns(engine, b.id)).toHaveLength(1);
     expect(turns(engine, c.id)).toHaveLength(1);
+  });
+
+  it("starts a waiting card from the code as it is by then, unless its worktree was used", async () => {
+    const { engine } = await open();
+    const repository = temp("capsule-board-repo-");
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Dev", "-c", "user.email=dev@example.com", ...args], { cwd: repository });
+    git("init", "-q", "-b", "main");
+    git("commit", "-q", "--allow-empty", "-m", "Start");
+    const project = engine.createProject({ name: "Fresh", workingDirectory: repository });
+    const card = (title: string, dependsOn: string[]) => engine.createBoardCard({ projectId: project.id, title, prompt: title, dependsOn, autoStart: true, workspaceMode: "worktree" });
+    const first = await engine.createBoardCard({ projectId: project.id, title: "First", prompt: "First", dependsOn: [], autoStart: false, start: true });
+    const [waiting, used] = [await card("Waiting", [first.id]), await card("Used", [first.id])];
+    writeFileSync(path.join(used.workingDirectory!, "mine.txt"), "mine");
+    await settled(engine, first.id);
+    writeFileSync(path.join(repository, "parser.ts"), "export {};");
+    git("add", "."); git("commit", "-q", "-m", "Add the parser");
+    await engine.updateBoardCard(first.id, { type: "done" });
+    await settled(engine, waiting.id);
+    await settled(engine, used.id);
+    expect([waiting, used].map((session) => existsSync(path.join(session.workingDirectory!, "parser.ts")))).toEqual([true, false]);
   });
 
   it("holds a dependent whose card failed until someone starts it anyway", async () => {

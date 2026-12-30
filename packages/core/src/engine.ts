@@ -626,6 +626,7 @@ export class CapsuleEngine {
     latestRuns: () => new Map(this.repos.listLatestRuns().map((run) => [run.sessionId, run])),
     isBusy: (sessionId) => this.sessionBusy(sessionId),
     createSession: (input, origin) => this.createSession(input, origin),
+    freshen: (sessionId) => this.freshenWorktree(sessionId),
     send: async (sessionId, content) => { await this.sendMessage({ sessionId, content }); },
     emit: () => this.events.emit("state", { command: "sessions-updated" }),
     log: (message) => this.log(message),
@@ -3268,6 +3269,18 @@ export class CapsuleEngine {
     const project = this.requireProject(projectId);
     if (!project.workingDirectory || isInboxProject(project)) return { defaultRef: "HEAD", choices: [] };
     return listGitWorktreeBases(project.workingDirectory);
+  }
+
+  /** One with changes or commits of its own stays as it is. */
+  private async freshenWorktree(id: string): Promise<void> {
+    const session = this.requireSession(id);
+    const project = this.requireProject(session.projectId);
+    const baseRef = parseGitRefName(session.worktreeBaseRef);
+    if (session.workspaceMode !== "worktree" || !session.workingDirectory || !session.worktreeBranch || !project.workingDirectory || !baseRef) return;
+    const result = await rebaseFreshWorktree(project.workingDirectory, worktreeTop(session.workingDirectory, project.id), session.worktreeBranch, baseRef, { forward: true });
+    this.log(result.detail, `Checked the base of the worktree of ${session.id}`);
+    // What was installed for the older code may not fit the new.
+    if (result.moved) this.runWorktreeSetupActions(session, project);
   }
 
   /** Point a worktree conversation that has not started at a different base. */

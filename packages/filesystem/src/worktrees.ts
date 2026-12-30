@@ -6,6 +6,7 @@ import { captureCheckpoint, deleteCheckpointRef, hasCheckpoint, keepCheckpointSe
 import { cutLinks } from "./folder-links.js";
 import { remoteCommandFailure } from "./remote-errors.js";
 import { fillSubmodules, moveSubmodules, isPlainSubmodule, presentSubmodules } from "./submodules.js";
+import { copyIncludedFiles } from "./worktree-include.js";
 import { collectLocalFiles, diskIsFull, FULL_STATUS, localFiles, readRemovalState, trashOneByOne, unfinishedOperation, type MoveToTrash } from "./worktree-removal.js";
 
 export interface WorktreeResult {
@@ -18,6 +19,8 @@ export interface WorktreeResult {
   branch?: string;
   /** The base the branch started from, as a person would name it. */
   baseRef?: string;
+  /** The branch now stands on another commit than before. */
+  moved?: boolean;
   /** Something the person should know although it worked. */
   note?: string;
   /** Why a worktree that could have been removed was kept. */
@@ -86,7 +89,9 @@ type ResolvedBase = { ok: true; ref: string; commit: string; note?: string } | {
  */
 export async function resolveWorktreeBase(repository: string, requested?: GitRefName): Promise<ResolvedBase> {
   const names = await remotes(repository);
-  const ref = requested ?? (await defaultWorktreeBase(repository, names));
+  const chosen = requested ?? (await defaultWorktreeBase(repository, names));
+  // By name, since what is checked out here can change before the base is looked up again.
+  const ref = chosen === "HEAD" ? (await git(repository, ["branch", "--show-current"])).stdout.trim() || chosen : chosen;
   const remoteRef = splitRemoteRef(ref, names);
   let note: string | undefined;
   if (remoteRef) {
@@ -146,7 +151,8 @@ export async function createWorktree(
     if (!added.ok) return { ok: false, detail: added.detail || "Could not create worktree." };
     if (options.upstream) await git(destination, ["branch", `--set-upstream-to=${options.upstream}`, branch]);
     const unfilled = await fillSubmodules(root.stdout.trim(), destination);
-    const notes = [base.note, unfilled].filter(Boolean).join(" ");
+    const uncopied = await copyIncludedFiles(root.stdout.trim(), destination);
+    const notes = [base.note, unfilled, uncopied].filter(Boolean).join(" ");
     return { ok: true, detail: notes || `Created ${branch} from ${base.ref}.`, ...(notes ? { note: notes } : {}), path: destination, folder: path.join(destination, subfolder), branch, baseRef: base.ref };
 
   });
@@ -155,11 +161,17 @@ export async function createWorktree(
 /**
  * Move a not-yet-used worktree's branch to a different base. Refused when the
  * branch holds anything of its own: uncommitted files, or commits no other
- * branch or remote has.
+ * branch or remote has. `forward` also refuses to drop any commit the new base
+ * lacks, for when nobody chose the move.
  */
-export async function rebaseFreshWorktree(repository: string, worktree: string, branch: string, baseRef: GitRefName): Promise<WorktreeResult> {
+export async function rebaseFreshWorktree(repository: string, worktree: string, branch: string, baseRef: GitRefName, { forward = false } = {}): Promise<WorktreeResult> {
   return inRepository(repository, async () => {
 
+    // First, because it can wait for a remote, and the checks have to be true when the branch moves.
+    const base = await resolveWorktreeBase(repository, baseRef);
+    if (!base.ok) return { ok: false, detail: base.detail };
+    const { missing } = await projectSubfolder(repository, base);
+    if (missing) return { ok: false, detail: missing };
     const status = await git(worktree, FULL_STATUS);
     if (!status.ok) return { ok: false, detail: status.stderr || `Could not inspect ${worktree}.` };
     if (status.stdout.trim()) return { ok: false, detail: "The worktree has changes, so its base branch can no longer change." };
@@ -170,16 +182,16 @@ export async function rebaseFreshWorktree(repository: string, worktree: string, 
     if (!own.ok || own.stdout.trim() !== "0") {
       return { ok: false, detail: "The worktree branch has its own commits, so its base branch can no longer change." };
     }
-    const base = await resolveWorktreeBase(repository, baseRef);
-    if (!base.ok) return { ok: false, detail: base.detail };
-    const { missing } = await projectSubfolder(repository, base);
-    if (missing) return { ok: false, detail: missing };
+    if (forward && !(await git(worktree, ["merge-base", "--is-ancestor", "HEAD", base.commit])).ok) {
+      return { ok: false, detail: `The worktree has commits that ${base.ref} does not, so it stays as it is.` };
+    }
+    const before = (await git(worktree, ["rev-parse", "HEAD"])).stdout.trim();
     const moved = await git(worktree, ["reset", "--keep", base.commit], process.env, FOLDER_WRITE_TIMEOUT);
     if (!moved.ok) return { ok: false, detail: moved.stderr || "Could not move the worktree to the new base." };
     const unmoved = await moveSubmodules(worktree);
     const unfilled = await fillSubmodules(await repositoryRoot(repository), worktree);
     const notes = [base.note, unmoved, unfilled].filter(Boolean).join(" ");
-    return { ok: true, detail: notes || `${branch} now starts from ${base.ref}.`, ...(notes ? { note: notes } : {}), path: worktree, branch, baseRef: base.ref };
+    return { ok: true, detail: notes || `${branch} now starts from ${base.ref}.`, ...(notes ? { note: notes } : {}), path: worktree, branch, baseRef: base.ref, moved: before !== base.commit };
 
   });
 }

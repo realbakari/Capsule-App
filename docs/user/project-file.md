@@ -46,19 +46,28 @@ Shared actions are commands that someone else wrote, so Capsule runs them only a
 
 ### Preparing a worktree
 
-A new worktree has only the files that Git tracks. Use these variables to reach the rest:
+A new worktree has only the files that Git tracks. To bring files that Git ignores, such as `.env.local`, name them in a `.worktreeinclude` file at the top of the repository. It is written like `.gitignore`:
+
+```
+.env.local
+config/*.local.json
+```
+
+Capsule copies each one into a new worktree if Git ignores it there too, so it cannot end up in a commit. A file that is already there stays, and links are not copied.
+
+For anything more, run an action. These variables name the two folders:
 
 | Variable | Folder |
 | --- | --- |
 | `CAPSULE_PROJECT_DIR` | The project folder you added to Capsule |
 | `CAPSULE_WORKTREE_DIR` | The conversation's worktree. Not set when it works in the project folder. |
 
-This copies a local settings file and installs packages before the agent starts:
+This installs packages before the agent starts:
 
 ```json
 {
   "name": "Setup",
-  "command": "cp \"$CAPSULE_PROJECT_DIR/.env\" . && pnpm install",
+  "command": "pnpm install",
   "runOnWorktreeCreate": true,
   "waitBeforeFirstTurn": true
 }

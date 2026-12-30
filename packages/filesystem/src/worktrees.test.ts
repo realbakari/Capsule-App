@@ -29,6 +29,30 @@ describe("Git worktrees", () => {
     expect(fs.existsSync(destination)).toBe(false);
   });
 
+  it("copies the ignored files a project names, but never one the branch would commit, replace or send elsewhere", async () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "capsule-worktree-")));
+    const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "capsule-outside-")));
+    roots.push(root, outside);
+    const write = (file: string, text: string) => { fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); fs.writeFileSync(path.join(root, file), text); };
+    git(root, "init", "-q", "-b", "main");
+    git(root, "config", "user.email", "capsule@example.test");
+    git(root, "config", "user.name", "Capsule Test");
+    write(".gitignore", ".env*\nlocal/\n");
+    write(".worktreeinclude", ".env*\nlocal/\nnotes.txt\n");
+    fs.symlinkSync(outside, path.join(root, "linked"));
+    write("data", "a file on the branch");
+    git(root, "add", ".");
+    git(root, "commit", "-qm", "initial");
+    for (const name of ["linked", "data"]) fs.unlinkSync(path.join(root, name));
+    for (const file of [".env", "app/.env.local", "local/data.txt", "linked/.env", "data/deep/.env", "notes.txt"]) write(file, file);
+    const destination = `${root}-thread`;
+    expect((await createWorktree(root, destination, "capsule/thread")).note).toBeUndefined();
+    const has = (file: string) => fs.existsSync(path.join(destination, file));
+    expect([".env", "app/.env.local", "local/data.txt"].map(has)).toEqual([true, true, true]);
+    expect([has("notes.txt"), fs.readdirSync(outside)]).toEqual([false, []]);
+    expect(git(destination, "status", "--porcelain")).toBe("");
+  });
+
   async function threadWorktree() {
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "capsule-worktree-")));
     roots.push(root);

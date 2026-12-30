@@ -35,6 +35,8 @@ export interface BoardHost {
   /** A turn is running or being admitted in this thread. */
   isBusy(sessionId: string): boolean;
   createSession(input: CreateSessionInput, origin?: ThreadOrigin): Promise<Session>;
+  /** Moves a worktree nobody has worked in to where its base is now. */
+  freshen(sessionId: string): Promise<void>;
   /** The same path as pressing send in the thread. */
   send(sessionId: string, prompt: string): Promise<void>;
   emit(): void;
@@ -167,6 +169,10 @@ export class BoardService {
     if (!session || !pending) return;
     this.starting.add(sessionId);
     try {
+      // The worktree is as old as the card, and what the card waited for may have been merged since.
+      if (pending.dependsOn.length || Date.parse(this.host.now()) - Date.parse(pending.createdAt) > 60_000) await this.host.freshen(sessionId);
+      // Somebody wrote in it meanwhile, and that began its first turn.
+      if (!this.host.getSession(sessionId)?.pendingStart) return;
       await this.host.send(sessionId, pending.prompt);
     } catch (error) {
       // Capsule quit under the send: what is saved already says whether it started.

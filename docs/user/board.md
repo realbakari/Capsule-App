@@ -33,6 +33,10 @@ card it waits for. The agent finishing is not enough. If you remove a card from
 **Depends on** and the rest are done, the waiting card starts then. To start it by hand
 instead, turn off **Start on its own**.
 
+A card in its own worktree starts from its base branch as it is at that moment,
+so it has whatever was merged while it waited. Work that is done but not merged
+is not there yet. A worktree you have already changed stays as it is.
+
 - If an earlier card fails or is stopped, the waiting card says **Blocked by
   …**. Fix the earlier card and mark it done, or choose **Start anyway**.
 - Chains continue with the window closed. If Capsule was quit, a ready card

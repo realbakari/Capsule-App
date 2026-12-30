@@ -69,7 +69,7 @@ describe("worktree base branch", { timeout: 30_000 }, () => {
     git(seed, "remote", "remove", "origin");
     expect(await defaultWorktreeBase(seed)).toBe("HEAD");
     const created = await createWorktree(seed, path.join(top, "wt-head"), "capsule/two");
-    expect(created).toMatchObject({ ok: true, baseRef: "HEAD" });
+    expect(created).toMatchObject({ ok: true, baseRef: "main" });
     expect(git(path.join(top, "wt-head"), "rev-parse", "HEAD")).toBe(git(seed, "rev-parse", "HEAD"));
     expect((await listWorktreeBases(seed)).remote).toBeUndefined();
   });
@@ -114,6 +114,18 @@ describe("worktree base branch", { timeout: 30_000 }, () => {
     const refused = await rebaseFreshWorktree(clone, worktree, "capsule/five", ref("stale-feature"));
     expect(refused.ok).toBe(false);
     expect(refused.detail).toContain("own commits");
+  });
+
+  it("only moves forward when nobody chose the move", async () => {
+    const { top, clone, upstreamTip } = fixture();
+    const worktree = path.join(top, "wt-forward");
+    await createWorktree(clone, worktree, "capsule/pushed", { baseRef: ref("origin/main") });
+    commit(worktree, "mine.txt", "mine\n");
+    git(worktree, "push", "-q", "origin", "capsule/pushed");
+    expect((await rebaseFreshWorktree(clone, worktree, "capsule/pushed", ref("origin/main"), { forward: true })).ok).toBe(false);
+    expect(fs.existsSync(path.join(worktree, "mine.txt"))).toBe(true);
+    git(worktree, "reset", "-q", "--hard", `${upstreamTip}~1`);
+    expect(await rebaseFreshWorktree(clone, worktree, "capsule/pushed", ref("origin/main"), { forward: true })).toMatchObject({ ok: true, moved: true });
   });
 
   it("refuses a new base without the project's subfolder and leaves the worktree alone", async () => {

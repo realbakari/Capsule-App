@@ -154,7 +154,7 @@ describe("a project that is a folder inside its repository", () => {
 
   it("is refused when the branch does not have the folder, and leaves nothing behind", async () => {
     write(path.join(root, "apps/new/index.ts"), "export {}\n");
-    expect(await createWorktree(path.join(root, "apps/new"), destination, "capsule/new")).toMatchObject({ ok: false, detail: expect.stringContaining("apps/new is not in HEAD") });
+    expect(await createWorktree(path.join(root, "apps/new"), destination, "capsule/new")).toMatchObject({ ok: false, detail: expect.stringContaining("apps/new is not in main") });
     expect(fs.existsSync(destination)).toBe(false);
     expect(git(root, "branch", "--list", "capsule/new")).toBe("");
   });
