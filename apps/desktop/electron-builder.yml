@@ -28,6 +28,10 @@ protocols:
   - name: Capsule
     schemes: [capsule]
 
+# The skills that come with Capsule, on every system.
+extraResources:
+  - from: skills
+    to: skills
 mac:
   icon: icon.icns
   category: public.app-category.developer-tools

@@ -3100,6 +3100,7 @@ async function startEngineOnce(): Promise<void> {
       ownProfile: app.commandLine.hasSwitch("user-data-dir") || Boolean(process.env.CAPSULE_SMOKE_TEST),
     }),
     safeMode,
+    skillsDir: app.isPackaged ? path.join(process.resourcesPath, "skills") : path.join(__dirname, "../../skills"),
     onLog: writeLog,
     moveToTrash: (item) => shell.trashItem(item),
     onWorktreeRemoving: (folder) => { stopTerminalsIn(folder, "Stopped because its conversation’s worktree was removed."); },

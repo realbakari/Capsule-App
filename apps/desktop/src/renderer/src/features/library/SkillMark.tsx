@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import type { Skill } from "@capsule/shared";
+import { CapsuleSkillMark } from "./CapsuleSkillMark";
 import { SkillGlyph } from "./SkillGallery";
 
 // A few plugins publish web-only branding. Keep the picker usable offline
@@ -30,9 +31,10 @@ function OfflineMark({ name }: { name: string }) {
   }
 }
 
-export function SkillMark({ skill }: { skill: Pick<Skill, "name" | "provider"> }) {
+export function SkillMark({ skill }: { skill: Pick<Skill, "name" | "provider"> & { source?: string } }) {
   const [failed, setFailed] = useState<string>();
   const provider = skill.provider;
+  if (skill.source === "Capsule") return <CapsuleSkillMark name={skill.name} />;
   if (!provider) return <SkillGlyph name={skill.name} />;
   const src = provider.logo;
   return <span className="skill-glyph skill-logo" aria-hidden="true">

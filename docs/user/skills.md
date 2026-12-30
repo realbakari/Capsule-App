@@ -2,6 +2,27 @@
 
 A skill is a `SKILL.md` file of instructions that you attach to a message so the agent follows it. Nothing is attached unless you attach it.
 
+## Skills that come with Capsule
+
+Twelve skills are always there, for any agent:
+
+| Skill | What it does |
+| --- | --- |
+| `explain-code` | Explains how a part of your project works, and why |
+| `plan-change` | Turns a request into a short plan, with the risky part first |
+| `find-the-cause` | Works a bug to its cause and fixes it once, with a test |
+| `check-impact` | Finds what a change could break elsewhere, and tests the fact it rests on |
+| `challenge-work` | Argues against a change or a plan, and keeps only what holds up |
+| `prove-it-works` | Uses the finished work as a person would, and reports what was seen |
+| `tidy-change` | Makes your changes smaller and clearer before a review |
+| `clear-words` | Rewrites text so people understand it the first time |
+| `refine-interface` | Makes a working screen look finished, checked up close in light and dark |
+| `add-motion` | Decides whether something should move, then builds the motion |
+| `product-scene` | Builds a picture or short animation of a product in use |
+| `stress-test` | Tries to break a screen or a flow, and reports what broke |
+
+In the skills library they are together under **Capsule**. They are plain instructions. To change one, copy it from its folder into `~/.agents/skills` and edit the copy under a new name.
+
 ## Attach a skill
 
 Type `$` in the message box, or `/` and the skill's name, and pick one. You can attach one skill to each message, with or without text. The skill stays with your draft until you send it or remove it.

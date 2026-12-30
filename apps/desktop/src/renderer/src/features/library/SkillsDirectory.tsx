@@ -1,3 +1,4 @@
+import { CapsuleSkillMark } from "./CapsuleSkillMark";
 import { SkillMark } from "./SkillMark";
 import { SkillGallery } from "./SkillGallery";
 import { useState, useMemo, useEffect, useRef, useSyncExternalStore, type KeyboardEvent } from "react";
@@ -278,18 +279,20 @@ export function SkillsDirectory() {
   }, [inspectSkill, api, inspectRetry]);
 
   const opened = Boolean(inspectSkill);
-  useModalFocus(dialog, opened, () => setInspectSkill(null), ".skill-inspect-close");
+  useModalFocus(dialog, opened, () => setInspectSkill(null), ".dialog-close");
 
   const [collection, setCollection] = useState<string>();
   const providers = useMemo(() => {
     const groups = new Map<string, { name: string; first: Skill; items: Skill[] }>();
     for (const skill of skills) {
-      if (!skill.provider || !skill.tags?.some(tag => tag.startsWith("gemini-plugin-"))) continue;
-      const group = groups.get(skill.source) ?? { name: skill.provider.name, first: skill, items: [] };
+      const own = skill.source === "Capsule";
+      if (!own && !(skill.provider && skill.tags?.some(tag => tag.startsWith("gemini-plugin-")))) continue;
+      const group = groups.get(skill.source) ?? { name: skill.provider?.name ?? skill.source, first: skill, items: [] };
       group.items.push(skill);
       groups.set(skill.source, group);
     }
-    return Array.from(groups.values()).sort((a, b) => a.name.localeCompare(b.name));
+    // The ones that came with Capsule lead, or they are lost among all the others.
+    return Array.from(groups.values()).sort((a, b) => Number(b.first.source === "Capsule") - Number(a.first.source === "Capsule") || a.name.localeCompare(b.name));
   }, [skills]);
   const selected = providers.find(group => group.first.source === collection);
   useEffect(() => {
@@ -476,7 +479,7 @@ export function SkillsDirectory() {
           <div className="skill-grid">{providers.map(({ first, name, items }) => (
             <button type="button" data-skill-row data-collection={first.source} className="installed-skill-row skill-provider" key={first.source}
               onClick={() => { collectionOpener.current = first.source; setCollection(first.source); }}>
-              <SkillMark skill={first} />
+              {first.source === "Capsule" ? <CapsuleSkillMark /> : <SkillMark skill={first} />}
               <span className="installed-skill-name">{name}</span>
               <span className="installed-skill-description">{items.length} {items.length === 1 ? "skill" : "skills"}</span>
               <span aria-hidden="true">›</span>
@@ -576,7 +579,7 @@ export function SkillsDirectory() {
                   {typeof inspectSkill.installs === "number" && <span>{inspectSkill.installs.toLocaleString()} installs</span>}
                 </div>
               </div>
-              <button type="button" className="skill-inspect-close" aria-label="Close" onClick={() => setInspectSkill(null)}>
+              <button type="button" className="dialog-close" aria-label="Close" onClick={() => setInspectSkill(null)}>
                 <XIcon size={18} />
               </button>
             </div>

@@ -372,8 +372,20 @@ export async function runSettingsRegressions(host: HTMLElement) {
     row.focus(); row.click();
     const dialog = await until(() => document.querySelector<HTMLElement>(".skill-inspect-modal"), "The skill did not open");
     for (let step = 0; step < 14; step += 1) { await press("Tab"); assert(dialog.contains(document.activeElement), `Tab ${step + 1} left the dialog`); }
-    dialog.querySelector<HTMLButtonElement>(".skill-inspect-close")!.click(); await settle();
+    dialog.querySelector<HTMLButtonElement>(".dialog-close")!.click(); await settle();
     await until(() => document.activeElement === row, "Closing did not return focus");
+  });
+
+  await check("the skills that came with Capsule are together, ahead of the rest", async (scope, render) => {
+    const skill = (name: string, source: string, more = {}) => ({ id: name, name, description: name, source, status: "installed", content: "", ...more });
+    const chemistry = { provider: { name: "Chemistry" }, tags: ["gemini-plugin-chemistry"] };
+    await render(<SkillsDirectory />, { skills: [skill("bonds", "Chemistry", chemistry), skill("tidy-change", "Capsule"), skill("plan-change", "Capsule"), skill("mine", "Shared")], view: "skills", refresh: async () => {} }, { searchSkillCatalog: async () => ({ entries: [], errors: [] }) });
+    const names = () => Array.from(scope.querySelectorAll("[data-collection] .installed-skill-name")).map((node) => node.textContent);
+    await until(() => names().length === 2, "The collections are not there");
+    assert(names().join() === "Capsule,Chemistry", `The collections are ${names().join()}`);
+    scope.querySelector<HTMLButtonElement>('[data-collection="Capsule"]')!.click(); await settle();
+    const rows = Array.from(scope.querySelectorAll(".installed-skill-list .installed-skill-name")).map((node) => node.textContent).sort();
+    assert(rows.join() === "plan-change,tidy-change", `Capsule holds ${rows.join()}`);
   });
 
   await check("importing a theme from the palette chooses it", async () => {

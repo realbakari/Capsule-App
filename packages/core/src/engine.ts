@@ -401,6 +401,8 @@ export interface CapsuleEngineOptions {
   configDir?: string;
   /** Start with built-in defaults and read no settings file. */
   safeMode?: boolean;
+  /** The skills that come with Capsule. */
+  skillsDir?: string;
   /** Lets deleting a conversation remove the attachment files Capsule saved for it. Without it they stay. */
   attachments?: AttachmentFilesOptions;
   /** Makes a large picture small enough for a direct agent. Without it, one over the limit is refused. */
@@ -2621,7 +2623,8 @@ export class CapsuleEngine {
 
   /**
    * Every skill this workspace can reach: the ones installed on this Mac, the
-   * ones checked into the open project, and Capsule's own.
+   * ones checked into the open project, and those from the marketplace or that
+   * came with Capsule.
    *
    * Names are not identities: a project and a personal skill can share one.
    * Capsule attaches the selected document by id, not a CLI-resolved command.
@@ -2634,7 +2637,8 @@ export class CapsuleEngine {
     const installed = discoverGlobalSkills();
     const fromProject = discoverGlobalSkills(projectSkillRoots(project ? this.workingDirectoryFor(project, sessionId) : undefined));
     const fromPlugins = discoverGlobalSkills(this.config.pluginSkillFolders().map(({ name, dir }) => ({ id: `plugin-${name}`, label: name, directory: dir })));
-    return [...installed, ...fromProject, ...fromPlugins, ...capsuleSkills];
+    const builtIn = this.options.skillsDir ? discoverGlobalSkills([{ id: "capsule", label: "Capsule", directory: this.options.skillsDir }]) : [];
+    return [...installed, ...fromProject, ...fromPlugins, ...capsuleSkills, ...builtIn];
   }
 
   private async requireSkill(skillId: string, projectId?: string, sessionId?: string): Promise<Skill> {

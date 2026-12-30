@@ -67,6 +67,10 @@
   --syntax-added: light-dark(#31643a, #a0c59a);
   --syntax-removed: light-dark(#9b3d3d, #dda0a0);
   --inline-code-bg: light-dark(rgb(0 0 0 / 5%), rgb(255 255 255 / 6%));
+  /* The app icon's own colours. It is one dark tile in both themes. */
+  --app-tile: #141414;
+  --on-app-tile: #f4f2ec;
+  --app-tile-edge: rgb(255 255 255 / 12%);
   --markdown-note: light-dark(#305d8a, #91b8e5);
   --markdown-tip: light-dark(#40632d, #a8c990);
   --markdown-important: light-dark(#28646a, #91c2c6);
