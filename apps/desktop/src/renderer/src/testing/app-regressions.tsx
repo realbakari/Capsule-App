@@ -173,6 +173,10 @@ async function copiesWhatWasWritten() {
     const { html } = copy("Read", "Done");
     assert(/^<ol[^>]*><li>.*src\/index\.ts/.test(html) && !/class=|style=|aria/.test(html), `an app that takes formatting gets ${html}`);
     // The toolbar over a selection says the same, with a word cut in half made whole.
+    // Like a person, it picks words that are on screen: the toolbar goes when they scroll out of view.
+    document.getSelection()!.removeAllRanges();
+    find("ix is").node.parentElement!.scrollIntoView({ block: "center" }); await settle();
+    await until(() => !app.host.querySelector(".quote-selection"), "the toolbar of the selection before stayed");
     copy("ix is", "mor"); document.dispatchEvent(new Event("selectionchange"));
     const quote = await until(() => Array.from(app.host.querySelectorAll<HTMLButtonElement>(".quote-selection button")).find((item) => item.textContent === "Quote"), "the toolbar over a selection");
     quote.click(); await settle();
