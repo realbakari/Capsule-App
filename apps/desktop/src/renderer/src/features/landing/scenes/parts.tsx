@@ -89,6 +89,14 @@ export function Approval({ command, project, agent, reason, pressed }: { command
   </div>;
 }
 
+/** A short list that opens from a control, with a tick beside what is in use. */
+export function Menu({ className, on, chosen, items }: { className: string; on: boolean; chosen: string; items: ReadonlyArray<{ id: string; name: string; icon: ReactNode }> }) {
+  return <div className={`sc-menu ${className}`} data-on={on || undefined}>{items.map(({ id, name, icon }) => <div key={id} data-target={id} data-over={id === chosen || undefined}>{icon}{name}{id === chosen ? <CheckIcon size={13} /> : null}</div>)}</div>;
+}
+
+/** A line of a diff: its number, what changed, and its text. */
+export type Code = readonly [number: number, sign: "+" | "-" | " ", text: string];
+
 const TOKENS = /("[^"]*")|\b(const|export|import|from|async|await|return|if|for|of|new)\b|\b(\d[\d_]*)\b/gu;
 /** Colours strings, keywords and numbers, which is all a few lines need. */
 function colored(code: string): ReactNode[] {

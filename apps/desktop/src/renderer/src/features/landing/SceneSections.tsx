@@ -15,13 +15,13 @@ interface SceneSection {
 
 const SECTIONS: readonly SceneSection[] = [
   {
-    id: "switch", title: "Hit a limit? Let another agent finish.",
+    id: "switch", title: "Hit a limit? Let another agent finish.", wide: true,
     text: "Pick a different agent in the message box and keep going. It gets your messages and the replies so far, and works on the same files.",
     points: ["Change the agent, the model or the effort between any two turns.", "Or have Capsule send the message again when the limit resets.", "See how much of your Claude Code and Codex limits you have used."],
     guide: { file: "composer.md", label: "Switching agents" },
   },
   {
-    id: "review", title: "Comment on a line. It comes back fixed.",
+    id: "review", title: "Comment on a line. It comes back fixed.", wide: true,
     text: "Read the diff beside the conversation and leave a note where something is off. For a second opinion, ask a different agent to review the work.",
     points: ["Keep or reject each block of changes.", "Send a reviewer’s findings back to the agent that wrote the code.", "Commit, push and open a pull request from the same panel."],
     guide: { file: "review.md", label: "Reviewing and committing" },
@@ -45,7 +45,7 @@ const SECTIONS: readonly SceneSection[] = [
     guide: { file: "teams.md", label: "Agent teams" },
   },
   {
-    id: "compare", title: "Let two agents try it. Keep the better one.",
+    id: "compare", title: "Let two agents try it. Keep the better one.", wide: true,
     text: "Send one prompt to both. Each works in its own copy of the project, so you can compare the changes and the test results before you choose.",
     points: ["Run up to four, or one agent on different models.", "See how each one changed the same file.", "The one you keep is applied to your folder, uncommitted."],
     guide: { file: "best-of-n.md", label: "Comparing agents" },

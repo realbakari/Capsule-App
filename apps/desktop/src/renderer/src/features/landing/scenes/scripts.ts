@@ -67,6 +67,15 @@ export async function hero(act: Act<HeroState>) {
   await act.wait(1000);
   act.beat("commit");
   await act.set({ push: "done" });
+  await act.wait(700);
+  await act.click("request");
+  await act.set({ request: "writing" });
+  await act.wait(1300);
+  await act.click({ at: "open", x: 0.6 });
+  await act.set({ request: "opening" });
+  await act.wait(800);
+  act.rest();
+  await act.set({ request: "open" });
   await act.wait(1800);
 }
 
@@ -142,9 +151,10 @@ export async function team(act: Act<TeamState>) {
 }
 
 export async function switching(act: Act<SwitchState>) {
+  const compact = act.layout === "compact";
   act.beat("limit");
   act.place({ at: "agent", x: -1, y: -2 });
-  await act.wait(1300);
+  await act.wait(1500);
   await act.set({ stopped: true });
   await act.wait(1700);
   act.beat("pick");
@@ -163,10 +173,17 @@ export async function switching(act: Act<SwitchState>) {
   act.rest();
   await act.wait(500);
   act.beat("work");
-  await act.set({ live: "Read the unfinished template" });
-  await act.wait(1100);
-  await act.set({ live: "Test an order that ships in two boxes" });
-  await act.wait(1300);
+  await act.set({ live: "Read the unfinished email" });
+  await act.wait(1000);
+  if (compact) { await act.set({ pane: "browser" }); await act.wait(1300); }
+  await act.set({ live: "Fill in the name and the order", built: 1 });
+  await act.wait(900);
+  await act.set({ live: "Test an order that ships in two boxes", built: 2 });
+  await act.wait(420);
+  await act.set({ built: 3 });
+  await act.wait(420);
+  await act.set({ built: 4 });
+  await act.wait(900);
   act.beat("done");
   await act.set({ live: "", done: true });
   await act.wait(2000);
@@ -194,26 +211,47 @@ export async function board(act: Act<BoardState>) {
 }
 
 export async function compare(act: Act<CompareState>) {
+  act.beat("ask");
+  // The phone design starts on the page, with the message already sent.
+  const wide = act.layout === "wide";
+  if (wide) act.place({ at: "send", x: -1.5, y: -3 });
+  await act.wait(1700);
+  if (wide) await act.click("send");
+  // Asking two agents opens Compare by itself.
+  await act.set({ sent: true, panel: "compare" });
+  act.rest();
   act.beat("work");
-  await act.wait(850);
+  await act.wait(1100);
   await act.set({ tick: 1 });
-  await act.wait(850);
+  await act.wait(750);
   await act.set({ tick: 2, finished: 1 });
-  await act.wait(850);
+  await act.wait(750);
   await act.set({ tick: 3 });
-  await act.wait(850);
+  await act.wait(750);
   await act.set({ finished: 2 });
-  act.beat("choose");
-  await act.wait(2000);
-  act.place({ at: "keep", x: -0.4, y: 3 });
-  await act.wait(200);
+  await act.wait(1100);
+  act.beat("compare");
+  act.place({ at: "file", x: -0.4, y: 4 });
+  await act.click("file");
+  await act.set({ by: "file" });
+  await act.wait(2600);
+  await act.click("candidates");
+  await act.set({ by: "candidates" });
+  await act.wait(450);
+  act.beat("keep");
   await act.click({ at: "keep", x: 0.8, y: 0.8 });
   await act.set({ choice: "applying" });
-  await act.wait(900);
-  act.rest();
-  act.beat("keep");
+  await act.wait(800);
   await act.set({ choice: "kept" });
-  await act.wait(1800);
+  await act.wait(1100);
+  act.beat("see");
+  await act.click({ at: "switcher", x: 0.1, y: 0.6 });
+  await act.set({ picking: true });
+  await act.wait(420);
+  await act.click({ at: "browser", x: 0.5 });
+  await act.set({ picking: false, panel: "browser" });
+  act.rest();
+  await act.wait(2200);
 }
 
 export async function review(act: Act<ReviewState>) {

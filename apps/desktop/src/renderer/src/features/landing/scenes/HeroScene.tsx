@@ -1,4 +1,4 @@
-import { ChevronDownIcon, ChevronRightIcon, CloudUploadIcon, DiffIcon, DiffSquareIcon, GitPullRequestIcon, SearchIcon, TerminalIcon, XIcon } from "../../shell/icons";
+import { ChevronDownIcon, ChevronRightIcon, CloudUploadIcon, DiffIcon, DiffSquareIcon, GitMergeIcon, GitPullRequestIcon, SearchIcon, TerminalIcon, XIcon } from "../../shell/icons";
 import { Reveal, Swap } from "../stage/Reveal";
 import { Stage } from "../stage/Stage";
 import type { Layout } from "../stage/layout";
@@ -18,6 +18,8 @@ export interface HeroState {
   review: boolean;
   message: string;
   push: "ready" | "working" | "done";
+  /** The pull request that ends it. */
+  request: "none" | "writing" | "opening" | "open";
   /** How many of the agents in the sidebar have finished their own work. */
   others: number;
 }
@@ -32,8 +34,8 @@ export const STEPS = [
   "Run the checkout tests",
 ] as const;
 
-const initial: HeroState = { draft: "", sent: false, steps: 0, live: "", time: "", ask: "none", settled: false, files: false, review: false, message: "", push: "ready", others: 0 };
-const poster: HeroState = { draft: "", sent: true, steps: STEPS.length, live: "", time: "", ask: "answered", settled: true, files: true, review: true, message: MESSAGE, push: "done", others: 2 };
+const initial: HeroState = { draft: "", sent: false, steps: 0, live: "", time: "", ask: "none", settled: false, files: false, review: false, message: "", push: "ready", request: "none", others: 0 };
+const poster: HeroState = { draft: "", sent: true, steps: STEPS.length, live: "", time: "", ask: "answered", settled: true, files: true, review: true, message: MESSAGE, push: "done", request: "open", others: 2 };
 
 const ICONS = [<SearchIcon key="0" size={14} />, <DiffIcon key="1" size={14} />, <DiffIcon key="2" size={14} />, <TerminalIcon key="3" size={14} />, <TerminalIcon key="4" size={14} />];
 const LINES: Array<[number, number] | undefined> = [undefined, [25, 1], [16, 0], undefined, undefined];
@@ -73,8 +75,7 @@ function Review({ state }: { state: HeroState }) {
       </Reveal>
       <div className="sc-chips">
         <span className="sc-chip" data-target="push" data-off={state.push === "done" || undefined}><CloudUploadIcon size={13} /><Swap show={{ ready: 0, working: 1, done: 2 }[state.push]} items={["Commit and push", "Committing and pushing…", "Push"]} /></span>
-        <span className="sc-tip" data-on={state.push === "done" || undefined}>Nothing to push: origin/checkout-rate-limit has every commit.</span>
-        <span className="sc-chip"><GitPullRequestIcon size={13} />Pull request</span>
+        <span className="sc-chip" data-target="request"><Swap show={state.request === "open" ? 1 : 0} items={[<><GitPullRequestIcon size={13} />Pull request</>, <><GitMergeIcon size={13} />Merge #214</>]} /></span>
       </div>
     </div>
   </div>;
@@ -111,6 +112,13 @@ function draw(state: HeroState, layout: Layout) {
       </div>
     </div>
     <Review state={state} />
+    <div className="sc-dialog" data-on={state.request === "writing" || state.request === "opening" || undefined}><div>
+      <b>New pull request</b>
+      <p>checkout-rate-limit into main, 1 commit</p>
+      <small>Title</small><div className="sc-field">{MESSAGE}</div>
+      <small>Description</small><div className="sc-field sc-field-long">Each account can check out 10 times a minute. After that it gets a 429 with a Retry-After header.</div>
+      <div className="rs-buttons"><span className="sc-button">Cancel</span><span className="sc-button sc-button-main" data-target="open"><Swap show={state.request === "opening" ? 1 : 0} items={["Open pull request", "Opening…"]} /></span></div>
+    </div></div>
   </div>;
 }
 
@@ -118,5 +126,5 @@ const load = () => import("./scripts").then((module) => module.hero);
 
 export function HeroScene() {
   return <Stage name="a request, start to commit" width={1152} height={612} compactHeight={600} initial={initial} poster={poster} load={load}
-    label="Capsule’s window, with Codex and Antigravity CLI at work on other tasks in the sidebar. A request to limit checkout to 10 requests a minute is sent to Claude Code. It lists each step as it works, asks before it starts a database, and runs the tests. Its three changed files are then committed and pushed from Review.">{draw}</Stage>;
+    label="Capsule’s window, with Codex and Antigravity CLI at work on other tasks in the sidebar. A request to limit checkout to 10 requests a minute is sent to Claude Code. It lists each step as it works, asks before it starts a database, and runs the tests. Its three changed files are then committed and pushed from Review, and a pull request is opened.">{draw}</Stage>;
 }

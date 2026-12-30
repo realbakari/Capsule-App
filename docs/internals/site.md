@@ -54,14 +54,16 @@ web app is copied from the desktop renderer, so the whole script runs after
 
 ## The animated scenes
 
-`scenes/` holds eight. The home page has a request through to a push, twelve agents
-on one branch, another agent taking over at a limit, two agents compared, a team on
+`scenes/` holds eight. The home page has a request through to a
+pull request, twelve agents on one branch, another agent taking over at a limit, two agents compared, a team on
 one goal, and a review note that becomes a fix. `/features` drops the first two and
 adds the board and an approval on an iPhone. `stage/` is the player, under its own
 MIT licence.
 
 - **A scene shows only what the app does.** Its labels and order match the real
   interface, so change the scene when the interface changes.
+- A scene ends on something finished: an email, a page, a corrected line. The page the
+  agents work on is the made-up bookshop in `shop.tsx`, which is light in both themes.
 - The document carries the scene's poster, the one frame that tells the story by
   itself. It is also what stays under reduced motion or if the script never arrives.
 - A scene plays once when 40% of it is visible, rests on its last frame and offers
