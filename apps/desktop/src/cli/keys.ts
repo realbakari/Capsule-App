@@ -4,11 +4,11 @@ export type Key =
   | { name: "paste"; text: string }
   /** Counted from the window's top left corner, from 0. */
   | { name: "mouse"; does: "wheel-up" | "wheel-down" | "press" | "drag" | "release"; row: number; column: number }
-  | { name: "enter" | "newline" | "tab" | "back-tab" | "escape" | "backspace" | "delete" | "up" | "down" | "page-up" | "page-down" | "left" | "right" | "home" | "end" | "previous" | "next" | "word-left" | "word-right" | "delete-word" | "delete-to-start" | "delete-to-end" | "interrupt" | "end-of-input" | "redraw" | "details" | "suspend" | "focus" | "blur" };
+  | { name: "enter" | "newline" | "tab" | "back-tab" | "escape" | "backspace" | "delete" | "up" | "down" | "page-up" | "page-down" | "left" | "right" | "home" | "end" | "previous" | "next" | "word-left" | "word-right" | "delete-word" | "delete-to-start" | "delete-to-end" | "interrupt" | "end-of-input" | "redraw" | "details" | "suspend" | "edit" | "focus" | "blur" };
 
 type Named = Exclude<Key["name"], "text" | "paste" | "mouse">;
 const CONTROL: Record<string, Named> = {
-  "\r": "enter", "\n": "newline", "\t": "tab", "\u007f": "backspace", "\b": "backspace", "\u0003": "interrupt", "\u0004": "end-of-input", "\f": "redraw", "\u000f": "details", "\u001a": "suspend",
+  "\r": "enter", "\n": "newline", "\t": "tab", "\u007f": "backspace", "\b": "backspace", "\u0003": "interrupt", "\u0004": "end-of-input", "\f": "redraw", "\u000f": "details", "\u001a": "suspend", "\u0007": "edit",
   "\u0001": "home", "\u0005": "end", "\u0002": "left", "\u0006": "right", "\u0010": "up", "\u000e": "down", "\u0017": "delete-word", "\u0015": "delete-to-start", "\u000b": "delete-to-end",
 };
 const SEQUENCE: Record<string, Named> = {

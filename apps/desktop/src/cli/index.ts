@@ -9,6 +9,7 @@ import { agentChoices, chosenFolder, findAgent, findSession, isFolder, passedOve
 import { KeyReader, type Key } from "./keys.js";
 import { list, status } from "./lists.js";
 import { flow, FLOW_MS } from "./mark.js";
+import { editInOwnEditor } from "./own-editor.js";
 import { askTheme, colorDepth, palette, type Paint } from "./palette.js";
 import { Picker } from "./picker.js";
 import { EXIT, fullPrompt, runOnce } from "./run.js";
@@ -126,15 +127,20 @@ async function chat(command: Extract<Command, { kind: "chat" }>): Promise<number
     const connected = client;
     const place = await where(connected, command, (folder) => askToAdd(connected, folder, screen, paint, (next) => { press = next; }), (several) => askWhich(several, screen, paint, (next) => { press = next; }));
     const conversation = new Chat({ client, project: place.project, folder: place.folder, agents: place.agents, agent: place.agent, note: place.note, place: place.place, model: command.model, worktree: command.worktree, session: place.session, prompt: command.prompt },
-      screen, paint, { still, reconnect: () => reach(profile, { events: true, reconnect: true }) });
+      screen, paint, { still, reconnect: () => reach(profile, { events: true, reconnect: true }), edit: async (text) => {
+        lend();
+        stdin.pause();
+        try { return await editInOwnEditor(text); } finally { takeBack(); }
+      } });
     stdout.on("resize", () => conversation.redraw());
     const over = conversation.open();
     // Ctrl+Z gives the terminal back to the shell, and fg draws it again.
-    process.on("SIGCONT", () => { stdin.setRawMode(true); stdin.resume(); screen.start(); conversation.redraw(); });
+    const lend = () => { screen.stop(); stdin.setRawMode(false); };
+    const takeBack = () => { stdin.setRawMode(true); stdin.resume(); screen.start(); conversation.redraw(); };
+    process.on("SIGCONT", takeBack);
     press = (key) => {
       if (key.name !== "suspend") { conversation.key(key); return; }
-      screen.stop();
-      stdin.setRawMode(false);
+      lend();
       process.kill(process.pid, "SIGTSTP");
     };
     for (const key of pressed.splice(0)) press(key);

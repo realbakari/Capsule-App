@@ -36,6 +36,7 @@ A Git worktree of a project counts as that project, so you see its conversations
 | **Up** | Brings back an earlier message, or takes back the last one in the queue |
 | **Shift+Tab** | Switches between planning first and acting |
 | **Ctrl+O** | Opens each step of the last turn, with its output |
+| **Ctrl+G** | Opens the message in your own editor, the one `VISUAL` or `EDITOR` names. Save and close it to come back. |
 | **Page Up**, **Page Down** | Moves through the conversation, as the mouse wheel does. **Esc** goes back to the end. |
 | **Shift+Up**, **Shift+Down** | Goes to the message before, or the next one, in a terminal that sends them |
 | **Ctrl+C** | Clears the message, then stops the turn, then leaves |

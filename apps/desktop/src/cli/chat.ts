@@ -63,6 +63,7 @@ const COMMANDS: ReadonlyArray<MenuItem & { busy?: boolean }> = [
   { name: "plan", hint: "Switch between planning first and acting" },
   { name: "stop", hint: "Stop this turn", busy: true },
   { name: "app", hint: "Show this conversation in the Capsule app" },
+  { name: "edit", hint: "Write the message in your own editor" },
   { name: "help", hint: "Keys and commands" },
   { name: "quit", hint: "Leave. The agent keeps working" },
 ];
@@ -131,7 +132,7 @@ export class Chat {
   private drawing = false;
   private finish: (code: number) => void = () => {};
 
-  constructor(private readonly start: ChatStart, private readonly screen: Screen, private readonly paint: Paint, private readonly options: { still: boolean; reconnect: () => Promise<Client> }) {
+  constructor(private readonly start: ChatStart, private readonly screen: Screen, private readonly paint: Paint, private readonly options: { still: boolean; reconnect: () => Promise<Client>; edit: (text: string) => Promise<string> }) {
     this.client = start.client;
     this.agent = start.agent;
     this.model = start.model;
@@ -580,6 +581,7 @@ export class Chat {
       case "end-of-input": if (this.editor.empty) this.leave(); else this.editor.delete(); return;
       case "redraw": this.screen.redraw(); return;
       case "details": void this.readSteps(); return;
+      case "edit": void this.editElsewhere(this.editor.text); return;
       case "up":
         if (this.editor.empty && this.historyAt === -1 && this.queue.queue.length) void this.takeBack();
         else if (!this.editor.up()) this.recall(1);
@@ -588,6 +590,12 @@ export class Chat {
       default: edit(this.editor, key); this.historyAt = -1; this.menuAt = 0;
     }
     void this.lookForFiles();
+  }
+
+  private async editElsewhere(text: string): Promise<void> {
+    try { this.editor.set(await this.options.edit(text)); }
+    catch (error) { this.editor.set(text); this.flash(error instanceof Error ? error.message : String(error)); }
+    this.draw();
   }
 
   /** The last message in the queue, back in the box to change or drop. */
@@ -714,6 +722,7 @@ export class Chat {
       case "quit": this.leave(); return;
       case "help": this.help(); return;
       case "stop": if (this.busy) this.stop(); return;
+      case "edit": await this.editElsewhere(rest); return;
       case "plan": await this.togglePlan(); return;
       case "new": this.fresh(); if (rest.trim()) await this.send(rest.trim()); return;
       case "app": await this.call(() => this.client.call("showInApp", this.session?.id)); return;
@@ -874,7 +883,7 @@ export class Chat {
   private help(): void {
     const rows = (pairs: ReadonlyArray<readonly [string, string]>, size: number) => pairs.map(([left, right]) => `  ${this.paint.bold(left)}${" ".repeat(Math.max(2, size - width(left)))}${this.paint.muted(right)}`);
     this.reader("Capsule in your terminal", () => ({ lines: [
-      this.paint.bold("Keys"), ...rows([["enter", "Send, or add to the queue while the agent works"], ["ctrl+j", "New line"], ["shift+tab", "Plan first, or act"], ["@", "Name a file"], ["/", "Commands"], ["up, down", "Earlier messages. While some wait in the queue, up takes the last one back"], ["page up, page down", "Move through the conversation, as the wheel does. escape goes back to the end"], ["shift+up, shift+down", "The message before, or the next one"], ["ctrl+o", "Read each step of the last turn, with its output"], ["ctrl+c", "Clear the message, then stop the turn, then leave"], ["ctrl+d", "Leave. The agent keeps working"], ["ctrl+z", "Back to the shell for now. fg returns"]], 23),
+      this.paint.bold("Keys"), ...rows([["enter", "Send, or add to the queue while the agent works"], ["ctrl+j", "New line"], ["shift+tab", "Plan first, or act"], ["@", "Name a file"], ["/", "Commands"], ["up, down", "Earlier messages. While some wait in the queue, up takes the last one back"], ["page up, page down", "Move through the conversation, as the wheel does. escape goes back to the end"], ["shift+up, shift+down", "The message before, or the next one"], ["ctrl+o", "Read each step of the last turn, with its output"], ["ctrl+g", "Write the message in your own editor"], ["ctrl+c", "Clear the message, then stop the turn, then leave"], ["ctrl+d", "Leave. The agent keeps working"], ["ctrl+z", "Back to the shell for now. fg returns"]], 23),
       "", this.paint.bold("Commands"), ...rows([...COMMANDS, ...this.commands].map((item) => [`/${item.name}`, item.hint ?? ""] as const), 23),
       "", this.paint.muted("Drag over the conversation to copy from it."),
     ] }));

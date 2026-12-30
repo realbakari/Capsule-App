@@ -31,7 +31,7 @@ function start(over: Record<string, (...args: never[]) => unknown> = {}, options
   const client = { version: "1", onEvent: () => {}, onClose: () => {}, call: async (channel: string, ...args: unknown[]) => { calls.push([channel, ...args]); return replies[channel]?.(...args as never[]); } } as unknown as Client;
   const page = new Page({ columns: options.columns ?? 90, rows: options.rows ?? 40 });
   const agent = { id: "claude", name: "Claude", ready: true };
-  const chat = new Chat({ client, project: { id: "p", name: "ledger" } as Project, folder: "/work/ledger", agents: [agent], agent, worktree: false, session: options.session, place: options.place }, page, palette("none"), { still: true, reconnect: async () => { if (options.gone) throw options.gone; return client; } });
+  const chat = new Chat({ client, project: { id: "p", name: "ledger" } as Project, folder: "/work/ledger", agents: [agent], agent, worktree: false, session: options.session, place: options.place }, page, palette("none"), { still: true, reconnect: async () => { if (options.gone) throw options.gone; return client; }, edit: over.edit as never });
   const keys = new KeyReader((key) => chat.key(key));
   const settle = (ms = 20) => vi.advanceTimersByTimeAsync(ms);
   const say = async (event: string, payload: unknown) => { client.onEvent(`capsule:event:${event}`, payload); await settle(); };
@@ -43,6 +43,19 @@ function start(over: Record<string, (...args: never[]) => unknown> = {}, options
 describe("a conversation in the terminal", () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });
+
+  it("puts back what the person's own editor saved, and keeps the message when it could not", async () => {
+    let saved: string | Error = "Fix the login page\nand its test";
+    const it_ = start({ edit: async () => { if (saved instanceof Error) throw saved; return saved; } });
+    await it_.settle();
+    await it_.type("Fix the login\u0007");
+    expect(it_.page.text).toContain("and its test");
+    saved = new Error("Set VISUAL or EDITOR");
+    await it_.type("\u0007");
+    expect(it_.page.text).toContain("Set VISUAL or EDITOR");
+    await it_.type("\r");
+    expect(it_.sent("sendMessage")[0]).toMatchObject([{ content: "Fix the login page\nand its test" }]);
+  });
 
   it("says where it runs when that is not the folder it was started in", async () => {
     const place = "This folder is a worktree of ledger. New conversations run in ~/work/ledger, not here";
