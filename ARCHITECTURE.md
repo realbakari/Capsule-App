@@ -124,7 +124,8 @@ Electron Main
 ├── filesystem
 ├── subprocesses
 ├── notifications
-└── menu bar
+├── menu bar
+└── quick task window, Dock, Services, Shortcuts and Siri
        │
        ▼  contextIsolation: true
           nodeIntegration: false

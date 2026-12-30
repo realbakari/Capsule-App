@@ -44,6 +44,11 @@ mac:
   extraResources:
     - from: native/capsule-voice
       to: capsule-voice
+    # Services, Shortcuts and Siri. macOS reads the folder without starting Capsule.
+    - from: native/capsule-mac.node
+      to: capsule-mac.node
+    - from: native/Metadata.appintents
+      to: Metadata.appintents
     - from: native/simulator-bridge
       to: simulator-bridge
       filter: ["!**/xcuserdata", "!**/*.log"]
@@ -54,9 +59,25 @@ mac:
       to: trayTemplate@2x.png
   binaries:
     - Contents/Resources/capsule-voice
+    - Contents/Resources/capsule-mac.node
   extendInfo:
     NSMicrophoneUsageDescription: Capsule listens only while you dictate into the composer.
     NSSpeechRecognitionUsageDescription: Capsule recognizes dictation on this device. Audio is not sent to a speech service.
+    # A folder dropped on the Dock icon opens as a project. Alternate: Finder keeps opening folders itself.
+    CFBundleDocumentTypes:
+      - CFBundleTypeName: Folder
+        CFBundleTypeRole: Editor
+        LSHandlerRank: Alternate
+        LSItemContentTypes: [public.folder]
+    # In the right-click menu of other apps, for selected text or files.
+    NSServices:
+      - NSMessage: sendToCapsule
+        NSPortName: Capsule
+        NSMenuItem:
+          default: Send to Capsule
+        NSSendTypes: [public.utf8-plain-text]
+        NSSendFileTypes: [public.item]
+        NSRequiredContext: {}
 npmRebuild: true
 
 # The first Windows release is explicitly unsigned. Do not disable signature

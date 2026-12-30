@@ -23,6 +23,9 @@ fs.mkdirSync(tmpRelease, { recursive: true });
 console.log("==> Building application and native helpers...");
 execSync("pnpm build", { cwd: repoRoot, stdio: "inherit" });
 
+// electron-builder only warns about a missing file, and the app would lose its Shortcuts actions.
+if (!fs.existsSync(path.join(desktopDir, "native/Metadata.appintents/extract.actionsdata"))) throw new Error("The Shortcuts actions were not built. Packaging needs Xcode, not only its command-line tools.");
+
 // Run electron-builder with output in /tmp/capsule-release to prevent iCloud FileProvider detritus
 console.log("==> Running electron-builder with signing and notarization in /tmp...");
 execSync(

@@ -4,14 +4,16 @@ import type {
   CapsuleSettings,
   PrMergeMethod,
   PrReviewDelivery,
+  QuickTaskShortcut,
   ReasoningSummary,
   SandboxMode,
   WebAccess,
 } from "@capsule/shared";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AdvancedRows, SettingRow, Switch } from "./controls";
-import { keysText } from "../../lib/keybindings";
+import { isMac, keysText } from "../../lib/keybindings";
 import { saveOnEnter } from "../../lib/saved-field";
+import { useWorkspace } from "../../lib/workspace";
 
 const WEB_OPTIONS: Array<{ id: WebAccess; label: string }> = [
   { id: "on", label: "On" },
@@ -335,13 +337,30 @@ export function ConversationsCard({ settings, onPatch }: SectionProps) {
   );
 }
 
+/** The window for handing over a task from any app, and whether its keys work. */
+function QuickTaskRow() {
+  const { api, keyBindings, setSettingsTab } = useWorkspace();
+  const [shortcut, setShortcut] = useState<QuickTaskShortcut>();
+  useEffect(() => {
+    let shown = true;
+    void api.quickTaskShortcut().then((next: QuickTaskShortcut) => { if (shown) setShortcut(next); });
+    return () => { shown = false; };
+  }, [api, keyBindings]);
+  return <SettingRow label="Quick task" hint={`Hand a task to an agent from any app. ${shortcut?.problem ?? ""}`}>
+    <button type="button" className="ghost" title="Change the shortcut" onClick={() => setSettingsTab("shortcuts")}>{shortcut?.keys ? keysText(shortcut.keys) : "Set a shortcut"}</button>
+    <button type="button" className="ghost" onClick={() => void api.openQuickTask()}>Open</button>
+  </SettingRow>;
+}
+
 export function DesktopCard({ settings, onPatch }: SectionProps) {
+  const { api } = useWorkspace();
   return (
     <div className="card">
       <h3>System</h3>
       <SettingRow label="Launch at login" setting="launchAtLogin" hint="Open Capsule when you sign in to this computer. Needs the installed app.">
         <Switch checked={settings.launchAtLogin} label="Launch at login" onChange={(launchAtLogin) => onPatch({ launchAtLogin })} />
       </SettingRow>
+      {api.isDesktop && isMac() ? <QuickTaskRow /> : null}
       <SettingRow label="Menu bar" setting="showMenuBarExtra" hint="Show Capsule in the menu bar, with what needs you, who is working and each agent's limits.">
         <Switch checked={settings.showMenuBarExtra} label="Menu bar" onChange={(showMenuBarExtra) => onPatch({ showMenuBarExtra })} />
       </SettingRow>

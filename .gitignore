@@ -22,4 +22,6 @@ thumbs.db
 .vercel
 .env*
 apps/desktop/native/capsule-voice
+apps/desktop/native/capsule-mac.node
+apps/desktop/native/Metadata.appintents
 .claude/settings.local.json

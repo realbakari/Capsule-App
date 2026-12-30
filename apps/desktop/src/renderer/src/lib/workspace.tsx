@@ -348,7 +348,7 @@ export interface WorkspaceValue {
   /** Choose the folder a project works in, replacing the one it has. */
   pickProjectDirectory: (id?: string) => Promise<void>;
   /** Choose a folder and open its project, adding one when no project has it. The open project keeps its folder. */
-  openFolder: () => Promise<void>;
+  openFolder: (directory?: string) => Promise<void>;
   pickFilesToMention: () => Promise<void>;
   createProjectFromFolder: () => Promise<void>;
   /** A project from only a name, in a new folder of its own. Rejects when it could not be made. */
@@ -1303,7 +1303,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         }
         if (command === "harness") openAgents();
         if (command === "new-project") void shellCommands.current.createProjectFromFolder();
-        if (command === "open-folder") void shellCommands.current.openFolder();
+        if (command === "open-folder") void shellCommands.current.openFolder((payload as { directory?: string }).directory);
         if (command === "open-files") void shellCommands.current.pickFilesToMention();
         /*
          * The agent was refused the browser. The grant lives in the Browser
@@ -2208,7 +2208,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
 
   /* A folder is one project: choosing one that has a project opens it rather than adding a second. */
   async function openFolderProject(directory: string, name = folderName(directory)) {
-    const existing = projectForFolder(projects, directory);
+    // Asked for afresh: a folder dropped on the Dock can arrive before this window has listed its projects.
+    const existing = projectForFolder((await api.listProjects()) as Project[], directory);
     if (existing) selectProject(existing.id);
     else {
       const created = await api.createProject({ name, workingDirectory: directory });
@@ -2228,9 +2229,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     await refresh();
   }
 
-  async function openFolder() {
+  async function openFolder(given?: string) {
     try {
-      const directory = await api.pickDirectory();
+      const directory = given ?? await api.pickDirectory();
       if (directory) await openFolderProject(directory);
     } catch (error) {
       showFailure("Could not open the folder", error);
@@ -3358,6 +3359,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       case "next-conversation":
       case "previous-conversation":
         cycleSession.current(name === "next-conversation" ? 1 : -1);
+        break;
+      case "quick-task":
+        if (api.platform === "darwin") void api.openQuickTask();
         break;
       case "show-shortcuts":
         window.dispatchEvent(new CustomEvent(SHOW_SHORTCUTS_EVENT));

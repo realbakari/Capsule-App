@@ -4,6 +4,8 @@ import {
   IPC_EVENTS,
   MENU_BAR_ARGUMENT,
   MENU_BAR_CHANNELS,
+  QUICK_TASK_ARGUMENT,
+  QUICK_TASK_CHANNELS,
   type FilePreview,
   type MenuBarApi,
   type MenuBarModel,
@@ -11,6 +13,10 @@ import {
   type MessagePage,
   type PopupMenuRequest,
   type ProviderUsageSnapshot,
+  type QuickTaskApi,
+  type QuickTaskGiven,
+  type QuickTaskModel,
+  type QuickTaskShortcut,
   type StorageUse,
   type ToolStatus,
 } from "@capsule/shared";
@@ -66,6 +72,8 @@ const api = {
   /** Now, or once agents finish. `false` stops waiting. */
   installUpdate: (when?: false) => ipcRenderer.invoke(IPC_CHANNELS.installUpdate, when),
   testNotification: (): Promise<boolean> => ipcRenderer.invoke(IPC_CHANNELS.testNotification),
+  quickTaskShortcut: (): Promise<QuickTaskShortcut> => ipcRenderer.invoke(IPC_CHANNELS.quickTaskShortcut),
+  openQuickTask: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.openQuickTask),
   openNotificationSettings: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.openNotificationSettings),
   screenReader: (): Promise<boolean> => ipcRenderer.invoke(IPC_CHANNELS.screenReader),
   storageUse: (): Promise<StorageUse> => ipcRenderer.invoke(IPC_CHANNELS.storageUse),
@@ -459,14 +467,30 @@ const menuBar: MenuBarApi = {
   height: (pixels) => ipcRenderer.send(MENU_BAR_CHANNELS.height, pixels),
 };
 
-// The menu bar panel gets its own few calls and none of the app's.
-const inMenuBar = process.argv.includes(MENU_BAR_ARGUMENT);
+const quickTask: QuickTaskApi = {
+  read: () => ipcRenderer.invoke(QUICK_TASK_CHANNELS.read),
+  onModel: (handler) => subscribe(QUICK_TASK_CHANNELS.model, (model) => handler(model as QuickTaskModel)),
+  onGiven: (handler) => subscribe(QUICK_TASK_CHANNELS.given, (given) => handler(given as QuickTaskGiven)),
+  start: (input) => ipcRenderer.invoke(QUICK_TASK_CHANNELS.start, input),
+  open: (sessionId) => ipcRenderer.send(QUICK_TASK_CHANNELS.open, sessionId),
+  close: () => ipcRenderer.send(QUICK_TASK_CHANNELS.close),
+  height: (pixels) => ipcRenderer.send(QUICK_TASK_CHANNELS.height, pixels),
+  startDictation: api.startDictation,
+  finishDictation: api.finishDictation,
+  cancelDictation: api.cancelDictation,
+  openDictationSettings: api.openDictationSettings,
+  on: (_event, handler) => subscribe(IPC_EVENTS.dictation, handler),
+};
+
+// A small window over other apps gets its own few calls and none of the app's.
+const inMenuBar = process.argv.includes(MENU_BAR_ARGUMENT), inQuickTask = process.argv.includes(QUICK_TASK_ARGUMENT);
 if (inMenuBar) contextBridge.exposeInMainWorld("menuBar", menuBar);
+else if (inQuickTask) contextBridge.exposeInMainWorld("quickTask", quickTask);
 else contextBridge.exposeInMainWorld("capsule", api);
 
 // The document becomes interactive before deferred modules run. Keep a
 // recovery path even if a rebuilt renderer bundle cannot be loaded.
-if (process.isMainFrame && !inMenuBar) {
+if (process.isMainFrame && !inMenuBar && !inQuickTask) {
   document.addEventListener("readystatechange", () => {
     if (document.readyState !== "interactive") return;
     const root = document.getElementById("root");

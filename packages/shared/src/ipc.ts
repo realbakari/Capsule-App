@@ -50,6 +50,8 @@ export const IPC_CHANNELS = {
   revealDatabase: "capsule:revealDatabase",
   retryStartup: "capsule:retryStartup",
   testNotification: "capsule:testNotification",
+  quickTaskShortcut: "capsule:quickTaskShortcut",
+  openQuickTask: "capsule:openQuickTask",
   openNotificationSettings: "capsule:openNotificationSettings",
   storageUse: "capsule:storageUse",
   /** Whether something on this computer reads the window aloud. */

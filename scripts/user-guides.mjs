@@ -37,6 +37,7 @@ const groups = {
   "Keep track of work": {
     "organizing-conversations": "Group, filter, tag, archive and delete.",
     "staying-on-top": "Unread turns, snoozing, notifications and the menu bar.",
+    "mac": "A shortcut for any app, Send to Capsule, the Dock, Shortcuts and Siri.",
     "automations": "Send a prompt or a command on a schedule.",
     "usage": "What your agents last reported about their limits, and tokens by project.",
     "exporting-conversations": "Save a conversation as Markdown.",

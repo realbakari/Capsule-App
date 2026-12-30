@@ -1,5 +1,6 @@
-import { BrowserWindow, screen, type Rectangle } from "electron";
+import { screen, type BrowserWindow, type Rectangle } from "electron";
 import { MENU_BAR_ARGUMENT, MENU_BAR_CHANNELS, readMenuBarAction, type MenuBarCommand, type MenuBarModel } from "@capsule/shared";
+import { panelWindow } from "./panel-window";
 
 const WIDTH = 360;
 const MAX_HEIGHT = 760;
@@ -74,21 +75,10 @@ export class MenuBarPanel {
   }
 
   private create(): void {
-    const window = this.window = new BrowserWindow({
-      // A panel takes the keyboard without bringing Capsule's own window forward.
-      type: "panel", width: WIDTH, height: 1, show: false, frame: false, resizable: false, movable: false,
-      minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true,
-      vibrancy: "popover", visualEffectState: "active", backgroundColor: "#00000000",
-      webPreferences: { preload: this.host.preload, contextIsolation: true, nodeIntegration: false, sandbox: true, additionalArguments: [MENU_BAR_ARGUMENT] },
-    });
-    window.setAlwaysOnTop(true, "pop-up-menu");
-    window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+    const window = this.window = panelWindow(this.host.preload, MENU_BAR_ARGUMENT, { width: WIDTH });
     window.on("blur", () => { if (window.isVisible()) this.hide(); });
     window.on("closed", () => { clearInterval(this.timer); this.window = undefined; });
     const { webContents } = window;
-    webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-    webContents.on("will-navigate", (event) => event.preventDefault());
-    webContents.on("render-process-gone", () => window.destroy());
     webContents.ipc.handle(MENU_BAR_CHANNELS.read, () => this.host.model());
     webContents.ipc.on(MENU_BAR_CHANNELS.height, (_event, height: unknown) => this.fit(height));
     webContents.ipc.on(MENU_BAR_CHANNELS.act, (_event, value: unknown) => {

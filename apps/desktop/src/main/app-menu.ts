@@ -8,6 +8,7 @@ export interface AppMenuInput {
   safeMode: boolean;
   /** Opens the window first when it is closed, so no item is ever silent. */
   command(command: WindowCommand): void;
+  quickTask(): void;
   restart(safeMode: boolean): void;
   reload(): void;
   /** Closes the terminal tab or panel in use, or the window when neither is. */
@@ -17,7 +18,7 @@ export interface AppMenuInput {
 }
 
 /** The application menu, as data. */
-export function appMenuTemplate({ mac, appName, safeMode, command, restart, reload, closeTab, zoom, openUrl }: AppMenuInput): MenuItemConstructorOptions[] {
+export function appMenuTemplate({ mac, appName, safeMode, command, quickTask, restart, reload, closeTab, zoom, openUrl }: AppMenuInput): MenuItemConstructorOptions[] {
   const separator = (): MenuItemConstructorOptions => ({ type: "separator" });
   const item = (label: string, name: string, accelerator?: string): MenuItemConstructorOptions =>
     ({ label, ...(accelerator ? { accelerator } : {}), click: () => command({ command: name }) });
@@ -43,6 +44,7 @@ export function appMenuTemplate({ mac, appName, safeMode, command, restart, relo
       label: "File",
       submenu: [
         item("New Conversation", "new-task", "CommandOrControl+N"),
+        ...(mac ? [{ label: "Quick Task", click: () => quickTask() }] : []),
         item("Open Folder…", "open-folder", "CommandOrControl+O"),
         item("Open Files…", "open-files", "CommandOrControl+Shift+O"),
         item("New Project from Folder…", "new-project", "CommandOrControl+Shift+N"),

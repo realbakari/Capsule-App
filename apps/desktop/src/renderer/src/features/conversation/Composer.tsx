@@ -1538,7 +1538,7 @@ export function Composer({
               recentAgents={recentAgents} detail={nextModel ? "Next message" : settingsLabel} settingLabels={settingLabels} reasoning={reasoning} />}
           </div>
           <div className="composer-prompt-actions">
-            {!viewing && <DictationButton unavailable={dictationUnavailableReason(api)} onStart={dictation.toggle} />}
+            {!viewing && <DictationButton unavailable={dictationUnavailableReason(api)} keys={shortcutLabel("dictation", workspace.keyBindings)} onStart={dictation.toggle} />}
             {/* Quiet until it fills up: the ring is neutral below the warning level and colours from there. */}
             {contextUsage && (
               <ContextWindowMeter

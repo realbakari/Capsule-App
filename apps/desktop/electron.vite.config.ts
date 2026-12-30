@@ -49,6 +49,6 @@ export default defineConfig({
   },
   renderer: {
     plugins: [react(), contentSecurityPolicy()],
-    build: { rollupOptions: { input: { index: resolve(import.meta.dirname, "src/renderer/index.html"), "menu-bar": resolve(import.meta.dirname, "src/renderer/menu-bar.html") } } },
+    build: { rollupOptions: { input: { index: resolve(import.meta.dirname, "src/renderer/index.html"), "menu-bar": resolve(import.meta.dirname, "src/renderer/menu-bar.html"), "quick-task": resolve(import.meta.dirname, "src/renderer/quick-task.html") } } },
   },
 });

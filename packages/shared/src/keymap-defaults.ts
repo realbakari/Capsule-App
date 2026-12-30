@@ -31,6 +31,8 @@ export interface KeyCommand {
   keys: string;
   /** Declared by the application menu, which sees the key before the page does. */
   menuOwned?: boolean;
+  /** Not offered on other systems. */
+  macOnly?: boolean;
 }
 
 /** ⌘1–⌘9: the sidebar's first nine conversations, top to bottom. */
@@ -57,6 +59,7 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
   { id: "settings", label: "Settings", group: "General", context: "global", keys: "cmd+,", menuOwned: true },
   { id: "show-shortcuts", label: "Keyboard shortcuts", group: "General", description: "Every shortcut on one sheet.", context: "global", keys: "cmd+/" },
   { id: "new-conversation", label: "New conversation", group: "General", context: "global", keys: "cmd+n", menuOwned: true },
+  { id: "quick-task", label: "Quick task", group: "General", description: "Hands a task to an agent from any app.", context: "global", keys: "alt+shift+space", macOnly: true },
   { id: "open-folder", label: "Open folder", group: "General", context: "global", keys: "cmd+o", menuOwned: true },
   { id: "open-files", label: "Open files", group: "General", context: "global", keys: "cmd+shift+o", menuOwned: true },
   { id: "clear-backdrop", label: "Clear backdrop", group: "General", description: "Turns off the conversation backdrop, scene or image.", context: "global", keys: "" },

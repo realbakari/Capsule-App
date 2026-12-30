@@ -40,6 +40,7 @@
 
 - [Organize conversations](./user/organizing-conversations.md)
 - [Keep track of conversations](./user/staying-on-top.md)
+- [Use Capsule from other Mac apps](./user/mac.md)
 - [Automations](./user/automations.md)
 - [Usage and limits](./user/usage.md)
 - [Export a conversation](./user/exporting-conversations.md)

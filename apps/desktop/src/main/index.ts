@@ -3,9 +3,12 @@ import { UnresponsiveWatch } from "./unresponsive";
 import { coalesce } from "./coalesce";
 import { folderBytes } from "./folder-bytes";
 import { staysInTray } from "./window-close";
-import { menuBarModel, trayMenuTemplate, type TrayAction, type TrayMenuInput, type TrayMenuItem } from "./tray-menu";
+import { dockMenuTemplate, menuBarModel, trayMenuTemplate, type TrayAction, type TrayMenuInput, type TrayMenuItem } from "./tray-menu";
 import { LastLimits } from "./last-limits";
 import { MenuBarPanel } from "./menu-bar-panel";
+import { DockProgress } from "./dock";
+import { loadMacAddon } from "./mac-requests";
+import { QuickTaskKeys, QuickTaskWindow } from "./quick-task";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -100,6 +103,9 @@ import { flashUntilFocused } from "./window-attention";
 import {
   MEDIA_PARTITION,
   IPC_CHANNELS,
+  agentEnabled,
+  harnessCanStart,
+  harnessDisplayName,
   isRemoteEvent,
   isSideChat,
   queueGoesOn,
@@ -140,6 +146,7 @@ import {
   type ResourceHistoryPoint,
   type ResourceSample,
   type Run,
+  type RunEvent,
   type Session,
   type SpawnHarnessInput,
   type GitPullRequestStackAction,
@@ -315,6 +322,8 @@ let tasksMcp: LocalMcpServer<TaskTarget> | undefined;
 let notesMcp: LocalMcpServer<TaskTarget> | undefined;
 let teamMcp: LocalMcpServer<TaskTarget> | undefined;
 let channelMcp: LocalMcpServer<TaskTarget> | undefined;
+/** The page that has the microphone. */
+let dictatingPage: Electron.WebContents | undefined;
 const dictation = new DictationHelper(app.isPackaged ? path.join(process.resourcesPath, "capsule-voice") : path.join(__dirname, "../../native/capsule-voice"));
 
 export const browserTarget: BrowserTarget = {
@@ -890,6 +899,9 @@ function createWindow(): BrowserWindow {
   // Windows is signing out or shutting down, and does not wait for a hidden window.
   window.on("session-end", () => { sessionEnding = true; quitConfirmed = true; app.quit(); });
   window.on("closed", () => { stopAllTerminals(); endBrowserSession(); });
+  // The Dock keeps the last bar a window drew, and only a window can draw it.
+  window.on("close", () => window.setProgressBar(-1));
+  window.once("show", showDockProgress);
   /* macOS "swipe between pages" with three fingers: left goes back, as in a browser. Two-finger swipes stay wheel events for the sidebar. */
   window.on("swipe", (_event, direction) => {
     if (direction === "left" || direction === "right") window.webContents.send(IPC_EVENTS.state, { command: direction === "left" ? "history-back" : "history-forward" });
@@ -1311,11 +1323,18 @@ function refreshDockBadge(): void {
     const summary = summariseAttention({ sessions: engine.listSessions(), runs: engine.listLatestRunStates() });
     const waiting = summary.counts["needs-input"] + summary.counts.blocked + summary.counts.ready;
     app.setBadgeCount(enabled ? waiting : 0);
+    app.dock?.setMenu(Menu.buildFromTemplate(toElectronMenu(dockMenuTemplate(trayInput()))));
+    showDockProgress();
     // Windows has no count on the taskbar, only a small picture over the button.
     if (process.platform === "win32") desktopWindow.current?.setOverlayIcon(enabled && waiting ? attentionDot() : null, enabled && waiting ? `${waiting} waiting on you` : "");
   } catch {
     // The badge is a hint; never let it take a notification path down.
   }
+}
+
+const dockProgress = new DockProgress();
+function showDockProgress(): void {
+  desktopWindow.current?.setProgressBar(engine?.getSettings().dockBadge !== false ? dockProgress.value : -1);
 }
 
 function desktopHasWork(): boolean {
@@ -1350,6 +1369,7 @@ async function applyDesktopSettings(settings?: CapsuleSettings): Promise<void> {
   applyLaunchAtLogin(Boolean(settings?.launchAtLogin));
   applyNativeTheme(settings?.appearanceTheme);
   applyMenuBar(settings);
+  if (process.platform === "darwin" && engine) quickTaskKeys.follow(engine.config.keybindings());
   applyKeepAwake(settings);
   void terminalAccess.follow(settings?.terminalCommand === true);
   // A reach asked for at launch holds for that launch; a settings change,
@@ -1627,6 +1647,11 @@ function subscribeRemote(emit: (event: string, payload: unknown) => void): () =>
   });
 }
 
+function requireEngine(): CapsuleEngine {
+  if (!engine) throw new Error("Capsule engine is not ready");
+  return engine;
+}
+
 /** Asks for files or folders over the workspace window when there is one. Empty when nothing was chosen. */
 async function pickPaths(options: Electron.OpenDialogOptions): Promise<string[]> {
   const window = desktopWindow.current ?? BrowserWindow.getFocusedWindow();
@@ -1635,11 +1660,6 @@ async function pickPaths(options: Electron.OpenDialogOptions): Promise<string[]>
 }
 
 function registerIpc(): void {
-  const requireEngine = () => {
-    if (!engine) throw new Error("Capsule engine is not ready");
-    return engine;
-  };
-
   const handle = (channel: string, fn: (...args: unknown[]) => unknown, options: { withoutWorkspace?: boolean } = {}) => {
     const guarded = (...args: unknown[]) => {
       if (shutdown.started) throw new Error("Capsule is shutting down.");
@@ -2118,12 +2138,13 @@ function registerIpc(): void {
   handle(IPC_CHANNELS.pickFiles, () => pickPaths({ title: "Open files", buttonLabel: "Open", properties: ["openFile", "multiSelections"] }));
   /*
    * Composer dictation. These stay out of the remote
-   * handler map: only the desktop window's own frame may start the microphone,
+   * handler map: only a page of Capsule's own may start the microphone,
    * and partial text goes back to that frame alone.
    */
   const dictationHandler = (channel: string, action: (sender: Electron.WebContents, ...args: unknown[]) => unknown) => ipcMain.handle(channel, (event, ...args) => {
     const window = desktopWindow.current;
-    if (shutdown.started || !window || window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error("Dictation is available only in the desktop window.");
+    const ours = window && !window.isDestroyed() && event.sender === window.webContents || quickTask.owns(event.sender);
+    if (shutdown.started || !ours || event.senderFrame !== event.sender.mainFrame) throw new Error("Dictation is available only in Capsule's own windows.");
     return action(event.sender, ...args);
   });
   /* A read of what the Mac supports; it never opens the microphone. */
@@ -2138,6 +2159,7 @@ function registerIpc(): void {
     return dictationWords([...(Array.isArray(words) ? words : []), ...files]);
   };
   dictationHandler(IPC_CHANNELS.startDictation, (sender, context) => {
+    dictatingPage ??= sender;
     const release = () => dictation.cancel();
     // A preview inside a reply is a frame of its own, and its loading is not a reload of the window.
     const reloaded = ({ isMainFrame, isSameDocument }: { isMainFrame: boolean; isSameDocument: boolean }) => { if (isMainFrame && !isSameDocument) release(); };
@@ -2145,6 +2167,7 @@ function registerIpc(): void {
     sender.once("render-process-gone", release);
     sender.once("destroyed", release);
     return dictation.dictate(dictationNames(context), (payload) => { if (!sender.isDestroyed()) sender.send(IPC_EVENTS.dictation, payload); }).finally(() => {
+      if (dictatingPage === sender) dictatingPage = undefined;
       sender.off("did-start-navigation", reloaded);
       sender.off("render-process-gone", release);
       sender.off("destroyed", release);
@@ -2161,6 +2184,8 @@ function registerIpc(): void {
     if (!target) throw new Error("Unknown settings pane.");
     return shell.openExternal(`x-apple.systempreferences:${target}`);
   });
+  handle(IPC_CHANNELS.quickTaskShortcut, () => quickTaskKeys.status);
+  handle(IPC_CHANNELS.openQuickTask, () => quickTask.show());
   // macOS does not say when it hides a notification, so the way to know is to send one and look.
   handle(IPC_CHANNELS.testNotification, () => {
     if (!Notification.isSupported()) return false;
@@ -2753,12 +2778,16 @@ function bindEngineEvents(): void {
     analytics?.observeRun(run, () => engine?.repos.getSession(run.sessionId));
     send(IPC_EVENTS.run, run);
     notifyRunSettled(run);
+    if (run.completedAt) dockProgress.ended(run.id);
     applyKeepAwake(engine?.getSettings());
     waitingChanged();
     if (installWhenQuiet) installOnceQuiet();
   });
   engine.events.on("session-woke", (session: Session) => notifyThread(session.id, { kind: "snooze-ended" }));
-  engine.events.on("run-event", (event) => send(IPC_EVENTS.run, event));
+  engine.events.on("run-event", (event: RunEvent) => {
+    send(IPC_EVENTS.run, event);
+    if (dockProgress.see(event)) showDockProgress();
+  });
   engine.events.on("long-command", notifyLongCommand);
   engine.events.on("message", (message) => send(IPC_EVENTS.message, message));
   engine.events.on("reply", (progress) => send(IPC_EVENTS.reply, progress));
@@ -2773,6 +2802,7 @@ function bindEngineEvents(): void {
     if (command === "harness-configuration" && installWhenQuiet) installOnceQuiet();
     if (command === "sessions-updated") desktopNotices.viewed((sessionId) => engine?.repos.getSession(sessionId)?.lastViewedAt);
     if (command === "config-updated") void applyDesktopSettings(engine?.getSettings());
+    if (command === "projects-updated") macAddon?.projectsChanged();
   });
   engine.events.on("approval", (approval: ApprovalRequest) => {
     send(IPC_EVENTS.approval, approval);
@@ -2801,6 +2831,7 @@ function createMenu(): void {
     appName: app.name,
     safeMode,
     command: (command) => windowCommands.run(command),
+    quickTask: () => quickTask.show(),
     restart: restartWithSafeMode,
     reload: () => {
       const window = desktopWindow.current;
@@ -2842,6 +2873,7 @@ function trayAction(action: TrayAction): void {
   switch (action.kind) {
     case "open-session": windowCommands.run({ command: "open-session", sessionId: action.sessionId }); break;
     case "new-conversation": windowCommands.run({ command: "new-task" }); break;
+    case "quick-task": quickTask.show(); break;
     case "show": revealWindow(); break;
     case "settings": windowCommands.run({ command: "settings" }); break;
     case "usage": windowCommands.run({ command: "usage" }); break;
@@ -2893,12 +2925,15 @@ function reportedLimits() {
   return lastLimits.see(engine?.providerUsage() ?? { reports: [], truncated: false });
 }
 
+/** One of the small pages beside the workspace's own. */
+function loadPage(window: BrowserWindow, page: string): void {
+  const dev = process.env.ELECTRON_RENDERER_URL;
+  void (dev ? window.loadURL(`${dev}/${page}`) : window.loadFile(path.join(__dirname, "../renderer", page)));
+}
+
 const menuBarPanel = new MenuBarPanel({
   get preload() { return preloadPath(); },
-  load: (window) => {
-    const page = "menu-bar.html", dev = process.env.ELECTRON_RENDERER_URL;
-    void (dev ? window.loadURL(`${dev}/${page}`) : window.loadFile(path.join(__dirname, "../renderer", page)));
-  },
+  load: (window) => loadPage(window, "menu-bar.html"),
   model: () => menuBarModel({
     ...trayInput(),
     approvals: engine?.listApprovals("pending") ?? [],
@@ -2908,6 +2943,69 @@ const menuBarPanel = new MenuBarPanel({
   }),
   act: trayAction,
 });
+
+/** For what macOS hands over: it can arrive before the workspace is open, or be what started Capsule. */
+async function workspaceReady(): Promise<CapsuleEngine> {
+  await app.whenReady();
+  // The start begins in the turn after readiness.
+  await new Promise(setImmediate);
+  await engineStarted;
+  return requireEngine();
+}
+
+const quickTask = new QuickTaskWindow({
+  get preload() { return preloadPath(); },
+  load: (window) => loadPage(window, "quick-task.html"),
+  model: async () => {
+    const work = await workspaceReady();
+    const used = new Map<string, string>();
+    for (const { projectId, createdAt } of work.listSessions()) if (createdAt > (used.get(projectId) ?? "")) used.set(projectId, createdAt);
+    const projects = work.listProjects().sort((a, b) => (used.get(b.id) ?? "").localeCompare(used.get(a.id) ?? "")).map((project) => ({ id: project.id, name: project.name, agentId: work.usualAgent(project) }));
+    const usual = new Set(projects.map((project) => project.agentId));
+    const { agentOverrides } = work.getSettings();
+    const agents = (await work.listHarnesses()).filter((harness) => (harnessCanStart(harness) || harness.readiness === "missing_acpx" && harness.runtimeRoute === "direct") && agentEnabled(agentOverrides, harness.id)).map(({ id, name }): { id: string; name: string } => ({ id, name }));
+    // A project's own agent is offered even when it cannot start now: starting says what it needs.
+    const known = await work.listAgents();
+    for (const id of usual) if (!agents.some((agent) => agent.id === id)) agents.push({ id, name: known.find((agent) => agent.id === id)?.name ?? harnessDisplayName(id) });
+    return { projects, agents };
+  },
+  start: async (input) => ({ sessionId: (await (await workspaceReady()).startTask(input)).id }),
+  open: (sessionId) => windowCommands.run({ command: "open-session", sessionId }),
+  dictating: (page) => dictatingPage === page,
+  finishDictation: () => dictation.finish(),
+});
+const quickTaskKeys = new QuickTaskKeys(() => { if (!shutdown.started) quickTask.toggle(); });
+
+/** Words or files from another app. One folder is a project to open; anything else goes into a new task. */
+async function receive({ text, files }: { text: string; files: string[] }): Promise<void> {
+  if (shutdown.started) return;
+  if (files.length === 1 && statSync(files[0]!, { throwIfNoEntry: false })?.isDirectory()) {
+    windowCommands.run({ command: "open-folder", directory: files[0] });
+    return;
+  }
+  const attachments: MessageAttachment[] = [], problems: string[] = [];
+  for (const file of files) {
+    try { attachments.push(...(await workspaceReady()).validateAttachments([{ name: path.basename(file), path: file }])); } catch (error) { problems.push(describeError(error)); }
+  }
+  quickTask.show({ text, files: await withThumbnails(attachments), ...(problems.length ? { problem: problems.join(" ") } : {}) });
+}
+
+let macAddon: ReturnType<typeof loadMacAddon>;
+function startMacAddon(): void {
+  if (process.platform !== "darwin") return;
+  macAddon = loadMacAddon(app.isPackaged ? path.join(process.resourcesPath, "capsule-mac.node") : path.join(__dirname, "../../native/capsule-mac.node"), {
+    ready: async () => { await workspaceReady(); },
+    projects: () => requireEngine().listProjects(),
+    waiting: () => trayInput().summary,
+    start: async (projectId, content) => {
+      const session = await requireEngine().startTask({ projectId, content });
+      return { agent: harnessDisplayName(session.agentId), project: requireEngine().listProjects().find((project) => project.id === projectId)?.name ?? "Capsule" };
+    },
+    send: receive,
+  });
+  // Siri learns the names of the projects there are.
+  void workspaceReady().then(() => macAddon?.projectsChanged(), () => undefined);
+}
 
 let trayMenuShown: string | undefined;
 /** Windows and Linux. On a Mac the icon opens the panel, and a right-click builds this menu as it is opened. */
@@ -3159,6 +3257,12 @@ app.on("open-url", (event, url) => {
   handleDeepLink(url);
 });
 
+// Dropped on the Dock icon, or opened with Capsule from Finder. It can arrive before the app is ready too.
+app.on("open-file", (event, file) => {
+  event.preventDefault();
+  if (ownsProfile) void receive({ text: "", files: [file] }).catch((error) => console.error("Could not open what was dropped", error));
+});
+
 // Once, before the app is ready: a second call would replace the first.
 protocol.registerSchemesAsPrivileged([backdropScheme, mediaScheme]);
 
@@ -3179,6 +3283,7 @@ app.whenReady().then(() => startup.run(async () => {
   startResourceSampling();
   createMenu();
   createTray();
+  startMacAddon();
   desktopWindow.current = createWindow();
   const launchLink = process.argv.find((arg) => arg.startsWith(`${APP_SCHEME}://`));
   if (launchLink) handleDeepLink(launchLink);
@@ -3255,6 +3360,8 @@ app.on("will-quit", () => {
 const shutdown = new Shutdown(async () => {
   // It reads the database on a timer.
   menuBarPanel.close();
+  quickTask.close();
+  quickTaskKeys.release();
   dictation.stopAll();
   // Startup may be opening the database or a server when Quit arrives. Stop
   // those resources after they exist, rather than leaking a late completion.

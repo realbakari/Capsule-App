@@ -40,7 +40,7 @@ describe("commands given on this computer", () => {
 
   it.each(["settings", "about"])("opens a closed window for the %s menu item and delivers once it has painted", (name) => {
     const { window, commands, reveal } = desktop({ open: false });
-    const menu = appMenuTemplate({ mac: true, appName: "Capsule", safeMode: false, command: (command) => commands.run(command), restart: vi.fn(), reload: vi.fn(), closeTab: vi.fn(), zoom: vi.fn(), openUrl: vi.fn() });
+    const menu = appMenuTemplate({ mac: true, appName: "Capsule", safeMode: false, command: (command) => commands.run(command), quickTask: vi.fn(), restart: vi.fn(), reload: vi.fn(), closeTab: vi.fn(), zoom: vi.fn(), openUrl: vi.fn() });
     const label = name === "settings" ? "Settings…" : "About Capsule";
     const item = (menu[0]!.submenu as Electron.MenuItemConstructorOptions[]).find((entry) => entry.label === label)!;
     (item.click as () => void)();
@@ -65,12 +65,12 @@ describe("commands given on this computer", () => {
 describe("the application menu", () => {
   const closeTab = vi.fn();
   const zoom = vi.fn();
-  const build = (mac: boolean) => appMenuTemplate({ mac, appName: "Capsule", safeMode: true, command: vi.fn(), restart: vi.fn(), reload: vi.fn(), closeTab, zoom, openUrl: vi.fn() });
+  const build = (mac: boolean) => appMenuTemplate({ mac, appName: "Capsule", safeMode: true, command: vi.fn(), quickTask: vi.fn(), restart: vi.fn(), reload: vi.fn(), closeTab, zoom, openUrl: vi.fn() });
   const labels = (item: Electron.MenuItemConstructorOptions) => (item.submenu as Electron.MenuItemConstructorOptions[]).map((entry) => entry.label ?? entry.role ?? entry.type);
 
   it("keeps Settings and restart in the app menu on macOS and in File elsewhere", () => {
     expect(labels(build(true)[0]!)).toEqual(["About Capsule", "Check for Updates…", "separator", "Settings…", "Restart Normally", "separator", "services", "separator", "hide", "hideOthers", "unhide", "separator", "quit"]);
-    expect(labels(build(true)[1]!)).toEqual(["New Conversation", "Open Folder…", "Open Files…", "New Project from Folder…", "separator", "Close Tab", "Close Window"]);
+    expect(labels(build(true)[1]!)).toEqual(["New Conversation", "Quick Task", "Open Folder…", "Open Files…", "New Project from Folder…", "separator", "Close Tab", "Close Window"]);
     expect(labels(build(false)[0]!)).toEqual(["New Conversation", "Open Folder…", "Open Files…", "New Project from Folder…", "separator", "Settings…", "Restart Normally", "separator", "Close Tab", "Close Window"]);
   });
 

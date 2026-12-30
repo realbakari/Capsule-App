@@ -2,8 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 import type { DictationContext, DictationEvent, DictationOutcome, DictationSettingsPane } from "@capsule/shared";
 import { anchorAt, dictationUnavailableReason, isDictating, keepCaret, moveAnchor, recordingClock, spliceDictation, TOGGLE_DICTATION_EVENT, VOICE_FLOOR, type ActiveDictation, type DictationAnchor, type DictationState } from "../../lib/dictation";
 import { formatUserError } from "../../lib/errors";
-import { shortcutLabel } from "../../lib/keybindings";
-import { useWorkspace } from "../../lib/workspace";
 import { CheckIcon, MicIcon, XIcon } from "../shell/icons";
 import { VoiceTrace } from "./VoiceTrace";
 import "./dictation.css";
@@ -213,8 +211,7 @@ export function useDictation({ api, context, draft, setDraft, field, scope }: {
   return { state, active, level, toggle, cancel, finish, putBack, dismiss: () => setState({ phase: "idle" }) };
 }
 
-export function DictationButton({ unavailable, onStart }: { unavailable?: string; onStart: () => void }) {
-  const keys = shortcutLabel("dictation", useWorkspace().keyBindings);
+export function DictationButton({ unavailable, keys, onStart }: { unavailable?: string; keys?: string; onStart: () => void }) {
   return <button type="button" className={`icon-btn dictation-btn${unavailable ? " is-unavailable" : ""}`} aria-label="Dictate"
     title={unavailable ?? ["Dictate", keys, "Hold to talk, let go to finish"].filter(Boolean).join(" · ")}
     onMouseDown={(event) => event.preventDefault()}

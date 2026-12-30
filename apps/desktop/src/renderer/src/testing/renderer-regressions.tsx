@@ -43,6 +43,7 @@ import { runToastRegressions } from "./toast-regressions";
 import { runProjectActionRegressions } from "./project-action-regressions";
 import { renderChannelPreview, runChannelRegressions, type ChannelPreview } from "./channel-regressions";
 import { runMenuBarRegressions } from "./menu-bar-regressions";
+import { runQuickTaskRegressions } from "./quick-task-regressions";
 import { runComposerLayoutRegressions, runModelPickerRegressions } from "./composer-layout-regressions";
 import { runDictationRegressions } from "./dictation-regressions";
 import { runSurfaceRegressions } from "./surface-regressions";
@@ -1719,6 +1720,7 @@ window.runRendererRegressions = async (part) => {
       await runProjectActionRegressions(host);
       await runChannelRegressions(host);
       await runMenuBarRegressions(host);
+      await runQuickTaskRegressions(host);
       phase("composer layout matrix");
       await runComposerLayoutRegressions(host, contextBase);
     },

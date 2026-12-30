@@ -87,6 +87,7 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
   { title: "Permission rules", section: "agents", keywords: ["allow", "deny", "ask", "approval", "always allow"] },
   { title: "Local performance", section: "diagnostics", keywords: ["freeze", "timings", "slow", "git", "preview"] },
   { title: "Download updates automatically", section: "general", heading: "System", key: "autoDownloadUpdates", keywords: ["update", "release", "background"] },
+  { title: "Quick task", section: "general", heading: "System", keywords: ["shortcut", "hotkey", "any app", "global", "capture"] },
   { title: "Keep computer awake", section: "general", heading: "System", key: "keepAwakeWhileRunning", keywords: ["sleep", "power", "running"] },
   { title: "Notify me", section: "general", heading: "Notifications", keywords: ["notification", "preset", "everything", "needed", "only in the app", "quiet", "alert"] },
   { title: "Finished turns", section: "general", heading: "Notifications", key: "notifyRunComplete", keywords: ["notification", "alert", "run complete", "response completions", "done"] },

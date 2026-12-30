@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AttentionSummary, RunEvent } from "@capsule/shared";
-import { menuBarModel, trayMenuTemplate, type TrayMenuInput, type TrayMenuItem } from "./tray-menu";
+import { dockMenuTemplate, menuBarModel, trayMenuTemplate, type TrayMenuInput, type TrayMenuItem } from "./tray-menu";
 
 const quiet: AttentionSummary = { items: [], counts: { "needs-input": 0, blocked: 0, ready: 0, running: 0 } };
 
@@ -20,6 +20,17 @@ function input(overrides: Partial<TrayMenuInput> = {}): TrayMenuInput {
 }
 
 const labels = (items: TrayMenuItem[]) => items.map((item) => item.type === "separator" ? "—" : item.label);
+
+it("puts what waits, new work and recent conversations on the Dock icon, one click from each", () => {
+  const summary: AttentionSummary = {
+    items: [{ sessionId: "b", title: "Write docs", state: "needs-input", at: "2026-11-06T00:00:00Z" }],
+    counts: { "needs-input": 1, blocked: 0, ready: 0, running: 0 },
+  };
+  const menu = dockMenuTemplate(input({ summary }));
+  expect(labels(menu)).toEqual(["●  Write docs", "—", "New Conversation", "Quick Task", "—", "Fix login"]);
+  expect(menu.at(-1)).toMatchObject({ action: { kind: "open-session", sessionId: "a" } });
+  expect(labels(dockMenuTemplate(input({ sessions: [], latestRuns: [] })))).toEqual(["New Conversation", "Quick Task"]);
+});
 
 describe("trayMenuTemplate", () => {
   it("says nothing needs you, then offers work and the window, with no About or Approvals rows", () => {

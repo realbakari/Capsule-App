@@ -32,7 +32,7 @@ export interface TrayMenuInput {
   canOpenWindow: boolean;
 }
 
-export type TrayAction = MenuBarCommand | { kind: "quit" };
+export type TrayAction = MenuBarCommand | { kind: "quit" | "quick-task" };
 
 export interface TrayMenuItem {
   label?: string;
@@ -99,7 +99,8 @@ export function menuBarModel(input: TrayMenuInput & {
   };
 }
 
-export function trayMenuTemplate(input: TrayMenuInput): TrayMenuItem[] {
+/** What waits for the person, then recent work: one click from either to the conversation. */
+function threadItems(input: TrayMenuInput): { waiting: TrayMenuItem[]; recent: TrayMenuItem[] } {
   const { summary, sessions, projectNames } = input;
   const project = (sessionId: string) => {
     const session = sessions.find((item) => item.id === sessionId);
@@ -112,8 +113,6 @@ export function trayMenuTemplate(input: TrayMenuInput): TrayMenuItem[] {
     enabled: input.canOpenWindow,
     action: { kind: "open-session", sessionId: item.sessionId },
   }));
-  const more = summary.items.length - waiting.length;
-
   const recent = recentThreads(input)
     .map(({ session }): TrayMenuItem => ({
       label: session.title,
@@ -121,6 +120,25 @@ export function trayMenuTemplate(input: TrayMenuInput): TrayMenuItem[] {
       enabled: input.canOpenWindow,
       action: { kind: "open-session", sessionId: session.id },
     }));
+  return { waiting, recent };
+}
+
+/** The Dock icon's menu, above what macOS adds. Its lists are short, so nothing is behind a submenu. */
+export function dockMenuTemplate(input: TrayMenuInput): TrayMenuItem[] {
+  const { waiting, recent } = threadItems(input);
+  return [
+    ...waiting,
+    ...(waiting.length ? [{ type: "separator" } satisfies TrayMenuItem] : []),
+    { label: "New Conversation", enabled: input.canOpenWindow, action: { kind: "new-conversation" } },
+    { label: "Quick Task", enabled: input.canOpenWindow, action: { kind: "quick-task" } },
+    ...(recent.length ? [{ type: "separator" } satisfies TrayMenuItem, ...recent] : []),
+  ];
+}
+
+export function trayMenuTemplate(input: TrayMenuInput): TrayMenuItem[] {
+  const { summary } = input;
+  const { waiting, recent } = threadItems(input);
+  const more = summary.items.length - waiting.length;
 
   return [
     { label: attentionLabel(summary) ?? "Nothing needs you", enabled: false },

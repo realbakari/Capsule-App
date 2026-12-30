@@ -2101,6 +2101,7 @@ export class CapsuleEngine {
     project.updatedAt = nowIso();
     this.repos.updateProject(project);
     if (patch.iconPath !== undefined || patch.workingDirectory !== undefined) this.projectIcons.clear();
+    if (patch.name !== undefined) this.events.emit("state", { command: "projects-updated" });
     return project;
   }
 
@@ -2884,19 +2885,42 @@ export class CapsuleEngine {
     return this.temporary.has(sessionId) && isSideChat(this.repos.getSession(sessionId));
   }
 
+  /** Who a new conversation in this project starts with when nobody names an agent. */
+  usualAgent(project: Project, mode?: AgentMode): string {
+    // A settings file's agent is a default for a conversation started with
+    // no mode; a mode names its own agent.
+    const { defaultAgentId } = this.projectSettings(project);
+    const settingsAgent = !mode && defaultAgentId
+      && (isHarnessId(defaultAgentId) || this.repos.listAgents().some((agent) => agent.id === defaultAgentId))
+      ? defaultAgentId
+      : undefined;
+    return project.defaultAgentId ?? settingsAgent ?? agentIdForMode(mode ?? project.defaultMode);
+  }
+
+  /**
+   * A new conversation and its first message, for a task handed over from
+   * outside the window. Done once the message is on record: from there a
+   * failure shows in the conversation, and before it none is left behind.
+   */
+  async startTask({ projectId, agentId, content, attachments }: { projectId: string; agentId?: string; content: string; attachments?: MessageAttachment[] }): Promise<Session> {
+    const session = await this.createSession({ projectId, agentId });
+    let recorded = false;
+    await new Promise<void>((resolve, reject) => {
+      void this.sendMessage({ sessionId: session.id, content, attachments }, "person", () => { recorded = true; resolve(); }).then(() => resolve(), async (error: unknown) => {
+        if (!recorded) await this.deleteSession(session.id).catch(() => undefined);
+        reject(error);
+      });
+    });
+    return session;
+  }
+
   async createSession(input: CreateSessionInput, origin?: ThreadOrigin, worktree?: WorktreeStart, insert = (made: Session): void => this.repos.insertSession(made)): Promise<Session> {
     const project = this.requireProject(input.projectId);
     const defaults = this.projectSettings(project);
     // What the caller names wins; a profile fills in the rest, before the project's own defaults.
     const profile = input.profileId ? this.requireProfile(project, input.profileId) : undefined;
     const mode = input.mode ?? profileMode(profile);
-    // A settings file's agent is a default for a conversation started with
-    // no mode; a mode names its own agent.
-    const settingsAgent = !mode && defaults.defaultAgentId
-      && (isHarnessId(defaults.defaultAgentId) || this.repos.listAgents().some((agent) => agent.id === defaults.defaultAgentId))
-      ? defaults.defaultAgentId
-      : undefined;
-    const agentId = input.agentId ?? profile?.agent ?? project.defaultAgentId ?? settingsAgent ?? agentIdForMode(mode ?? project.defaultMode);
+    const agentId = input.agentId ?? profile?.agent ?? this.usualAgent(project, mode);
     const requestedWorkspaceMode =
       input.workspaceMode ?? profile?.workspace ?? project.defaultWorkspaceMode ?? defaults.defaultWorkspaceMode;
     const workspaceMode =

@@ -12,6 +12,7 @@ as `Alt` and `⇧` as `Shift`.
 | Command palette | `⌘K` |
 | New conversation | `⌘N` |
 | Open folder | `⌘O` |
+| [Quick task](mac.md#quick-task), from any app (Mac) | `⌥⇧Space` |
 | Open the conversation's folder in your favorite app | `⌥⌘O` |
 | Settings | `⌘,` |
 | Every shortcut | `⌘/` |

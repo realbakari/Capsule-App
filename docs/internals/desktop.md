@@ -20,7 +20,7 @@ Paths that begin with `features/` or `lib/` are under
 - [Triage and notices](#triage-and-notices), [Board](#board), [Best-of-N](#best-of-n), [Other kinds of conversation](#other-kinds-of-conversation)
 - [Side panel](#side-panel): files, browser, simulator, terminal
 - [Settings](#settings), [First run and agents](#first-run-and-agents), [Skills and customization](#skills-and-customization)
-- [Channels](#channels), [Usage](#usage), [Menu bar](#menu-bar), [Paired devices](#paired-devices)
+- [Channels](#channels), [Usage](#usage), [Menu bar](#menu-bar), [Other Mac apps](#other-mac-apps), [Paired devices](#paired-devices)
 - [Limits and recovery](#limits-and-recovery), [Development](#development), [Not included](#not-included)
 
 **Companion documents**
@@ -1050,6 +1050,32 @@ Server rules are in
 - `LastLimits` keeps the newest report from each agent in `usage-limits.json`, since a
   report goes with its conversation. It is never polled, and a window past its reset shows
   no figure.
+
+## Other Mac apps
+
+- **One window takes every handover.** `QuickTaskWindow` (`main/quick-task.ts`,
+  `features/quick-task/`) opens for the shortcut, and for text or files sent from another app.
+  It shares `panelWindow` with the menu bar panel and
+  has its own bridge (`QUICK_TASK_CHANNELS`): start a task, open what it started, dictate.
+- It hides instead of closing, so a click elsewhere loses nothing. It shows once its page
+  has said how tall it is. A start that fails after it was hidden brings it back without
+  taking the keyboard.
+- `CapsuleEngine.startTask` settles once the message is on record. From there a failure
+  shows in the conversation. Before it, the empty conversation is deleted.
+- **It never records out of sight.** While its page has the microphone a click elsewhere
+  leaves it open, and hiding it finishes dictation and keeps the words.
+- `QuickTaskKeys` registers the `quick-task` binding with macOS. Settings says when the
+  keys are refused. macOS does not say when another app uses them too.
+- **What macOS offers only to native code is in `native/Mac.swift`**: the Services
+  message and the App Intents. It is a Node add-on in the main process, because macOS
+  looks for both in the app itself. It passes JSON to `main/mac-requests.ts`, which
+  checks it and does the work. Capsule starts without it if it cannot load.
+- `scripts/ensure-mac-native.mjs` also writes `Metadata.appintents`, which macOS reads
+  without starting Capsule. That needs Xcode, and packaging fails without it.
+- **No action allows or denies a request.** Shortcuts and Siri cannot show all of one.
+- The Dock bar counts steps from agents' own plans (`DockProgress`). With no plan there is
+  no bar, since any other figure would be made up. It follows the **Dock badge** setting.
+- A folder dropped on the Dock is created as a project like any other and is not trusted.
 
 ## Limits and recovery
 

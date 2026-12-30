@@ -185,7 +185,7 @@ export function reachesShell(binding: EffectiveBinding, mac = isMac()): boolean 
 
 /** Every registry command, with its effective keys, for Settings and the shortcuts sheet. */
 export function registryRows(bindings: readonly EffectiveBinding[]) {
-  return KEY_COMMANDS.map((command) => ({
+  return KEY_COMMANDS.filter((command) => !command.macOnly || isMac()).map((command) => ({
     command,
     bindings: command.menuOwned ? [] : bindings.filter((binding) => binding.action === command.id),
   }));

@@ -63,6 +63,6 @@ export function workspace(values: Values = {}, api: Values = {}) {
   return {
     settings: DEFAULT_CAPSULE_SETTINGS, projectSettings: DEFAULT_CAPSULE_SETTINGS, projects: [], sessions: [], approvals: [], harnesses: [], projectRuns: [], events: [], runs: [], allHarnesses: [], harnessSessions: [], doctors: {}, harnessStatuses: {},
     setNotice: () => {}, setView: () => {}, setProjectId: () => {}, setConfirm: () => {},
-    ...values, api: { isDesktop: true, on: () => () => {}, ...api },
+    ...values, api: { isDesktop: true, quickTaskShortcut: async () => ({}), on: () => () => {}, ...api },
   } as never;
 }
