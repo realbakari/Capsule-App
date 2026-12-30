@@ -101,11 +101,20 @@ it("runs the next turn on the model chosen for a conversation, before its agent 
   expect(await ask(other.id, "Hello")).toBe("Hello model-two");
   // A live agent says no to a model it does not have, and the choice stays as it was.
   await expect(engine.setSessionModel(session.id, "no-such-model")).rejects.toThrow();
+  // Picked while a turn runs, it waits: that turn ends on its own model and the next one, here a queued one, has the new.
+  const { run } = await engine.sendMessage({ sessionId: session.id, content: "Now", agentId: "codex", mode: "code" });
+  engine.updateFollowUps(session.id, { type: "model", model: "model-two" });
+  engine.updateFollowUps(session.id, { type: "add", prompt: { content: "Then", attachments: [] } });
+  const answers = () => engine.listMessages(session.id).filter((message) => message.role === "assistant").map((message) => message.content).slice(-2);
+  await vi.waitFor(() => expect(answers()).toEqual(["Hello model-one", "Hello model-two"]), { timeout: 5000 });
+  expect(engine.getRun(run.id)?.status).toBe("completed");
+  expect(engine.getFollowUps(session.id).model).toBeUndefined();
+  expect(engine.listRuns(session.id).slice(0, 2).map((item) => item.model)).toEqual(["model-two", "model-one"]);
   await engine.stop();
   engine = open();
   await engine.start();
-  await engine.setSessionModel(session.id, "model-two");
-  expect(await ask(session.id, "Third")).toBe("Hello model-two");
+  await engine.setSessionModel(session.id, "model-one");
+  expect(await ask(session.id, "Third")).toBe("Hello model-one");
 });
 
 it("asks a reviewer for its findings, in the read-only sandbox, and an ordinary plan turn for a plan", async () => {

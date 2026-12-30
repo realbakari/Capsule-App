@@ -41,6 +41,8 @@ export const queueGoesOn = (state: Pick<FollowUps, "queue" | "held">): boolean =
 export interface FollowUps {
   queue: QueuedPrompt[];
   resume?: ScheduledResume;
+  /** Chosen while a turn runs: the model the agent takes on before the next message goes, queued or not. */
+  model?: string;
   /** Why the next queued prompt could not be sent; it stays first in line and is retried. */
   blocked?: string;
   /**
@@ -65,7 +67,9 @@ export type FollowUpOp =
   /** Rewrite a queued prompt where it stands in line. */
   | { type: "replace"; id: string; prompt: FollowUpPrompt }
   /** Let a held queue go. With an id, that prompt moves to the front and goes first. */
-  | { type: "release"; id?: string };
+  | { type: "release"; id?: string }
+  /** The model for the next message. Without one, it stays as it is. */
+  | { type: "model"; model?: string };
 
 export const FOLLOW_UP_LIMIT = 20;
 export const EMPTY_FOLLOW_UPS: FollowUps = { queue: [] };
@@ -125,6 +129,8 @@ export function applyFollowUpOp(state: FollowUps, op: FollowUpOp, now = new Date
       if (op.id !== undefined && !chosen) throw new Error("That queued message has already been sent.");
       return { ...state, queue: chosen ? [chosen, ...state.queue.filter((item) => item !== chosen)] : state.queue, held: undefined, orphaned: undefined };
     }
+    case "model":
+      return { ...state, model: op.model };
   }
 }
 
@@ -189,6 +195,11 @@ export function readFollowUpOp(value: unknown): FollowUpOp | undefined {
       const id = text(op.id, 256);
       return id ? { type: "release", id } : undefined;
     }
+    case "model": {
+      if (op.model === undefined) return { type: "model" };
+      const model = text(op.model, 4096)?.trim();
+      return model ? { type: "model", model } : undefined;
+    }
     default:
       return undefined;
   }
@@ -203,7 +214,7 @@ export function readFollowUps(raw: string | undefined): FollowUps {
       ? parsed.queue.filter((item): item is QueuedPrompt => Boolean(item && typeof item.id === "string" && typeof item.content === "string" && Array.isArray(item.attachments) && typeof item.createdAt === "string"))
       : [];
     const resume = parsed?.resume && typeof parsed.resume.runId === "string" && typeof parsed.resume.prompt === "string" && typeof parsed.resume.at === "number" ? parsed.resume : undefined;
-    return { queue, ...(resume ? { resume } : {}), ...(typeof parsed?.blocked === "string" ? { blocked: parsed.blocked } : {}), ...(typeof parsed?.held === "string" ? { held: parsed.held, ...(parsed.orphaned === true ? { orphaned: true } : {}) } : {}) };
+    return { queue, ...(resume ? { resume } : {}), ...(typeof parsed?.model === "string" ? { model: parsed.model } : {}), ...(typeof parsed?.blocked === "string" ? { blocked: parsed.blocked } : {}), ...(typeof parsed?.held === "string" ? { held: parsed.held, ...(parsed.orphaned === true ? { orphaned: true } : {}) } : {}) };
   } catch {
     return { queue: [] };
   }

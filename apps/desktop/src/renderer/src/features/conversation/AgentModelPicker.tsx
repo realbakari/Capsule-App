@@ -30,6 +30,8 @@ export function AgentModelPicker(props: {
   onManage?: () => void; onOpenChange?: (open: boolean) => void; disabled?: boolean;
   /** Said at the top of the list while it cannot be changed, so grey rows are not a puzzle. */
   disabledReason?: string;
+  /** A turn is running: only the model can change, for the message after it. */
+  forNextMessage?: boolean;
   /** Favorite keys from settings; without a toggle the stars are read-only. */
   favorites?: readonly string[]; onToggleFavorite?: (modelId: string) => void;
   /** The models saved for Plan and Act with this agent. */
@@ -69,7 +71,7 @@ export function AgentModelPicker(props: {
   const needle = query.trim();
   const favorite = (id: string) => favorites.includes(modelFavoriteKey(props.agentId, id));
   const filtered = shownModels(models, { query, current: props.currentModel, favoritesOnly, showLegacy, favorite });
-  const modelsLocked = props.disabled || props.availability.state === "unavailable";
+  const modelsLocked = (props.disabled && !props.forNextMessage) || props.availability.state === "unavailable";
   /* With no models and no effort to set there is nothing to search or compare, so the popover is the agents and one line. */
   const noModels = !choosingHarness && !favoritesOnly && !props.loading && !models.length && !props.settingLabels?.includes("Reasoning effort");
   const jumpable = modelsLocked ? [] : filtered.slice(0, JUMP_KEYS);

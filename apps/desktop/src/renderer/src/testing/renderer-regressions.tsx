@@ -216,6 +216,9 @@ window.runRendererRegressions = async (part) => {
   await until(() => agentRow.disabled, "The agent can be changed in the middle of its turn");
   agentRow.click();
   assert(selectedAgent === "", "Picker replaced a running agent's identity");
+  root.render(<AgentModelPicker {...pickerProps} disabled forNextMessage disabledReason="Wait for this turn" availability={{ state: "available", detail: "Reported by the live session" }} />);
+  await until(() => !document.querySelector<HTMLButtonElement>("[data-model-choice]")!.disabled, "A model cannot be picked for the next message");
+  assert(agentRow.disabled, "The agent can be changed in the middle of its turn");
   renderAvailablePicker();
   await until(() => !agentRow.disabled, "A conversation cannot go to another agent between turns");
   agentRow.click();

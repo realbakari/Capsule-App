@@ -23,13 +23,15 @@ models and the reasoning effort (`⇧⌘M`). Star a model to add it to your
 favorites, and press `⌥⌘M` to move to the next favorite.
 
 - You can change the model, the effort or the agent between turns. The change
-  applies from your next message. You cannot change them during a turn.
+  applies from your next message.
+- During a turn you can pick another model. The turn finishes on the one it
+  started with, and the next message, queued ones included, uses your choice.
+- A line in the conversation marks where another agent or model took over.
 - When you pick another agent, it gets the conversation so far with your next
   message: your prompts and the replies, shortened when they are long. It does
   not get the first agent's reasoning or tool output. The first agent closes,
   which also ends anything it left running. To start clean with a short summary instead,
-  [hand off](during-a-turn.md#hand-off-to-a-new-conversation). A line in the
-  conversation marks where the new agent took over.
+  [hand off](during-a-turn.md#hand-off-to-a-new-conversation).
 - Some models offer a faster **Speed** below the effort. It can use more of your
   plan or cost extra, so it stays on **Standard** until you change it. The
   control names the speed while a faster one is on. A model without one goes back

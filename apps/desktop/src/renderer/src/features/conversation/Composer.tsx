@@ -339,9 +339,11 @@ export function Composer({
     route: planRoute, options: planOptions, reported: Boolean(planOptions) });
   const gatewayUnavailable = ready && !connected && capabilities.route !== "direct" && workspace.status?.kind !== "mock";
   const models = harnessLive ? harnessStatus?.parsed?.models : discovery.result?.models;
-  const currentModel =
+  const nextModel = workspace.nextModel;
+  const runningModel =
     harnessLive ? models?.currentModelId ?? harnessStatus?.parsed?.model ?? session?.modelOverride ?? ""
       : draftConfiguration.model ?? models?.currentModelId ?? "";
+  const currentModel = nextModel ?? runningModel;
 
   /* When something last used an Escape to close itself, by the event clock. */
   const lastDismissal = useRef(Number.NEGATIVE_INFINITY);
@@ -876,7 +878,12 @@ export function Composer({
   /* The list of the turn that is running. Once it ends, its own plan card keeps the list. */
   const planReady = !activeRun && Boolean(latestPlanRun(runs, session?.id));
   const modelChoices = models?.availableModels.map((model) => model.modelId) ?? [];
-  const chooseModel = (id: string) => harnessLive ? void setHarnessOption("model", id) : workspace.setDraftHarnessConfig({ model: id, options: {} });
+  const chooseModel = (id: string) => {
+    if (activeRun) { workspace.setNextModel(id === runningModel ? undefined : id); return; }
+    if (harnessLive) { void setHarnessOption("model", id); return; }
+    workspace.setDraftHarnessConfig({ model: id, options: {} });
+    if (nextModel) workspace.setNextModel(undefined);
+  };
   const cycleFavorite = useRef<() => void>(() => undefined);
   cycleFavorite.current = () => {
     if (readOnlyViewer) return;
@@ -885,7 +892,7 @@ export function Composer({
       workspace.setNotice(modelChoices.length ? `Star models in the model picker to cycle through them${((keys) => keys ? ` with ${keys}` : "")(shortcutLabel("cycle-favorite-model", workspace.keyBindings))}.` : "This agent has not reported its models yet. Open the model picker to load them.");
       return;
     }
-    if (busy || activeRun) { workspace.setNotice("Wait for this turn to finish before changing the model."); return; }
+    if (busy) { workspace.setNotice("Wait for the message to send."); return; }
     if (next !== currentModel) chooseModel(next);
   };
   useEffect(() => {
@@ -1495,7 +1502,8 @@ export function Composer({
             {runOn.active ? <RunOnSummary runOn={runOn} /> : <AgentModelPicker agents={agents} harnesses={harnesses} agentId={agentId} liveHarnessId={liveHarnessId}
               models={models} currentModel={currentModel} availability={!harnessLive && models?.availableModels.length ? { state: "available", detail: "Reported by the installed agent." } : capabilities.model}
               disabled={busy || Boolean(activeRun) || !mayChooseModel}
-              disabledReason={!mayChooseModel ? "Change the agent or model on the computer running Capsule." : busy || activeRun ? "The agent and model can change once this turn finishes." : undefined}
+              disabledReason={!mayChooseModel ? "Change the agent or model on the computer running Capsule." : busy ? "Wait for the message to send." : activeRun ? "The agent can change once this turn finishes. A model you pick now starts with your next message." : undefined}
+              forNextMessage={Boolean(activeRun) && harnessLive && !busy && mayChooseModel}
               loading={discovery.loading} error={discovery.error} onRetry={discovery.retry}
               onManage={api.isDesktop === false ? undefined : openAgents} onOpenChange={setModelPickerOpen}
               onAgent={setAgentId} onModel={chooseModel}
@@ -1507,7 +1515,7 @@ export function Composer({
                 void workspace.updateSettings({ modeModels: { ...current, [agentId]: row } }).catch((error: unknown) => workspace.setNotice(formatUserError(error)));
               }}
               profiles={workspace.config?.profiles} onProfile={(id) => void workspace.startWithProfile(id)}
-              recentAgents={recentAgents} detail={settingsLabel} settingLabels={settingLabels} reasoning={reasoning} />}
+              recentAgents={recentAgents} detail={nextModel ? "Next message" : settingsLabel} settingLabels={settingLabels} reasoning={reasoning} />}
           </div>
           <div className="composer-prompt-actions">
             {!viewing && <DictationButton unavailable={dictationUnavailableReason(api)} onStart={dictation.toggle} />}

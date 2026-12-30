@@ -1972,6 +1972,7 @@ export class CapsuleEngine {
       const option = status.parsed?.reported?.configOptions.find((item) => item.category === "model" || item.id === "model");
       if (!option) throw new Error("This agent does not report model selection.");
       const updated = await this.setHarnessConfig(session.id, option.id, value);
+      this.forgetNextModel(session.id);
       return { session: updated.session, detail: "Model updated for the next turn." };
     }
     let statusText: string | undefined;
@@ -1991,8 +1992,14 @@ export class CapsuleEngine {
       ...(patch.key === "model" ? { modelOverride: value } : {}),
       ...(patch.key === "permissions" ? { permissionProfile: value } : {}),
     });
+    if (patch.key === "model") this.forgetNextModel(session.id);
     this.log(`Set harness ${patch.key}=${value} on ${session.id}`);
     return { session: saved, detail: `Updated ${patch.key}.`, statusText };
+  }
+
+  /** The agent has a model now, so none waits for the next message. */
+  private forgetNextModel(id: string): void {
+    if (this.followUps.get(id).model) this.followUps.apply(id, { type: "model" });
   }
 
   async setHarnessConfig(sessionId: string, configId: string, value: string | boolean): Promise<HarnessLiveStatus> {
@@ -2984,10 +2991,16 @@ export class CapsuleEngine {
     const value = model.trim();
     if (!value || value.length > 4096) throw new Error("Choose one of the models this agent offers.");
     const session = this.requireSession(id);
-    const current = session.harnessId ?? session.agentId;
-    const agentId = agent || current;
-    if (!isHarnessId(agentId)) throw new Error("This conversation's agent doesn't offer a choice of model.");
+    const agentId = agent || (session.harnessId ?? session.agentId);
     if (this.admittingSessions.has(id) || this.repos.findReplyRun(id)) throw new Error("The model can change once this turn finishes.");
+    return this.changeModel(session, value, agentId);
+  }
+
+  /** The conversation is between turns: `sendMessage` also comes here, with a model picked during the last one. */
+  private async changeModel(session: Session, value: string, agentId = session.harnessId ?? session.agentId): Promise<Session> {
+    const id = session.id;
+    const current = session.harnessId ?? session.agentId;
+    if (!isHarnessId(agentId)) throw new Error("This conversation's agent doesn't offer a choice of model.");
     if (session.harnessId && isLiveHarnessState(session.harnessState)) {
       if (agentId === session.harnessId) {
         await this.setHarnessOption({ sessionId: id, key: "model", value });
@@ -3005,6 +3018,7 @@ export class CapsuleEngine {
       ...(agentId !== current ? { agentId, ...(session.harnessId ? { harnessId: agentId } : {}) } : {}),
       ...(saved ? { directSession: { ...saved, configuration: { ...saved.configuration, [held]: value } } } : {}),
     });
+    this.forgetNextModel(id);
     this.events.emit("state", { command: "harness-updated" });
     return next;
   }
@@ -3528,6 +3542,8 @@ export class CapsuleEngine {
     this.admittingSessions.add(input.sessionId);
     const lifted = origin === "person" ? this.followUps.releaseForPerson(input.sessionId) : undefined;
     try {
+      const { model } = this.followUps.get(input.sessionId);
+      if (model) await this.changeModel(thread, model);
       return await this.sendAdmittedMessage(input, recorded);
     } catch (error) {
       // What was queued behind this message must not go out without it.
@@ -3672,6 +3688,7 @@ export class CapsuleEngine {
     });
     const turnMode: TurnMode = session.turnMode ?? "act";
     run.turnMode = turnMode;
+    run.model = session.modelOverride ?? "";
     run.status = "running";
     run.workingDirectory = startingCwd;
     const userMessage: ChatMessage = {
@@ -3688,7 +3705,6 @@ export class CapsuleEngine {
     /*
      * One write: the turn, its message, and the end of the draft or queued
      * prompt it came from. Quitting before it leaves the prompt where it was;
-    run.model = session.modelOverride ?? "";
      * quitting after it leaves a turn. Never both, never neither.
      */
     const card = this.requireSession(session.id);
@@ -5339,6 +5355,7 @@ export class CapsuleEngine {
     const run = createRunRecord({ sessionId: session.id, projectId: session.projectId, agentId: session.harnessId ?? session.agentId ?? "agent", prompt: "" });
     run.status = "running";
     run.turnMode = session.turnMode ?? "act";
+    run.model = session.modelOverride ?? "";
     run.workingDirectory = project ? this.cwdFor(session, project) : undefined;
     this.repos.insertRun(run);
     this.wakeRuns.set(session.id, run.id);
@@ -5355,7 +5372,6 @@ export class CapsuleEngine {
       });
     };
     void wake.finished.then(
-    run.model = session.modelOverride ?? "";
       (result) => { const outcome = turnOutcome(result?.stopReason); return settle(outcome.status, outcome.error); },
       (error: unknown) => settle("failed", error instanceof Error ? error.message : String(error)),
     ).catch((error: unknown) => this.log(`Could not record the agent's own turn: ${String(error)}`));

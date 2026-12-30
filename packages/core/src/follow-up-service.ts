@@ -211,7 +211,7 @@ export class FollowUpService {
   }
 
   private save(sessionId: string, state: FollowUps): void {
-    if (state.queue.length === 0 && !state.resume && !state.blocked && !state.held) this.host.remove(PREFIX + sessionId);
+    if (state.queue.length === 0 && !state.resume && !state.blocked && !state.held && !state.model) this.host.remove(PREFIX + sessionId);
     else this.host.write(PREFIX + sessionId, JSON.stringify(state));
     this.host.emit(sessionId, state);
   }

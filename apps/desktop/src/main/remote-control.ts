@@ -193,6 +193,7 @@ function followUpArgs(args: unknown[], uploads: RemoteUploads | undefined, outsi
     case "move":
     case "cancel-resume":
     case "release":
+    case "model":
       return [sessionId, op];
     case "schedule":
       throw new Error("Schedule a resume from the desktop app.");

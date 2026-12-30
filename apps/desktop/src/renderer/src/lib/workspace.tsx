@@ -434,6 +434,9 @@ export interface WorkspaceValue {
   contentSearch: boolean;
   /** Follow-ups waiting for the running turn to finish, in send order. */
   queue: QueuedPrompt[];
+  /** Chosen during a turn: what the next message runs on. */
+  nextModel?: string;
+  setNextModel: (model: string | undefined) => void;
   /** Why the first follow-up could not be sent yet; it stays first and is retried. */
   followUpsBlocked?: string;
   removeQueued: (id: string) => void;
@@ -3622,6 +3625,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     contentSearch,
     setContentSearch,
     queue,
+    nextModel: followUps.model,
+    setNextModel: (model) => void changeFollowUps({ type: "model", model }),
     followUpsBlocked: followUps.blocked,
     followUpsHeld: followUps.held,
     queuedEdit: openQueuedEdit,
