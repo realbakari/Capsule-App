@@ -2,6 +2,7 @@ import type { HarnessStatus, SessionRef } from "@capsule/shared";
 
 export const GATEWAY_CONNECTION_REQUIRED = "Connect to the Gateway to start this agent.";
 export const FOLDER_REQUIRED = "Attach a folder so the agent has somewhere to work.";
+export const FOLDER_MISSING = "This project’s folder can’t be found. It may have moved, or its drive isn’t connected.";
 
 /*
  * Why the agent can't take a turn, in a few words. A preset's `detail` is a
@@ -21,11 +22,13 @@ export function harnessPreflightReason(input: {
   harness?: HarnessStatus;
   connected: boolean;
   folder?: string;
+  folderMissing?: boolean;
   live: boolean;
   session?: SessionRef;
 }): string | undefined {
   if (!input.harness || input.live) return undefined;
   if (!input.folder) return FOLDER_REQUIRED;
+  if (input.folderMissing) return FOLDER_MISSING;
   const direct = input.session?.directSession?.harnessId === input.harness.id || input.harness.runtimeRoute === "direct";
   if (!direct && (!input.connected || input.harness.readiness === "gateway_offline")) {
     return GATEWAY_CONNECTION_REQUIRED;

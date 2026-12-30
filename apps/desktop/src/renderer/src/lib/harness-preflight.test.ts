@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HarnessStatus, SessionRef } from "@capsule/shared";
-import { agentSetupNotice, harnessPreflightReason, quotedCommand } from "./harness-preflight";
+import { FOLDER_MISSING, agentSetupNotice, harnessPreflightReason, quotedCommand } from "./harness-preflight";
 
 const harness = (readiness: HarnessStatus["readiness"]): HarnessStatus => ({
   id: "codex",
@@ -35,6 +35,10 @@ describe("harness preflight", () => {
     expect(harnessPreflightReason({ harness: harness("gateway_offline"), connected: false, folder: "/x", live: false })).toMatch(/Gateway/);
     expect(harnessPreflightReason({ harness: harness("missing_acpx"), connected: true, folder: "/x", live: false })).toBe("Codex can't start.");
     expect(harnessPreflightReason({ harness: harness("needs_login"), connected: true, folder: "/x", live: false })).toBe("Codex isn't signed in.");
+  });
+
+  it("says when the folder is no longer there, before anything about the agent", () => {
+    expect(harnessPreflightReason({ harness: harness("missing_cli"), connected: true, folder: "/gone", folderMissing: true, live: false })).toBe(FOLDER_MISSING);
   });
 
   it("asks for a folder before anything else, and never shows the diagnostic detail", () => {

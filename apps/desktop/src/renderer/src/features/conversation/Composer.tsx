@@ -25,7 +25,7 @@ import { GatewayBanner } from "../shell/GatewayBanner";
 import { useAskOnTheSide } from "../side-chat/use-side-chat";
 import { TemporaryThreadBanner } from "../threads/ThreadMarks";
 import { useThreadActions } from "../threads/ThreadActions";
-import { FOLDER_REQUIRED, GATEWAY_CONNECTION_REQUIRED, agentSetupNotice } from "../../lib/harness-preflight";
+import { FOLDER_MISSING, FOLDER_REQUIRED, GATEWAY_CONNECTION_REQUIRED, agentSetupNotice } from "../../lib/harness-preflight";
 import { AgentSetupNotice } from "./AgentSetupNotice";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import type { AcpConfigOption, ChatMessage, FileEntry, Skill } from "@capsule/shared";
@@ -338,6 +338,7 @@ export function Composer({
   const planSupport = planModeSupport({ harnessId: capabilityHarness?.id, harnessName: capabilityHarness?.name ?? agents.find((item) => item.id === agentId)?.name,
     route: planRoute, options: planOptions, reported: Boolean(planOptions) });
   const gatewayUnavailable = ready && !connected && capabilities.route !== "direct" && workspace.status?.kind !== "mock";
+  const folderProblem = sendBlockReason === FOLDER_REQUIRED || sendBlockReason === FOLDER_MISSING;
   const models = harnessLive ? harnessStatus?.parsed?.models : discovery.result?.models;
   const nextModel = workspace.nextModel;
   const runningModel =
@@ -1457,17 +1458,17 @@ export function Composer({
               <button className="ghost" type="button" onClick={() => void threadActions.resume(session.id)}>
                 Resume
               </button>
-            ) : sendBlockReason === FOLDER_REQUIRED ? (
+            ) : folderProblem ? (
               /* No folder: the fix is a folder, not a doctor. */
               <button className="ghost" type="button" onClick={() => void pickProjectDirectory()}>
-                Attach folder
+                {sendBlockReason === FOLDER_MISSING ? "Find folder" : "Attach folder"}
               </button>
             ) : selectedHarness ? (
               <button className="ghost" type="button" onClick={() => void doctorHarness(selectedHarness.id)}>
                 Check agent
               </button>
             ) : null}
-            {readOnlyViewer || session?.paused || sendBlockReason === FOLDER_REQUIRED ? null : <button className="ghost" type="button" onClick={openAgents}>
+            {readOnlyViewer || session?.paused || folderProblem ? null : <button className="ghost" type="button" onClick={openAgents}>
               Open Agents
             </button>}
           </div>

@@ -839,6 +839,8 @@ export interface GitOperation {
 
 export interface GitStatus {
   available: boolean;
+  /** A folder is set but is not there: moved, renamed, or on a drive that is not connected. */
+  folderMissing?: boolean;
   isRepo: boolean;
   branch?: string;
   dirty: boolean;

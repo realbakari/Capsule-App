@@ -26,6 +26,13 @@ To give a project another name or icon, open it in **Settings > Projects**.
 **Inbox** is the name for conversations that have no project, so a folder called
 Inbox is added as **Inbox 2**.
 
+## When a project's folder has moved
+
+If a project's folder was moved or renamed, or its drive is not connected, the
+message box says so. Choose **Find folder** and pick where it is now. The
+project keeps its conversations and settings. A worktree conversation keeps its
+own folder.
+
 ## Choose where a conversation works
 
 In a Git project, pick the workspace under the message box before the first

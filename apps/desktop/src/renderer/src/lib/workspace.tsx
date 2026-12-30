@@ -924,6 +924,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     harness: mode === "code" ? selectedHarness : undefined,
     connected,
     folder: session?.workingDirectory ?? project?.workingDirectory,
+    // A worktree has a folder of its own, which choosing another for the project would not bring back.
+    folderMissing: git?.folderMissing && !session?.workingDirectory,
     live: harnessLive,
     session,
   });

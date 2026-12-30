@@ -19,6 +19,7 @@ export async function readGitStatus(workingDirectory?: string): Promise<GitStatu
     if (!workingDirectory || !fs.existsSync(workingDirectory)) {
       return {
         available: false,
+        ...(workingDirectory ? { folderMissing: true } : {}),
         isRepo: false,
         dirty: false,
         changed: 0,
