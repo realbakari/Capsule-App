@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { PersistentTerminals } from "../features/terminal/TerminalDock";
 import { useCloseTab } from "../features/triage/useCloseTab";
+import { cycleRegion } from "../lib/regions";
 import { topModal, useModalFocus } from "../lib/modal-focus";
 import type { ConfirmState } from "../lib/workspace";
 import { assert, settle, until } from "./control-harness";
@@ -19,13 +20,14 @@ export async function runCloseTabRegressions(host: HTMLElement) {
   const stopped: string[] = [];
   const panel: boolean[] = [];
   const idle = new Set<string>();
+  const typed: string[] = [];
   let shells = 0;
   let asked: ConfirmState | undefined;
   const api = {
     platform: "darwin", on: () => () => {},
     terminalStart: async () => ({ id: `shell-${++shells}`, cwd: "/fixture/app", pid: 1 }),
     terminalIdle: async (id: string) => idle.has(id), terminalStop: async (id: string) => { stopped.push(id); },
-    terminalInput: async () => {}, terminalReady: async () => true, terminalResize: async () => {},
+    terminalInput: async (_: string, data: string) => { typed.push(data); }, terminalReady: async () => true, terminalResize: async () => {},
   };
   window.testWorkspace = { api, setConfirm: (value?: ConfirmState) => { asked = value; }, setInspectorOpen: (open: boolean) => panel.push(open) };
   function Fixture({ question = false }) {
@@ -56,6 +58,24 @@ export async function runCloseTabRegressions(host: HTMLElement) {
     asked = undefined;
     root.render(<Fixture />); await until(() => !topModal(), "the question did not close");
 
+    const field = () => inShell()!.querySelector("textarea")!;
+    const paste = (text: string) => { const data = new DataTransfer(); data.setData("text/plain", text); field().dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })); };
+    typed.length = 0;
+    paste("ls\x1b[201~");
+    await until(() => typed.length > 0, "a one-line paste did not reach the shell");
+    assert(typed.join("") === "ls[201~", `A paste kept the code that ends one: ${JSON.stringify(typed)}`);
+    paste("one\ntwo\n");
+    await until(() => asked, "Lines that would run at once were pasted without asking");
+    assert(typed.length === 1, "The lines ran before the answer");
+    asked!.onConfirm(); await until(() => typed.length === 2 && typed[1] === "one\rtwo\r", "The lines were not pasted once allowed");
+    asked = undefined;
+
+    field().dispatchEvent(new KeyboardEvent("keydown", { key: "F6", ctrlKey: true, bubbles: true, cancelable: true }));
+    await until(() => typed.at(-1) === "\x1b[17~", "Ctrl+F6 did not send F6 to the program");
+    host.querySelector<HTMLElement>("textarea")!.focus();
+    cycleRegion(1);
+    assert(inShell(), "F6 does not reach the terminal on screen");
+
     idle.add("shell-1").add("shell-2");
     host.querySelectorAll<HTMLButtonElement>(".terminal-tab > button:first-child")[1]!.click();
     await until(inShell, "choosing a tab did not focus its shell");
@@ -73,6 +93,8 @@ export async function runCloseTabRegressions(host: HTMLElement) {
     host.querySelector<HTMLElement>("aside button")!.focus();
     assert(!closeTab() && panel.join() === "false", "⌘W in the side panel did not close it");
     host.querySelector<HTMLElement>("textarea")!.focus();
+    assert(!closeTab(), "A quick second ⌘W, meant for the panel, closed the window");
+    await new Promise((resolve) => setTimeout(resolve, 520));
     assert(closeTab() && panel.join() === "false", "⌘W in the conversation no longer closes the window");
   } finally {
     root.unmount();

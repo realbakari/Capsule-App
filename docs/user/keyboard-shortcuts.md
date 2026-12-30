@@ -30,7 +30,7 @@ as `Alt` and `⇧` as `Shift`.
 | Mark unread | `⇧⌘U` |
 | Undo the latest archive, settle or snooze while its notice shows | `⌘Z` |
 | Select several conversations in the sidebar | `⌘`-click, `⇧`-click, or `⇧↑` and `⇧↓` |
-| Next or previous region: sidebar, conversation, message box, panel, notifications | `F6`, `⇧F6` |
+| Next or previous region: sidebar, conversation, message box, terminal, panel, notifications | `F6`, `⇧F6`. In a terminal, `Ctrl+F6` sends `F6` to the program |
 | Search files by name | `⌘P` |
 | Search in files | `⇧⌘F` |
 

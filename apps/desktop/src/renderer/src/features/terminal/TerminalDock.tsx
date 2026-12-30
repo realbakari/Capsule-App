@@ -155,7 +155,10 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
     terminal.onScroll(() => placeChipRef.current(handle.id));
     terminal.attachCustomKeyEventHandler((event) => {
       // The Mac line-editing keys, as the shell knows them.
-      const edit = mac && event.type === "keydown" && !event.shiftKey && !event.ctrlKey ? macLineKey(event) : undefined;
+      const edit = event.type !== "keydown" ? undefined
+        // Plain F6 moves on to the next part of the window.
+        : event.key === "F6" && event.ctrlKey ? "\x1b[17~"
+        : mac && !event.shiftKey && !event.ctrlKey ? macLineKey(event) : undefined;
       if (edit) {
         event.preventDefault();
         void api.terminalInput(handle.id, edit).catch((error) => setError(formatUserError(error)));
@@ -463,6 +466,13 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
   goToMatchRef.current = goToMatch;
   useEffect(() => { if (finding && query.trim()) goToMatchRef.current(query, (count) => count - 1); }, [finding, query, activeId]);
 
+  /* The output is read aloud only while something listens: it costs work on every line. */
+  useEffect(() => {
+    const follow = () => void api.screenReader?.().then((on) => { for (const pane of panesRef.current) pane.terminal.options.screenReaderMode = on; }).catch(() => undefined);
+    follow();
+    return api.on("state", (payload) => { if ((payload as { command?: string }).command === "screen-reader") follow(); });
+  }, [api, panes.length]);
+
   /* A new size from Appearance applies to the shells already open. */
   useEffect(() => {
     for (const pane of panesRef.current) {
@@ -592,6 +602,21 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
     window.addEventListener("mouseup", done);
   };
 
+  /** Puts text in the shell. A line break in it runs what came before, unless the program says it takes a paste whole. */
+  const paste = (pane: Pane, copied: string) => {
+    // A control character in the text could end the paste early and type the rest.
+    const text = copied.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
+    const lines = text.split(/\r\n?|\n/).length;
+    const go = () => { setConfirm(undefined); pane.terminal.paste(text); pane.terminal.focus(); };
+    if (lines === 1 || pane.terminal.modes.bracketedPasteMode) { go(); return; }
+    setConfirm({
+      title: lines === 2 && /[\r\n]$/.test(text) ? "Paste and run this line?" : `Paste ${lines} lines?`,
+      detail: "The program in this terminal runs each line as soon as it arrives.",
+      confirmLabel: "Paste",
+      onConfirm: go,
+    });
+  };
+
   const onPaneContextMenu = async (event: ReactMouseEvent, pane: Pane) => {
     event.preventDefault();
     const selection = pane.terminal.hasSelection();
@@ -608,7 +633,7 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
     if (picked === "add") addToChat(pane.id);
     else if (picked === "send") void attachContext(selectionContext({ origin: "terminal", text: pane.terminal.getSelection() }));
     else if (picked === "copy") void navigator.clipboard.writeText(pane.terminal.getSelection()).catch(() => undefined);
-    else if (picked === "paste") void navigator.clipboard.readText().then((text) => pane.terminal.paste(text)).catch(() => undefined);
+    else if (picked === "paste") void navigator.clipboard.readText().then((text) => paste(pane, text)).catch(() => undefined);
     else if (picked === "select-all") pane.terminal.selectAll();
     else if (picked === "find") { findInPane(dock.current); return; }
     else if (picked === "bottom") pane.terminal.scrollToBottom();
@@ -734,6 +759,11 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
               if (node) hosts.current.set(pane.id, node);
             }}
             onMouseDown={onPaneMouseDown}
+            onPasteCapture={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              paste(pane, event.clipboardData.getData("text/plain"));
+            }}
             onContextMenu={(event) => void onPaneContextMenu(event, pane)}
           />
         ))}

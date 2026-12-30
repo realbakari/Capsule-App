@@ -24,6 +24,8 @@ export function useTriageShortcuts() {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "F6" && !event.metaKey && !event.ctrlKey && !event.altKey) {
         event.preventDefault();
+        // It moves the keyboard on, so a program in a terminal must not act on it as well. Ctrl+F6 is for that.
+        event.stopPropagation();
         if (modalOpen()) return;
         cycleRegion(event.shiftKey ? -1 : 1);
       }

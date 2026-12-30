@@ -166,7 +166,8 @@ Colours, type, corners, control heights, layers and motion all come from
   field that picks from a list uses `picksWithEnter`, which also leaves Shift, `⌘` and
   IME confirmation alone.
   With nothing typed, Enter closes a searchable menu and keeps its value.
-- F6 moves between regions (`lib/regions.ts`).
+- F6 moves between regions (`lib/regions.ts`), the terminal on screen included. There
+  `Ctrl+F6` sends F6 to the program instead.
 - In a radio row, moving does not choose (`moveRadioFocus`), because choosing
   writes a setting.
 - An Enter that confirms IME text never sends a message or saves a name (`saveOnEnter`).
@@ -403,12 +404,12 @@ A turn is the prompt, one fold holding the work, and the last reply.
   hold ends when the reader scrolls, touches or types.
 - Rows are keyed by conversation and by stable ids, so an old position cannot move a
   different conversation. Loading older messages keeps the line being read in place.
-- When paging back drops newer rows, live replies stay in storage until **Latest**, which
 - A page of messages begins at the prompt that opened its first turn (`fromTurnStart`).
   A page cut inside a turn would change that turn's height once the rest arrived.
 - While a reply streams, `streamingBlocks` holds back a last line that is only a list,
   heading or quote marker, and a table header with no divider yet, since each would be
   drawn as something else a moment later.
+- When paging back drops newer rows, live replies stay in storage until **Latest**, which
   replaces the window only after its read succeeds.
 - Long jumps use the scripted `glideScroll`. A native smooth scroll cannot be
   cancelled when the person takes over.
@@ -877,6 +878,10 @@ the dock ends nothing.
 - A strict sandbox is checked at the start and again on input.
 - A path outside the project's folders is not made a link.
 - Add to chat takes the last 200 lines, up to 12,000 characters.
+- Pasted text loses its control characters, so it cannot end a bracketed paste early.
+  Several lines ask first when the program has no bracketed paste, because each line
+  would run.
+- xterm's screen reader mode follows the system (`screenReader`, a desktop-only channel).
 
 **Project actions** all go through `runProjectAction`. It clears the line with
 Control-U, types the command and presses Return in an idle terminal. Windows
@@ -1042,6 +1047,8 @@ Server rules are in
   stay reachable.
 - A notice that work is lost is worse than a slow answer. When a read fails, the last
   good state stays and the failure is named.
+- Log lines leave this computer only through `shareableLines`, which removes secrets and
+  writes the home folder as `~`. That covers a paired device and a failed start too.
 - Diagnostics keeps the 200 most recent and 20 slowest timings, with no paths or
   prompts. Resource use is sampled every 5 seconds for 15 minutes.
 - Icons are cached for 60 seconds, up to 128 or 16 MiB.
@@ -1052,8 +1059,6 @@ Server rules are in
   never a fallback**, and its results are labelled.
 - The mock reads these words in a prompt: `[approval]`, `[question]`, `[fail]`,
   `[verify]`, `[multi]`, `[long]`, `[tool]`, `[visual]`, `[work]`.
-- Log lines leave this computer only through `shareableLines`, which removes secrets and
-  writes the home folder as `~`. That covers a paired device and a failed start too.
 - Rebuild the native SQLite and terminal modules after changing the Electron version.
 - The packaged smoke test takes `CAPSULE_SMOKE_EXECUTABLE` and
   `CAPSULE_SMOKE_SEED_DATABASE`, copies the database with `VACUUM INTO`, and must pass

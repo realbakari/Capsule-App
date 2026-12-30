@@ -67,6 +67,7 @@ const api = {
   installUpdate: (when?: false) => ipcRenderer.invoke(IPC_CHANNELS.installUpdate, when),
   testNotification: (): Promise<boolean> => ipcRenderer.invoke(IPC_CHANNELS.testNotification),
   openNotificationSettings: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.openNotificationSettings),
+  screenReader: (): Promise<boolean> => ipcRenderer.invoke(IPC_CHANNELS.screenReader),
   storageUse: (): Promise<StorageUse> => ipcRenderer.invoke(IPC_CHANNELS.storageUse),
   compactStorage: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.compactStorage),
   clearToolOutput: (idleDays: number): Promise<{ steps: number }> => ipcRenderer.invoke(IPC_CHANNELS.clearToolOutput, idleDays),

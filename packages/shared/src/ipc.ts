@@ -52,6 +52,8 @@ export const IPC_CHANNELS = {
   testNotification: "capsule:testNotification",
   openNotificationSettings: "capsule:openNotificationSettings",
   storageUse: "capsule:storageUse",
+  /** Whether something on this computer reads the window aloud. */
+  screenReader: "capsule:screenReader",
   compactStorage: "capsule:compactStorage",
   clearToolOutput: "capsule:clearToolOutput",
   remoteStatus: "capsule:remoteStatus",

@@ -1270,13 +1270,13 @@ function notifyLongCommand(command: { sessionId: string; title: string; seconds:
   notifyThread(command.sessionId, notice);
 }
 
-const runNotifications = new RunNotifications();
 function shareableDiagnostics(diagnostics: DiagnosticsSnapshot): DiagnosticsSnapshot {
   return { ...diagnostics, connectionLogs: shareableLines(diagnostics.connectionLogs), earlierLogs: shareableLines(earlierLogs) };
 }
 
 app.on("accessibility-support-changed", () => send(IPC_EVENTS.state, { command: "screen-reader" }));
 
+const runNotifications = new RunNotifications();
 function notifyRunSettled(run: Run): void {
   if (!runNotifications.firstSettlement(run)) return;
   const notice = runNotice(run);
@@ -2164,6 +2164,7 @@ function registerIpc(): void {
       : process.platform === "win32" ? "ms-settings:notifications" : undefined;
     if (target) await shell.openExternal(target);
   });
+  handle(IPC_CHANNELS.screenReader, () => app.accessibilitySupportEnabled);
   handle(IPC_CHANNELS.storageUse, async () => ({ ...requireEngine().storageUse(), attachments: (await Promise.all([path.join(app.getPath("userData"), "attachments"), requireEngine().toolPicturesFolder].map(folderBytes))).reduce((sum, bytes) => sum + bytes, 0) }));
   handle(IPC_CHANNELS.compactStorage, () => requireEngine().compactStorage());
   handle(IPC_CHANNELS.clearToolOutput, (idleDays) => {
