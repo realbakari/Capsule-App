@@ -73,6 +73,7 @@ You can Redo either one until you send.
 - On Windows, files behind a junction, which is a link to another folder, are
   left out too. A restore does not change them, and **Discard** and **Reject**
   refuse to.
+- A project that is your whole home folder gets no checkpoints.
 - Deleting a conversation deletes its checkpoints. A fork keeps its own copies.
 
 If a checkpoint could not be saved, for example because the folder is too large,

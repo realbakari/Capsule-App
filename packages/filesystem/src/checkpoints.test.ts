@@ -41,6 +41,18 @@ afterEach(() => {
   for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
+it("leaves a home folder kept in Git alone, and still saves a project inside it", async () => {
+  const home = repo();
+  const project = path.join(home, "project");
+  fs.mkdirSync(project);
+  const before = process.env.HOME;
+  process.env.HOME = home;
+  try {
+    expect(await captureCheckpoint(home, checkpointRef("s", 1))).toMatchObject({ ok: false, notRepository: true });
+    expect((await captureCheckpoint(project, checkpointRef("s", 1))).ok).toBe(true);
+  } finally { process.env.HOME = before; }
+});
+
 describe("checkpointRef", () => {
   it("keeps a crafted id inside the checkpoint namespace", () => {
     expect(checkpointRef("../../heads/main", 1)).toBe(

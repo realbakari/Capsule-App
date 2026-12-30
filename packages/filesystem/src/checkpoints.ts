@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
 import { CAPSULE_IDENTITY, FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, git, inRepository, repositoryRoot, snapshotInRepository } from "./git-process.js";
 import { linksGitWouldFollow, linksOnTheWay } from "./folder-links.js";
@@ -87,6 +88,8 @@ export async function captureCheckpoint(cwd: string, ref: string, options: { tim
       const place = existsSync(cwd) ? await snapshotPlace(cwd) : undefined;
       // Nothing to save is not a snapshot that failed.
       if (!place) return { ok: false, detail: "Not a Git repository.", notRepository: true };
+      // Someone's dotfiles, with everything else they own beside them. Saving all of that after each turn would never end.
+      if (await fs.realpath(cwd) === await fs.realpath(homedir())) return { ok: false, detail: "A home folder is not saved between turns.", notRepository: true };
       const revision = await readRevision(cwd, place, [], options.timeout, options.skipLarge);
       const env = { ...process.env, ...CAPSULE_IDENTITY };
       const commit = await git(cwd, ["commit-tree", revision.tree, "-m", `capsule checkpoint ${ref}`], env);
