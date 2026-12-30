@@ -1,5 +1,6 @@
 import { spawnCommand as spawn, spawnCommandSync as spawnSync, stopChild } from "@capsule/process";
-import { firstExecutablePath, shellReportedPath } from "./binary-path.js";
+import { firstExecutablePath } from "./binary-path.js";
+import { mergePath, readLoginShellEnvironment } from "./shell-env.js";
 import { launchCommand } from "./store/plan.js";
 import { accessSync, constants, existsSync, statSync } from "node:fs";
 import os from "node:os";
@@ -42,18 +43,6 @@ function whichOnPath(binary: string): string | undefined {
   const result = spawnSync(finder, [binary], { encoding: "utf8", windowsHide: true });
   if (result.status !== 0) return undefined;
   return firstExecutablePath(result.stdout, process.platform);
-}
-
-function whichViaLoginShell(binary: string): string | undefined {
-  if (process.platform === "win32") return undefined;
-  if (process.env.VITEST) return undefined;
-  const shell = process.env.SHELL || "/bin/zsh";
-  const result = spawnSync(shell, ["-lic", `command -v ${binary}`], {
-    encoding: "utf8",
-    timeout: 2500,
-  });
-  if (result.status !== 0) return undefined;
-  return shellReportedPath(result.stdout, isExecutableFile);
 }
 
 /*
@@ -102,7 +91,7 @@ function locateBinary(binary: string): string | undefined {
     const candidate = path.join(dir, binary);
     if (existsSync(candidate)) return candidate;
   }
-  return whichViaLoginShell(binary);
+  return undefined;
 }
 
 function isExecutableFile(candidate: string): boolean {
@@ -136,22 +125,28 @@ function locateBinaryOnDisk(binary: string): string | undefined {
 }
 
 /*
- * Locating a binary costs a synchronous `which`, and on a miss a login shell
- * with a 2.5s timeout — all blocking the Electron main process, and with it
- * every IPC call. probeHarnesses runs it per preset on every refresh, and
- * refresh fires on every connection/run/approval event. Resolve each binary
- * once per process instead; the Doctor action clears the cache.
+ * Locating a binary costs a synchronous `which`, which holds up the Electron
+ * main process and every IPC call with it. probeHarnesses runs it per preset
+ * on every refresh, and refresh fires on every connection/run/approval event.
+ * Resolve each binary once per process instead; the Doctor action clears the
+ * cache.
  *
  * A miss is different: an agent installed in a terminal after launch has to
  * show up without anyone pressing Check again. A miss older than
- * BINARY_MISS_TTL_MS is looked for again, on disk only, so the expensive
- * login shell still runs once per binary.
+ * BINARY_MISS_TTL_MS is looked for again, on disk only.
  */
 export const BINARY_MISS_TTL_MS = 15_000;
 const binaryPathCache = new Map<string, { path?: string; at: number }>();
 
 export function clearBinaryCache(): void {
   binaryPathCache.clear();
+}
+
+/** Takes up folders the person's shell has gained since launch, such as those of a tool installed a moment ago. */
+export async function refreshSearchPath(): Promise<void> {
+  const { PATH } = await readLoginShellEnvironment();
+  if (PATH) process.env.PATH = mergePath(PATH, process.env.PATH);
+  clearBinaryCache();
 }
 
 function resolveCached(binary: string, now: number): string | undefined {

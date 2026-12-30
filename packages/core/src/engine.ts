@@ -109,7 +109,7 @@ import {
 import { agentIdForMode, DEFAULT_AGENTS, excludeSystemAgents } from "@capsule/agents";
 import {
   buildDoctorReport,
-  clearBinaryCache,
+  refreshSearchPath,
   clearLoginCache,
   harnessAgentRecord,
   harnessBinaries,
@@ -1431,7 +1431,7 @@ export class CapsuleEngine {
     if (!preset) throw new Error(`Unknown harness: ${harnessId}`);
     // Explicit environment re-check: drop cached lookups so a CLI installed —
     // or signed into — since launch is picked up.
-    clearBinaryCache();
+    await refreshSearchPath();
     clearLoginCache();
     clearGhCache();
     this.forgetAcpxState();

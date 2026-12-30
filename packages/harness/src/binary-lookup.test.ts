@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +10,7 @@ import {
   launchExtras,
   presetFor,
   recheckMissingBinaries,
+  refreshSearchPath,
   setAgentOverrides,
   whichBinary,
 } from "./index.js";
@@ -49,6 +50,25 @@ describe("binary lookup", () => {
     expect(whichBinary([name])).toBeUndefined();
     vi.setSystemTime(Date.now() + BINARY_MISS_TTL_MS + 1);
     expect(whichBinary([name])).toBe(file);
+  });
+
+  it.skipIf(process.platform === "win32")("finds an agent in a folder the person's shell added after launch, asking the shell once", async () => {
+    const name = `capsule-fixture-shell-${process.pid}`;
+    const added = mkdtempSync(path.join(os.tmpdir(), "capsule-added-"));
+    const [shell, count] = [install("shell"), path.join(dir, "asked")];
+    writeFileSync(shell, `#!/bin/sh\necho asked >> "${count}"\necho "PATH=${added}:$PATH"\n`);
+    writeFileSync(path.join(added, name), "#!/bin/sh\n", { mode: 0o755 });
+    vi.stubEnv("SHELL", shell);
+    try {
+      expect(whichBinary([name, `${name}-b`, `${name}-c`])).toBeUndefined();
+      expect(existsSync(count)).toBe(false);
+      await refreshSearchPath();
+      expect(whichBinary([name])).toBe(path.join(added, name));
+      expect(readFileSync(count, "utf8")).toBe("asked\n");
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(added, { recursive: true, force: true });
+    }
   });
 
   it.skipIf(process.platform === "win32")("finds a newly installed agent on recheck and keeps a found path cached", () => {
