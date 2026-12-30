@@ -100,15 +100,17 @@ export function useAgentStore({ autoload = true }: { autoload?: boolean } = {}) 
   }, [api, refresh]);
 
   const change = useCallback(async (activity: StoreActivity, operation: StoreOperation, call: () => Promise<AgentStoreEntry>) => {
-    if (!enabled) return;
+    if (!enabled) return false;
     const { harnessId } = activity;
     begin(activity, operation);
     try {
       setEntry(await call());
       setActivity(harnessId, undefined);
       await recheck(harnessId);
+      return true;
     } catch (error) {
       setActivity(harnessId, { harnessId, phase: "failed", error: formatUserError(error) });
+      return false;
     }
   }, [enabled, recheck]);
   const install = useCallback((harnessId: HarnessId) =>

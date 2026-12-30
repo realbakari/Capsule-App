@@ -52,9 +52,9 @@ async function runLogin(render: Render) {
   });
   const dialog = await until(() => document.querySelector<HTMLElement>(".sign-in-dialog"), "No dialog");
   const subtitle = () => dialog.querySelector(".dialog-header p")?.textContent ?? "";
-  (await until(() => button(dialog, "Continue"), "No method")).click(); await settle();
-  assert(subtitle().includes("Nothing runs until you press Run."), `Before Run it says ${subtitle()}`);
-  button(dialog, "Run")!.click();
+  await until(() => button(dialog, "Sign in"), "The only sign-in there is was not offered");
+  assert(subtitle().includes("Nothing runs until you press Sign in."), `Before it runs it says ${subtitle()}`);
+  button(dialog, "Sign in")!.click();
   await until(() => dialog.querySelector(".login-terminal .xterm"), "No terminal");
   return { dialog, subtitle, print: (data: string) => handlers.get("terminalData")!({ id: "login", data }) };
 }

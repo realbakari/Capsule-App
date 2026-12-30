@@ -92,6 +92,8 @@ export interface HarnessPreset {
   loginProbeArgs?: string[];
   /** What the user has to run when the probe says logged out. */
   loginHint?: string;
+  /** Which account it works with, for someone choosing an agent. Only what its maker's own pages say. */
+  account?: string;
   /**
    * Native ACP stdio command for agents that are not built into every acpx
    * release. Capsule registers this thin mapping with OpenClaw before Doctor
@@ -241,6 +243,8 @@ function preset(
   login?: { probeArgs: string[]; hint: string },
   capabilities?: {
     configFilePath?: string;
+    account?: string;
+    loginHint?: string;
     providerLocked?: boolean;
     featured?: boolean;
     acpxCommand?: { command: string; args?: string[] };
@@ -285,6 +289,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
       directCommand: { command: "claude-agent-acp" },
       directInstallHint: "Install Claude Code, then sign in. Capsule finds it automatically.",
       configFilePath: "~/.claude/settings.json",
+      account: "Needs a paid Claude plan or a Claude Console account",
       providerLocked: true,
       featured: true,
     },
@@ -298,6 +303,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
     "https://developers.openai.com/codex/cli",
     { probeArgs: ["login", "status"], hint: "Run `codex login`" },
     { configFilePath: "~/.codex/config.toml", featured: true,
+      account: "Works with any ChatGPT plan, Free included",
       nativeCommand: { protocol: "codex", command: "codex", args: ["app-server", "--listen", "stdio://"] },
       directCommand: { command: "codex-acp" },
       directInstallHint: "Install Codex, then sign in. Capsule finds it automatically.",
@@ -313,6 +319,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
     undefined,
     {
       configFilePath: "~/.grok/config.toml",
+      account: "Needs a Grok account",
       providerLocked: true,
       featured: true,
       acpxCommand: { command: "grok", args: ["agent", "stdio"] },
@@ -322,7 +329,8 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
     "muse", "Muse Code", "Meta's coding agent.",
     ["muse"], "Install Muse Code, sign in in a terminal, and use a build that supports `muse serve`.",
     "https://dev.meta.ai/docs/muse-code", undefined,
-    { featured: true, nativeCommand: { protocol: "msp", command: "muse", args: ["serve"] },
+    { featured: true, account: "Needs a Meta account with a plan or pay-as-you-go",
+      loginHint: "Run `muse` and follow its sign-in", nativeCommand: { protocol: "msp", command: "muse", args: ["serve"] },
       directInstallHint: "Install Muse Code, then sign in from a terminal. Capsule needs a build that has muse serve." },
   ),
   preset(
@@ -333,7 +341,8 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
     "Install and sign in to Copilot CLI on the computer running the agent. Direct mode uses its built-in ACP server.",
     "https://docs.github.com/en/copilot/concepts/agents/copilot-cli/about-copilot-cli",
     undefined,
-    { directCommand: { command: "copilot", args: ["--acp", "--stdio"] },
+    { account: "Works with any GitHub Copilot plan, Free included",
+      directCommand: { command: "copilot", args: ["--acp", "--stdio"] },
       directInstallHint: "Install the latest GitHub Copilot, then sign in. Capsule finds it automatically." },
   ),
   preset(
@@ -365,6 +374,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
     undefined,
     {
       configFilePath: "~/.gemini/antigravity-cli/settings.json",
+      account: "Works with a free Google account, with weekly limits",
       featured: true,
       directCommand: { command: "agy", args: ["acp"] },
       directInstallHint: "Install Antigravity CLI, then sign in. Capsule finds it automatically.",

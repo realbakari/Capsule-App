@@ -91,3 +91,27 @@ it("remembers an agent that refused to start until signed in, and forgets it onc
   await engine.spawnHarness({ projectId: project.id, harnessId: "gemini" });
   expect(harness.noteAuthRequired).toHaveBeenLastCalledWith("gemini", false);
 });
+
+it("knows an agent with no sign-in check is signed in once it said so, through a fresh look, until it signs out", async () => {
+  const { engine, internal } = await fixture("direct");
+  installed.set("gemini", "/opt/bin/gemini");
+  vi.spyOn(internal.direct, "authenticate").mockResolvedValue();
+  vi.spyOn(internal.direct, "logout").mockResolvedValue();
+  const state = async () => (await engine.listHarnesses()).find((item) => item.id === "gemini")?.loginState;
+  await engine.agentAuthenticate("gemini", "oauth");
+  expect(await state()).toBe("logged_in");
+  engine.agentSignInChanged();
+  expect(await state()).toBe("logged_in");
+  await engine.agentSignOut("gemini");
+  expect(await state()).toBe("logged_out");
+  engine.agentSignInChanged();
+  expect(await state()).toBeUndefined();
+});
+
+it("starts a project from only a name, in a folder of its own with Git", async () => {
+  const { engine, directory } = await fixture("direct");
+  const project = await engine.startProject(" Recipe book ");
+  expect(project).toMatchObject({ name: "Recipe book", workingDirectory: path.join(directory, "tasks", "Recipe book") });
+  expect((await engine.gitStatus(project.id)).isRepo).toBe(true);
+  expect(engine.listProjects().map((item) => item.id)).toContain(project.id);
+});

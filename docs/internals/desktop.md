@@ -920,7 +920,7 @@ Installed agents are the first section of Settings, Agents
   is not installed.
 - `suggestProjects` is not a read channel, because it names folders on the computer.
   It reads file names, times and each session's folder, never the messages.
-- **A sign-in terminal starts when the person presses Run**, never when it is drawn. A
+- **A sign-in terminal starts when the person presses Sign in**, never when it is drawn. A
   component drawn twice would otherwise sign in twice. It carries
   `data-keyboard-passthrough`, so Tab and Escape reach the program.
 - Capsule never reads or stores an agent's credentials.

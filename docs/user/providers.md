@@ -6,7 +6,7 @@ Capsule runs coding agents that you install and sign in to on this computer. It 
 
 1. Under **Installed agents**, select the agent.
 2. If it is missing, choose **Install**. The caption shows the version and where it comes from. Nothing is installed until you press it.
-3. Choose **Sign in** and pick a way the agent offers. Some open your browser. For others, Capsule shows a command, and **Run** starts it in a small terminal inside the window.
+3. Choose **Sign in** and pick a way the agent offers. Some open your browser. For others, Capsule shows the command that opens the agent's own sign-in, and **Sign in** starts it in a small terminal inside the window.
 4. If a command does not finish on its own, choose **I'm signed in**.
 
 If an agent is not ready when you pick it for a conversation, a line above the message box offers **Install** or **Sign in**, then **Check again**. When a sign-in expires during a turn, choose **Open Agents** on the error to sign in again.
@@ -98,7 +98,7 @@ For Codex, install `codex-acp`. New conversations need no adapter.
 
 ## Muse Code
 
-Install [Muse Code](https://dev.meta.ai/docs/muse-code) and sign in from a terminal. You need a build that supports `muse serve`. **Check this agent** finds the program, but does not test your sign-in.
+Install [Muse Code](https://dev.meta.ai/docs/muse-code) and choose **Sign in**, which starts it so you can follow its own steps. You need a build that supports `muse serve`. **Check this agent** finds the program, but does not test your sign-in.
 
 Muse always runs on this computer. Its models appear after the first message. Its reasoning level runs from **None** to **Ultra**. You can answer its questions with up to 500 typed characters.
 

@@ -1367,6 +1367,7 @@ export class CapsuleEngine {
 
   async agentSignOut(harnessId: HarnessId): Promise<void> {
     this.assertDirectSignIn(harnessId);
+    noteAuthRequired(harnessId, false);
     await this.direct.logout(harnessId);
     this.agentSignInChanged();
   }
@@ -1378,6 +1379,7 @@ export class CapsuleEngine {
   }
 
   private assertDirectSignIn(harnessId: HarnessId): void {
+    noteAuthRequired(harnessId, true);
     const preset = presetFor(harnessId);
     if (!preset) throw new Error(`Unknown harness: ${harnessId}`);
     if (!this.useDirectMode(harnessId)) {

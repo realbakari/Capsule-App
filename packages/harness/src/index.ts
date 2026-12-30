@@ -323,21 +323,23 @@ const loginStateCache = new Map<string, { state: HarnessLoginState; at: number }
 
 export function clearLoginCache(): void {
   loginStateCache.clear();
-  authRequired.clear();
+  // A refusal may have been fixed since, so it is asked again. A sign-in that worked stays known.
+  for (const [harnessId, state] of toldBySession) if (state === "logged_out") toldBySession.delete(harnessId);
 }
 
 /*
- * Agents with no login probe say they are signed out only when a session
- * starts: ACP `session/new` answers -32000. Remember that answer so the
- * composer can offer Sign in instead of failing the next turn the same way.
+ * Agents with no login probe say whether they are signed in only when a session
+ * starts: ACP `session/new` works, or answers -32000. Remember that answer so the
+ * composer can offer Sign in instead of failing the next turn the same way, and
+ * so nothing offers it to an agent that has just worked.
  */
-const authRequired = new Set<string>();
+const toldBySession = new Map<string, "logged_in" | "logged_out">();
 
 export function noteAuthRequired(harnessId: string, required: boolean): void {
-  const changed = required ? !authRequired.has(harnessId) : authRequired.has(harnessId);
-  if (required) authRequired.add(harnessId);
-  else authRequired.delete(harnessId);
-  if (changed) onLoginStateSettled?.();
+  const state = required ? "logged_out" : "logged_in";
+  if (toldBySession.get(harnessId) === state) return;
+  toldBySession.set(harnessId, state);
+  onLoginStateSettled?.();
 }
 
 /**
@@ -516,7 +518,9 @@ export function probeHarnesses(input: {
     const liveSessionIds = input.liveByHarness?.[preset.id] ?? [];
     // A live session already proves auth, so do not pay for a probe.
     const loginState =
-      liveSessionIds.length > 0 ? undefined : authRequired.has(preset.id) ? "logged_out" : probeLoginState(preset, loginBinaryPath);
+      liveSessionIds.length > 0 ? undefined
+        : toldBySession.get(preset.id) === "logged_out" ? "logged_out"
+          : probeLoginState(preset, loginBinaryPath) ?? (preset.loginProbeArgs ? undefined : toldBySession.get(preset.id));
     const { readiness, detail } = describeReadiness({
       preset,
       binaryPath,

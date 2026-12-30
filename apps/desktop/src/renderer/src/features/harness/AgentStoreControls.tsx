@@ -20,14 +20,15 @@ export function confirmUserCopyUpdate(name: string, update: UserCopyUpdate, run:
  * until a button is pressed. A copy the user installed is never removed; when
  * it is behind, Capsule offers its owner's update command, and runs it only
  * after asking. `inline` is the one-line form for the composer notice and
- * first run.
+ * first run. `onInstalled` runs once an install pressed here has finished.
  */
-export function AgentStoreControls({ harnessId, name, inline = false }: { harnessId: HarnessId; name: string; inline?: boolean }) {
+export function AgentStoreControls({ harnessId, name, inline = false, onInstalled }: { harnessId: HarnessId; name: string; inline?: boolean; onInstalled?: () => void }) {
   const { setConfirm } = useWorkspace();
   const store = useAgentStore();
   const row = store.row(harnessId);
   const act = store.enabled;
-  const retry = { install: store.install, uninstall: store.uninstall, update: store.updateUserCopy };
+  const install = async (id: HarnessId) => { if (await store.install(id)) onInstalled?.(); };
+  const retry = { install, uninstall: store.uninstall, update: store.updateUserCopy };
 
   switch (row.kind) {
     case "none":
@@ -79,7 +80,7 @@ export function AgentStoreControls({ harnessId, name, inline = false }: { harnes
     case "offer":
       return act
         ? <div className="agent-store">
-          <button type="button" className={inline ? "chip" : "send"} title={`Version ${row.version}, ${row.from}`} onClick={() => void store.install(harnessId)}>Install</button>
+          <button type="button" className={inline ? "chip" : "send"} title={`Version ${row.version}, ${row.from}`} onClick={() => void install(harnessId)}>Install</button>
           {!inline && <span className="agent-store-caption">v{row.version} {row.from}</span>}
         </div>
         : <p className="agent-store-note">Capsule can install v{row.version} {row.from} on the computer running it.</p>;

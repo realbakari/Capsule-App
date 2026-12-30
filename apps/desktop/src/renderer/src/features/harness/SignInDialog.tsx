@@ -22,7 +22,8 @@ type Phase =
   | { at: "review"; method: CommandMethod }
   | { at: "starting"; method: CommandMethod }
   | { at: "running"; method: CommandMethod; stream: LoginStream; exit?: { code: number; error?: string } }
-  | { at: "signed-in" }
+  /** `checked`: the agent said so, rather than the person. */
+  | { at: "signed-in"; checked: boolean }
   | { at: "failed"; error: string; method?: AgentSignInMethod };
 
 /** The re-check that can run beside any phase: "I'm signed in", or after a login exits cleanly. */
@@ -36,6 +37,12 @@ function label(text: string, max: number): string {
 
 function commandEnv(method: CommandMethod): Array<[string, string]> {
   return method.kind === "terminal" ? Object.entries(method.env ?? {}).map(([key, value]) => [label(key, 64), label(value, 200)]) : [];
+}
+
+/** One command and nothing to undo is not a choice, so the dialog goes straight to it. */
+function onlyCommand({ methods, canSignOut }: AgentSignInOptions): Phase | undefined {
+  const [method] = methods;
+  return method && method.kind !== "agent" && methods.length === 1 && !canSignOut ? { at: "review", method } : undefined;
 }
 
 /**
@@ -75,7 +82,7 @@ export function SignInDialog({ harness, onClose }: { harness: HarnessStatus; onC
     const hintArgv = cliLoginArgv(harness.loginHint);
     const fallback: AgentSignInMethod[] = hintArgv ? [{ kind: "cli", id: "cli-login", name: "Sign in from the command line", argv: hintArgv }] : [];
     void api.agentSignInOptions(harness.id)
-      .then((loaded) => { if (current) { setOptions(loaded); setPhase({ at: "choose" }); } })
+      .then((loaded) => { if (current) { setOptions(loaded); setPhase(onlyCommand(loaded) ?? { at: "choose" }); } })
       .catch((error) => {
         if (!current) return;
         setOptions({ harnessId: harness.id, methods: fallback, canSignOut: false, error: formatUserError(error) });
@@ -89,7 +96,7 @@ export function SignInDialog({ harness, onClose }: { harness: HarnessStatus; onC
     stream.current = undefined;
   };
 
-  const recheck = useCallback(async () => {
+  const recheck = useCallback(async (checked = Boolean(harness.loginProbeArgs)) => {
     setCheck("checking");
     try {
       const report = await api.doctorHarness(harness.id);
@@ -97,12 +104,12 @@ export function SignInDialog({ harness, onClose }: { harness: HarnessStatus; onC
       if (!mounted.current) return;
       if (report.ready) {
         setCheck("idle");
-        setPhase({ at: "signed-in" });
+        setPhase({ at: "signed-in", checked });
       } else setCheck("still-signed-out");
     } catch (error) {
       if (mounted.current) setCheck({ error: formatUserError(error) });
     }
-  }, [api, harness.id, refresh]);
+  }, [api, harness.id, harness.loginProbeArgs, refresh]);
 
   const authenticate = async (method: AgentMethod) => {
     const token = ++attempt.current;
@@ -111,7 +118,7 @@ export function SignInDialog({ harness, onClose }: { harness: HarnessStatus; onC
     authenticating.current = true;
     try {
       await api.agentAuthenticate(harness.id, method.id);
-      if (mounted.current && token === attempt.current) await recheck();
+      if (mounted.current && token === attempt.current) await recheck(true);
     } catch (error) {
       if (mounted.current && token === attempt.current) setPhase({ at: "failed", error: formatUserError(error), method });
     } finally {
@@ -153,6 +160,7 @@ export function SignInDialog({ harness, onClose }: { harness: HarnessStatus; onC
     }
   };
 
+  const only = options && onlyCommand(options);
   const back = () => {
     attempt.current += 1;
     if (authenticating.current) {
@@ -161,15 +169,15 @@ export function SignInDialog({ harness, onClose }: { harness: HarnessStatus; onC
     }
     closeStream();
     setCheck("idle");
-    setPhase({ at: "choose" });
+    setPhase(only ?? { at: "choose" });
   };
 
   const methods = options?.methods ?? [];
   const subtitle = phase.at === "signed-in"
     ? `${harness.name} is ready for a turn.`
-    : phase.at === "review" ? "This runs in a terminal inside Capsule. Nothing runs until you press Run."
+    : phase.at === "review" ? `This command opens ${harness.name}'s own sign-in. Nothing runs until you press Sign in.`
       : phase.at === "starting" || phase.at === "running" ? "This runs in a terminal inside Capsule."
-      : `${harness.name} keeps its own sign-in. Choose how to sign in.`;
+      : `${harness.account ? `${harness.account}. ` : ""}${harness.name} keeps the sign-in itself, and Capsule never sees it.`;
 
   const body = (() => {
     switch (phase.at) {
@@ -215,7 +223,7 @@ export function SignInDialog({ harness, onClose }: { harness: HarnessStatus; onC
             : phase.exit ? null : <p className="sign-in-status">Type in the terminal if the command asks for anything.</p>}
         </>;
       case "signed-in":
-        return <p className="sign-in-status" data-tone="success" role="status"><CheckIcon size={14} aria-hidden />Signed in.</p>;
+        return <p className="sign-in-status" data-tone="success" role="status"><CheckIcon size={14} aria-hidden />{phase.checked ? "Signed in." : "Capsule can't check this sign-in. Your first message will show whether it worked."}</p>;
       case "failed":
         return <p className="sign-in-status" data-tone="error" role="alert" title={phase.error}>{label(phase.error, 240)}</p>;
     }
@@ -235,12 +243,12 @@ export function SignInDialog({ harness, onClose }: { harness: HarnessStatus; onC
 
   return createPortal(
     /* A click beside the dialog closes it only while there is nothing to lose: not over a running sign-in. */
-    <div className="palette-backdrop center" onClick={() => { if (phase.at === "choose" || phase.at === "loading" || phase.at === "signed-in") onClose(); }}>
+    <div className="palette-backdrop center" onClick={() => { if (phase.at === "choose" || phase.at === "review" || phase.at === "loading" || phase.at === "signed-in") onClose(); }}>
       <div className="dialog sign-in-dialog" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="sign-in-title" tabIndex={-1}
         onClick={(event) => event.stopPropagation()}>
         <div className="dialog-header">
           <div>
-            <h3 id="sign-in-title">{phase.at === "signed-in" ? `${harness.name} is signed in` : `Sign in to ${harness.name}`}</h3>
+            <h3 id="sign-in-title">{phase.at === "signed-in" && phase.checked ? `${harness.name} is signed in` : `Sign in to ${harness.name}`}</h3>
             <p>{subtitle}</p>
           </div>
           <button type="button" className="dialog-close" aria-label="Close" onClick={onClose}><XIcon size={14} /></button>
@@ -257,7 +265,7 @@ export function SignInDialog({ harness, onClose }: { harness: HarnessStatus; onC
               </span>
               : <button type="button" className="ghost sign-in-footer-start" onClick={() => setAskSignOut(true)}>Sign out</button>
             : null}
-          {phase.at === "waiting" || phase.at === "review" || phase.at === "starting" || phase.at === "running" || phase.at === "failed"
+          {phase.at === "waiting" || (phase.at === "review" && !only) || phase.at === "starting" || phase.at === "running" || phase.at === "failed"
             ? <button type="button" className="ghost" onClick={back}>{phase.at === "waiting" ? "Cancel" : "Back"}</button>
             : null}
           {failedCommand ? <button type="button" className="chip" title={`Opens the terminal with ${failedCommand} typed in. Press Return to run it.`}
@@ -265,7 +273,7 @@ export function SignInDialog({ harness, onClose }: { harness: HarnessStatus; onC
           {retry ? <button type="button" className="chip" onClick={retry}>Try again</button> : null}
           {canRecheck ? <button type="button" className={phase.at === "choose" && !methods.length ? "send" : "chip"} disabled={check === "checking"} onClick={() => void recheck()}>I'm signed in</button> : null}
           {phase.at === "review" || phase.at === "starting"
-            ? <button type="button" className="send" disabled={phase.at === "starting"} onClick={() => void run(phase.method)}>{phase.at === "starting" ? "Starting…" : "Run"}</button>
+            ? <button type="button" className="send" disabled={phase.at === "starting"} onClick={() => void run(phase.method)}>{phase.at === "starting" ? "Starting…" : "Sign in"}</button>
             : null}
           {phase.at === "signed-in" ? <button type="button" className="send" onClick={onClose}>Done</button> : null}
         </div>
