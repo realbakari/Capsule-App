@@ -59,6 +59,7 @@ export * from "./agent-tasks.js";
 export type { DictationAvailability, DictationSettingsPane, DictationContext, DictationOutcome, DictationEvent } from "./dictation.js";
 export { DICTATION_SETTINGS_PANES, dictationWords } from "./dictation.js";
 export * from "./usage-limit.js";
+export * from "./context-limit.js";
 export * from "./usage-summary.js";
 export * from "./day-key.js";
 export * from "./notices.js";

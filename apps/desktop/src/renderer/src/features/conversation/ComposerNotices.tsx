@@ -17,14 +17,16 @@ export function SecretNotice({ draft, onReplace, place }: { draft: string; onRep
   </div>;
 }
 
-/** The meter's ring says how full the context is; this adds what to do once it is nearly gone. */
-export function ContextFullNotice({ fraction, scope, onCompact, onFresh }: { fraction: number; scope: string; onCompact?: () => void; onFresh: () => void }) {
+/** The meter's ring says how full the context is; this adds what to do once it is nearly gone, or once the agent refused a message for it. */
+export function ContextFullNotice({ fraction, refused, scope, onCompact, onHandoff, onFresh }: { fraction?: number; refused?: boolean; scope: string; onCompact?: () => void; onHandoff?: () => void; onFresh: () => void }) {
   const [dismissed, setDismissed] = useState<string>();
   if (dismissed === scope) return null;
   return <div className="composer-preflight" role="status">
-    <span>This conversation is {Math.round(fraction * 100)}% full. The agent may start to lose earlier details.</span>
+    <span>{refused || fraction === undefined ? `This conversation is too long for the agent. ${onCompact ? "Compact it, then send your message again." : "Continue in a new one."}`
+      : `This conversation is ${Math.round(fraction * 100)}% full. The agent may start to lose earlier details.`}</span>
     {onCompact && <button type="button" className="ghost" title="Ask the agent to summarize its context into less" onClick={onCompact}>Compact</button>}
-    <button type="button" className="ghost" onClick={onFresh}>New conversation</button>
+    {refused && onHandoff ? <button type="button" className="ghost" title="Start a new conversation with a summary of this one" onClick={onHandoff}>Hand off</button>
+      : <button type="button" className="ghost" onClick={onFresh}>New conversation</button>}
     <button type="button" className="icon-btn" aria-label="Dismiss" title="Dismiss" onClick={() => setDismissed(scope)}><XIcon size={12} /></button>
   </div>;
 }

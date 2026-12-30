@@ -12,7 +12,7 @@ If a session is missing, check that the project has the folder it ran in. The di
 
 The dialog tells you which applies before you import:
 
-- **Resumes the agent's own session.** On this computer, Capsule reopens the session, so the agent remembers everything in it.
+- **Resumes the agent's own session.** On this computer, Capsule reopens the session, so the agent remembers everything in it. If the session is still open in a terminal, close it there first. Two agents writing to one session can lose work.
 - **Read-only history.** Through a Gateway, or for a session that Codex archived, the original cannot be reopened. Through a Gateway, your next message starts a new session that gets the transcript as context.
 
 A resumed session also brings how full its context is, so the context meter shows at once. If the agent compacted the session last, the meter shows what that left. For Claude Code the limit is the one Claude last reported in Capsule for the same model. Until it has reported one, the meter waits for the first reply.

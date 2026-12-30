@@ -21,7 +21,7 @@ import type { FindMatch } from "./thread-find";
 import { PromptJump } from "./PromptJump";
 import { hasToolDetails, ToolBody, toolRowKey } from "./InlineActivity";
 import { TurnMinimap } from "./TurnMinimap";
-import { asDraft, goalCommand, ownWords, quotePart, readQuotes, readWake, detectUsageLimit, formatResetTime, tasksFromRunEvents } from "@capsule/shared";
+import { asDraft, goalCommand, ownWords, quotePart, readQuotes, readWake, conversationTooLong, detectUsageLimit, formatResetTime, tasksFromRunEvents } from "@capsule/shared";
 import { useWorkspace } from "../../lib/workspace";
 import { BackgroundWork } from "./BackgroundWork";
 import { useScopedState } from "../../lib/scoped-state";
@@ -506,7 +506,8 @@ export function Conversation() {
   const failedRun = useMemo(() => {
     if (!failure || !session || limitStop) return undefined;
     if (!latestRun || (latestRun.status !== "failed" && latestRun.status !== "blocked")) return undefined;
-    return { runId: latestRun.id, prompt: latestRun.prompt, signIn: needsSignIn(latestRun.error ?? failure, [latestRun.workingDirectory, session.workingDirectory, project?.workingDirectory]) };
+    // The message box offers what helps when the conversation is too long; the same message would fail again.
+    return { runId: latestRun.id, prompt: conversationTooLong(latestRun.error) ? undefined : latestRun.prompt, signIn: needsSignIn(latestRun.error ?? failure, [latestRun.workingDirectory, session.workingDirectory, project?.workingDirectory]) };
   }, [failure, limitStop, latestRun, session, project?.workingDirectory]);
   const dismissFailure = () => { if (failureKey) setDismissedFailures((current) => new Set(current).add(failureKey)); };
 

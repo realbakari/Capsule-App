@@ -128,7 +128,7 @@ function ImportDialog({ projectId, read, onReload, onClose }: {
         {continuation && (
           <p className={`import-continuation ${continuation.continuation}`}>
             {continuation.continuation === "resume"
-              ? "Your next message resumes the agent’s own session, with everything it remembers."
+              ? "Your next message resumes the agent’s own session, with everything it remembers. If it is still open in a terminal, close it there first."
               : `Imported conversations open as history. Your next message starts a fresh agent session that is given the transcript as context. ${continuation.reason ?? ""}`}
           </p>
         )}

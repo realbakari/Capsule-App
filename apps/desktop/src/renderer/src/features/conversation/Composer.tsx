@@ -50,11 +50,12 @@ import {
 import { ComposerMenu, detectTrigger, listedPath, matchesSpaced, spacedMention, type SuggestItem } from "./ComposerMenu";
 import { StashPanel } from "./StashPanel";
 import { ContextFullNotice, SecretNotice } from "./ComposerNotices";
-import { findSecrets, isAgentCommand, splitQuotes } from "@capsule/shared";
+import { conversationTooLong, findSecrets, isAgentCommand, splitQuotes } from "@capsule/shared";
 import { useNextStep } from "./use-next-step";
 import { useIssueMentions } from "./use-issue-mentions";
 import { stopReading } from "../../lib/read-aloud";
 import { continueList } from "../../lib/list-continuation";
+import { latestTurn } from "../../lib/review-scope";
 import { typesIntoComposer } from "../../lib/type-to-composer";
 import { filesInFolder, folderReference, relativeFolder } from "../../lib/changed-in-folder";
 import { pictureFileAsPng } from "../../lib/picture-export";
@@ -980,6 +981,8 @@ export function Composer({
   const returnSends = sendOnEnter && !touchKeyboard;
   const queuedEdit = workspace.queuedEdit;
   const contextLevel = contextUsage ? contextTone(contextUsage.fraction) : "normal";
+  const lastTurn = latestTurn(runs, session?.id);
+  const refusedAsTooLong = lastTurn?.status === "failed" && conversationTooLong(lastTurn.error) ? lastTurn.id : undefined;
   /* Offered only when nothing else is waiting on the person, and never sent for them. */
   const nextStep = useNextStep({
     enabled: !running && !busy && !hasContent && !resting && !newThread && !readOnlyViewer && !queuedEdit && !runOn.active && !planReady
@@ -1411,8 +1414,9 @@ export function Composer({
           const text = replaceMessage(next);
           setPendingSelection({ scope: JSON.stringify([projectId, session?.id, text]), position: text.length });
         }} />
-        {contextUsage && contextLevel === "critical" && !running && !resting && !readOnlyViewer && !newThread && <ContextFullNotice fraction={contextUsage.fraction} scope={session?.id ?? ""}
-          onCompact={compactCommand ? () => void runAgentCommand(compactCommand) : undefined} onFresh={() => void createTask()} />}
+        {(refusedAsTooLong || contextLevel === "critical") && !running && !resting && !readOnlyViewer && !newThread && <ContextFullNotice fraction={contextUsage?.fraction}
+          refused={Boolean(refusedAsTooLong)} scope={refusedAsTooLong ?? session?.id ?? ""} onHandoff={session && !handoff.disabledReason ? () => handoff.openHandoff(session.id) : undefined}
+          onCompact={compactCommand && api.isDesktop !== false ? () => void runAgentCommand(compactCommand) : undefined} onFresh={() => void createTask()} />}
         {bang && (
           <div className="composer-bang-hint" role="status">
             <TerminalIcon size={12} />
