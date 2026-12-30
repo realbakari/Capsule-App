@@ -107,10 +107,10 @@ function firstLine(text: string | undefined): string | undefined {
 }
 
 /** What a settled run has to say, or nothing: stopping a turn yourself is not news, and a channel's turn ends in a message that is. */
-export function runNotice(run: Pick<Run, "status" | "error"> & { prompt?: string }, now = new Date()): Pick<Notice, "kind" | "detail"> | undefined {
+export function runNotice(run: Pick<Run, "status" | "error"> & { prompt?: string; reply?: string }, now = new Date()): Pick<Notice, "kind" | "detail"> | undefined {
   switch (run.status) {
     case "completed":
-      return isChannelTurn(run.prompt) ? undefined : { kind: "finished" };
+      return isChannelTurn(run.prompt) ? undefined : { kind: "finished", detail: firstLine(run.reply) };
     case "failed": {
       const limit = detectUsageLimit(run.error, now);
       if (limit.limited) return { kind: "usage-limit", detail: limit.resetsAt ? `Resets at ${formatResetTime(limit.resetsAt, now)}` : undefined };
@@ -149,7 +149,7 @@ function capitalize(text: string): string {
 
 /** The thread's name leads, because "Finished" alone does not say which of a dozen threads it was. */
 export function desktopText(notice: Notice): { title: string; body: string } {
-  if (notice.kind === "message") return { title: notice.threadTitle, body: notice.detail ?? "" };
+  if (notice.kind === "message") return { title: notice.threadTitle, body: notice.detail ?? "New message" };
   const what = notice.detail ? `${capitalize(RULES[notice.kind].verb)}: ${notice.detail}` : capitalize(RULES[notice.kind].verb);
   return { title: notice.threadTitle, body: notice.project ? `${notice.project} · ${what}` : what };
 }

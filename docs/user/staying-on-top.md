@@ -51,6 +51,9 @@ it, because the conversation goes on by itself.
 - **When I'm needed** notifies you only when an agent waits on you.
 - **Only in the app** turns off desktop notifications and the Dock badge.
 
+A notification quotes the reply, the request or the error. If others can see your
+screen, turn off **Show what was said**, and it names only the conversation.
+
 To set each kind yourself, open **Advanced**. If desktop notifications do not
 appear, choose **Send a test**, then **Open system settings**.
 

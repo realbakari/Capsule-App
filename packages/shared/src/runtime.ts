@@ -140,6 +140,7 @@ export const DEFAULT_CAPSULE_SETTINGS: CapsuleSettings = {
   bounceDockOnAttention: true,
   dockBadge: true,
   notificationSound: true,
+  notificationDetails: true,
   inAppNotifications: true,
   showMenuBarExtra: true,
   keepAwakeWhileRunning: true,
@@ -205,6 +206,7 @@ export const SETTINGS_SECTION_KEYS: Record<string, ReadonlyArray<keyof CapsuleSe
     "bounceDockOnAttention",
     "dockBadge",
     "notificationSound",
+    "notificationDetails",
     "inAppNotifications",
     "agentSimulatorAccess",
     "agentBrowserPage",
@@ -340,6 +342,8 @@ export interface CapsuleSettings {
   dockBadge: boolean;
   /** Desktop notifications play the system sound. */
   notificationSound: boolean;
+  /** Desktop notifications quote the reply, the request or the error. Off, they only name the conversation. */
+  notificationDetails: boolean;
   /** Another conversation's news shows as a toast while Capsule is in front. */
   inAppNotifications: boolean;
   showMenuBarExtra: boolean;
@@ -622,6 +626,7 @@ export function normalizeCapsuleSettings(input: Partial<CapsuleSettings> = {}): 
     ),
     dockBadge: flag(input.dockBadge, DEFAULT_CAPSULE_SETTINGS.dockBadge),
     notificationSound: flag(input.notificationSound, DEFAULT_CAPSULE_SETTINGS.notificationSound),
+    notificationDetails: flag(input.notificationDetails, DEFAULT_CAPSULE_SETTINGS.notificationDetails),
     inAppNotifications: flag(input.inAppNotifications, DEFAULT_CAPSULE_SETTINGS.inAppNotifications),
     showMenuBarExtra: flag(input.showMenuBarExtra, DEFAULT_CAPSULE_SETTINGS.showMenuBarExtra),
     autoDownloadUpdates: flag(input.autoDownloadUpdates, DEFAULT_CAPSULE_SETTINGS.autoDownloadUpdates),

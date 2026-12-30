@@ -76,6 +76,7 @@ describe("what a notice says", () => {
 
   it("reads a settled run, and stays quiet about a stop", () => {
     expect(runNotice({ status: "completed" }, now)).toEqual({ kind: "finished" });
+    expect(runNotice({ status: "completed", reply: "\nThe login page works again.\nI changed two files." }, now)).toEqual({ kind: "finished", detail: "The login page works again." });
     expect(runNotice({ status: "cancelled" }, now)).toBeUndefined();
     expect(runNotice({ status: "failed", error: "\n  npm test exited with code 1\nstack…" }, now)).toEqual({ kind: "failed", detail: "npm test exited with code 1" });
     expect(runNotice({ status: "failed" }, now)).toEqual({ kind: "failed", detail: undefined });

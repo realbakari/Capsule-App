@@ -469,6 +469,10 @@
       "type": "boolean",
       "description": "Play the system sound with notifications. User settings only."
     },
+    "notificationDetails": {
+      "type": "boolean",
+      "description": "Quote the reply, request or error in desktop notifications. User settings only."
+    },
     "inAppNotifications": {
       "type": "boolean",
       "description": "Show a toast when another conversation finishes, fails or needs you while Capsule is in front. User settings only."

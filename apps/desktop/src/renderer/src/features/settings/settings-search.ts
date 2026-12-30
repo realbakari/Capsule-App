@@ -94,6 +94,7 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
   { title: "Settle merged conversations", section: "sourceControl", heading: "Pull requests", key: "autoSettleMerged", keywords: ["pull request", "merged", "settle", "done"] },
   { title: "Continue after a restart", section: "general", heading: "Conversations", key: "continueAfterRestart", keywords: ["crash", "quit", "resume", "interrupted", "restart"] },
   { title: "Dock badge", section: "general", heading: "Notifications", key: "dockBadge", keywords: ["notification", "unread", "count", "icon"] },
+  { title: "Show what was said", section: "general", heading: "Notifications", key: "notificationDetails", keywords: ["notification", "privacy", "preview", "lock screen", "reply"] },
   { title: "Notification sound", section: "general", heading: "Notifications", key: "notificationSound", keywords: ["notification", "sound", "silent", "alert"] },
   { title: "In-app notifications", section: "general", heading: "Notifications", key: "inAppNotifications", keywords: ["notification", "toast", "banner", "another conversation"] },
   { title: "Approvals and questions", section: "general", heading: "Notifications", key: "notifyApprovals", keywords: ["notification", "permission", "approval requests"] },

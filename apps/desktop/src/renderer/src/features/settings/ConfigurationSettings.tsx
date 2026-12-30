@@ -228,6 +228,9 @@ export function NotificationsCard({ settings, onPatch }: SectionProps) {
       <SettingRow label="Notification sound" setting="notificationSound" hint="Play the system sound with each desktop notification. Focus modes can still silence it.">
         <Switch checked={settings.notificationSound} label="Notification sound" onChange={(notificationSound) => onPatch({ notificationSound })} />
       </SettingRow>
+      <SettingRow label="Show what was said" setting="notificationDetails" hint="Quote the reply, the request or the error in desktop notifications. Turn it off if others can see your screen.">
+        <Switch checked={settings.notificationDetails} label="Show what was said" onChange={(notificationDetails) => onPatch({ notificationDetails })} />
+      </SettingRow>
       <AdvancedRows>
         <SettingRow
           label="Finished turns" setting="notifyRunComplete"

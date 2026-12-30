@@ -35,6 +35,7 @@ import { readPngBytes } from "./image-attachments";
 import { conversationPicture, shrinkPicture, withThumbnails } from "./pictures";
 import { describeError, describeFailure, ErrorLimit, LogFile, shareableLines } from "./log-file";
 import { deviceView } from "./device-view";
+import { plainText } from "../renderer/src/lib/spoken-text";
 import { RemoteUploads, remoteControlArgs, phoneApprovals, phoneSkillList, UPLOAD_LIMIT_BYTES, UPLOAD_TYPES } from "./remote-control";
 import { hunkApplies, hunkApply } from "./hunk-args";
 import { commitScope, gitTextRequest, pullRequestAction } from "./git-args";
@@ -1238,7 +1239,7 @@ function notifyThread(sessionId: string | undefined, notice: Pick<Notice, "kind"
   const project = engine?.repos.getProject(session.projectId)?.name;
   // A side chat opens in the conversation it sits beside.
   const parent = isSideChat(session) && session.origin?.kind === "side" ? session.origin.sessionId : undefined;
-  desktopNotices.push({ ...notice, sessionId: parent ?? session.id, ...(parent ? { side: true } : {}), threadTitle: parent ? `Side chat: ${session.title}` : session.title, project }, channels.sound);
+  desktopNotices.push({ ...notice, detail: settings.notificationDetails ? notice.detail : undefined, sessionId: parent ?? session.id, ...(parent ? { side: true } : {}), threadTitle: parent ? `Side chat: ${session.title}` : session.title, project }, channels.sound);
   if (channels.attention) requestAttention();
 }
 
@@ -1247,7 +1248,7 @@ function notifyChannel(said: ChannelNews): void {
   const settings = engine?.getSettings();
   const channels = settings && noticeChannels("message", windowFocused() ? "app" : "background", settings);
   if (!channels?.desktop) return;
-  desktopNotices.push({ kind: "message", sessionId: said.sessionId, threadTitle: saidBy(said), detail: said.text, channel: { id: said.channelId, thread: said.thread } }, channels.sound);
+  desktopNotices.push({ kind: "message", sessionId: said.sessionId, threadTitle: saidBy(said), detail: settings?.notificationDetails ? said.text : undefined, channel: { id: said.channelId, thread: said.thread } }, channels.sound);
   if (channels.attention) requestAttention();
 }
 
@@ -1279,7 +1280,8 @@ app.on("accessibility-support-changed", () => send(IPC_EVENTS.state, { command: 
 const runNotifications = new RunNotifications();
 function notifyRunSettled(run: Run): void {
   if (!runNotifications.firstSettlement(run)) return;
-  const notice = runNotice(run);
+  const last = run.status === "completed" ? engine!.listMessagePage(run.sessionId, { limit: 1 }).messages.at(-1) : undefined;
+  const notice = runNotice({ ...run, reply: last?.role === "assistant" ? plainText(last.content) : undefined });
   // With another message queued the thread goes on by itself, so there is nothing to come back for yet.
   if (notice && !(notice.kind === "finished" && queueGoesOn(engine!.getFollowUps(run.sessionId)))) notifyThread(run.sessionId, notice);
 }
