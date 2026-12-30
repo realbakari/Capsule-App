@@ -373,7 +373,8 @@ async function composer(host: HTMLElement, base: Record<string, unknown>, failur
       const thread = document.createElement("div");
       host.before(thread);
       thread.innerHTML = '<div class="msg assistant"><p>Use the weekly average here.</p></div>';
-      const { root, field } = await mount({}, "Before", <QuoteSelection scroller={{ current: thread as HTMLDivElement }} />);
+      const sent: string[] = [];
+      const { root, field } = await mount({ sendPrompt: async (text: string) => { sent.push(text); return true; } }, "Before", <QuoteSelection scroller={{ current: thread as HTMLDivElement }} />);
       try {
         const text = thread.querySelector("p")!.firstChild!;
         const pick = async () => { document.getSelection()!.setBaseAndExtent(text, 10, text, 20); document.dispatchEvent(new Event("selectionchange")); await settle(); await settle(); };
@@ -383,8 +384,12 @@ async function composer(host: HTMLElement, base: Record<string, unknown>, failur
         const note = document.querySelector<HTMLInputElement>(".quote-selection-note input")!;
         await until(() => document.activeElement === note, "the comment field did not take the cursor");
         fill(note, "Use the median"); await settle();
+        note.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true, cancelable: true })); await settle();
+        assert(sent.join() === "> weekly average\n\nUse the median" && String(field.value) === "Before", `⌘Enter sent ${JSON.stringify(sent)} and left ${JSON.stringify(field.value)}`);
+        await pick(); await press("Comment");
+        fill(document.querySelector<HTMLInputElement>(".quote-selection-note input")!, "Use the median"); await settle();
         await press("Add"); await settle();
-        assert(field.value === "Before\n\n> weekly average\n\nUse the median\n\n", `the comment became ${JSON.stringify(field.value)}`);
+        assert(String(field.value) === "Before\n\n> weekly average\n\nUse the median\n\n", `the comment became ${JSON.stringify(field.value)}`);
         await until(() => document.activeElement === field && field.selectionStart === field.value.length, "the cursor did not return to the message after the comment");
         assert(!document.querySelector(".quote-selection"), "the toolbar stayed open");
       } finally { root.unmount(); thread.remove(); }

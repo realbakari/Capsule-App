@@ -70,7 +70,8 @@ you. It stops after three limits in a row.
 
 - `⌘F` finds text and `⇧⌘J` jumps to an earlier prompt.
 - Select text in a reply to quote it, comment on it, or ask about it in a side
-  chat or a new conversation.
+  chat or a new conversation. In a comment, `Enter` adds it to your message and
+  `⌘Enter` sends it at once.
 - **…** beside a reply has **Quote reply**, **Read aloud** and **Copy as plain
   text**.
 - Web links open in the browser panel. `⌥`-click opens your system browser.

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { highlightRegistry } from "../../lib/pane-find";
+import { keysText } from "../../lib/keybindings";
 import { quoteMarkdown, wholeWords } from "../../lib/quote";
 import { messageRange, writtenHtml, writtenText } from "../../lib/reply-selection";
 import { insertBlock } from "../../lib/terminal-selection";
@@ -79,7 +80,7 @@ export function insertIntoComposer(setDraft: (update: (current: string) => strin
  * selection across turns is reading, not picking something out.
  */
 export function QuoteSelection({ scroller }: { scroller: RefObject<HTMLDivElement | null> }) {
-  const { setDraft, createTask, setNotice } = useWorkspace();
+  const { setDraft, sendPrompt, createTask, setNotice } = useWorkspace();
   const askOnTheSide = useAskOnTheSide();
   const [picked, setPicked] = useState<Picked>();
   /* Set while a comment is being written: moving into its field drops the selection, not what was picked. */
@@ -143,12 +144,17 @@ export function QuoteSelection({ scroller }: { scroller: RefObject<HTMLDivElemen
   const quoted = quoteMarkdown(picked.quote);
   const place = { top: Math.max(8, picked.top - ABOVE), left: Math.min(Math.max(picked.left, 170), window.innerWidth - 170) };
 
+  const comment = `${quoted}\n\n${note?.trim()}`;
   if (note !== undefined) return <form className="quote-selection quote-selection-note" style={place}
-    onSubmit={(event) => { event.preventDefault(); if (!note.trim()) return; insertIntoComposer(setDraft, `${quoted}\n\n${note.trim()}`); close(); }}
+    onSubmit={(event) => { event.preventDefault(); if (!note.trim()) return; insertIntoComposer(setDraft, comment); close(); }}
     onBlur={(event) => { if (!note.trim() && !event.currentTarget.contains(event.relatedTarget)) close(); }}>
     <input autoFocus value={note} aria-label="Comment on the selection" placeholder="Your comment" onChange={(event) => setNote(event.target.value)}
-      onKeyDown={(event) => { if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); close(); } }} />
-    <button type="submit" disabled={!note.trim()}>Add</button>
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Escape") { event.preventDefault(); close(); }
+        if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && note.trim()) { event.preventDefault(); close(); void sendPrompt(comment); }
+      }} />
+    <button type="submit" disabled={!note.trim()} title={`Add it to your message · ${keysText("enter")}\nSend it now · ${keysText("cmd+enter")}`}>Add</button>
   </form>;
 
   return (

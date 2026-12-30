@@ -71,7 +71,6 @@
   border-top-color: var(--text-muted);
   animation: icon-spin 0.8s linear infinite;
 }
-@media (prefers-reduced-motion: reduce) { .composer-context-spinner { animation-duration: 2.4s; } }
 
 .composer-context-preview {
   position: absolute;
