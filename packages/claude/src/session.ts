@@ -523,9 +523,11 @@ export class DirectClaudeSession implements DirectAgentSession {
     }
     if (message.type === "system" && message.subtype === "task_progress") { this.helperStep(message.tool_use_id, { totalTokens: message.usage.total_tokens }); return; }
     // Claude refused this itself. The person was never asked, so they are told.
-    if (message.type === "system" && message.subtype === "permission_denied" && message.decision_reason_type === "classifier") {
-      const why = message.decision_reason?.replace(/\s+/gu, " ").trim().slice(0, 300);
-      this.emitter.emit("notice", { text: `Claude's own review blocked ${readableToolName(message.tool_name)}${why ? `: ${why}` : "."}` });
+    if (message.type === "system" && message.subtype === "permission_denied") {
+      const why = (message.decision_reason ?? message.message).replace(/\s+/gu, " ").trim();
+      // A subagent's steps are not listed, so there is no row to say it on.
+      if (message.agent_id) this.emitter.emit("notice", { text: `Claude blocked ${readableToolName(message.tool_name)}${why ? `: ${why.slice(0, 300)}` : "."}` });
+      else this.emitter.emit("tool", { toolCallId: message.tool_use_id, title: message.tool_name, kind: TOOL_KINDS[message.tool_name], status: "failed", details: readToolActivityDetails({ details: { blocked: why || "Claude gave no reason.", output: why } }) });
       return;
     }
     if (message.type === "system" && message.subtype === "api_retry") { this.emitter.emit("notice", { text: retryNotice(message), waiting: true }); return; }

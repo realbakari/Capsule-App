@@ -28,7 +28,7 @@ export function stepSummary(tools: readonly { status: string }[], partial = fals
   const count = (status: string) => tools.filter((tool) => tool.status === status).length;
   const failed = count("failed");
   const denied = count("denied");
-  return `${partial ? "at least " : ""}${tools.length} ${tools.length === 1 ? "step" : "steps"}${failed ? `, ${failed} failed` : ""}${denied ? `, ${denied} denied` : ""}`;
+  return `${partial ? "at least " : ""}${tools.length} ${tools.length === 1 ? "step" : "steps"}${failed ? `, ${failed} failed` : ""}${denied ? `, ${denied} not allowed` : ""}`;
 }
 
 /** What an agent left running after its reply. */

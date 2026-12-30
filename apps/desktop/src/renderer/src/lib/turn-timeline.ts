@@ -119,12 +119,12 @@ export function turnTranscript(messages: ChatMessage[], events: RunEvent[], run:
   const tools = [...calls.values()].slice(-limit).map((tool): ToolObservation => {
     const outcome = answers.get(tool.id)?.outcome;
     if (!outcome) return tool;
-    return outcome !== "denied" ? { ...tool, allowed: outcome } : tool.status === "completed" ? tool : { ...tool, status: "denied" };
+    return outcome !== "denied" ? { ...tool, allowed: outcome } : tool.status === "completed" ? tool : { ...tool, status: "denied", details: { ...tool.details, blocked: undefined } };
   });
   /* The tool a request was for is listed already, so the answer is told there.
      A refusal always shows somewhere; what was allowed is the ordinary case and
      needs a row only from an agent that reports no tools. */
-  const told = new Set(tools.filter((tool) => tool.allowed || tool.status === "denied").map((tool) => answers.get(tool.id)!.note));
+  const told = new Set(tools.filter((tool) => tool.allowed || tool.status === "denied").map((tool) => answers.get(tool.id)?.note));
   // Until the turn takes its first step, the live steps card is where its reasoning shows.
   const shown = notes.filter((note) => !told.has(note) && (note.kind !== "reasoning" || settled || tools.length > 0) && !(isAnswer(note) && note.outcome !== "denied" && tools.length));
   const entries = [
@@ -147,7 +147,8 @@ export function turnTranscript(messages: ChatMessage[], events: RunEvent[], run:
       else rows.push({ kind: "note", id: `note:${entry.note.id}`, note: entry.note });
     } else {
       const last = rows.at(-1);
-      if (last?.kind === "activity") last.tools.push(entry.tool);
+      // One the agent was stopped from is news, so it stands on its own rather than being counted with the rest.
+      if (last?.kind === "activity" && !entry.tool.details?.blocked && !last.tools[0]!.details?.blocked) last.tools.push(entry.tool);
       else rows.push({ kind: "activity", id: `activity:${entry.tool.id}`, tools: [entry.tool] });
     }
   }
@@ -156,7 +157,7 @@ export function turnTranscript(messages: ChatMessage[], events: RunEvent[], run:
 
 export function toolObservationState(tool: ToolObservation, run: Run, stopping = false): string {
   if (tool.status === "failed") return "Failed";
-  if (tool.status === "denied") return "Denied";
+  if (tool.status === "denied") return tool.details?.blocked ? "Blocked" : "Denied";
   if (tool.status === "completed") return "Completed";
   if (run.status === "cancelled") return "Stopped";
   if (run.completedAt || ["completed", "failed", "blocked"].includes(run.status)) return "Completion not reported";

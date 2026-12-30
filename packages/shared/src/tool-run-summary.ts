@@ -51,9 +51,9 @@ export function summarizeToolRun(steps: readonly ToolRunStep[]): string {
   const text = [...groups].map(([kind, group]) => {
     const phrase = PHRASES[kind];
     const count = phrase.counts === "files" ? group.paths.size + group.unlabelled : group.calls;
-    const wrong = [group.failed && `${group.failed} failed`, group.denied && `${group.denied} denied`].filter(Boolean).join(", ");
+    const wrong = [group.failed && `${group.failed} failed`, group.denied && `${group.denied} not allowed`].filter(Boolean).join(", ");
     // Nothing ran if every call was refused, so "ran 1 command" would be untrue.
-    if (group.denied === group.calls) return `${group.denied} denied`;
+    if (group.denied === group.calls) return `${group.denied} not allowed`;
     return `${phrase.say(count)}${wrong ? ` (${wrong})` : ""}`;
   }).join(", ");
   return text.charAt(0).toUpperCase() + text.slice(1);

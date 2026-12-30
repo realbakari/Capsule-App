@@ -542,6 +542,10 @@ request.
   works in now, which can be a worktree of its own.
 - **Actions an agent allows itself never reach Capsule.** So a deny or ask rule,
   or a `PermissionRequest` hook, turns the review off for that conversation.
+- Claude can also stop a step by itself, and says so with `permission_denied`. That
+  marks the step with `details.blocked`, the reason. The step reads as **Blocked**,
+  not **Denied**, because nobody was asked. It is sent as `failed`, so a phone that
+  does not know the field still shows that it did not run. Only Claude's report is read so far.
 - Tightening does not wait for the next turn. `tightenOwnReview` runs when the
   preset changes and when the configuration does. Codex takes its policy per turn,
   so there a notice says the change applies from the next message.
@@ -758,7 +762,7 @@ actual reply.
 A finished turn or a tool's status is not proof that work was checked. Only a
 saved action the person chose supplies an exit code and the revision before and
 after. A local check does not certify files on a remote Gateway. See
-[Checking a turn](../user/verification.md).
+[Run checks](../user/verification.md).
 
 ## Board cards
 

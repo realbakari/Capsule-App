@@ -9,6 +9,8 @@ export interface ToolActivityDetails {
   input?: string;
   /** The output, or its first lines when it was too long to keep whole. */
   output?: string;
+  /** Why the agent's own rules or review stopped this step before it ran. */
+  blocked?: string;
   /** The output's last lines, kept when the middle was dropped: errors and summaries print last. */
   outputTail?: string;
   /** Lines dropped between `output` and `outputTail`. */
@@ -132,6 +134,8 @@ export function readToolActivityDetails(value: unknown): ToolActivityDetails {
     const line = sanitizeDisplayText(purpose.slice(0, 400)).replace(/\s+/gu, " ").trim();
     if (line) details.purpose = line.length > 160 ? `${line.slice(0, 159)}…` : line;
   }
+
+  if (typeof saved.blocked === "string" && saved.blocked.trim()) details.blocked = clip(saved.blocked.trim());
 
   if (typeof saved.output === "string") {
     // Already split once; a saved head and tail are kept as they are.

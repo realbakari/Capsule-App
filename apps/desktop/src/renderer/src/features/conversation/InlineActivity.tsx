@@ -108,12 +108,14 @@ export function InlineActivity({ tools: observed, run, stopping, current, onOpen
 export const toolRowKey = (run: Run, tool: ToolObservation) => `tool:${run.id}:${tool.id}`;
 
 export function hasToolDetails(tool: ToolObservation): boolean {
-  return Boolean(tool.allowed || tool.details?.input || tool.details?.output || tool.details?.pictures?.length || tool.details?.missedPictures || tool.details?.changes?.length || tool.details?.locations?.length);
+  return Boolean(tool.allowed || tool.details?.blocked || tool.details?.input || tool.details?.output || tool.details?.pictures?.length || tool.details?.missedPictures || tool.details?.changes?.length || tool.details?.locations?.length);
 }
 
 function ToolStep({ tool, runId, rowKey, state, root, onOpenFile }: { tool: ToolObservation; runId?: string; rowKey: string; state: string; root?: string; onOpenFile?: (path: string) => void }) {
-  const [open, setOpen] = useOpened(rowKey, false);
   const details = tool.details;
+  // Nobody was asked about one that was blocked, so it is open with the reason until it is closed.
+  const blocked = Boolean(details?.blocked);
+  const [open, setOpen] = useOpened(blocked ? `${rowKey}:blocked` : rowKey, blocked);
   const hasDetails = hasToolDetails(tool);
   // A non-zero exit is news even on a row that otherwise reads as finished.
   const exit = details?.exitCode !== undefined && details.exitCode !== 0 ? details.exitCode : undefined;
@@ -140,7 +142,7 @@ function ToolStep({ tool, runId, rowKey, state, root, onOpenFile }: { tool: Tool
 export function ToolBody({ tool, runId, root, onOpenFile }: { tool: ToolObservation; /** The turn it is a step of, which its pictures are read by. */ runId?: string; /** The folder the turn worked in, which every path in it is read from. */ root?: string; onOpenFile?: (path: string) => void }) {
   const details = tool.details;
   // The change itself says more than the texts the edit was given, or the sentence that says it worked.
-  if (details?.changes?.length && tool.status !== "failed") return <div className={`activity-step-body activity-changes${details.changes.length === 1 ? " activity-step-card" : ""}`}>
+  if (details?.changes?.length && tool.status !== "failed" && !details.blocked) return <div className={`activity-step-body activity-changes${details.changes.length === 1 ? " activity-step-card" : ""}`}>
     {details.changes.map((change, index) => <StepChange key={`${index}:${change.path}`} change={change} root={root} alone={details.changes!.length === 1} onOpenFile={onOpenFile} />)}
     {details.truncated && <p className="muted">This step changed more files than are listed here.</p>}
   </div>;
@@ -154,7 +156,7 @@ export function ToolBody({ tool, runId, root, onOpenFile }: { tool: ToolObservat
   const silent = tool.command && tool.status === "completed" && !details?.output && !details?.pictures?.length;
   return <div className="activity-step-body activity-step-card">
     {details?.input && <ToolText label={tool.command ? "Command" : inputLabel(tool)} text={tool.command ? unwrapShell(details.input) : details.input} language={tool.command ? "shell" : undefined} />}
-    {details?.output && <ToolText label="Output" text={details.output} tail={details.outputTail} omitted={details.omittedLines} fromEnd={failed} />}
+    {details?.blocked ? <ToolText label="Reason" text={details.blocked} /> : details?.output && <ToolText label="Output" text={details.output} tail={details.outputTail} omitted={details.omittedLines} fromEnd={failed} />}
     {silent && <p className="activity-part-empty">No output</p>}
     {runId && details?.pictures?.length ? <div className="activity-part"><TurnPictures runId={runId} pictures={details.pictures} /></div> : null}
     {details?.locations?.length ? <div className="activity-part activity-step-files" aria-label="Reported files">{details.locations.map((path, index) =>

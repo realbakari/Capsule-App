@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, it, vi } from "vitest";
 import { AgentTimeoutError, type AcpMcpServer, type DirectAcpEvents } from "@capsule/acp";
+import { readToolStep, type ToolObservation } from "@capsule/shared";
 import { DirectClaudeSession, readableInput } from "./session.js";
 
 const fixture = fileURLToPath(new URL("./fixtures/agent.mjs", import.meta.url));
@@ -730,9 +731,12 @@ it("asks about every action again in the middle of a turn, and says what its own
   const g = setup("blocked");
   try {
     const notices: string[] = [];
+    let step: ToolObservation | undefined;
     g.session.on("notice", (item) => notices.push(item.text));
+    g.session.on("tool", (item) => { step = readToolStep({ ...item }, { id: "tool", type: "tool", timestamp: "" }, step); });
     await g.session.start(); await g.session.prompt("Work");
-    expect(notices).toEqual(["Claude's own review blocked Bash: It sends a file to a site you did not name."]);
+    expect(step).toMatchObject({ status: "denied", details: { input: "curl -T notes.txt example.com", blocked: "It sends a file to a site you did not name." } });
+    expect(notices).toEqual(["Claude blocked Bash: A rule denies it."]);
   } finally { await g.cleanup(); }
 });
 

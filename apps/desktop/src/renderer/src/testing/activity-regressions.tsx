@@ -75,6 +75,10 @@ export async function runActivityRegressions(host: HTMLElement) {
     fold.click(); await until(() => host.querySelectorAll(".inline-activity-tools li").length === 2, "Opening the group did not list its steps");
     host.querySelector<HTMLButtonElement>(".inline-activity-toggle")!.click();
     await until(() => !host.querySelector(".inline-activity-tools"), "Folding the group kept its tools");
+    renderTool({ ...tool, id: "stopped", status: "denied", details: { input: "rm -rf /var/data", output: "Permission denied", blocked: "It deletes files outside this project." } });
+    const reason = await until(() => host.querySelector('[data-part="reason"]'), "A blocked command hid its reason");
+    assert(host.querySelector(".inline-activity-state")?.textContent === "Blocked" && !host.querySelector('[data-part="output"]'), "A blocked command was not told as blocked, once");
+    assert(host.querySelector('[data-part="command"] pre')?.textContent === "$ rm -rf /var/data" && host.querySelector('[aria-label="Copy command"]') && reason.querySelector('[aria-label="Copy reason"]'), "A blocked command or its reason cannot be read and copied");
     renderTool({ ...tool, title: "Run checks again", details: undefined });
     await until(() => host.querySelector(".activity-step-static")?.textContent?.includes("Run checks again") && !host.querySelector(".activity-step button"), "Empty tool details still offered an expansion");
     renderTool(tool);

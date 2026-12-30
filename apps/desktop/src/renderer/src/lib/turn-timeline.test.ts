@@ -139,6 +139,14 @@ describe("work log notes", () => {
     expect([tool?.status, toolObservationState(tool!, run), turnFacts({ tools: [tool!], tasks: [] }).lastCommand]).toEqual(["denied", "Denied", undefined]);
   });
 
+  it("gives a step the agent was stopped from a row of its own, and says a person's own refusal as theirs", () => {
+    const blocked = { ...event("b", 3, "failed"), data: { ...event("b", 3, "failed").data, details: { blocked: "It deletes outside the folder." } } };
+    const rows = turnTranscript([], [event("a", 1), event("b", 2), blocked, event("b", 4, "failed"), event("c", 5)], run).rows;
+    expect(rows.map((row) => row.kind === "activity" && row.tools.map((tool) => [tool.id, toolObservationState(tool, run)]))).toEqual([[["a", "Running"]], [["b", "Blocked"]], [["c", "Running"]]]);
+    const mine = turnTranscript([], [blocked, note("n", 4, "approval.resolved", { toolCallId: "b", decision: "denied", action: "Allow Bash?" })], run).rows;
+    expect(mine.map((row) => row.kind === "activity" && toolObservationState(row.tools[0]!, run))).toEqual(["Denied"]);
+  });
+
   it("keeps a refusal as a row when its tool is not listed, with the command and not the question", () => {
     const denied = note("n", 2, "approval.resolved", { toolCallId: "elsewhere", decision: "denied", action: "Allow Bash?", target: "git push" });
     const unnamed = note("m", 3, "approval.resolved", { decision: "denied", action: "Allow Bash?", target: "Target not reported by the agent" });

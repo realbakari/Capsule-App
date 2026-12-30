@@ -114,12 +114,13 @@ export function readToolStep(data: Record<string, unknown>, event: { id: string;
   const delegation = mergeDelegation(previous?.delegation, data.delegation);
   // A tail from an earlier snapshot must not hang off a later head.
   const kept = next.output === undefined ? previous?.details : { ...previous?.details, outputTail: undefined, omittedLines: undefined };
+  const details = { ...kept, ...next };
   return {
     id: event.id, timestamp: previous?.timestamp ?? event.timestamp, title, command,
     kind: delegation ? "delegate" : inferred !== "other" ? inferred : previous?.kind ?? inferred,
-    // Launching one into the background ends the call, not the work.
-    status: reported === "completed" && delegation?.background && !delegation.finished ? "running" : reported,
+    // Launching one into the background ends the call, not the work. One that was blocked is reported as failed, and never ran.
+    status: details.blocked ? "denied" : reported === "completed" && delegation?.background && !delegation.finished ? "running" : reported,
     ...(delegation ? { delegation } : {}),
-    details: { ...kept, ...next },
+    details,
   };
 }
