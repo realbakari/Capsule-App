@@ -6,9 +6,9 @@
 
 1. On a failed turn, open **What the agent reported** for the agent's own messages.
 2. In **Settings → Diagnostics**, choose **Copy diagnostics**. The report has versions, connection state, timings, the last 200 log lines and the end of the log from before this launch.
-3. Read it before you share it. It can name folders on your computer, and an agent's error can quote its work.
+3. Read it before you share it. It can name your projects' folders, and an agent's error can quote its work.
 
-Capsule removes tokens, pairing links and sign-in details that it recognizes, and does not log your prompts. It uploads nothing.
+Capsule removes tokens, pairing links and sign-in details that it recognizes, writes your home folder as `~`, and does not log your prompts. It uploads nothing.
 
 The log is `logs/capsule.log` in Capsule's data folder, which on a Mac is inside Application Support in your Library. It holds up to 1 MB, plus one earlier file.
 

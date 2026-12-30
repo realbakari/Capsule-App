@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { describeError, describeFailure, ErrorLimit, LogFile } from "./log-file";
+import { describeError, describeFailure, ErrorLimit, LogFile, shareableLines } from "./log-file";
 
 const directories: string[] = [];
 afterEach(() => { for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true }); });
@@ -86,4 +86,9 @@ it("reads back the end of the log, and nothing when there is none", () => {
   expect(log.tail(5)).toEqual([]);
   for (const line of ["one", "two", "three"]) log.write(line);
   expect(log.tail(2).map((line) => line.replace(/^\S+ /u, ""))).toEqual(["two", "three"]);
+});
+
+it("takes secrets and the account's name out of lines that leave this computer", () => {
+  expect(shareableLines(["Refused Bearer abc.def-ghi in /Users/someone/app", "Saved /Users/someone/notes.md"], "/Users/someone"))
+    .toEqual(["Refused Bearer [removed] in ~/app", "Saved ~/notes.md"]);
 });

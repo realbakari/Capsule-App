@@ -1047,6 +1047,8 @@ Server rules are in
   never a fallback**, and its results are labelled.
 - The mock reads these words in a prompt: `[approval]`, `[question]`, `[fail]`,
   `[verify]`, `[multi]`, `[long]`, `[tool]`, `[visual]`, `[work]`.
+- Log lines leave this computer only through `shareableLines`, which removes secrets and
+  writes the home folder as `~`. That covers a paired device and a failed start too.
 - Rebuild the native SQLite and terminal modules after changing the Electron version.
 - The packaged smoke test takes `CAPSULE_SMOKE_EXECUTABLE` and
   `CAPSULE_SMOKE_SEED_DATABASE`, copies the database with `VACUUM INTO`, and must pass

@@ -33,7 +33,7 @@ import { ProductAnalytics } from "./analytics";
 import { usedByDraft } from "./draft-references";
 import { readPngBytes } from "./image-attachments";
 import { conversationPicture, shrinkPicture, withThumbnails } from "./pictures";
-import { describeError, describeFailure, ErrorLimit, LogFile } from "./log-file";
+import { describeError, describeFailure, ErrorLimit, LogFile, shareableLines } from "./log-file";
 import { deviceView } from "./device-view";
 import { RemoteUploads, remoteControlArgs, phoneApprovals, phoneSkillList, UPLOAD_LIMIT_BYTES, UPLOAD_TYPES } from "./remote-control";
 import { hunkApplies, hunkApply } from "./hunk-args";
@@ -1270,6 +1270,12 @@ function notifyLongCommand(command: { sessionId: string; title: string; seconds:
 }
 
 const runNotifications = new RunNotifications();
+function shareableDiagnostics(diagnostics: DiagnosticsSnapshot): DiagnosticsSnapshot {
+  return { ...diagnostics, connectionLogs: shareableLines(diagnostics.connectionLogs), earlierLogs: shareableLines(earlierLogs) };
+}
+
+app.on("accessibility-support-changed", () => send(IPC_EVENTS.state, { command: "screen-reader" }));
+
 function notifyRunSettled(run: Run): void {
   if (!runNotifications.firstSettlement(run)) return;
   const notice = runNotice(run);
@@ -1858,8 +1864,8 @@ function registerIpc(): void {
   });
   handle(IPC_CHANNELS.getDiagnostics, (): DiagnosticsSnapshot => startFailed
     ? { capsuleVersion: APP_VERSION, electronVersion: process.versions.electron, macosVersion: process.getSystemVersion(),
-      gatewayStatus: "disconnected", databaseStatus: "disconnected", connectionLogs: logFile?.tail(60) ?? [] }
-    : { ...requireEngine().getDiagnostics(), earlierLogs }, { withoutWorkspace: true });
+      gatewayStatus: "disconnected", databaseStatus: "disconnected", connectionLogs: shareableLines(logFile?.tail(60) ?? []) }
+    : shareableDiagnostics(requireEngine().getDiagnostics()), { withoutWorkspace: true });
   handle(IPC_CHANNELS.search, (query, projectIds) => requireEngine().search(
     String(query), Array.isArray(projectIds) ? projectIds.slice(0, 500).filter((id): id is string => typeof id === "string") : undefined));
   handle(IPC_CHANNELS.searchFiles, (projectId, query, root) =>

@@ -1,4 +1,5 @@
 import { appendFileSync, chmodSync, mkdirSync, readFileSync, renameSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 
 const LIMIT_BYTES = 1024 * 1024;
@@ -24,6 +25,11 @@ const SECRETS: ReadonlyArray<[RegExp, string]> = [
 
 export function withoutSecrets(line: string): string {
   return SECRETS.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), line);
+}
+
+/** Log lines as they may leave this computer: no secrets, and no account name in a path. */
+export function shareableLines(lines: readonly string[], home = homedir()): string[] {
+  return lines.map((line) => withoutSecrets(line).replaceAll(home, "~"));
 }
 
 /** What failed and where, on one line: the message, then the first few calls that led to it. */
