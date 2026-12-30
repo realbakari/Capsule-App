@@ -196,17 +196,19 @@ export class DirectClaudeSession implements DirectAgentSession {
   private async open(probe: boolean, resume?: string): Promise<void> {
     if (this.connection || this.closed) throw new Error("This agent connection cannot be started again.");
     this.requireFolder();
+    const { projectConfig } = this.options;
     this.connection = query({ prompt: this.input, options: {
       pathToClaudeCodeExecutable: this.options.command, cwd: this.options.cwd,
       // Newer models get no tools for a plan unless the app shows one, as this one does. The person's own choice wins.
       env: { CLAUDE_CODE_ENABLE_TODO_TOOLS: "1", ...(this.options.env ?? process.env), ...(probe ? { ENABLE_CLAUDEAI_MCP_SERVERS: "false", CLAUDE_CODE_AUTO_CONNECT_IDE: "0" } : {}) },
       persistSession: !probe, ...(resume ? { resume } : this.nativeId ? { sessionId: this.nativeId } : {}),
       model: this.options.model, permissionMode: "default", allowDangerouslySkipPermissions: !probe,
-      includePartialMessages: true, settingSources: ["user", "project", "local"],
+      includePartialMessages: true, settingSources: probe ? ["user"] : ["user", "project", "local"],
       // Claude reuses what it has already read for this. A person who turned it off in Claude's own settings gets none.
       ...(probe ? {} : { promptSuggestions: true }),
       ...(probe ? { settings: { disableAllHooks: true }, tools: [], mcpServers: {}, strictMcpConfig: true }
         : this.options.mcpServers?.length ? { mcpServers: claudeMcpServers(this.options.mcpServers) } : {}),
+      ...(projectConfig && !probe ? { projectConfigRoot: projectConfig.root, settings: { permissions: { deny: projectConfig.deny, ask: projectConfig.ask } } } : {}),
       canUseTool: this.approve, onElicitation: this.elicited, ...(probe ? {} : { hooks: { PreToolUse: [{ matcher: [...SHELLS].join("|"), hooks: [this.floor] }] } }),
       spawnClaudeCodeProcess: (spawnOptions) => {
         const child = spawnCommand(spawnOptions.command, [...this.options.args, ...spawnOptions.args], {
@@ -237,7 +239,11 @@ export class DirectClaudeSession implements DirectAgentSession {
       if (this.closed) throw new Error(this.stderr || "Claude exited during initialization.");
       this.ready = true;
       this.emitter.emit("configuration");
-    } catch (error) { await this.close(); throw error; }
+    } catch (error) {
+      await this.close();
+      if (this.stderr.includes("--project-config-root")) throw new Error("This project brings Claude settings that can run commands, and this version of Claude Code cannot leave them out. Update Claude Code, then send again.");
+      throw error;
+    }
   }
 
   async setConfig(configId: string, value: string | boolean): Promise<void> {

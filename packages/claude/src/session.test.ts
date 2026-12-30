@@ -10,7 +10,7 @@ import { DirectClaudeSession, readableInput } from "./session.js";
 
 const fixture = fileURLToPath(new URL("./fixtures/agent.mjs", import.meta.url));
 afterEach(() => { vi.unstubAllEnvs(); });
-function setup(scenario = "normal", options: { mcpServers?: AcpMcpServer[] } = {}) {
+function setup(scenario = "normal", options: { mcpServers?: AcpMcpServer[]; projectConfig?: { root: string; deny: string[]; ask: string[] } } = {}) {
   const cwd = mkdtempSync(path.join(tmpdir(), "capsule-claude-test-"));
   const log = path.join(cwd, "wire.jsonl");
   const session = new DirectClaudeSession({ command: process.execPath, args: [fixture, scenario], cwd,
@@ -35,6 +35,18 @@ it("discovers installed models without sending a prompt, saving a session, runni
     expect(f.wire()).not.toContain('"type":"user"');
     expect(f.output).toEqual([]);
   } finally { await f.cleanup(); }
+});
+
+it("takes a project's settings from the folder it is given, and says what to do when Claude is too old to", async () => {
+  const projectConfig = { root: tmpdir(), deny: ["Read(.env)"], ask: [] };
+  const f = setup("normal", { projectConfig });
+  try {
+    await f.session.start();
+    expect(f.wire()).toContain(`--project-config-root=${projectConfig.root}`);
+    expect(f.wire()).toContain("Read(.env)");
+  } finally { await f.cleanup(); }
+  const old = setup("old", { projectConfig });
+  try { await expect(old.session.start()).rejects.toThrow("Update Claude Code, then send again."); } finally { await old.cleanup(); }
 });
 
 it("applies model, model-dependent effort and permissions to actual turns and can tighten them again", async () => {
@@ -355,12 +367,14 @@ it("counts the background tasks Claude lists between turns", async () => {
   const f = setup();
   try {
     const receive = (message: object) => (f.session as unknown as { receive(message: object): void }).receive(message);
-    const list = (...ids: string[]) => receive({ type: "system", subtype: "background_tasks_changed", tasks: ids.map((task_id) => ({ task_id, task_type: "shell", description: "Build" })) });
+    const list = (...ids: string[]) => receive({ type: "system", subtype: "background_tasks_changed", tasks: ids.map((task_id) => ({ task_id, task_type: task_id.startsWith("agent") ? "local_agent" : "shell", description: "Build" })) });
     expect(f.session.backgroundTasks).toBe(0);
     list("a", "b");
     expect(f.session.backgroundTasks).toBe(2);
+    list("b", "agent-1");
+    expect([f.session.backgroundTasks, f.session.subagentsAtWork]).toEqual([2, 1]);
     list("b");
-    expect(f.session.backgroundTasks).toBe(1);
+    expect([f.session.backgroundTasks, f.session.subagentsAtWork]).toEqual([1, 0]);
     list();
     expect(f.session.backgroundTasks).toBe(0);
   } finally { await f.cleanup(); }

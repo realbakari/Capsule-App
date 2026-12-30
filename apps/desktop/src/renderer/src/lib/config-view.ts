@@ -145,6 +145,8 @@ export const PENDING_KIND_LABELS: Record<PendingTrustItem["kind"], string> = {
   "permission-allow": "Allow rule",
   permission: "Permission",
   "status-line": "Status line command",
+  environment: "Environment",
+  "claude-setting": "Claude setting",
 };
 
 /** What the open project wants to run once trusted. Empty when it is trusted or the diagnostics are another project's. */

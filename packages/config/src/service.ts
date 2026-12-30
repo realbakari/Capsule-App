@@ -63,6 +63,7 @@ import { ConfigPaths } from "./paths.js";
 import { BackdropImages, buildThemeState, readThemeCatalog, type ThemeCatalog } from "./themes.js";
 import { listResourceFolder, listResources, type ResourceFile, type ResourceKind } from "./resources.js";
 import { pruneToSchema, type SchemaIssue } from "./schema-check.js";
+import { claudeProjectItems } from "./claude-project.js";
 import type { TrustStore } from "./trust.js";
 import { ConfigWatcher, type ConfigWatcherOptions } from "./watcher.js";
 
@@ -265,6 +266,7 @@ export class ConfigService {
     const personal = this.personalInstructions();
     if (personal?.problem) problems.push({ severity: "warning", path: this.paths.userSettings, key: "personalInstructions", message: personal.problem });
     if (!resolution.trusted) {
+      if (root) pending.push(...claudeProjectItems(root));
       for (const entry of commands.commands) {
         if (entry.scope !== "project") continue;
         for (const command of shellSpanCommands(entry.command.body)) pending.push({ kind: "command-shell", detail: `/${entry.command.name}: ${command}`, path: entry.path });

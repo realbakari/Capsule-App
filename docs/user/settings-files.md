@@ -49,6 +49,14 @@ Hooks, MCP servers, automations and `allow` rules in a project's files wait unti
 
 Permissions work the same way. A project can ask for more care than you do at once. A setting or a profile that asks for more freedom, such as **Full**, waits until you trust the folder.
 
+Claude Code also reads files of its own in a repository: `.claude` and
+`.mcp.json`. When they hold hooks, `allow` rules, servers, environment values, or
+skills and commands that approve tools, Claude starts without that repository's
+`.claude` folder and `.mcp.json` until you trust the project. `CLAUDE.md` and
+the `deny` and `ask` rules still apply. In a worktree whose branch changes these
+files, Claude uses the project's own. This covers the Claude that Capsule starts on
+this computer. Claude through the Gateway reads the repository's files as usual.
+
 A note above the conversation says that something is waiting. **Show list** names each item and its file. Choose **Trust this project** only after you read the list. You can revoke trust in **Settings → Diagnostics** or the command palette. Capsule remembers trust per folder on this computer.
 
 ## In the Settings screen

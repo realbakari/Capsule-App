@@ -25,6 +25,7 @@ const send = (value) => process.stdout.write(JSON.stringify(value) + "\n");
 const respond = (message, response = {}) => send({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response } });
 const failure = (message, error) => send({ type: "control_response", response: { subtype: "error", request_id: message.request_id, error } });
 const log = (event) => { if (process.env.CAPSULE_CLAUDE_TEST_LOG) appendFileSync(process.env.CAPSULE_CLAUDE_TEST_LOG, JSON.stringify(event) + "\n"); };
+if (scenario === "old" && arg("--project-config-root")) { process.stderr.write("error: unknown option '--project-config-root'\n"); process.exit(1); }
 log({ args: process.argv.slice(3), planTools: process.env.CLAUDE_CODE_ENABLE_TODO_TOOLS });
 const finish = (is_error = false) => {
   const result = JSON.stringify({ model, effort, permissions });

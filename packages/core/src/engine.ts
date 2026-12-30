@@ -60,7 +60,7 @@ import { ProjectIconCache } from "./project-icon-cache.js";
 import { worktreesDirectory, worktreeTop } from "./worktree-location.js";
 import { checkoutBusyMessage, checkoutUser, type FolderUser } from "./checkout-use.js";
 import { SetupWaits } from "./setup-wait.js";
-import { existsSync, readFileSync } from "node:fs";
+import { mkdirSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { prepareDirectPrompt, type ShrinkPicture } from "./direct-prompt.js";
 import { droppedSettings } from "./dropped-settings.js";
@@ -356,7 +356,7 @@ import {
   type ManagedCommand,
 } from "@capsule/terminal";
 import { verifyContract } from "@capsule/verification";
-import { ConfigService, createTrustStore, migrateDatabaseSettings, SAFE_MODE_WRITE_ERROR } from "@capsule/config";
+import { claudeProjectConfig, ConfigService, createTrustStore, migrateDatabaseSettings, SAFE_MODE_WRITE_ERROR } from "@capsule/config";
 import { commitWithSecrets, type SecretChange } from "./settings-secrets.js";
 import { LongCommandWatch } from "./long-commands.js";
 import { approvalPreset, directApprovalDecision, OWN_REVIEW, stricterPermission } from "@capsule/shared";
@@ -1752,6 +1752,7 @@ export class CapsuleEngine {
         sessionKey: from || !resume ? session.openclawSessionKey : undefined,
         model: input.model,
         resume: from,
+        ...(harnessId === "claude" && cwd ? { projectConfig: this.claudeProjectConfig(cwd, project) } : {}),
       });
       /*
        * A saved session the agent can no longer open (deleted, moved, from
@@ -5062,6 +5063,10 @@ export class CapsuleEngine {
     if (!root) throw new Error("This project has no folder to trust.");
     this.config.trust(root, trusted);
     this.applyConfigChange();
+    // Claude reads a project's settings as it starts, so each one running starts again with its next message.
+    for (const session of this.repos.listSessions(projectId)) {
+      if (session.harnessId === "claude" && this.direct.isRunning(session.openclawSessionKey ?? "")) this.trustChanged.add(session.id);
+    }
     return this.getConfigSnapshot(projectId);
   }
 
@@ -5108,6 +5113,12 @@ export class CapsuleEngine {
   }
 
   /** Whether the repository's file names this command. Like hooks, those wait until someone trusts the folder. */
+  private claudeProjectConfig(cwd: string, project: Project) {
+    const empty = path.join(this.options.userDataDir, "claude-untrusted");
+    mkdirSync(empty, { recursive: true });
+    return claudeProjectConfig({ cwd, project: project.workingDirectory, trusted: this.trustsSharedActions(project), empty });
+  }
+
   private isRepositoryAction(project: Project, action: { id: string }): boolean {
     // One edited on this machine keeps its shared id, but its command is the person's own.
     return isSharedAction(action) && !project.actions?.some((own) => own.id === action.id);
@@ -7191,6 +7202,10 @@ export class CapsuleEngine {
   }
 
   private async ensureHarnessSession(session: Session, harnessId: HarnessId, admittingRunId?: string): Promise<Session> {
+    if (this.trustChanged.has(session.id) && !this.direct.working(session.openclawSessionKey ?? "")) {
+      this.trustChanged.delete(session.id);
+      await this.closeHarnessSession(session.id, admittingRunId);
+    }
     const current = this.requireSession(session.id);
     const live = isLiveHarnessState(current.harnessState) && (this.usingMock || (current.openclawSessionKey &&
       (!isDirectSessionKey(current.openclawSessionKey) || this.direct.isRunning(current.openclawSessionKey))));

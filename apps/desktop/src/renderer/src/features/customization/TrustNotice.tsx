@@ -5,7 +5,7 @@ import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
 import { ShieldIcon } from "../shell/icons";
 
-/* "Not now" holds for this run of Capsule, per project. */
+/* "Not now" holds for this run of Capsule, per project and agent. */
 const notNow = new Set<string>();
 
 /** What an untrusted project's settings files would run or loosen. */
@@ -29,14 +29,18 @@ export function TrustItems({ items }: { items: readonly PendingTrustItem[] }) {
  * It lists exactly what waits; nothing on it applies until someone says yes.
  */
 export function TrustNotice() {
-  const { api, config, configDiagnostics, sessionId } = useWorkspace();
+  const { api, config, configDiagnostics, sessions, sessionId, agentId } = useWorkspace();
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [, dismissed] = useState(0);
   const project = config?.project;
   const pending = pendingTrust(config, configDiagnostics);
-  if (!sessionId || !project || pending.length === 0 || notNow.has(project.projectId)) return null;
+  // Only an agent Capsule itself starts is held back from its own files. Trust covers the whole list either way.
+  const key = sessions.find((session) => session.id === sessionId)?.openclawSessionKey;
+  const concerns = pending.some((item) => !item.agent || (item.agent === agentId && (!key || key.startsWith("direct:"))));
+  const asked = `${project?.projectId}:${agentId}`;
+  if (!sessionId || !project || !concerns || notNow.has(asked)) return null;
   const desktop = api.isDesktop === true;
 
   return (
@@ -67,7 +71,7 @@ export function TrustNotice() {
             Trust this project
           </button>
         )}
-        <button type="button" className="ghost" onClick={() => { notNow.add(project.projectId); dismissed((value) => value + 1); }}>
+        <button type="button" className="ghost" onClick={() => { notNow.add(asked); dismissed((value) => value + 1); }}>
           Not now
         </button>
         </span>
