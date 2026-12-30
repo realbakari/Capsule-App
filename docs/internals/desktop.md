@@ -490,6 +490,10 @@ end, permissions.
 - **There is one primary button** (`composerPrimaryAction`): Send, then Queue or
   Steer while a turn runs and there is text, then Stop when the composer is empty.
   A draft that starts with `!` makes it Run command.
+- **Quotes are drawn above the text, never as `>` lines in it.** The draft stays one
+  string: `splitQuotes` reads its head, `Quotes` draws it and the field edits the rest, so
+  saving, queueing and recalling need nothing extra. The agent gets the Markdown. ⌫ at
+  the start of the text removes the last quote, and ⌘Z right after puts it back.
 - Send and Stop share a place, so the button ignores the pointer for 500 ms after it
   changes. A double click must not stop a turn that just began.
 - **Escape closes the stash, the menu and a queued edit, in that order, then stops

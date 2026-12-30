@@ -126,6 +126,9 @@ describe("attention snapshots", () => {
       expect(last.hasMore).toBe(false);
       expect(first.runs[0]).toMatchObject({ hasResult: true, prompt: "x".repeat(512) });
       expect(first.runs[0]).not.toHaveProperty("result");
+      const quoted = `${"> A long quoted line\n".repeat(60)}\nWhy not first?`;
+      repos.insertRun({ id: "quoted", sessionId: "s1", projectId: "proj_p", agentId: "general", prompt: quoted, status: "completed", createdAt: "2026-01-02T00:00:00.000Z", updatedAt: at });
+      expect([repos.listRunPage({ sessionId: "s1", limit: 1 }).runs[0]!.prompt, repos.listRunOutlines("s1")[0]!.prompt]).toEqual(["Why not first?", "Why not first?"]);
       expect(repos.listLatestRuns()).toHaveLength(1);
       expect(repos.listLatestRuns()[0]).not.toHaveProperty("result");
       repos.insertMessage({ id: "reply", sessionId: "s1", runId: "0001", role: "assistant", content: "Done", createdAt: at });

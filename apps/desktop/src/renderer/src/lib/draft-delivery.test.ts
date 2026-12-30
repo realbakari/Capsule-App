@@ -61,6 +61,14 @@ describe("work that ends after its draft moved on", () => {
     expect(read("b").prompt).toBe("");
   });
 
+  it("puts text back under what the draft quotes", () => {
+    const { places, read, type } = desk({ a: { prompt: "> Round last\n\n" } });
+    expect(returnText(places, "a", { prompt: "!make", attachments: [] })).toBe("shown");
+    expect(read("a").prompt).toBe("> Round last\n\n!make");
+    type(" it");
+    expect(returnText(places, "a", { prompt: "!make", attachments: [] })).toBe("stash");
+  });
+
   it("uses Stash when the conversation is gone or cannot be saved to", () => {
     const { places, stash, gone, fill, open } = desk();
     open("b");

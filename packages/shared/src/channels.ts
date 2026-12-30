@@ -1,3 +1,4 @@
+import { ownWords } from "./quotes.js";
 import {
   quoteMessage, readMentions, readTeamCandidate, readTeamText, TEAM_MESSAGE_LIMIT,
   type Team, type TeamCandidate, type TeamMemberState, type TeamMessage, type TeamTask,
@@ -159,6 +160,6 @@ export function readWake(content: string): { from: string; text: string } | unde
 /** What started a turn, for a list that has one line for it: the person's prompt as it is, or the words of the messages that did. */
 export function turnPrompt(content: string): string {
   const wake = readWake(content);
-  if (!wake) return content;
+  if (!wake) return ownWords(content);
   return `${wake.from.replace(/^the t/u, "T")}: ${wake.text.split("\n").filter((line) => line.startsWith("> ")).map((line) => line.slice(2)).join(" ")}`;
 }

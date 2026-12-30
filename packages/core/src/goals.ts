@@ -1,4 +1,4 @@
-import { goalCommand, goalRefusal, goalUnavailable, nowIso, type GoalRoute, type MessageAttachment, type ReportedGoal, type Run, type Session, type SessionGoal, type TurnMode } from "@capsule/shared";
+import { goalCommand, goalRefusal, goalUnavailable, nowIso, readQuotes, type GoalRoute, type MessageAttachment, type ReportedGoal, type Run, type Session, type SessionGoal, type TurnMode } from "@capsule/shared";
 import type { CapsuleRepositories } from "@capsule/database";
 
 /*
@@ -47,6 +47,7 @@ export class Goals {
     if (command.type === "show") throw new Error("Say what to reach, such as /goal the tests pass.");
     if (command.type === "pause") throw new Error("Stop the turn to pause its goal.");
     if (command.type === "clear") throw new Error(held ? "Clear the goal from its row above the message field." : "This conversation has no goal.");
+    if (command.type === "resume" && readQuotes(input.content).quotes.length) throw new Error("A goal goes on as it was set. Remove the quote, or send it as a message of its own.");
     const objective = command.type === "set" ? command.objective : held?.objective;
     if (!objective) throw new Error("This conversation has no goal to resume.");
     const refusal = goalRefusal({ objective, turnMode: input.turnMode, attachments: input.attachments?.length ?? 0, skill: Boolean(input.skillId) });

@@ -6,7 +6,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyn
 import { flushSync } from "react-dom";
 import { hasPromptDraft, unsentMarks } from "../../lib/prompt-stash";
 import { DEFAULT_SIDEBAR_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, clampSidebarWidth, usePanelResize } from "../../lib/panel-resize";
-import { groupThreadsByTag, matchesTerms, parseThreadQuery, pullRequestBadge, searchTerms, threadShelf, type Session } from "@capsule/shared";
+import { groupThreadsByTag, matchesTerms, ownWords, parseThreadQuery, pullRequestBadge, searchTerms, threadShelf, type Session } from "@capsule/shared";
 import { useSessionActions } from "../triage/session-actions";
 import { useBulkActions } from "../triage/bulk-actions";
 import { extendThreads, keepThreads, NO_THREADS, toggleThread, type ThreadSelection } from "../../lib/thread-selection";
@@ -1070,7 +1070,7 @@ export function Sidebar() {
     const toggle = () => setOpenComparisons((current) => new Map(current).set(group.id, !expanded));
     const agentName = (member: Session) => (harnesses ?? []).find((item) => item.id === member.harnessId)?.name ?? member.harnessId ?? "agent";
     const status = comparisonStatus(group, members, latestRuns, agentName);
-    const prompt = group.prompt.split("\n").find((line) => line.trim())?.trim() || "Comparison";
+    const prompt = ownWords(group.prompt).split("\n").find((line) => line.trim())?.trim() || "Comparison";
     return (
       <div key={`group-${group.id}`} className="thread-group" role="group" aria-label={`Comparison: ${prompt}`}>
         <div

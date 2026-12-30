@@ -87,7 +87,8 @@ export function QuestionCard({ approval, sessionId, asker }: { approval: Approva
       const { target } = event, own = card.current;
       if (!own?.getClientRects().length || own.closest(".side-chat") || (target instanceof Node && own.contains(target))) return;
       if (performance.now() - shownAt.current < QUIET_MS || document.querySelector(".question-card") !== own) return;
-      const emptyMessage = target instanceof HTMLTextAreaElement && target.classList.contains("composer-field") && !target.value;
+      const emptyMessage = target instanceof HTMLTextAreaElement && target.classList.contains("composer-field") && !target.value
+        && !target.closest(".composer-dock")?.querySelector(".quote-block");
       if ((emptyMessage || nobodyIsListening(target)) && pickNumber.current(event.key)) event.preventDefault();
     };
     // Ahead of the message box, which would otherwise take the character.

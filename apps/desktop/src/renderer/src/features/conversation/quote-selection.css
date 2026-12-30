@@ -4,7 +4,12 @@
   display: flex;
   align-items: center;
   gap: 0.125rem;
-  transform: translateX(-50%);
+  left: var(--x);
+  width: max-content;
+  flex-wrap: wrap;
+  /* Centred on the words, and never past the window's edge. */
+  transform: translateX(clamp(0.5rem - var(--x), -50%, 100vw - 0.5rem - 100% - var(--x)));
+  -webkit-app-region: no-drag;
   max-width: calc(100vw - 1rem);
   padding: 0.1875rem;
   border: 1px solid var(--border-strong);
@@ -29,7 +34,7 @@
 .quote-selection button:hover:not(:disabled) { background: var(--bg-hover); }
 .quote-selection button:disabled { opacity: 0.45; cursor: default; }
 .quote-selection button:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
-.quote-selection-note { width: 20rem; }
+.quote-selection-note { width: 20rem; flex-wrap: nowrap; }
 .quote-selection-note input { flex: 1; min-width: 0; height: var(--control-h-xs); padding-inline: 0.5rem; border: 0; background: transparent; color: var(--text); font: inherit; }
 .quote-selection-note input:focus { outline: none; box-shadow: none; }
 /* The words a comment is about, while its field has the selection. */

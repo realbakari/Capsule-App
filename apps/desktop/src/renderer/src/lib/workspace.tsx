@@ -1,7 +1,7 @@
 import { modalOpen } from "./modal-focus";
 import { applyAppearance } from "./appearance";
 import { CYCLE_FAVORITE_MODEL_EVENT, useFavoriteModels, useTurnMode } from "./turn-mode";
-import { ACT_ON_PLAN_PROMPT, agentEnabled, isAgentCommand, isHarnessId, trimMessage, type TurnMode } from "@capsule/shared";
+import { ACT_ON_PLAN_PROMPT, agentEnabled, asDraft, isAgentCommand, isHarnessId, outgoing, splitQuotes, type TurnMode } from "@capsule/shared";
 import { RequestScope } from "./request-scope";
 import { UNTITLED, blankConversation, resolveWorkspaceSelection, selectionAfterLeaving, selectionFor } from "./workspace-selection";
 import { requestsFor } from "./thread-waiting";
@@ -1809,7 +1809,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     const submissionKey = currentDraftKey, guardKey = inTurn ? `follow-up:${submissionKey}` : submissionKey;
     const submittedRevision = draftRevision.current;
     const typedText = command ?? draft;
-    const content = command ?? (trimMessage(draft) || (skillId ? `Use the ${skills.find((item) => item.id === skillId)?.name ?? "selected"} skill.` : ""));
+    const content = command ?? (outgoing(draft) || (skillId ? `Use the ${skills.find((item) => item.id === skillId)?.name ?? "selected"} skill.` : ""));
     const filesToSend = command ? [] : attachmentState.current.value;
     const promptSkill = command ? undefined : skillId;
     if ((!content && filesToSend.length === 0) || (busy && !inTurn) || submissions.current.has(guardKey)) return false;
@@ -2102,7 +2102,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     removedWhileEditing.current = undefined;
     const unsaved = unsavedQueuedEdit();
     if (unsaved && keepInStash(unsaved)) showToast({ key: "queued-edit", tone: "info", title: "Your other edit is in Stash", detail: "It was not saved to its queued message." });
-    const original = { prompt: item.content, attachments: item.attachments, ...(item.skillId ? { skillId: item.skillId } : {}) };
+    const original = { prompt: asDraft(item.content), attachments: item.attachments, ...(item.skillId ? { skillId: item.skillId } : {}) };
     setQueuedEdit({ id, original, saved: queuedEdit?.saved ?? { prompt: draft, attachments, ...(skillId ? { skillId } : {}) } });
     restoreDraft(original);
   }
@@ -2131,7 +2131,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       return false;
     }
     try {
-      setFollowUps(await api.updateFollowUps(sessionId, { type: "replace", id: queuedEdit.id, prompt: { content: draft, attachments, ...(skillId ? { skillId } : {}) } }));
+      setFollowUps(await api.updateFollowUps(sessionId, { type: "replace", id: queuedEdit.id, prompt: { content: outgoing(draft), attachments, ...(skillId ? { skillId } : {}) } }));
     } catch (error) {
       setNotice(formatUserError(error));
       return false;
@@ -2323,17 +2323,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   /** Put a prompt in this conversation's composer. Returns true when what was there went to Stash. */
   function takeBackPrompt(value: PromptDraft): boolean {
     let kept = false;
-    const place = changeDraft(draftPlaces(), currentDraftKey, (now) => { kept = keepInStash(now); return { ...now, skillId: undefined, ...value }; });
+    const place = changeDraft(draftPlaces(), currentDraftKey, (now) => { kept = keepInStash(now); return { ...now, skillId: undefined, ...value, prompt: asDraft(value.prompt) }; });
     if (!place) keepInStash(value);
     return kept;
   }
 
-  /** Replace words in this conversation's draft, if they are still there after a wait. */
+  /** Replace words typed in this conversation's draft, if they are still there after a wait. `at` counts from the first one. */
   function replaceDraftText(at: number, typed: string, text: string): string | undefined {
     let next: string | undefined;
     const place = changeDraft(draftPlaces(), currentDraftKey, (value) => {
-      next = replaceTyped(value.prompt, at, typed, text);
-      return next === undefined ? undefined : { ...value, prompt: next };
+      const draft = splitQuotes(value.prompt);
+      next = replaceTyped(draft.text, at, typed, text);
+      return next === undefined ? undefined : { ...value, prompt: draft.head + next };
     });
     return place && next;
   }

@@ -4,6 +4,8 @@ import { titleFromPrompt } from "./index.js";
 describe("first-prompt titles", () => {
   it("uses a readable first line rather than appending pasted details", () => {
     expect(titleFromPrompt("\n## Fix the `sidebar`\n\nHere is a long log")).toBe("Fix the sidebar");
+    expect(titleFromPrompt("> Round last\n\nWhy not first?")).toBe("Why not first?");
+    expect(titleFromPrompt("> Round last")).toBe("Round last");
     expect(titleFromPrompt("Review [the change](https://example.test/long/path)")).toBe("Review the change");
   });
   it("keeps short prompts and a stable empty fallback", () => {

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ownWords,
   candidatePhase,
   candidateOrdinal,
   keepBlocker,
@@ -106,7 +107,7 @@ function CompareSummary({ comparison, mode, onMode }: { comparison: GroupCompari
   const working = phases.filter((phase) => phase === "starting" || phase === "running").length;
   return (
     <header className="compare-summary">
-      <p className="compare-prompt" title={group.prompt}>{group.prompt}</p>
+      <p className="compare-prompt" title={ownWords(group.prompt)}>{ownWords(group.prompt)}</p>
       <div className="compare-summary-row">
         <span className="compare-summary-meta">
           {candidates.length} agents{working ? ` · ${working} working` : ""}

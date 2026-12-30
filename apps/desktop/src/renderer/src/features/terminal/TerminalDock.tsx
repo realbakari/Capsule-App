@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { TerminalDataEvent, TerminalExitEvent, TerminalHandle } from "@capsule/shared";
-import { conversationFolderRoots, DEFAULT_CAPSULE_SETTINGS, folderBasename, localTimings } from "@capsule/shared";
+import { conversationFolderRoots, DEFAULT_CAPSULE_SETTINGS, folderBasename, localTimings, splitQuotes } from "@capsule/shared";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 
@@ -576,11 +576,12 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
     let caret = 0;
     links.current.setDraft((current) => {
       // A restored draft that was never clicked into reports its caret at 0; that is no choice.
-      const placed = field && field.value === current && (field.selectionEnd > 0 || document.activeElement === field);
-      const at = placed ? field.selectionEnd : current.length;
-      const next = insertBlock(current, at, snippet.text);
+      const { head, text } = splitQuotes(current);
+      const placed = field && field.value === text && (field.selectionEnd > 0 || document.activeElement === field);
+      const at = placed ? field.selectionEnd : text.length;
+      const next = insertBlock(text, at, snippet.text);
       caret = next.caret;
-      return next.draft;
+      return head + next.draft;
     });
     pane.terminal.clearSelection();
     setChip(undefined);

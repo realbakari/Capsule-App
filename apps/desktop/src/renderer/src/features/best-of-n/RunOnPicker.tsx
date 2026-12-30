@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { BEST_OF_N_MAX, BEST_OF_N_MIN, PRIMARY_HARNESS_IDS, harnessCanStart, isFeaturedHarness, type BestOfNCandidate, type HarnessReadiness, type HarnessStatus, TEAM_ROLE_LIMIT } from "@capsule/shared";
+import { BEST_OF_N_MAX, BEST_OF_N_MIN, PRIMARY_HARNESS_IDS, harnessCanStart, isFeaturedHarness, outgoing, type BestOfNCandidate, type HarnessReadiness, type HarnessStatus, TEAM_ROLE_LIMIT } from "@capsule/shared";
 import { useAnchoredPopover } from "../../lib/anchored-popover";
 import { RUN_ON_EVENT, takeRunOnRequest } from "../../lib/best-of-n";
 import { useComposerDraft, useWorkspace } from "../../lib/workspace";
@@ -64,8 +64,8 @@ export function useRunOn(): RunOnState {
         const untouched = session && session.projectId === projectId && !session.pinned && !runs.some((run) => run.sessionId === session.id);
         const replace = untouched ? { replaceSessionId: session.id } : {};
         const started = mode === "team"
-          ? await startTeam({ projectId, goal: draft, members: picks.map(({ harnessId, model, role }) => ({ harnessId, ...(model?.trim() ? { model } : {}), ...(role?.trim() ? { role } : {}) })), worktree: canCompare && workspaceMode === "worktree", ...replace })
-          : await startComparison({ projectId, prompt: draft, candidates: picks.map(({ harnessId, model }) => ({ harnessId, ...(model ? { model } : {}) })), ...replace });
+          ? await startTeam({ projectId, goal: outgoing(draft), members: picks.map(({ harnessId, model, role }) => ({ harnessId, ...(model?.trim() ? { model } : {}), ...(role?.trim() ? { role } : {}) })), worktree: canCompare && workspaceMode === "worktree", ...replace })
+          : await startComparison({ projectId, prompt: outgoing(draft), candidates: picks.map(({ harnessId, model }) => ({ harnessId, ...(model ? { model } : {}) })), ...replace });
         if (started) setPicks([]);
       } finally { setStarting(false); }
     },

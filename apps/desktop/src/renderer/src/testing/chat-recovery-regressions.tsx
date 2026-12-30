@@ -385,12 +385,15 @@ async function composer(host: HTMLElement, base: Record<string, unknown>, failur
         await until(() => document.activeElement === note, "the comment field did not take the cursor");
         fill(note, "Use the median"); await settle();
         note.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true, cancelable: true })); await settle();
-        assert(sent.join() === "> weekly average\n\nUse the median" && String(field.value) === "Before", `⌘Enter sent ${JSON.stringify(sent)} and left ${JSON.stringify(field.value)}`);
+        assert(sent.join() === "> weekly average\n\nComment: Use the median" && String(field.value) === "Before", `⌘Enter sent ${JSON.stringify(sent)} and left ${JSON.stringify(field.value)}`);
         await pick(); await press("Comment");
         fill(document.querySelector<HTMLInputElement>(".quote-selection-note input")!, "Use the median"); await settle();
         await press("Add"); await settle();
-        assert(String(field.value) === "Before\n\n> weekly average\n\nUse the median\n\n", `the comment became ${JSON.stringify(field.value)}`);
-        await until(() => document.activeElement === field && field.selectionStart === field.value.length, "the cursor did not return to the message after the comment");
+        const block = await until(() => document.querySelector(".quote-block"), "the comment is not above the message");
+        assert(String(field.value) === "Before" && block.textContent === "weekly averageUse the median", `the comment became ${block.textContent} over ${JSON.stringify(field.value)}`);
+        await until(() => document.activeElement === field, "the cursor did not return to the message after the comment");
+        block.querySelector<HTMLButtonElement>('[aria-label="Remove quote"]')!.click(); await settle();
+        assert(!document.querySelector(".quote-block") && String(field.value) === "Before" && document.activeElement === field, "removing the quote changed the message or lost the cursor");
         assert(!document.querySelector(".quote-selection"), "the toolbar stayed open");
       } finally { root.unmount(); thread.remove(); }
     }],

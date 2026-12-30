@@ -1,3 +1,4 @@
+import { ownWords } from "@capsule/shared";
 import { useOpened } from "../../lib/opened";
 import type { WorkNote } from "../../lib/turn-timeline";
 import { CheckIcon, ChevronRightIcon, GoalIcon, InfoIcon, MessageSquareIcon, ShieldCheckIcon, ShieldOffIcon, SparkIcon } from "../shell/icons";
@@ -44,7 +45,7 @@ export function WorkNoteRow({ note, rowKey }: { note: WorkNote; rowKey: string }
       <span className="work-note-label">{DECISION_LABEL[note.outcome]}{note.outcome === "unanswered" ? "" : ":"}</span>
       {note.outcome === "unanswered" ? null : <span className="work-note-subject" dir="auto">
         {/* The question went with its card, and an answer says little without it. */}
-        {note.outcome === "answered" ? note.detail : note.subject}{note.detail && note.outcome !== "answered" ? <span className="mono work-note-detail"> {note.detail}</span> : null}
+        {note.outcome === "answered" ? note.detail && ownWords(note.detail) : note.subject}{note.detail && note.outcome !== "answered" ? <span className="mono work-note-detail"> {note.detail}</span> : null}
       </span>}
     </div>;
   }

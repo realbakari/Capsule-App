@@ -38,6 +38,14 @@ describe("reading a side chat again", () => {
     expect(chats.get("a").error).toContain("signed out");
   });
 
+  it("sends a command ahead of what is quoted with it", async () => {
+    const sent: string[] = [];
+    const chats = store({ sendMessage: async ({ content }: { content: string }) => { sent.push(content); throw new Error("Not connected."); } });
+    await chats.ask("a", "> Round last\n\n/review src");
+    expect(sent).toEqual(["/review src\n\n> Round last"]);
+    expect(chats.get("a").draft).toBe("> Round last\n\n/review src");
+  });
+
   it("keeps the steps of a turn that started while it was being read", async () => {
     let finish!: () => void;
     const reading = new Promise<void>((resolve) => { finish = resolve; });

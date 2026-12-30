@@ -1,3 +1,4 @@
+import { joinDrafts, splitQuotes } from "@capsule/shared";
 import { MAX_ATTACHMENTS, type PromptDraft } from "./prompt-stash";
 
 /** Where a conversation's draft can be: in the composer, saved, or gone with its conversation. */
@@ -29,10 +30,10 @@ export function changeDraft(places: DraftPlaces, key: string, change: (draft: Pr
   return next && places.save(key, next) ? "saved" : undefined;
 }
 
-/** Text taken from a draft for something that failed: back into that draft while it is still empty, or else to Stash. */
+/** Text taken from a draft for something that failed: back into that draft while nothing has been written there since, under what it quotes, or else to Stash. */
 export function returnText(places: DraftPlaces, key: string, value: PromptDraft): "shown" | "saved" | "stash" {
-  const empty = (draft: PromptDraft) => !draft.prompt.trim() && !draft.attachments.length && !draft.skillId;
-  const back = changeDraft(places, key, (draft) => empty(draft) ? { ...draft, ...value } : undefined);
+  const empty = (draft: PromptDraft) => !splitQuotes(draft.prompt).text.trim() && !draft.attachments.length && !draft.skillId;
+  const back = changeDraft(places, key, (draft) => empty(draft) ? { ...draft, ...value, prompt: joinDrafts(draft.prompt, value.prompt) } : undefined);
   if (back) return back;
   places.stash(value);
   return "stash";

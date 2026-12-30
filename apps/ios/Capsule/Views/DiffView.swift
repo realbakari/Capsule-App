@@ -113,7 +113,7 @@ struct DiffView: View {
 
     /// "2:14 PM · Fix the login redirect", from the turn's prompt.
     private func turnTitle(_ run: Run) -> String {
-        let prompt = (run.prompt ?? "").split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        let prompt = QuotedPart.ownWords(run.prompt ?? "").split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
         let short = prompt.count > 44 ? String(prompt.prefix(43)) + "…" : prompt
         let stamp = Timestamp.date(run.createdAt).map { TurnLabel.stamp($0) } ?? ""
         return [stamp, short].filter { !$0.isEmpty }.joined(separator: " · ")

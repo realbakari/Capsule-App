@@ -1,8 +1,4 @@
-/** Selected reply text as a Markdown quote, one `>` per line, trailing blanks dropped. */
-export function quoteMarkdown(text: string): string {
-  const lines = text.replace(/\r\n?/g, "\n").replace(/\s+$/, "").split("\n");
-  return lines.map((line) => (line.trim() ? `> ${line}` : ">")).join("\n");
-}
+import { plainText } from "./spoken-text";
 
 const WORD_END = /[\p{L}\p{M}\p{N}_'’-]+$/u;
 const WORD_START = /^[\p{L}\p{M}\p{N}_'’-]+/u;
@@ -12,4 +8,11 @@ export function wholeWords(before: string, picked: string, after: string): strin
   const head = WORD_START.test(picked) ? WORD_END.exec(before)?.[0] ?? "" : "";
   const tail = WORD_END.test(picked) ? WORD_START.exec(after)?.[0] ?? "" : "";
   return head + picked + tail;
+}
+
+const TABLE_RULE = /^[ \t]*\|?[ \t:|-]*-{3,}[ \t:|-]*$/;
+
+/** A quoted part as its block shows it: plain words, line by line, with a table's rule left out. */
+export function quoteLines(text: string): string[] {
+  return plainText(text).split("\n").filter((line) => !TABLE_RULE.test(line));
 }

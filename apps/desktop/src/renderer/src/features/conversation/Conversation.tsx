@@ -7,8 +7,8 @@ import { requestsFor, threadEnd, waitingBelow, type ThreadEnd } from "../../lib/
 import { changedFiles } from "../../lib/discard";
 import { harnessDisplayName } from "../../lib/harness";
 import { useMarkThreadViewed } from "../../lib/thread-triage";
-import { insertIntoComposer, QuoteSelection, useWrittenCopy } from "./QuoteSelection";
-import { quoteMarkdown } from "../../lib/quote";
+import { Quotes } from "./Quotes";
+import { addToMessage, QuoteSelection, useWrittenCopy } from "./QuoteSelection";
 import { plainText } from "../../lib/spoken-text";
 import { askToRead, canReadAloud, readAloud, stopReading, useReading } from "../../lib/read-aloud";
 import { dayBreaks, dayLabel } from "../../lib/day-dividers";
@@ -21,7 +21,7 @@ import type { FindMatch } from "./thread-find";
 import { PromptJump } from "./PromptJump";
 import { hasToolDetails, ToolBody, toolRowKey } from "./InlineActivity";
 import { TurnMinimap } from "./TurnMinimap";
-import { goalCommand, readWake, detectUsageLimit, formatResetTime, tasksFromRunEvents } from "@capsule/shared";
+import { asDraft, goalCommand, ownWords, quotePart, readQuotes, readWake, detectUsageLimit, formatResetTime, tasksFromRunEvents } from "@capsule/shared";
 import { useWorkspace } from "../../lib/workspace";
 import { BackgroundWork } from "./BackgroundWork";
 import { useScopedState } from "../../lib/scoped-state";
@@ -41,7 +41,7 @@ import { runActivityLabel } from "@capsule/shared";
 import { summariseWork, extractTouchedFiles, startingAgent } from "../../lib/activity";
 import { outcomesByTurn } from "../../lib/turn-outcomes";
 import { stoppedEarly, threadFeedback } from "../../lib/thread-error";
-import { latestTurn } from "../../lib/review-scope";
+import { latestTurn, promptExcerpt } from "../../lib/review-scope";
 import { composerPageDirection, glideScroll, PAGE_OVERLAP_PX, shouldFollowLatest } from "../../lib/composer-rest";
 import { ApprovalCards } from "./ApprovalCards";
 import { ShelfNote } from "../triage/ShelfNote";
@@ -131,10 +131,11 @@ const MessageRow = memo(function MessageRow({
   // Only on mount; after that the person's click loads it.
   useEffect(() => { if (wantWhole && cut) showAll(); }, []);
   const reading = useReading(message.id);
-  const command = message.role === "user" ? goalCommand(message.content) : undefined;
-  const goal = command?.type === "set" || command?.type === "resume" ? command : undefined;
   /* Teammates wrote this turn, so it must not read as the person's own words. */
   const board = message.role === "user" ? readWake(shown) : undefined;
+  const typed = message.role === "user" && !board ? readQuotes(shown) : undefined;
+  const command = typed && goalCommand(typed.text);
+  const goal = command?.type === "set" || command?.type === "resume" ? command : undefined;
   const reply = message.role === "assistant" && message.content ? {
     copy: aside ? () => void Promise.resolve(withText(copyText, "Couldn’t copy the message.")).catch(() => onNotice("Couldn’t copy the message.")) : undefined,
     quote: onQuote ? () => void withText(onQuote, "Couldn’t quote the reply. Try again.") : undefined,
@@ -147,11 +148,12 @@ const MessageRow = memo(function MessageRow({
       <h2 className="sr-only">
         {message.role === "user" ? (message.kind === "steer" ? "You, steering" : board ? `From ${board.from}` : "You") : "Agent"}
       </h2>
-      {message.content ? message.role === "user"
+      {typed ? <Quotes quotes={typed.quotes} messageId={message.id} /> : null}
+      {message.content && typed?.text !== "" ? message.role === "user"
         ? <LongPrompt messageId={message.id}>{goal
           ? <div className="goal-prompt"><span className="goal-prompt-label"><GoalIcon size={13} aria-hidden />{goal.type === "set" ? "Goal" : "Resumed the goal"}</span>{goal.type === "set" ? <MessageBody content={goal.objective} threadImages asTyped /> : null}</div>
           : board ? <div className="goal-prompt"><span className="goal-prompt-label"><UsersIcon size={13} aria-hidden />From {board.from}</span><MessageBody content={board.text} threadImages /></div>
-          : <MessageBody content={shown} threadImages asTyped />}</LongPrompt>
+          : <MessageBody content={typed!.text} threadImages asTyped />}</LongPrompt>
         : <MessageBody content={shown} threadImages /> : null}
       {cut ? <p className="faint">This message is long, so only the start is shown. <button type="button" className="chip" disabled={loading} onClick={showAll}>{loading ? "Loading…" : "Show all"}</button></p> : null}
       <MessageAttachments message={message} onOpen={onOpenAttachment} />
@@ -598,7 +600,7 @@ export function Conversation() {
     const group = runId ? branchGroups.get(runId) : undefined;
     return group ? <BranchSwitcher key={`branches-${runId}`} group={group} onOpen={setSessionId} /> : null;
   };
-  const quoteReply = useCallback((content: string) => insertIntoComposer(setDraft, quoteMarkdown(content)), [setDraft]);
+  const quoteReply = useCallback((content: string) => addToMessage(setDraft, quotePart(content)), [setDraft]);
   const loadText = useCallback(async (messageId: string) => {
     const text = await api.messageText(messageId);
     if (text === undefined) throw new Error("That message is no longer here.");
@@ -607,7 +609,7 @@ export function Conversation() {
   /* A reply being read belongs to the conversation on screen. */
   useEffect(() => stopReading, [session?.id]);
   const continueInNewConversation = useCallback((content: string) => {
-    void createTask(undefined, content);
+    void createTask(undefined, asDraft(content));
   }, [createTask]);
 
   const scroller = useRef<HTMLDivElement>(null);
@@ -933,7 +935,7 @@ export function Conversation() {
           )}
           {pendingResume && pendingResume.sessionId === session?.id && (
             <div className="thread-resume" role="status">
-              <span>Resuming at {formatResetTime(new Date(pendingResume.at))}: “{pendingResume.prompt.slice(0, 80)}{pendingResume.prompt.length > 80 ? "…" : ""}”</span>
+              <span>Resuming at {formatResetTime(new Date(pendingResume.at))}: “{promptExcerpt(ownWords(pendingResume.prompt))}”</span>
               <button type="button" className="chip" onClick={cancelResume}>Cancel</button>
             </div>
           )}

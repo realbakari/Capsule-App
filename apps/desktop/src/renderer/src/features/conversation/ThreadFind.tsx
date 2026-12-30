@@ -39,9 +39,10 @@ function paint(registry: HighlightRegistry, scroller: HTMLElement, matches: read
     const id = row.dataset.messageId!;
     const found = byMessage.get(id);
     const message = messages.get(id);
-    const body = row.querySelector(".body");
-    if (!found || !message || !body) continue;
-    const blocks = alignSegments(messageSegments(message), collectTextSegments(body));
+    if (!found || !message) continue;
+    // What was quoted stands above the bubble.
+    const parts = [...Array.from(row.querySelectorAll(".quote-block-words, .quote-block > p")), row.querySelector(".body")].filter((part) => part !== null);
+    const blocks = alignSegments(messageSegments(message), parts.flatMap((part) => collectTextSegments(part)));
     for (const match of found) {
       const block = blocks[match.segment];
       const bounds = block && matchBounds(block, match.start, match.end);

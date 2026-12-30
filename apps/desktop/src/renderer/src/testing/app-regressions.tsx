@@ -151,7 +151,7 @@ const REPLY = [
 
 /** What a person selects is what was written: whole paths, markers, fences and addresses. */
 async function copiesWhatWasWritten() {
-  const app = await openApp({ ...running(), messages: [fixtureMessage("ask", "b", "user", "Show me", "run-b"), fixtureMessage("rich", "b", "assistant", REPLY, "run-b")] });
+  const app = await openApp({ ...running(), messages: [fixtureMessage("ask", "b", "user", "Show me", "run-b"), fixtureMessage("rich", "b", "assistant", REPLY, "run-b")] }, { sendMessage: async () => undefined });
   try {
     await app.open("b");
     const body = await until(() => app.host.querySelector<HTMLElement>('[data-message-id="rich"] .body'), "the reply");
@@ -198,7 +198,15 @@ async function copiesWhatWasWritten() {
     const quote = await until(() => Array.from(app.host.querySelectorAll<HTMLButtonElement>(".quote-selection button")).find((item) => item.textContent === "Quote"), "the toolbar over a selection");
     quote.click(); await settle();
     const field = app.host.querySelector<HTMLTextAreaElement>(".composer-field")!;
-    await until(() => field.value.startsWith("> fix is in apps/web/src/lib/session.ts:42, see [the guide](https://example.com/guide) for more\n"), `the quote is ${JSON.stringify(field.value)}`);
+    const block = await until(() => app.host.querySelector(".composer-dock .quote-block"), "the quote is not above the message");
+    assert(block.textContent === "fix is in apps/web/src/lib/session.ts:42, see the guide (https://example.com/guide) for more" && field.value === "", `the quote is ${block.textContent} over ${JSON.stringify(field.value)}`);
+    fill(field, "Why there?"); await settle();
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); await settle();
+    const sent = await until(() => app.called("sendMessage")[0]?.[0] as { content: string } | undefined, "the message was not sent");
+    assert(sent.content === "> fix is in apps/web/src/lib/session.ts:42, see [the guide](https://example.com/guide) for more\n\nWhy there?", `the agent was sent ${JSON.stringify(sent.content)}`);
+    await app.emit("message", fixtureMessage("asked", "b", "user", sent.content));
+    const shown = await until(() => app.host.querySelector(".msg.user > .quote-blocks")?.parentElement, "the sent message does not show its quote as a block");
+    assert(shown.querySelector(".body")?.textContent === "Why there?" && !app.host.querySelector(".composer-dock .quote-block"), `the sent message says ${JSON.stringify(shown.querySelector(".body")?.textContent)}, and the box holds ${JSON.stringify(app.host.querySelector(".composer-dock .quote-block")?.textContent)}`);
   } finally { app.close(); }
 }
 

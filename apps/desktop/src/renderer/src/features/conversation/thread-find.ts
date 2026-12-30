@@ -1,6 +1,7 @@
-import { readChartSpec, readMockup, type ChatMessage } from "@capsule/shared";
+import { readChartSpec, readMockup, readQuotes, type ChatMessage } from "@capsule/shared";
 import { parseMarkdown } from "../../lib/markdown";
 import { normalizeGitHubMarkdown, tagIsText } from "../../lib/github-markdown";
+import { quoteLines } from "../../lib/quote";
 import { splitFences } from "../../lib/fences";
 import { fenceText } from "../../lib/shell-command";
 import { fenceClosed } from "../../lib/markdown-math";
@@ -191,7 +192,8 @@ const segmentCache = new WeakMap<ChatMessage, string[]>();
 export function messageSegments(message: ChatMessage): string[] {
   let segments = segmentCache.get(message);
   if (!segments) {
-    segments = searchableSegments(message.content, message.role === "user");
+    const { quotes, text } = message.role === "user" ? readQuotes(message.content) : { quotes: [], text: message.content };
+    segments = [...quotes.flatMap((quote) => [...quoteLines(quote.text), quote.comment ?? ""]).filter((line) => line.trim()), ...searchableSegments(text, message.role === "user")];
     segmentCache.set(message, segments);
   }
   return segments;

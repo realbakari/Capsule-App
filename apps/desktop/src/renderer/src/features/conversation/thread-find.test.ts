@@ -1,10 +1,11 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { ChatMessage } from "@capsule/shared";
+import { quotePart, readQuotes, type ChatMessage } from "@capsule/shared";
 import { turnsFromMessages } from "../../lib/turns";
 import { MarkdownBody } from "./MarkdownBody";
-import { alignSegments, collectTextSegments, findInTurns, findOccurrences, matchBounds, lastBefore, searchableSegments, targetIndex, type FindNode } from "./thread-find";
+import { Quotes } from "./Quotes";
+import { alignSegments, collectTextSegments, findInTurns, findOccurrences, matchBounds, messageSegments, lastBefore, searchableSegments, targetIndex, type FindNode } from "./thread-find";
 
 /* Just enough HTML parsing to read React's static markup back as nodes. */
 const VOID = new Set(["br", "hr", "img", "input", "wbr", "source", "col", "area"]);
@@ -153,4 +154,12 @@ it("picks the closest match in the messages an older page brought", () => {
   expect(at(["m4", "m5"], "m5")).toBeUndefined();
   // The newest messages leave the window as older ones arrive.
   expect(at(["m1", "m2"], "m5")).toBe("m2");
+});
+
+it("finds a quoted part as its block shows it", () => {
+  const content = `${quotePart("Use **SQLite**.\n\n- one file", "Which one?")}Go ahead`;
+  const { quotes, text } = readQuotes(content);
+  const drawn = [...collectTextSegments(parseHtml(renderToStaticMarkup(createElement(Quotes, { quotes })))), ...mounted(text, true)].map((segment) => segment.text);
+  expect(messageSegments({ id: "m1", sessionId: "s1", role: "user", content, createdAt: "2026-01-01T00:00:00.000Z" })).toEqual(drawn);
+  expect(drawn).toEqual(["Use SQLite.", "- one file", "Which one?", "Go ahead"]);
 });

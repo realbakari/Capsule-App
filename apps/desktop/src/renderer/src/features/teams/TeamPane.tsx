@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { harnessCanStart, mcpDelivery, readMentions, sanitizeUntrusted, TEAM_MAX, TEAM_MESSAGE_LIMIT, type HarnessId, type HarnessStatus, type TeamMember, type TeamMemberState, type TeamMessage, type TeamView } from "@capsule/shared";
+import { harnessCanStart, mcpDelivery, ownWords, readMentions, sanitizeUntrusted, TEAM_MAX, TEAM_MESSAGE_LIMIT, type HarnessId, type HarnessStatus, type TeamMember, type TeamMemberState, type TeamMessage, type TeamView } from "@capsule/shared";
 import { copyAnchor, type MenuAnchor } from "../../lib/action-menu";
 import { useWorkspace } from "../../lib/workspace";
 import { MarkdownBody } from "../conversation/MarkdownBody";
@@ -45,7 +45,7 @@ function Board({ view }: { view: TeamView }) {
   return (
     <div className="team">
       <section className="team-head" aria-label="Team">
-        <p className="team-goal" title={team.goal}>{team.goal}</p>
+        <p className="team-goal" title={ownWords(team.goal)}>{ownWords(team.goal)}</p>
         <ul className="team-roster">
           {team.members.map((member, index) => {
             const state = states[member.sessionId] ?? "gone";

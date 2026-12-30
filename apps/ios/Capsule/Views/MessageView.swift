@@ -63,14 +63,19 @@ struct MessageView: View {
                             .font(.caption)
                             .foregroundStyle(Color.textTertiary)
                     }
-                    switch ThreadGoal.prompt(text) {
+                    let (quotes, words) = QuotedPart.read(text)
+                    ForEach(Array(quotes.enumerated()), id: \.offset) { _, quote in
+                        QuotedBlock(text: quote.text)
+                        if let comment = quote.comment { PromptBubble(text: comment) }
+                    }
+                    switch ThreadGoal.prompt(words) {
                     case .set(let objective):
                         Label("Goal", systemImage: "target").font(.caption).foregroundStyle(Color.textTertiary)
                         PromptBubble(text: objective)
                     case .resumed:
                         Label("Resumed the goal", systemImage: "target").font(.caption).foregroundStyle(Color.textTertiary)
                     case nil:
-                        if !text.isEmpty { PromptBubble(text: text) }
+                        if !words.isEmpty { PromptBubble(text: words) }
                     }
                     shortened
                 }
@@ -116,6 +121,29 @@ struct MessageView: View {
  * when that hides at least as much as it shows: a prompt one line too long
  * isn't worth a tap.
  */
+private struct QuotedBlock: View {
+    let text: String
+    @State private var expanded = false
+
+    var body: some View {
+        Button { withAnimation(.snappy(duration: 0.2)) { expanded.toggle() } } label: {
+            Text(MarkdownBlock.inline(text))
+                .font(.subheadline)
+                .foregroundStyle(Color.textSecondary)
+                .lineLimit(expanded ? nil : 2)
+                .multilineTextAlignment(.leading)
+                .padding(.leading, 12)
+                .overlay(alignment: .leading) { Capsule().fill(Color.textTertiary).frame(width: 2) }
+                .padding(.trailing, 14)
+                .padding(.vertical, 4)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Quote: \(text)"))
+        .accessibilityHint(expanded ? Text("Shows less") : Text("Shows the whole quote"))
+    }
+}
+
 private struct PromptBubble: View {
     let text: String
     @State private var expanded = false

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
-import type { ChatMessage, Run, RunEvent } from "@capsule/shared";
+import { joinDrafts, type ChatMessage, type Run, type RunEvent } from "@capsule/shared";
 import { sideChatsFor, workingRun, type SideChatState } from "../../lib/side-chats";
 import { requestsFor } from "../../lib/thread-waiting";
 import { useToasts } from "../../lib/toasts";
@@ -30,7 +30,7 @@ export function useAskOnTheSide() {
     if (!text.trim()) return true;
     if (options.send && asking === undefined && !workingRun(store.get(parentId))) void store.ask(parentId, text);
     // Something is already typed or being answered there: the new text joins the draft.
-    else store.write(parentId, draft.trim() ? `${draft.trimEnd()}\n\n${text}` : text);
+    else store.write(parentId, joinDrafts(draft, text));
     return true;
   }, [api, openInspector, parentId, setNotice]);
 }

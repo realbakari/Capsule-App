@@ -1,4 +1,4 @@
-import type { RunEvent } from "@capsule/shared";
+import { ownWords, type RunEvent } from "@capsule/shared";
 import { ACTIVITY_LABELS, activityFromEvents } from "./activity";
 import { heldRequest } from "./held-request";
 
@@ -53,5 +53,5 @@ export function latestStep(events: RunEvent[], finished: boolean): string | unde
 
 /** The first line of a draft's prompt, for a card that has not done anything yet. */
 export function promptPreview(prompt: string): string {
-  return prompt.split("\n").find((line) => line.trim())?.trim() ?? "";
+  return ownWords(prompt).split("\n").find((line) => line.trim())?.trim() ?? "";
 }

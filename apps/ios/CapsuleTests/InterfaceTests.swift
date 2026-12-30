@@ -60,6 +60,16 @@ struct ThreadRowTests {
         #expect(!offered("npm test", ["questions": .array([.object(["id": .string("q"), "question": .string("Which?"), "options": .array([])])])]))
     }
 
+    @Test func aQuotedPartIsReadApartFromTheWords() {
+        let read = QuotedPart.read("> Round last\n>\n> Always\n\nComment: Round first\n\n> Use SQLite\n\nDo both")
+        #expect(read.quotes == [QuotedPart(text: "Round last\n\nAlways", comment: "Round first"), QuotedPart(text: "Use SQLite")])
+        #expect(read.text == "Do both")
+        #expect(QuotedPart.ownWords("> Round last\n\nComment: Round first") == "Round first")
+        #expect(QuotedPart.ownWords("/review src\n\n> Round last") == "/review src")
+        #expect(QuotedPart.read("Do both\n\n> not at the head").quotes.isEmpty)
+        #expect(QuotedPart.read("/Users/me/app\n\n> Round last").quotes.isEmpty)
+    }
+
     @Test func elapsedCountsWholeMinutes() {
         let start = Date(timeIntervalSince1970: 0)
         #expect(RowStatus.elapsed(from: start, to: start.addingTimeInterval(59)) == nil)

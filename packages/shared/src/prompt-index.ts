@@ -1,3 +1,4 @@
+import { ownWords } from "./quotes.js";
 import type { ChatMessage } from "./types.js";
 
 /** One prompt in a thread, as the jump list shows it. */
@@ -23,7 +24,7 @@ export function promptIndex(messages: readonly ChatMessage[], query = ""): Promp
   prompts.forEach((message, index) => {
     const haystack = message.content.toLowerCase();
     if (!words.every((word) => haystack.includes(word))) return;
-    const line = message.content.replace(/\s+/gu, " ").trim();
+    const line = ownWords(message.content).replace(/\s+/gu, " ").trim();
     entries.push({
       messageId: message.id,
       number: index + 1,

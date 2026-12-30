@@ -6,6 +6,8 @@ it("reads /goal, its actions and what to reach, and nothing that only starts lik
   expect(goalCommand("  /GOAL Clear ")).toEqual({ type: "clear" });
   expect(goalCommand("/goal")).toEqual({ type: "show" });
   expect(goalCommand("/goal resume")).toEqual({ type: "resume" });
+  expect(goalCommand("/goal resume\n\n> Round last")).toEqual({ type: "resume" });
+  expect(goalCommand("/goal\n\n> Round last")).toEqual({ type: "set", objective: "> Round last" });
   expect(goalCommand("/goal stop")).toEqual({ type: "pause" });
   // An action word that opens a sentence is part of the goal.
   expect(goalCommand("/goal clear the backlog")).toEqual({ type: "set", objective: "clear the backlog" });

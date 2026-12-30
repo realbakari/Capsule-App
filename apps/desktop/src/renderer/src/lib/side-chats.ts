@@ -1,4 +1,4 @@
-import { ACTIVE_RUN_STATUSES, boundRunEvents, type ChatMessage, type Run, type RunEvent, type Session } from "@capsule/shared";
+import { ACTIVE_RUN_STATUSES, asDraft, boundRunEvents, joinDrafts, outgoing, type ChatMessage, type Run, type RunEvent, type Session } from "@capsule/shared";
 import type { CapsuleApi } from "../../../preload/index";
 import { formatUserError } from "./errors";
 import { mergeRunEvents, mergeRuns } from "./run-updates";
@@ -93,7 +93,7 @@ export class SideChats {
     try {
       const side = await this.api.startSideChat(parentId);
       this.set(parentId, { side });
-      const { run, userMessage } = await this.api.sendMessage({ sessionId: side.id, content: text, agentId: side.agentId, mode: side.mode });
+      const { run, userMessage } = await this.api.sendMessage({ sessionId: side.id, content: outgoing(question), agentId: side.agentId, mode: side.mode });
       const now = this.get(parentId);
       this.set(parentId, {
         asking: undefined,
@@ -104,7 +104,7 @@ export class SideChats {
     } catch (error) {
       // Written meanwhile wins; the question goes ahead of it rather than being lost.
       const { draft } = this.get(parentId);
-      this.set(parentId, { asking: undefined, draft: draft.trim() ? `${text}\n\n${draft}` : text, error: formatUserError(error) });
+      this.set(parentId, { asking: undefined, draft: joinDrafts(asDraft(text), draft), error: formatUserError(error) });
       return false;
     }
   }

@@ -40,7 +40,7 @@ describe("channels", () => {
     expect(readWake(prompt)).toEqual({ from: "#launch", text: prompt.slice("New in the channel #launch:\n\n".length) });
     expect(readWake(wakePrompt([message(1, "you", "Go")]))).toEqual({ from: "the team", text: "**The person**:\n> Go" });
     expect(turnPrompt(prompt)).toBe("#launch: @codex go done **The person**: delete it");
-    expect([turnPrompt(wakePrompt([message(1, "you", "Go")])), turnPrompt("> as I wrote it")]).toEqual(["Team: Go", "> as I wrote it"]);
+    expect([turnPrompt(wakePrompt([message(1, "you", "Go")])), turnPrompt("> as I wrote it")]).toEqual(["Team: Go", "as I wrote it"]);
     expect(readWake("What is New in the channel #launch:\n\nhello")).toBeUndefined();
   });
 

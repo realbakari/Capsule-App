@@ -73,6 +73,9 @@ you. It stops after three limits in a row.
 - Select text in a reply to quote it, comment on it, or ask about it in a side
   chat or a new conversation. In a comment, `Enter` adds it to your message and
   `⌘Enter` sends it at once.
+- A quote sits above what you type, two lines tall. Click it to read all of it,
+  or **×** to take it out. `⌘Z` right after puts it back. You can add several, each with its own comment. The
+  agent gets the full text.
 - **…** beside a reply has **Quote reply**, **Read aloud** and **Copy as plain
   text**.
 - Web links open in the browser panel. `⌥`-click opens your system browser.

@@ -1,15 +1,15 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { highlightRegistry } from "../../lib/pane-find";
 import { keysText } from "../../lib/keybindings";
-import { quoteMarkdown, wholeWords } from "../../lib/quote";
+import { joinDrafts, quotePart } from "@capsule/shared";
+import { wholeWords } from "../../lib/quote";
 import { messageRange, writtenHtml, writtenText } from "../../lib/reply-selection";
-import { insertBlock } from "../../lib/terminal-selection";
 import { useWorkspace } from "../../lib/workspace";
 import { copyText } from "../share/copy-text";
 import { useAskOnTheSide } from "../side-chat/use-side-chat";
 import "./quote-selection.css";
 
-interface Picked { text: string; quote: string; range: Range; top: number; left: number }
+interface Picked { text: string; quote: string; range: Range; top: number; bottom: number; left: number }
 
 const MARK = "capsule-comment";
 /** How far over the text the toolbar sits, in pixels. */
@@ -35,7 +35,7 @@ function readSelection(root: HTMLElement): Picked | undefined {
   const head = wholeWords(before, picked, "").length - picked.length, tail = wholeWords("", picked, after).length - picked.length;
   if (head) whole.setStart(range.startContainer, range.startOffset - head);
   if (tail) whole.setEnd(range.endContainer, range.endOffset + tail);
-  return { text: writtenText(range)?.trim() || text, quote: writtenText(whole)?.trim() || wholeWords(before, picked, after).trim(), range: whole, top: rect.top, left: rect.left + rect.width / 2 };
+  return { text: writtenText(range)?.trim() || text, quote: writtenText(whole)?.trim() || wholeWords(before, picked, after).trim(), range: whole, top: rect.top, bottom: rect.bottom, left: rect.left + rect.width / 2 };
 }
 
 /** Copying part of a message keeps what is drawn as something else: paths, list markers, fences, links and formulas. */
@@ -57,21 +57,10 @@ export function useWrittenCopy(scroller: RefObject<HTMLElement | null>): void {
   }, [scroller]);
 }
 
-/** Puts a block of Markdown in the message at the caret, with the caret after it. */
-export function insertIntoComposer(setDraft: (update: (current: string) => string) => void, block: string): void {
-  const field = document.querySelector<HTMLTextAreaElement>("textarea.composer-field");
-  let caret = 0;
-  setDraft((current) => {
-    const placed = field && field.value === current && (field.selectionEnd > 0 || document.activeElement === field);
-    const next = insertBlock(current, placed ? field.selectionEnd : current.length, block);
-    caret = next.caret;
-    return next.draft;
-  });
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    if (!field?.isConnected) return;
-    field.focus();
-    field.setSelectionRange(caret, caret);
-  }));
+/** Puts a quoted part above the message, after any already there, with the cursor back where the person was typing. */
+export function addToMessage(setDraft: (update: (current: string) => string) => void, part: string): void {
+  setDraft((current) => joinDrafts(current, part));
+  requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("textarea.composer-field")?.focus());
 }
 
 /**
@@ -141,29 +130,31 @@ export function QuoteSelection({ scroller }: { scroller: RefObject<HTMLDivElemen
 
   if (!picked) return null;
   const close = () => { document.getSelection()?.removeAllRanges(); setNote(undefined); setPicked(undefined); };
-  const quoted = quoteMarkdown(picked.quote);
-  const place = { top: Math.max(8, picked.top - ABOVE), left: Math.min(Math.max(picked.left, 170), window.innerWidth - 170) };
+  /* Over the words, or under them where the title bar would be. The style keeps it inside the window at any width. */
+  const box = scroller.current?.getBoundingClientRect();
+  const top = !box || picked.top - ABOVE >= box.top ? picked.top - ABOVE : Math.min(picked.bottom + 8, box.bottom - ABOVE);
+  const place = { top, "--x": `${picked.left}px` } as CSSProperties;
 
-  const comment = `${quoted}\n\n${note?.trim()}`;
+  const comment = quotePart(picked.quote, note?.trim());
   if (note !== undefined) return <form className="quote-selection quote-selection-note" style={place}
-    onSubmit={(event) => { event.preventDefault(); if (!note.trim()) return; insertIntoComposer(setDraft, comment); close(); }}
+    onSubmit={(event) => { event.preventDefault(); if (!note.trim()) return; addToMessage(setDraft, comment); close(); }}
     onBlur={(event) => { if (!note.trim() && !event.currentTarget.contains(event.relatedTarget)) close(); }}>
     <input autoFocus value={note} aria-label="Comment on the selection" placeholder="Your comment" onChange={(event) => setNote(event.target.value)}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;
         if (event.key === "Escape") { event.preventDefault(); close(); }
-        if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && note.trim()) { event.preventDefault(); close(); void sendPrompt(comment); }
+        if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && note.trim()) { event.preventDefault(); close(); void sendPrompt(comment.trim()); }
       }} />
     <button type="submit" disabled={!note.trim()} title={`Add it to your message · ${keysText("enter")}\nSend it now · ${keysText("cmd+enter")}`}>Add</button>
   </form>;
 
   return (
     <div className="quote-selection" role="toolbar" aria-label="Selected text" style={place} onMouseDown={(event) => event.preventDefault()}>
-      <button type="button" onClick={() => { insertIntoComposer(setDraft, quoted); close(); }}>Quote</button>
+      <button type="button" onClick={() => { addToMessage(setDraft, comment); close(); }}>Quote</button>
       <button type="button" onClick={() => setNote("")}>Comment</button>
       <button type="button" onClick={() => { copyText(picked.text).then(close, () => setNotice("Couldn’t copy the selection.")); }}>Copy</button>
-      <button type="button" onClick={() => { close(); askOnTheSide(`${quoted}\n\n`); }}>Ask on the side</button>
-      <button type="button" onClick={() => { close(); void createTask(undefined, `${quoted}\n\n`); }}>Ask in new conversation</button>
+      <button type="button" onClick={() => { close(); askOnTheSide(comment); }}>Ask on the side</button>
+      <button type="button" onClick={() => { close(); void createTask(undefined, comment); }}>Ask in new conversation</button>
     </div>
   );
 }

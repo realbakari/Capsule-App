@@ -23,7 +23,7 @@ import type {
   Skill,
   Workspace,
 } from "@capsule/shared";
-import { clearToolOutput, findTerm, isHarnessId, isTurnMode, readPendingStart, readToolPictures, TextBudget, REPLY_BYTE_LIMIT } from "@capsule/shared";
+import { clearToolOutput, findTerm, isHarnessId, isTurnMode, promptStart, readPendingStart, readToolPictures, TextBudget, REPLY_BYTE_LIMIT } from "@capsule/shared";
 
 const runTurnMode = (value: unknown) => isTurnMode(value) ? value : undefined;
 import type { CapsuleDatabase } from "./database.js";
@@ -1078,7 +1078,7 @@ export class CapsuleRepositories {
     const rows = this.db.sqlite.prepare(`
       SELECT id, session_id AS sessionId, project_id AS projectId, agent_id AS agentId,
              skill_id AS skillId, contract_id AS contractId, status,
-             substr(prompt, 1, 512) AS prompt, substr(error, 1, 2048) AS error,
+             CASE WHEN prompt LIKE '>%' THEN prompt ELSE substr(prompt, 1, 512) END AS prompt, substr(error, 1, 2048) AS error,
              length(trim(result)) > 0 AS hasResult,
              openclaw_run_id AS openclawRunId, checkpoint_ref AS checkpointRef, turn_mode AS turnMode, model,
              working_directory AS workingDirectory, revision, verification, pictures,
@@ -1088,7 +1088,7 @@ export class CapsuleRepositories {
     `).all(...values, limit + 1) as Array<Omit<Run, "revision" | "verification" | "hasResult" | "pictures"> & {
       pictures: string | null; revision: string | null; verification: string | null; hasResult: number | null;
     }>;
-    const runs = rows.slice(0, limit).map((row) => ({ ...row, hasResult: Boolean(row.hasResult), turnMode: runTurnMode(row.turnMode), model: row.model ?? undefined, pictures: row.pictures ? parseJson<Run["pictures"]>(row.pictures, undefined) : undefined,
+    const runs = rows.slice(0, limit).map((row) => ({ ...row, prompt: promptStart(row.prompt), hasResult: Boolean(row.hasResult), turnMode: runTurnMode(row.turnMode), model: row.model ?? undefined, pictures: row.pictures ? parseJson<Run["pictures"]>(row.pictures, undefined) : undefined,
       revision: parseJson<Run["revision"]>(row.revision, undefined),
       verification: parseJson<Run["verification"]>(row.verification, undefined),
     }));
@@ -1137,8 +1137,8 @@ export class CapsuleRepositories {
    * prompts and results that grow with it. The prompt is only its start.
    */
   listRunOutlines(sessionId: string): RunOutline[] {
-    return this.db.sqlite.prepare(`SELECT id, status, agent_id AS agentId, contract_id AS contractId, substr(prompt, 1, 512) AS prompt, created_at AS createdAt
-      FROM runs WHERE session_id = ? ORDER BY created_at DESC`).all(sessionId) as RunOutline[];
+    return (this.db.sqlite.prepare(`SELECT id, status, agent_id AS agentId, contract_id AS contractId, CASE WHEN prompt LIKE '>%' THEN prompt ELSE substr(prompt, 1, 512) END AS prompt, created_at AS createdAt
+      FROM runs WHERE session_id = ? ORDER BY created_at DESC`).all(sessionId) as RunOutline[]).map((run) => ({ ...run, prompt: promptStart(run.prompt) }));
   }
 
   listRuns(sessionId?: string): Run[] {

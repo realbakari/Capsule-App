@@ -1,6 +1,7 @@
 import {
   createId,
   nowIso,
+  ownWords,
   type CreateSessionInput,
   type Project,
   type Session,
@@ -31,9 +32,9 @@ export function createSessionRecord(
 export function titleFromPrompt(prompt: string): string {
   // A title is a local first-line preview, not another agent turn. Bound the
   // work even when the prompt is a long pasted log, and keep words intact.
-  const firstLine = prompt.slice(0, 4096).trim().split(/\r?\n/u)[0] ?? "";
+  const firstLine = ownWords(prompt).slice(0, 4096).trim().split(/\r?\n/u)[0] ?? "";
   const cleaned = firstLine
-    .replace(/^\s*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)/u, "")
+    .replace(/^\s*(?:>\s?|#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)/u, "")
     .replace(/\[([^\]]+)\]\([^)]*\)/gu, "$1")
     .replace(/`|\*\*/gu, "")
     .replace(/\s+/gu, " ").trim();

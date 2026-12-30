@@ -1,4 +1,5 @@
 import type { TurnMode } from "./plan-mode.js";
+import { readQuotes } from "./quotes.js";
 
 /*
  * A goal: a finish line the agent checks its own work against, starting its
@@ -51,7 +52,9 @@ export function goalCommand(text: string): GoalCommand | undefined {
   const match = /^\/goal(?=\s|$)\s*([\s\S]*)$/iu.exec(text.trim());
   if (!match) return undefined;
   const rest = match[1]!.trim();
-  const action = ACTIONS[rest.toLowerCase()];
+  // What was quoted follows the command it was sent with, and is not part of the word.
+  const word = readQuotes(text.trim()).text.slice("/goal".length).trim();
+  const action = ACTIONS[(word || rest).toLowerCase()];
   return action ? { type: action } : { type: "set", objective: rest };
 }
 

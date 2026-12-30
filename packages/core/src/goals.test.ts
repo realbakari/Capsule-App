@@ -24,6 +24,7 @@ describe("deciding what a message does to a goal", () => {
     expect(() => goals().fromMessage(session, { content: "/goal resume" })).toThrow("no goal to resume");
     session.goal = { objective: "ship it", status: "paused", setAt: "a", updatedAt: "a" };
     expect(goals().fromMessage(session, { content: "/goal resume" })).toEqual({ objective: "ship it" });
+    expect(() => goals().fromMessage(session, { content: "/goal resume\n\n> Round last" })).toThrow("Remove the quote");
     expect(() => goals().fromMessage(session, { content: "/goal x", turnMode: "plan" })).toThrow("Act");
     session.carryOver = { replayTranscript: true } as Session["carryOver"];
     expect(() => goals().fromMessage(session, { content: "/goal x" })).toThrow("hasn't read the earlier conversation");

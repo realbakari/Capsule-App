@@ -27,7 +27,7 @@ import { TemporaryThreadBanner } from "../threads/ThreadMarks";
 import { useThreadActions } from "../threads/ThreadActions";
 import { FOLDER_MISSING, FOLDER_REQUIRED, GATEWAY_CONNECTION_REQUIRED, agentSetupNotice } from "../../lib/harness-preflight";
 import { AgentSetupNotice } from "./AgentSetupNotice";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import type { AcpConfigOption, ChatMessage, FileEntry, Skill } from "@capsule/shared";
 import { searchProjectFiles } from "../../lib/bridge";
 import { useComposerDraft, useWorkspace } from "../../lib/workspace";
@@ -50,7 +50,7 @@ import {
 import { ComposerMenu, detectTrigger, listedPath, matchesSpaced, spacedMention, type SuggestItem } from "./ComposerMenu";
 import { StashPanel } from "./StashPanel";
 import { ContextFullNotice, SecretNotice } from "./ComposerNotices";
-import { findSecrets, isAgentCommand } from "@capsule/shared";
+import { findSecrets, isAgentCommand, splitQuotes } from "@capsule/shared";
 import { useNextStep } from "./use-next-step";
 import { useIssueMentions } from "./use-issue-mentions";
 import { stopReading } from "../../lib/read-aloud";
@@ -70,6 +70,7 @@ import { INSERT_COMMAND_EVENT, KEY_COMMAND_EVENT, isMac, shortcutLabel, keysText
 import { rankGrouped } from "../../lib/composer-rank";
 import { isNarrow } from "../../lib/narrow";
 import { goalCommand, goalUnavailable, initPrompt, mentionSources, rememberCommand, sideChatCommand, parseBangCommand, templateCommand, templateVariables, type PromptTemplate } from "@capsule/shared";
+import { Quotes, useQuoteRemoval } from "./Quotes";
 import { CONTEXT_ICONS, ContextChip, ContextPicker, PendingChip, TemplateForm, useContextResolver, type ContextPickerKind } from "./ComposerContext";
 import { NoteSuggestion } from "../memory/ProjectMemory";
 import { detectInstructionFiles } from "../project/ProjectInstructions";
@@ -161,9 +162,11 @@ export function Composer({
   const threadActions = useThreadActions();
   const handoff = useHandoff();
   const { contextUsage } = workspace;
-  const { draft, attachments } = useComposerDraft();
+  const { draft: message, attachments } = useComposerDraft();
+  /* What was quoted shows above the field, so everything here that reads or edits the draft means the words typed. */
+  const { quotes, head, text: draft } = useMemo(() => splitQuotes(message), [message]);
   const {
-    setDraft,
+    setDraft: setMessage,
     send,
     sendAndContinue,
     busy,
@@ -225,6 +228,11 @@ export function Composer({
     words: [...namesIn([...messages.slice(-12).map((message) => message.content), draft].join("\n")), git?.branch, project?.name, ...harnesses.map((harness) => harness.name)]
       .filter((word): word is string => Boolean(word)).slice(0, 300),
   });
+  const setDraft = useCallback((next: string | ((current: string) => string)) => setMessage((current) => {
+    const held = splitQuotes(current);
+    return held.head + (typeof next === "string" ? next : next(held.text));
+  }), [setMessage]);
+  const quoteRemoval = useQuoteRemoval(message, setMessage, session?.id);
   const dictation = useDictation({ api, context: dictationContext, draft, setDraft, field: textareaRef, scope: `${projectId ?? ""}:${session?.id ?? ""}` });
   /* The microphone would hear a reply being read out. */
   useEffect(() => { if (dictation.active) stopReading(); }, [dictation.active]);
@@ -241,8 +249,8 @@ export function Composer({
   useEffect(() => {
     if (!recall) return;
     // Typing over a recalled prompt ends the walk; the draft is the person's again.
-    if (draft !== recallable[recall.index]) setRecall(undefined);
-  }, [draft]);
+    if (message !== recallable[recall.index]) setRecall(undefined);
+  }, [message]);
   const inlinePasteUntil = useRef(0);
   const composerRef = useRef<HTMLDivElement>(null);
   const [menuIndex, setMenuIndex] = useState(0);
@@ -281,6 +289,8 @@ export function Composer({
   }, [pendingSelection, selectionScope, picker, contextPicker, template, stashOpen]);
   const draftNow = useRef(draft);
   draftNow.current = draft;
+  const messageNow = useRef(message);
+  messageNow.current = message;
   const setAsideNow = useRef(workspace.setAsideDraft);
   setAsideNow.current = workspace.setAsideDraft;
   const setNoticeNow = useRef(workspace.setNotice);
@@ -396,8 +406,8 @@ export function Composer({
   const begunBefore = useRef(new Map<string, boolean>());
   if (askable) {
     const { id } = askable.request;
-    if (!begunBefore.current.has(id)) begunBefore.current.set(id, Boolean(draft.trim()));
-    else if (!draft.trim()) begunBefore.current.set(id, false);
+    if (!begunBefore.current.has(id)) begunBefore.current.set(id, Boolean(message.trim()));
+    else if (!message.trim()) begunBefore.current.set(id, false);
   }
   const answering = askable && !begunBefore.current.get(askable.request.id) ? askable : undefined;
   const resting = shouldRestComposer({
@@ -405,7 +415,7 @@ export function Composer({
     blocking: Boolean(holdsSecret || picker || contextPicker || template || modelPickerOpen || stashOpen || dropping || menuOpen || dictation.state.phase !== "idle"),
     // A long draft wraps; resting would hide all but its first line.
     multiline: draft.includes("\n") || draft.length > RESTING_CHARS,
-    hasAttachments: attachments.length > 0 || resolver.pending.length > 0,
+    hasAttachments: quotes.length > 0 || attachments.length > 0 || resolver.pending.length > 0,
     hasSkill: Boolean(skillId),
   });
   const searchKind = picker ?? trigger?.kind;
@@ -639,10 +649,10 @@ export function Composer({
    */
   const heldScope = JSON.stringify([projectId, session?.id]);
   const [held, setHeld] = useState<{ scope: string; draft: string; files: number; how: HeldSend }>();
-  const holding = held?.scope === heldScope && held.draft === draft ? held : undefined;
+  const holding = held?.scope === heldScope && held.draft === message ? held : undefined;
   const waitForFiles = (how: HeldSend): boolean => {
     if (!workspace.preparingAttachments) return false;
-    setHeld({ scope: heldScope, draft, files: attachments.length + workspace.preparingAttachments, how });
+    setHeld({ scope: heldScope, draft: message, files: attachments.length + workspace.preparingAttachments, how });
     return true;
   };
   const sendHeld = useRef((_how: HeldSend) => {});
@@ -661,9 +671,9 @@ export function Composer({
     if (waitForFiles(continueToNew ? "next" : "send")) return;
     if (workspace.queuedEdit) { await workspace.saveQueuedEdit(); return; }
     // The agent hears nothing until its question is answered, so what is written now is the answer.
-    if (answering && (draft.trim() || attachments.length) && !skillId && !isAgentCommand(draft) && !draft.trimStart().startsWith("!")) {
-      const { request, question } = answering, text = draft, files = attachments;
-      setDraft("");
+    if (answering && (message.trim() || attachments.length) && !skillId && !isAgentCommand(draft) && !draft.trimStart().startsWith("!")) {
+      const { request, question } = answering, text = message, files = attachments;
+      setMessage("");
       for (const file of files) workspace.removeAttachment(file.path);
       try {
         const answers = { [question.id]: text.trim() ? [text.trim()] : [] };
@@ -682,7 +692,7 @@ export function Composer({
     // A project's own command of the same name keeps it.
     if (beside && !commands?.some((command) => draft.trim().split(/\s/u, 1)[0] === `/${command.name}`)) {
       if (attachments.length) { workspace.setNotice("A side chat takes text only. Remove the attachments, or send this in the conversation."); return; }
-      if (askOnTheSide(beside.question, { send: true })) setDraft("");
+      if (askOnTheSide(head + beside.question, { send: true })) setMessage("");
       return;
     }
     const noted = api.isDesktop === true && projectId && !commands?.some((command) => command.name === "remember") ? rememberCommand(draft) : undefined;
@@ -760,6 +770,13 @@ export function Composer({
     return next;
   }
 
+  /** Puts another whole message in the box, its quotes included. */
+  function replaceMessage(next: string): string {
+    if (!quotes.length && !splitQuotes(next).quotes.length) return editDraft(0, draft.length, next);
+    setMessage(next);
+    return splitQuotes(next).text;
+  }
+
   /** The @ and / buttons type their key where the caret is now, which another conversation's caret is not. */
   function insertKey(key: "@" | "/") {
     const now = draftNow.current, at = Math.min(textareaRef.current?.selectionStart ?? now.length, now.length);
@@ -803,7 +820,7 @@ export function Composer({
     const oldest = past?.messages[0] ?? messages.find((message) => !message.id.startsWith("local-"));
     if (!session || !oldest || readingPast.current === session.id) return;
     const { id } = session;
-    const text = draft;
+    const text = message;
     readingPast.current = id;
     try {
       const page = await earlierPrompts((before) => api.listMessagePage(id, { limit: 100, before }), oldest, () => ownerRef.current === owner);
@@ -812,9 +829,9 @@ export function Composer({
       setPast({ id, messages: known, hasMore: page.hasMore });
       const shown = new Set(messages.map((message) => message.id));
       const next = recallablePrompts([...known.filter((message) => !shown.has(message.id)), ...messages])[index + 1];
-      if (next === undefined || draftNow.current !== text) return;
+      if (next === undefined || messageNow.current !== text) return;
       setRecall({ index: index + 1, original });
-      editDraft(0, text.length, next);
+      replaceMessage(next);
     } catch (error) {
       if (ownerRef.current === owner) workspace.setNotice(`Earlier prompts could not be loaded. ${formatUserError(error)}`);
     } finally { if (readingPast.current === id) readingPast.current = undefined; }
@@ -947,7 +964,7 @@ export function Composer({
   const reasoning = speedOption ? <>{effortRows}<div className="agent-model-speed"><p>Speed</p>{settingRows(speedOption, "Speed")}{speedOption.description && <small>{speedOption.description}</small>}</div></> : effortRows;
 
   /* Send stays Send while a turn runs; an empty draft is what turns it into Stop. */
-  const hasContent = Boolean(draft.trim()) || attachments.length > 0 || Boolean(skillId);
+  const hasContent = Boolean(message.trim()) || attachments.length > 0 || Boolean(skillId);
   /* A message sent while the agent is still starting queues behind the first one. */
   const running = Boolean(activeRun) || (workspace.turnStarting && hasContent);
   const takesSteers = canSteerTurn({ harness: harnesses.find((item) => item.id === session?.harnessId), session, status: harnessStatus, mayControl: !readOnlyViewer });
@@ -1215,6 +1232,7 @@ export function Composer({
           <button type="button" className="ghost" onClick={() => openPicker("skill")}>Change</button>
         </div>}
         {(dictation.state.phase === "error" || dictation.state.phase === "discarded") && <DictationNote state={dictation.state} api={api} onPutBack={dictation.putBack} onDismiss={dictation.dismiss} />}
+        <Quotes quotes={quotes} onChange={(left) => { quoteRemoval.remove(left); textareaRef.current?.focus(); }} />
         <div className="composer-prompt">
         <textarea
           ref={textareaRef}
@@ -1243,11 +1261,12 @@ export function Composer({
           onKeyDown={(event) => {
             // A key the shortcut map already acted on is not also typing here.
             if (composing(event) || event.nativeEvent.defaultPrevented) return;
+            if (quoteRemoval.onKey(event)) return;
             if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "v") inlinePasteUntil.current = Date.now() + 2000;
             if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
               event.preventDefault();
               if (event.repeat || dictation.active) return;
-              if (draft.trim() || attachments.length > 0 || skillId) {
+              if (hasContent) {
                 stashCurrentPrompt();
                 setStashOpen(false);
               } else {
@@ -1336,21 +1355,21 @@ export function Composer({
               const onLastLine = wraps ? field.selectionEnd === field.value.length : !field.value.slice(field.selectionEnd).includes("\n");
               if (event.key === "ArrowUp" && (atStart || (recall && onFirstLine)) && (recall?.index ?? -1) >= history.length - 1 && (past ? past.hasMore : workspace.hasOlderMessages)) {
                 event.preventDefault();
-                void recallOlder(recall?.index ?? -1, recall?.original ?? draft);
+                void recallOlder(recall?.index ?? -1, recall?.original ?? message);
                 return;
               }
               if (event.key === "ArrowUp" && history.length > 0 && (atStart || (recall && onFirstLine))) {
                 event.preventDefault();
                 const index = recall ? Math.min(recall.index + 1, history.length - 1) : 0;
                 if (recall && index === recall.index) return;
-                setRecall({ index, original: recall?.original ?? draft });
-                editDraft(0, draft.length, history[index]!);
+                setRecall({ index, original: recall?.original ?? message });
+                replaceMessage(history[index]!);
                 return;
               }
               if (event.key === "ArrowDown" && recall && onLastLine) {
                 event.preventDefault();
-                if (recall.index === 0) { editDraft(0, draft.length, recall.original); setRecall(undefined); }
-                else { setRecall({ ...recall, index: recall.index - 1 }); editDraft(0, draft.length, history[recall.index - 1]!); }
+                if (recall.index === 0) { replaceMessage(recall.original); setRecall(undefined); }
+                else { setRecall({ ...recall, index: recall.index - 1 }); replaceMessage(history[recall.index - 1]!); }
                 return;
               }
             }
@@ -1388,8 +1407,8 @@ export function Composer({
         {nextStep.text && <button type="button" className="composer-suggestion" title="Use this suggestion · Esc dismisses it" aria-label={`Use suggestion: ${nextStep.text}`}
           onClick={takeSuggestion}><kbd>Tab</kbd></button>}
         </div>
-        <SecretNotice draft={draft} onReplace={(text) => {
-          editDraft(0, draft.length, text);
+        <SecretNotice draft={message} onReplace={(next) => {
+          const text = replaceMessage(next);
           setPendingSelection({ scope: JSON.stringify([projectId, session?.id, text]), position: text.length });
         }} />
         {contextUsage && contextLevel === "critical" && !running && !resting && !readOnlyViewer && !newThread && <ContextFullNotice fraction={contextUsage.fraction} scope={session?.id ?? ""}
@@ -1440,10 +1459,10 @@ export function Composer({
           }}
           onRestore={entry => {
             // Use a native edit so Undo still works, then restore files and the skill.
-            editDraft(0, draft.length, entry.prompt);
+            const text = replaceMessage(entry.prompt);
             restorePromptStash(entry.id);
             setStashOpen(false);
-            setPendingSelection({ scope: JSON.stringify([projectId, session?.id, entry.prompt]), position: entry.prompt.length });
+            setPendingSelection({ scope: JSON.stringify([projectId, session?.id, text]), position: text.length });
           }}
         />}
         <TemporaryThreadBanner />

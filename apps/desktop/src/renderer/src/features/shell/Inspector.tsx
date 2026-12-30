@@ -11,7 +11,7 @@ import type {
   LocalServer,
 } from "@capsule/shared";
 import { mergePrompt, rebasePrompt } from "../../lib/pull-request-stack";
-import { DEFAULT_CAPSULE_SETTINGS, folderBasename, conversationFolderRoots } from "@capsule/shared";
+import { DEFAULT_CAPSULE_SETTINGS, folderBasename, conversationFolderRoots, joinDrafts } from "@capsule/shared";
 import { useRememberedScroll } from "../../lib/remembered-scroll";
 import { FileSaveCoordinator, isConflictError, lineEnding, withLineEnding } from "../../lib/file-save";
 import { fileDrafts, fileOwnerKey } from "../../lib/file-drafts";
@@ -1143,7 +1143,7 @@ export function Inspector() {
                   selectTool("browser");
                 }}
                 onSteerAgent={(prompt) => {
-                  setDraft((current) => current.trim() ? `${current}\n\n${prompt}` : prompt);
+                  setDraft((current) => joinDrafts(current, prompt));
                   setView("chat");
                 }}
                 confirm={(request) => setConfirm({ ...request, onConfirm: () => { setConfirm(undefined); request.onConfirm(); } })}

@@ -808,7 +808,7 @@ private struct QueueStrip: View {
                             .foregroundStyle(Color.textTertiary)
                         VStack(alignment: .leading, spacing: 2) {
                             if !item.content.isEmpty {
-                                Text(item.content)
+                                Text(QuotedPart.ownWords(item.content))
                                     .font(.subheadline)
                                     .foregroundStyle(Color.textPrimary)
                                     .lineLimit(2)

@@ -1,9 +1,8 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
-import { type ChatMessage, type Run } from "@capsule/shared";
+import { quotePart, readQuotes, splitQuotes, type ChatMessage, type Run } from "@capsule/shared";
 import { shouldFollowLatest } from "../../lib/composer-rest";
 import { formatStamp, formatFullStamp } from "../../lib/display-prefs";
 import { harnessDisplayName } from "../../lib/harness";
-import { quoteMarkdown } from "../../lib/quote";
 import { sideChatsFor, workingRun } from "../../lib/side-chats";
 import { requestsFor } from "../../lib/thread-waiting";
 import { turnTranscript, type TranscriptRow } from "../../lib/turn-timeline";
@@ -11,7 +10,8 @@ import { useWorkspace } from "../../lib/workspace";
 import { ApprovalCards } from "../conversation/ApprovalCards";
 import { CopyButton } from "../conversation/CopyButton";
 import { MessageBody } from "../conversation/MessageBody";
-import { insertIntoComposer } from "../conversation/QuoteSelection";
+import { addToMessage } from "../conversation/QuoteSelection";
+import { Quotes, useQuoteRemoval } from "../conversation/Quotes";
 import { TurnTranscript } from "../conversation/TurnTranscript";
 import { ArrowUpIcon, QuoteIcon, StopIcon } from "../shell/icons";
 import { useThreadActions } from "../threads/ThreadActions";
@@ -63,8 +63,10 @@ export function SideChatPane() {
     // A line is a fraction of a pixel taller than scrollHeight says, which is enough to draw a scrollbar when zoomed.
     element.style.height = `${element.scrollHeight + 1}px`;
   }, [state.draft]);
+  const quoteRemoval = useQuoteRemoval(state.draft, (draft) => { if (parentId) store.write(parentId, draft); }, parentId);
   if (!parentId) return null;
 
+  const { quotes, head, text } = splitQuotes(state.draft);
   const busy = Boolean(active) || state.asking !== undefined;
   const ask = () => {
     if (busy || !state.draft.trim()) return;
@@ -97,20 +99,22 @@ export function SideChatPane() {
         {turns.map((turn) => <TurnTranscript key={turn.id} rows={turn.rows} run={turn.run} partial={turn.partial}
           stopping={stoppingRunIds?.includes(turn.id)} onOpenFile={openFile}>
           {(message) => <SideMessage message={message} onQuote={readOnly || message.role !== "assistant" ? undefined
-            : () => insertIntoComposer(setDraft, quoteMarkdown(message.content))} />}
+            : () => addToMessage(setDraft, quotePart(message.content))} />}
         </TurnTranscript>)}
         {turns.filter((turn) => turn.run?.status === "failed" || turn.run?.status === "blocked").slice(-1).map(({ run }) =>
           run && run.id === state.runs[0]?.id && <p key={run.id} className="side-chat-note" role="status">{agent} could not answer{run.error ? `: ${run.error.split("\n")[0]!.slice(0, 200)}` : "."}</p>)}
-        {state.asking !== undefined && <div className="msg user"><h2 className="sr-only">You</h2><MessageBody content={state.asking} asTyped /></div>}
+        {state.asking !== undefined && <div className="msg user"><h2 className="sr-only">You</h2><SideWords content={state.asking} /></div>}
         {(state.asking !== undefined || live) && !requests.length && <p className="side-chat-note shimmer-text" role="status">{state.asking !== undefined ? `Starting ${agent}…` : "Reading the conversation…"}</p>}
         {requests.length > 0 && <ApprovalCards key={state.side?.id} requests={requests} session={state.side} readOnly={readOnly} onReply={focusSideChat} />}
       </div>}
       {state.error && <p className="side-chat-note error" role="alert">{state.error}</p>}
     </div>
     {!readOnly && <form className="side-chat-ask" onSubmit={(event) => { event.preventDefault(); ask(); }}>
-      <textarea ref={field} className="side-chat-field" rows={1} value={state.draft} aria-label="Ask beside this conversation" placeholder={asked ? "Ask a follow-up" : "Ask a quick question"}
-        onChange={(event) => store.write(parentId, event.target.value)}
+      <Quotes quotes={quotes} onChange={(left) => { quoteRemoval.remove(left); field.current?.focus(); }} />
+      <textarea ref={field} className="side-chat-field" rows={1} value={text} aria-label="Ask beside this conversation" placeholder={asked ? "Ask a follow-up" : "Ask a quick question"}
+        onChange={(event) => store.write(parentId, head + event.target.value)}
         onKeyDown={(event) => {
+          if (quoteRemoval.onKey(event)) return;
           if (event.key !== "Enter" || event.nativeEvent.isComposing || event.shiftKey || event.altKey) return;
           if (settings?.composerSendKey === "cmd-enter" && !event.metaKey && !event.ctrlKey) return;
           event.preventDefault();
@@ -128,10 +132,15 @@ export function SideChatPane() {
   </div>;
 }
 
+function SideWords({ id, content }: { id?: string; content: string }) {
+  const { quotes, text } = readQuotes(content);
+  return <><Quotes quotes={quotes} messageId={id} />{text ? <MessageBody content={text} asTyped /> : null}</>;
+}
+
 function SideMessage({ message, onQuote }: { message: ChatMessage; onQuote?: () => void }) {
   return <div className={`msg ${message.role}`} data-message-id={message.id}>
     <h2 className="sr-only">{message.role === "user" ? "You" : "Agent"}</h2>
-    <MessageBody content={message.content} asTyped={message.role === "user"} />
+    {message.role === "user" ? <SideWords id={message.id} content={message.content} /> : <MessageBody content={message.content} />}
     <div className="who">
       <time className="when" dateTime={message.createdAt} title={formatFullStamp(message.createdAt)}>{formatStamp(message.createdAt)}</time>
       <span className="msg-actions">
