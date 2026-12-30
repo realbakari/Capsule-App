@@ -41,7 +41,17 @@ export function streamingBlocks(text: string): string[] {
   const lines = blocks.at(-1)!.split("\n");
   if (ONLY_A_MARK.test(lines.at(-1)!)) lines.pop();
   if (lines.at(-1)?.startsWith("|") && !lines.at(-2)?.startsWith("|")) lines.pop();
-  return [...blocks.slice(0, -1), lines.join("\n")];
+  return [...blocks.slice(0, -1), closeLast(lines.join("\n"))];
+}
+
+/** Ends what the last paragraph has begun, so its marks and a link's address never show and then vanish. */
+function closeLast(text: string): string {
+  const start = text.lastIndexOf("\n\n") + 1;
+  const paragraph = text.slice(start);
+  const plain = paragraph.replace(/(`+)[^`]+\1(?!`)/g, "").replace(/(?<![^\s(])\*\*(?=[^\s*])[^]*?[^\s*]\*\*(?!\*)/g, "");
+  if (/(?<!`)`(?!`)[^`]+$/.test(plain)) return `${text}\``;
+  if (/\]\([^()\s]*$/.test(plain)) return closeLast(text.replace(/!?\[([^[\]]*)\]\([^()\s]*$/, "$1"));
+  return /(?<![^\s(])\*\*(?=[^\s*/])/.test(plain) ? `${text.replace(/\*$/, "").trimEnd()}**` : text.replace(/(?<![^\s(])(?:\*{1,2}|`)$/, "");
 }
 
 function cut(text: string): { blocks: string[]; open: boolean } {

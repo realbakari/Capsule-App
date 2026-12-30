@@ -38,6 +38,15 @@ it.each([
   ["Files:\n| File | Lines |\n| --- |", "Files:"],
   ["| File | Lines |\n| --- | --- |\n| a", "| File | Lines |\n| --- | --- |\n| a"],
   ["```sh\nls\n-", "```sh\nls\n-"],
+  ["Now **Re", "Now **Re**"],
+  ["Now **Read me*", "Now **Read me**"],
+  ["Now **Read me** and **", "Now **Read me** and "],
+  ["Run `pnpm te", "Run `pnpm te`"],
+  ["Match `a` or `**/*.ts", "Match `a` or `**/*.ts`"],
+  ["All of src/**/*.ts and", "All of src/**/*.ts and"],
+  ["See [the guide](docs/gui", "See the guide"],
+  ["**See [the guide](docs/gui", "**See the guide**"],
+  ["Done **here**.\n\nThen **th", "Done **here**.\n\nThen **th**"],
 ])("holds back a line that could still become something else: %j", (text, shown) => {
   expect(streamingBlocks(text).join("\n")).toBe(shown);
 });
