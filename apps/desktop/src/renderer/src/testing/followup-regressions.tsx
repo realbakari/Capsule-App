@@ -59,6 +59,15 @@ async function runTurnMinimapRegressions(root: Root, host: HTMLElement, workspac
     await settle(); await settle();
     assert(!nav(), "Minimap shown on a thread that does not scroll");
 
+    // A line marks where the conversation went on with another model, and one from before models were recorded says nothing.
+    const asked = (["claude", "claude", "claude"] as const).map((agentId, at) => ({ id: `model-${at}`, sessionId: "thread-q", projectId: "context-project", agentId, status: "completed", prompt: "", createdAt: `2026-10-12T00:00:0${at}Z`, ...(at ? { model: at === 1 ? "" : "quick" } : {}) }));
+    const talk = asked.flatMap((run, at) => [{ id: `ask-${at}`, sessionId: "thread-q", runId: run.id, role: "user", content: `ask ${at}`, createdAt: run.createdAt }]);
+    window.testWorkspace = { ...workspace, messages: talk, runs: asked, harnessStatuses: { [(workspace.session as { id: string }).id]: { parsed: { models: { availableModels: [{ modelId: "quick", name: "Quick" }] } } } } };
+    root.render(<Conversation />);
+    await until(() => host.querySelector(".thread-takeover"));
+    const marks = Array.from(host.querySelectorAll(".thread-takeover"), (mark) => mark.textContent);
+    assert(marks.join() === "Switched to Quick", `Model changes were marked as ${marks.join()}`);
+
     const long = longThread();
     window.testWorkspace = { ...workspace, messages: long };
     root.render(<Conversation />);

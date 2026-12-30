@@ -1118,6 +1118,8 @@ export interface Run {
   pictures?: import("./tool-pictures.js").ToolPicture[];
   /** The mode the turn ran in, so a plan turn can be acted on later. */
   turnMode?: import("./plan-mode.js").TurnMode;
+  /** The model chosen for the turn, empty for the agent's own. Turns from before it was recorded have none. */
+  model?: string;
   createdAt: string;
   updatedAt: string;
   completedAt?: string;

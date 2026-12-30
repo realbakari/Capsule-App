@@ -3688,6 +3688,7 @@ export class CapsuleEngine {
     /*
      * One write: the turn, its message, and the end of the draft or queued
      * prompt it came from. Quitting before it leaves the prompt where it was;
+    run.model = session.modelOverride ?? "";
      * quitting after it leaves a turn. Never both, never neither.
      */
     const card = this.requireSession(session.id);
@@ -5354,6 +5355,7 @@ export class CapsuleEngine {
       });
     };
     void wake.finished.then(
+    run.model = session.modelOverride ?? "";
       (result) => { const outcome = turnOutcome(result?.stopReason); return settle(outcome.status, outcome.error); },
       (error: unknown) => settle("failed", error instanceof Error ? error.message : String(error)),
     ).catch((error: unknown) => this.log(`Could not record the agent's own turn: ${String(error)}`));

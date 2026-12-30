@@ -307,6 +307,7 @@ export function Conversation() {
     git,
     hasOlderMessages,
     loadingOlder,
+    harnessStatuses,
     loadOlderMessages,
     hasNewerMessages,
     returnToLatest,
@@ -430,17 +431,22 @@ export function Conversation() {
       return run ? [[turn.id, { ...turnTranscript(turn.messages, turnEvents.byRun.get(run.id) ?? [], run, { reasoning, all: turnEvents.asked(run.id) }), run, plan: tasksFromRunEvents(turnEvents.byRun.get(run.id) ?? []) }] as const] : [];
     }));
   }, [turns, runs, activeRun, turnEvents.byRun, session?.id, project?.id, reasoning]);
-  /* Where another agent took over. It read what was said, not the first one's steps, so the change is worth seeing later. */
+  const modelNames = harnessStatuses?.[session?.id ?? ""]?.parsed?.models?.availableModels;
+  /* Where another agent or model took over. A new agent read what was said, not the first one's steps, so the change is worth seeing later. */
   const takeovers = useMemo(() => {
     const found = new Map<string, string>();
-    let last: string | undefined;
+    let last: Run | undefined;
     for (const turn of turns) {
-      const agent = transcripts.get(turn.id)?.run.agentId;
-      if (last && agent && agent !== last && isHarnessId(last) && isHarnessId(agent)) found.set(turn.id, harnessDisplayName(harnesses, agent, "another agent"));
-      last = agent ?? last;
+      const run = transcripts.get(turn.id)?.run;
+      if (!run) continue;
+      if (last && isHarnessId(last.agentId) && isHarnessId(run.agentId)) {
+        if (run.agentId !== last.agentId) found.set(turn.id, harnessDisplayName(harnesses, run.agentId, "another agent"));
+        else if (run.model !== undefined && last.model !== undefined && run.model !== last.model) found.set(turn.id, run.model ? modelNames?.find((item) => item.modelId === run.model)?.name ?? run.model : "the agent’s own model");
+      }
+      last = run;
     }
     return found;
-  }, [turns, transcripts, harnesses]);
+  }, [turns, transcripts, harnesses, modelNames]);
   const earlierSteps = (turnId: string) => { const run = transcripts.get(turnId)?.run; return run && turnEvents.earlier(run); };
   const unreadSteps = (turnId: string) => { const run = transcripts.get(turnId)?.run; return run && turnEvents.unread(run, latestRun?.id); };
   const planTasks = useMemo(() => activeRun ? tasksFromRunEvents(workspaceEvents.filter((event) => event.runId === activeRun.id)) : [], [activeRun?.id, workspaceEvents]);

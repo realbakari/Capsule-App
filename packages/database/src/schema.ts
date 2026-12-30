@@ -649,4 +649,10 @@ export const MIGRATIONS: Migration[] = [
     sql: "",
     run: (db) => addColumnIfMissing(db, "sessions", "muted", "INTEGER NOT NULL DEFAULT 0"),
   },
+  {
+    // The model each turn ran on, so a change shows where it happened.
+    version: 153,
+    sql: "",
+    run: (db) => addColumnIfMissing(db, "runs", "model", "TEXT"),
+  },
 ];

@@ -1001,10 +1001,10 @@ export class CapsuleRepositories {
       .prepare(
         `INSERT INTO runs (
           id, session_id, project_id, agent_id, skill_id, contract_id, status, prompt, result,
-          error, openclaw_run_id, checkpoint_ref, working_directory, revision, verification, turn_mode, created_at, updated_at, completed_at
+          error, openclaw_run_id, checkpoint_ref, working_directory, revision, verification, turn_mode, model, created_at, updated_at, completed_at
         ) VALUES (
           @id, @sessionId, @projectId, @agentId, @skillId, @contractId, @status, @prompt, @result,
-          @error, @openclawRunId, @checkpointRef, @workingDirectory, @revision, @verification, @turnMode, @createdAt, @updatedAt, @completedAt
+          @error, @openclawRunId, @checkpointRef, @workingDirectory, @revision, @verification, @turnMode, @model, @createdAt, @updatedAt, @completedAt
         )`,
       )
       .run({
@@ -1019,6 +1019,7 @@ export class CapsuleRepositories {
         revision: run.revision ? JSON.stringify(run.revision) : null,
         verification: run.verification ? JSON.stringify(run.verification) : null,
         turnMode: run.turnMode ?? null,
+        model: run.model ?? null,
         completedAt: run.completedAt ?? null,
       });
   }
@@ -1079,7 +1080,7 @@ export class CapsuleRepositories {
              skill_id AS skillId, contract_id AS contractId, status,
              substr(prompt, 1, 512) AS prompt, substr(error, 1, 2048) AS error,
              length(trim(result)) > 0 AS hasResult,
-             openclaw_run_id AS openclawRunId, checkpoint_ref AS checkpointRef, turn_mode AS turnMode,
+             openclaw_run_id AS openclawRunId, checkpoint_ref AS checkpointRef, turn_mode AS turnMode, model,
              working_directory AS workingDirectory, revision, verification, pictures,
              created_at AS createdAt, updated_at AS updatedAt, completed_at AS completedAt
       FROM runs ${filters.length ? `WHERE ${filters.join(" AND ")}` : ""}
@@ -1087,7 +1088,7 @@ export class CapsuleRepositories {
     `).all(...values, limit + 1) as Array<Omit<Run, "revision" | "verification" | "hasResult" | "pictures"> & {
       pictures: string | null; revision: string | null; verification: string | null; hasResult: number | null;
     }>;
-    const runs = rows.slice(0, limit).map((row) => ({ ...row, hasResult: Boolean(row.hasResult), turnMode: runTurnMode(row.turnMode), pictures: row.pictures ? parseJson<Run["pictures"]>(row.pictures, undefined) : undefined,
+    const runs = rows.slice(0, limit).map((row) => ({ ...row, hasResult: Boolean(row.hasResult), turnMode: runTurnMode(row.turnMode), model: row.model ?? undefined, pictures: row.pictures ? parseJson<Run["pictures"]>(row.pictures, undefined) : undefined,
       revision: parseJson<Run["revision"]>(row.revision, undefined),
       verification: parseJson<Run["verification"]>(row.verification, undefined),
     }));
@@ -1157,12 +1158,12 @@ export class CapsuleRepositories {
   private selectRuns(where: string, ...values: string[]): Run[] {
     const rows = this.db.sqlite.prepare(`SELECT id, session_id AS sessionId, project_id AS projectId, agent_id AS agentId,
                 skill_id AS skillId, contract_id AS contractId, status, prompt, result, error,
-                openclaw_run_id AS openclawRunId, checkpoint_ref AS checkpointRef, turn_mode AS turnMode,
+                openclaw_run_id AS openclawRunId, checkpoint_ref AS checkpointRef, turn_mode AS turnMode, model,
                 working_directory AS workingDirectory, revision, verification, pictures,
                 created_at AS createdAt, updated_at AS updatedAt,
                 completed_at AS completedAt FROM runs ${where} ORDER BY created_at DESC`)
       .all(...values) as Array<Omit<Run, "revision" | "verification" | "pictures"> & { pictures: string | null; revision: string | null; verification: string | null; }>;
-    return rows.map((row) => ({ ...row, turnMode: runTurnMode(row.turnMode), pictures: row.pictures ? parseJson<Run["pictures"]>(row.pictures, undefined) : undefined, revision: parseJson<Run["revision"]>(row.revision, undefined), verification: parseJson<Run["verification"]>(row.verification, undefined) }));
+    return rows.map((row) => ({ ...row, turnMode: runTurnMode(row.turnMode), model: row.model ?? undefined, pictures: row.pictures ? parseJson<Run["pictures"]>(row.pictures, undefined) : undefined, revision: parseJson<Run["revision"]>(row.revision, undefined), verification: parseJson<Run["verification"]>(row.verification, undefined) }));
   }
 
   /**
