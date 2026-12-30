@@ -96,7 +96,7 @@ export function parseWindowState(raw: unknown): WindowState | undefined {
 /**
  * The bounds to open with. A window saved on a monitor that is no longer
  * attached would otherwise open where nobody can see it, so it comes back to
- * the primary display at the size it had.
+ * the primary display at the size it had, or as much of it as fits.
  */
 export function restoreWindowBounds(
   state: WindowState | undefined,
@@ -109,8 +109,15 @@ export function restoreWindowBounds(
     width: state.width,
     height: state.height,
   };
-  const visible = displays.some((display) => overlap(bounds, display.workArea) >= MIN_VISIBLE * MIN_VISIBLE);
-  if (visible) return bounds;
+  const on = displays.map(({ workArea }) => ({ workArea, seen: overlap(bounds, workArea) })).sort((a, b) => b.seen - a.seen)[0]!;
+  if (on.seen >= MIN_VISIBLE * MIN_VISIBLE) {
+    // Saved on a larger display: brought down to this one, or its edges and corners could not be reached.
+    const { x, y, width, height } = on.workArea;
+    return {
+      ...(bounds.width > width ? { x, width } : { x: bounds.x, width: bounds.width }),
+      ...(bounds.height > height ? { y, height } : { y: bounds.y, height: bounds.height }),
+    };
+  }
 
   const primary = displays[0]!.workArea;
   const width = Math.min(bounds.width, primary.width);

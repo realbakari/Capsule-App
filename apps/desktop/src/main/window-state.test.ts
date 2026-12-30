@@ -60,6 +60,11 @@ describe("restoreWindowBounds", () => {
     });
   });
 
+  it("fits a window that still shows but was saved on a larger display", () => {
+    const saved = parseWindowState({ x: 100, y: 60, width: 2400, height: 900 });
+    expect(restoreWindowBounds(saved, [laptop])).toEqual({ x: 0, y: 60, width: 1512, height: 900 });
+  });
+
   it("brings a window back when its monitor is gone", () => {
     // Saved on the external display, opened with only the laptop attached.
     const saved = parseWindowState({ x: 2400, y: 300, width: 1800, height: 1000 });
