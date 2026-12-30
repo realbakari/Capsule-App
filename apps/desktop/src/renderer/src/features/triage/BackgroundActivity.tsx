@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { approvalNotice, noticeChannels, queueGoesOn, runNotice, saidBy, threadShelf, toastText, type ChannelNews, type Notice, type Run } from "@capsule/shared";
+import { approvalNotice, isThreadQuiet, noticeChannels, queueGoesOn, runNotice, saidBy, threadShelf, toastText, type ChannelNews, type Notice, type Run } from "@capsule/shared";
 import { settledRuns } from "../../lib/background-activity";
 import { useToasts } from "../../lib/toasts";
 import { useWorkspace } from "../../lib/workspace";
@@ -56,8 +56,8 @@ export function BackgroundActivity() {
     const focus = !document.hasFocus() ? "background" : seen ? "thread" : "app";
     const shelf = threadShelf(session);
     const text = toastText({ ...notice, threadTitle: session.title });
-    if (!noticeChannels(notice.kind, focus, settings, shelf !== "active").toast) {
-      if (!seen && shelf !== "snoozed") announce(text);
+    if (!noticeChannels(notice.kind, focus, settings, isThreadQuiet(session)).toast) {
+      if (!seen && !session.muted && shelf !== "snoozed") announce(text);
       return;
     }
     toasts.show({

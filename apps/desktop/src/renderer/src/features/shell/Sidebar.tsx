@@ -90,6 +90,7 @@ import { AgentGlyph } from "./AgentGlyph";
 import { AutomationChip } from "../automations/AutomationChip";
 import {
   BellIcon,
+  BellOffIcon,
   CheckIcon,
   CpuIcon,
   ListIcon,
@@ -885,6 +886,7 @@ export function Sidebar() {
       ...risks,
       quiet && session.automationId ? "Started by an automation" : undefined,
       session.workspaceMode === "worktree" ? session.worktreeBranch ? `Own worktree on ${session.worktreeBranch}` : "Own worktree" : undefined,
+      session.muted ? "Muted" : undefined,
       pullRequest,
     ].filter((fact): fact is string => Boolean(fact));
     /* One slot: news first, else the pin, else the worktree mark. The preview names whatever it leaves out,
@@ -897,6 +899,8 @@ export function Sidebar() {
               onClick={(event) => { event.stopPropagation(); void pinSession(session.id, false); }}>
               <PinIcon size={12} /><PinOffIcon size={12} />
             </button>
+          ) : session.muted && !unread && !quiet && !waiting ? (
+            <span className="thread-worktree" title="Muted. Only a decision it waits for is announced."><BellOffIcon size={12} /></span>
           ) : session.workspaceMode === "worktree" && !unread && !quiet && !waiting ? (
             <span className="thread-worktree" aria-hidden><GitBranchIcon size={12} /></span>
           ) : null}

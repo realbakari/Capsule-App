@@ -643,4 +643,10 @@ export const MIGRATIONS: Migration[] = [
       db.exec("CREATE INDEX IF NOT EXISTS idx_team_threads ON team_messages(thread, seq) WHERE thread IS NOT NULL;");
     },
   },
+  {
+    // Conversations that announce only the decisions they wait for.
+    version: 152,
+    sql: "",
+    run: (db) => addColumnIfMissing(db, "sessions", "muted", "INTEGER NOT NULL DEFAULT 0"),
+  },
 ];

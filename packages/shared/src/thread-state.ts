@@ -21,7 +21,9 @@ export type ThreadTriageAction =
   | { kind: "settle" }
   | { kind: "unsettle" }
   | { kind: "snooze"; until: string }
-  | { kind: "wake" };
+  | { kind: "wake" }
+  | { kind: "mute" }
+  | { kind: "unmute" };
 
 const SETTLED_RUN_STATUSES = new Set<Run["status"]>(["completed", "failed"]);
 /** A turn is in one of these two sets: still going, or over whatever its outcome. */
@@ -29,6 +31,11 @@ export const ACTIVE_RUN_STATUSES: ReadonlySet<Run["status"]> = new Set<Run["stat
 export const ENDED_RUN_STATUSES: ReadonlySet<Run["status"]> = new Set<Run["status"]>(["completed", "failed", "cancelled", "blocked"]);
 
 type RunMark = Pick<Run, "status" | "completedAt" | "updatedAt">;
+
+/** Put away or muted, it is announced only for a decision it waits for. */
+export function isThreadQuiet(session: Pick<Session, "settledAt" | "snoozedUntil" | "muted">): boolean {
+  return Boolean(session.muted) || threadShelf(session) !== "active";
+}
 
 /** When the latest turn finished, if it has and left something to read. */
 export function finishedAt(run: RunMark | undefined): string | undefined {
@@ -138,6 +145,8 @@ export function parseThreadTriageAction(value: unknown): ThreadTriageAction {
     case "settle":
     case "unsettle":
     case "wake":
+    case "mute":
+    case "unmute":
       return { kind: input.kind };
     case "snooze":
       if (typeof input.until === "string") return { kind: "snooze", until: input.until };

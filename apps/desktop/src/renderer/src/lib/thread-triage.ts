@@ -115,6 +115,7 @@ export function useThreadTriage() {
     unsettle: (id: string) => apply(id, { kind: "unsettle" }),
     snooze,
     wake: (id: string) => apply(id, { kind: "wake" }),
+    mute: (id: string, muted: boolean) => apply(id, { kind: muted ? "mute" : "unmute" }),
     markUnread: (id: string) => apply(id, { kind: "unread" }),
     markRead: (id: string) => apply(id, { kind: "viewed" }),
     isUnread: (session: Session) => isThreadUnread(session, latest.get(session.id)),

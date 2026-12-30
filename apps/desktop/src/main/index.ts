@@ -124,7 +124,7 @@ import {
   saidBy,
   type ChannelNews,
   runNotice,
-  threadShelf,
+  isThreadQuiet,
   type Notice,
   parseThreadTriageAction,
   type MessageAttachment,
@@ -1234,7 +1234,7 @@ function notifyThread(sessionId: string | undefined, notice: Pick<Notice, "kind"
   const settings = engine?.getSettings();
   const session = sessionId ? engine?.repos.getSession(sessionId) : undefined;
   if (!settings || !session || session.state === "archived") return;
-  const quiet = notice.kind !== "snooze-ended" && threadShelf(session) !== "active";
+  const quiet = notice.kind !== "snooze-ended" && isThreadQuiet(session);
   const channels = noticeChannels(notice.kind, windowFocused() ? "app" : "background", settings, quiet);
   if (!channels.desktop) return;
   const project = engine?.repos.getProject(session.projectId)?.name;

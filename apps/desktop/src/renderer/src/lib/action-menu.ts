@@ -99,7 +99,7 @@ export function buildSessionActionMenuItems(state: {
   /** A read-only paired device: only the items that copy or read remain. */
   readOnly?: boolean;
   /** Triage needs the desktop; a paired viewer reads but never writes it. */
-  triage?: { unread: boolean; canMarkUnread: boolean; markUnreadKeys?: string; shelf: "active" | "settled" | "snoozed" };
+  triage?: { unread: boolean; canMarkUnread: boolean; markUnreadKeys?: string; shelf: "active" | "settled" | "snoozed"; muted?: boolean };
   branch?: string;
   /** This computer's own window, whose conversations a link can open. */
   desktop?: boolean;
@@ -115,6 +115,9 @@ export function buildSessionActionMenuItems(state: {
     triage.shelf === "snoozed"
       ? { id: "wake", label: "Wake now", icon: "bell" }
       : { id: "snooze", label: "Snooze…", icon: "clock" },
+    triage.muted
+      ? { id: "unmute", label: "Unmute", icon: "bell" }
+      : { id: "mute", label: "Mute", icon: "bell-off" },
   ] : [];
   const items: ActionMenuItem[] = [
     ...triageItems,

@@ -59,6 +59,7 @@ export function useSessionActions() {
         canMarkUnread: Boolean(unreadWatermark(latest)),
         markUnreadKeys: shortcutLabel("mark-unread", keyBindings),
         shelf: threadShelf(session),
+        muted: session.muted,
       } : undefined,
     });
   }
@@ -103,6 +104,8 @@ export function useSessionActions() {
       case "settle": void triage.settle(session.id); break;
       case "unsettle": void triage.unsettle(session.id); break;
       case "wake": void triage.wake(session.id); break;
+      case "mute":
+      case "unmute": void triage.mute(session.id, action === "mute"); break;
       case "snooze": requestSnooze(session.id); break;
     }
     return undefined;

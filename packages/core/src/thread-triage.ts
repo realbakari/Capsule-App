@@ -84,6 +84,10 @@ export class ThreadTriage {
       case "wake":
         session.snoozedUntil = undefined;
         break;
+      case "mute":
+      case "unmute":
+        session.muted = action.kind === "mute";
+        break;
     }
     this.host.write(session);
     this.host.changed();

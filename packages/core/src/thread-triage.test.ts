@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { isThreadUnread, type Session } from "@capsule/shared";
+import { isThreadQuiet, isThreadUnread, type Session } from "@capsule/shared";
 import { CapsuleEngine } from "./engine.js";
 
 const finished = (engine: CapsuleEngine, runId: string) =>
@@ -42,6 +42,18 @@ describe("thread triage", () => {
       engine.triageSession(session.id, { kind: "viewed" });
       engine.triageSession(session.id, { kind: "viewed", at: "2020-01-01T00:00:00.000Z" });
       expect(isThreadUnread(reread(engine, session.id), latest(engine, session.id))).toBe(false);
+    });
+  });
+
+  it("keeps a conversation muted through new turns, and says it is quiet", async () => {
+    await withEngine(async (engine, session) => {
+      expect(isThreadQuiet(reread(engine, session.id))).toBe(false);
+      engine.triageSession(session.id, { kind: "mute" });
+      const { run } = await engine.sendMessage({ sessionId: session.id, content: "more", agentId: "general", mode: "chat" });
+      await finished(engine, run.id);
+      expect(isThreadQuiet(reread(engine, session.id))).toBe(true);
+      engine.triageSession(session.id, { kind: "unmute" });
+      expect(isThreadQuiet(reread(engine, session.id))).toBe(false);
     });
   });
 

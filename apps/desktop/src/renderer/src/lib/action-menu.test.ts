@@ -57,9 +57,9 @@ describe("buildSessionActionMenuItems", () => {
 
   it("leads with triage on the desktop and swaps each action for its way back", () => {
     const fresh = buildSessionActionMenuItems({ pinned: false, triage: { unread: false, canMarkUnread: true, shelf: "active" } });
-    expect(fresh.slice(0, 3).map((item) => item.id)).toEqual(["mark-unread", "settle", "snooze"]);
-    const shelved = buildSessionActionMenuItems({ pinned: false, triage: { unread: true, canMarkUnread: true, shelf: "settled" } });
-    expect(shelved.slice(0, 3).map((item) => item.id)).toEqual(["mark-read", "unsettle", "snooze"]);
+    expect(fresh.slice(0, 4).map((item) => item.id)).toEqual(["mark-unread", "settle", "snooze", "mute"]);
+    const shelved = buildSessionActionMenuItems({ pinned: false, triage: { unread: true, canMarkUnread: true, shelf: "settled", muted: true } });
+    expect(shelved.slice(0, 4).map((item) => item.id)).toEqual(["mark-read", "unsettle", "snooze", "unmute"]);
     const snoozed = buildSessionActionMenuItems({ pinned: false, triage: { unread: false, canMarkUnread: false, shelf: "snoozed" } });
     expect(snoozed.slice(0, 3).map((item) => [item.id, item.enabled])).toEqual([["mark-unread", false], ["settle", undefined], ["wake", undefined]]);
     expect(buildSessionActionMenuItems({ pinned: false, branch: "feat/x" }).map((item) => item.id)).toContain("copy-branch");

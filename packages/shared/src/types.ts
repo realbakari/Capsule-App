@@ -262,6 +262,8 @@ export interface Session {
   settledAt?: string;
   /** Hidden from the active list until this time; a new turn clears it. */
   snoozedUntil?: string;
+  /** Only a decision it waits for is announced. */
+  muted?: boolean;
   /** What that branch started from, as chosen or resolved: `origin/main`, `HEAD`. */
   worktreeBaseRef?: string;
   /** The agent profile that started this conversation, by id. */

@@ -166,6 +166,7 @@ function normalizeSession(row: SessionRow): Session {
     lastViewedAt: row.lastViewedAt || undefined,
     settledAt: row.settledAt || undefined,
     snoozedUntil: row.snoozedUntil || undefined,
+    muted: Boolean(row.muted) || undefined,
     worktreeBaseRef: row.worktreeBaseRef || undefined,
   };
 }
@@ -178,7 +179,7 @@ const SESSION_COLUMNS = `id, workspace_id AS workspaceId, project_id AS projectI
                 worktree_branch AS worktreeBranch, worktree_base_ref AS worktreeBaseRef, direct_session AS directSession, carry_over AS carryOver,
                 pending_start AS pendingStart, done_at AS doneAt, forked_from AS forkedFrom, turn_mode AS turnMode, group_id AS groupId, origin, pull_request AS pullRequest, paused, goal, tags,
                 profile_id AS profileId, automation_id AS automationId, created_at AS createdAt, updated_at AS updatedAt,
-                last_viewed_at AS lastViewedAt, settled_at AS settledAt, snoozed_until AS snoozedUntil`;
+                last_viewed_at AS lastViewedAt, settled_at AS settledAt, snoozed_until AS snoozedUntil, muted`;
 const SESSION_ORDER = "ORDER BY pinned DESC, COALESCE(pin_order, 2147483647) ASC, updated_at DESC";
 
 /** What an agent runs beside its replies, and what stopped with it and has not been told to it yet. */
@@ -663,10 +664,10 @@ export class CapsuleRepositories {
    * Triage is the person's bookkeeping, written apart from the row so that
    * reading a thread never bumps `updated_at` and reorders the sidebar.
    */
-  updateSessionTriage(session: Pick<Session, "id" | "lastViewedAt" | "settledAt" | "snoozedUntil" | "doneAt">): void {
+  updateSessionTriage(session: Pick<Session, "id" | "lastViewedAt" | "settledAt" | "snoozedUntil" | "doneAt" | "muted">): void {
     this.db.sqlite
-      .prepare("UPDATE sessions SET last_viewed_at = ?, settled_at = ?, snoozed_until = ?, done_at = ? WHERE id = ?")
-      .run(session.lastViewedAt ?? null, session.settledAt ?? null, session.snoozedUntil ?? null, session.doneAt ?? null, session.id);
+      .prepare("UPDATE sessions SET last_viewed_at = ?, settled_at = ?, snoozed_until = ?, done_at = ?, muted = ? WHERE id = ?")
+      .run(session.lastViewedAt ?? null, session.settledAt ?? null, session.snoozedUntil ?? null, session.doneAt ?? null, session.muted ? 1 : 0, session.id);
   }
 
   /** Places projects in this order; ones not named keep no position and list first. */

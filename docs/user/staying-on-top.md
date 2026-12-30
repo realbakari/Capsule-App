@@ -24,6 +24,12 @@ Source control**.
 agent starts a new turn, and returns marked unread. You cannot hide a
 conversation that is working or waiting for your decision.
 
+## Mute
+
+**Mute** in a conversation's menu stops the notices about its finished and failed
+turns, here and on your desktop. A request for your approval and a question still
+come through, because the agent waits for them.
+
 Settle and Snooze offer **Undo** for a few seconds.
 
 ## Approvals and questions
