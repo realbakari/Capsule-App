@@ -8067,6 +8067,7 @@ a.pr-check:hover { background: var(--bg-hover); }
 .diff-row > .diff-text,
 .diff-split-row > .diff-text { padding-left: calc(0.35rem + 2ch); text-indent: -2ch; }
 .diff-marker { display: inline-block; width: 2ch; text-indent: 0; color: var(--code-muted); user-select: none; }
+.diff-no-newline { margin-left: 2ch; color: var(--code-muted); font-family: var(--font); font-size: var(--text-xs); user-select: none; }
 /* A copy from one column of a side-by-side diff leaves the other out. */
 .file-diff-body[data-selecting="left"] .diff-text[data-side="right"],
 .file-diff-body[data-selecting="right"] .diff-text[data-side="left"] { user-select: none; }

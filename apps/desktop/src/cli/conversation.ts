@@ -259,6 +259,7 @@ export function diffText(files: readonly DiffFile[], columns: number, paint: Pai
         const sign = line.kind === "add" ? "+" : line.kind === "del" ? "−" : " ";
         const number = String(line.newLine ?? line.oldLine ?? "").padStart(size);
         for (const [part, text] of wrap(clean(line.text), columns - size - 4).entries()) lines.push(`${paint.muted(part ? " ".repeat(size) : number)} ${tone(`${part ? " " : sign} ${text}`)}`);
+        if (line.noNewline) lines.push(`${" ".repeat(size)}   ${paint.muted("No newline at end of file")}`);
       }
     }
   }

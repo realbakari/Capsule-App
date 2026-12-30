@@ -38,8 +38,10 @@ type LinePairs = ReadonlyMap<DiffLine, DiffLine>;
 function LineText({ line, pairs, filePath }: { line: DiffLine; pairs: LinePairs; filePath: string }) {
   const other = pairs.get(line)?.text;
   return <>
-    <span className="diff-marker" aria-hidden>{line.kind === "add" ? "+" : line.kind === "del" ? "−" : " "}</span>
+    {line.kind === "context" ? <span className="diff-marker" aria-hidden> </span>
+      : <span className="diff-marker" role="img" aria-label={line.kind === "add" ? "Added" : "Removed"}>{line.kind === "add" ? "+" : "−"}</span>}
     <DiffText text={line.text} filePath={filePath} was={line.kind === "add" ? other : undefined} became={line.kind === "del" ? other : undefined} />
+    {line.noNewline ? <span className="diff-no-newline">No newline at end of file</span> : null}
   </>;
 }
 
