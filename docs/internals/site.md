@@ -1,78 +1,76 @@
 # Public website
 
-The site at `https://cpcl.dev` is built from the desktop renderer. The home page,
-the guides, the policies and the sample workspace share its React components. The
-source is `apps/desktop/src/renderer/src/features/landing/`.
+The site at `https://www.cpcl.dev` is a set of finished documents. Every page can be
+read before any script runs, and React wakes only the animated scenes. The source
+is `apps/desktop/src/renderer/src/features/landing/`. It borrows the app's icons
+and agent marks, and nothing else from the renderer.
 
 ## Look
 
-- **The site is dark only.** `main.tsx` forces it on public routes. The colour
-  tokens sit on `.site` in `landing.css` and alias the app's names, because
-  `styles.css` styles the policy text.
+- **Light and dark.** The page follows the system until someone uses the button in
+  the header. The choice stays in that browser, and a small script in the head
+  applies it before the first paint. Colours are `light-dark()` tokens in
+  `landing.css`.
 - Fonts are the system's. No web font loads.
 - Text keeps at least 4.5:1 contrast, and motion stops under reduced motion.
-- A disclosure on the site uses the class `site-summary`. `styles.css` draws a
-  chevron on any bare `<summary>`.
+- A section rises into place as it is scrolled to, where the browser can do that in
+  CSS alone. The headline does not move, because it is what a visitor waits for.
 
 ## Pages
 
 | Address | Page |
 | --- | --- |
-| `/` | Home, with five animated scenes |
-| `/?showcase=1` | The sample workspace. No page links to it; the tests load it |
-| `/app` | The web app, which connects to someone's own computer |
-| `/features`, `/about`, `/updates`, `/roadmap`, `/resources`, `/faq`, `/support` | Marketing pages |
+| `/` | Home, with six animated scenes |
+| `/features`, `/updates`, `/faq`, `/support` | Marketing pages |
 | `/privacy`, `/security`, `/terms` | Policies |
 | `/docs`, `/docs/<guide>` | The user guides |
+| `/app` | The web app, which connects to someone's own computer |
 
-There is no pricing page. Capsule is free, and `apps/desktop/vercel.json` redirects
-`/pricing` to `/faq`. The file sits there because the host builds from that folder.
-One at the top of the repository is not applied, and nothing reports it. One
-shell, `SiteShell.tsx`, owns the header and footer of every page.
+There is no pricing page. Capsule is free. `apps/desktop/vercel.json` redirects
+`/pricing`, `/about`, `/roadmap` and `/resources` to the pages that cover them. The
+file sits there because the host builds from that folder. One at the top of the
+repository is not applied, and nothing reports it. One shell, `SiteShell.tsx`, owns
+the header and footer of every page.
 
 ## Build
 
-`scripts/build-public-pages.mjs` prerenders the marketing pages, policies and
-guides. It also writes the canonical links, share metadata, sitemap and robots
-file from `SITE` in `site-content.ts`. The home page is not prerendered,
-because its `index.html` is also the desktop shell. It shows no scene until
-JavaScript runs.
+`scripts/build-site.mjs` writes `apps/desktop/out/site`. `buildPages` makes
+everything except the web app, needs no other build, and takes under a second. The
+web app is copied from the desktop renderer, so the whole script runs after
+`pnpm build`.
 
+- `site.tsx` lists the pages and writes each head: title, description, canonical
+  address, share picture, and the facts that search engines read.
+- The build also writes `sitemap.xml`, `robots.txt`, `llms.txt`, the search index of
+  the guides and `404.html`.
 - The guides come from `docs/user/*.md`, in the order given by
   `scripts/user-guides.mjs`. **The build fails when a guide is in no group**, so
   a new file cannot go missing from the site.
 - HTML inside a guide is disabled.
-- No guide needs the desktop bundle to be read.
-- Build the pages again after a change to a policy, because the published copy is
-  the prerendered one.
+- Each page's content policy allows its own scripts and the theme script by hash.
+  An inline script added anywhere else does not run.
+- `share.png` is a picture of the home page. Take it again when the headline or the
+  first scene changes.
 
 ## The animated scenes
 
-`scenes/` holds the five scenes: a request through to a push, a review note that
-becomes a fix, the board, an approval on an iPhone, and two agents compared.
-`/features` reuses the last four. `stage/` is the player, under its own MIT
-licence.
+`scenes/` holds eight. The home page has a request through to a push, twelve agents
+on one branch, another agent taking over at a limit, two agents compared, a team on
+one goal, and a review note that becomes a fix. `/features` drops the first two and
+adds the board and an approval on an iPhone. `stage/` is the player, under its own
+MIT licence.
 
 - **A scene shows only what the app does.** Its labels and order match the real
   interface, so change the scene when the interface changes.
-- A scene plays once when 40% of it is visible, ends on its poster and offers
+- The document carries the scene's poster, the one frame that tells the story by
+  itself. It is also what stays under reduced motion or if the script never arrives.
+- A scene plays once when 40% of it is visible, rests on its last frame and offers
   Replay. It starts again after it leaves the screen, unless the visitor paused
-  it.
-- Reduced motion shows the poster, with no controls.
+  it. The twelve agents loop, and take back what they added before they start over.
 - Below 720px each scene uses its own phone design, not a smaller copy.
-- The player and scripts load separately from the main bundle.
-
-## The sample workspace
-
-`?showcase=1` runs the real renderer with invented data.
-
-- **`demoBridge.ts` connects to nothing and rejects every write.** The sample
-  cannot run a command or pair a device.
-- It must answer every read the app makes on load. A new read without an answer
-  shows as an error.
-- It leaves `remoteMode` unset, so the sample does not look like a paired
-  device.
-- Its projects and conversations are original and generic.
+- The player and scripts load only when a scene is near.
+- A line's signal is `Wire`. Its lengths need units: the browser drops a unitless
+  `calc()` in `stroke-dashoffset`, and the signal then never appears.
 
 ## The web app
 
@@ -100,7 +98,8 @@ server of ours in the path.
 - `RELEASE` in `site-content.ts` pins the version behind the download buttons.
   Change it only after checking that the release's files exist.
 - Do not advertise a feature before it ships.
-- `scripts/showcase-regressions.test.mjs` checks the page's structure. It does
-  not prove that a deployment worked.
+- `scripts/site-regressions.test.mjs` builds the pages and opens them: the theme
+  button, the scenes, search, links, and what each head says. It does not prove
+  that a deployment worked.
 - Analytics rules are in
   [Browser control and product measurements](./web-access-and-analytics.md#analytics-boundary).

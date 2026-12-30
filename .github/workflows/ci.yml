@@ -69,7 +69,7 @@ jobs:
           - name: files
             files: packages/filesystem packages/process
           - name: programs and controls
-            files: packages/terminal packages/harness packages/simulator packages/config apps/desktop/src/main scripts/control-regressions.test.mjs scripts/shell-chrome-regressions.test.mjs scripts/showcase-regressions.test.mjs scripts/app-regressions.test.mjs scripts/media-regressions.test.mjs scripts/browser-access-regressions.test.mjs
+            files: packages/terminal packages/harness packages/simulator packages/config apps/desktop/src/main scripts/control-regressions.test.mjs scripts/shell-chrome-regressions.test.mjs scripts/site-regressions.test.mjs scripts/app-regressions.test.mjs scripts/media-regressions.test.mjs scripts/browser-access-regressions.test.mjs
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup

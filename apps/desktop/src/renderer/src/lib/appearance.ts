@@ -48,22 +48,9 @@ const THEME_KEY = "capsule.appearanceTheme";
  */
 const BACKGROUND_KEY = "capsule.appearanceBackground";
 
-/**
- * Applies the last known theme before the first paint.
- *
- * `force` is for the website, which is dark and only dark: it is one designed
- * surface, drawn against a dark ground, and a visitor's system preference
- * recolouring it means half of them see a version nobody looked at.
- */
-export function applyStoredTheme(force?: "dark" | "light"): void {
+/** Applies the last known theme before the first paint. */
+export function applyStoredTheme(): void {
   if (typeof document === "undefined") return;
-  if (force) {
-    lockedTheme = force;
-    document.documentElement.dataset.theme = force;
-    document.documentElement.dataset.surface = force;
-    return;
-  }
-  lockedTheme = undefined;
   let stored: string | null = null;
   try {
     stored = localStorage.getItem(THEME_KEY);
@@ -81,15 +68,6 @@ export function applyStoredTheme(force?: "dark" | "light"): void {
     // Without it the stylesheet's default shows for a frame; not fatal.
   }
 }
-
-/*
- * Set when the surface is not the app: the website, which is dark and only
- * dark. The landing page embeds the real app over a demo bridge, and that app
- * loads settings and applies them like any other — so without this the site
- * went light the moment the demo's "follow the system" theme arrived, a
- * second after painting dark.
- */
-let lockedTheme: "dark" | "light" | undefined;
 
 /** Show a theme for a moment, or go back to the chosen one with `undefined`. */
 export function previewThemeId(id: string | undefined): void {
@@ -152,7 +130,6 @@ function sampleImage(url: string, text: string): string | undefined {
 
 export function applyAppearance(settings: CapsuleSettings | undefined, themes?: ThemeState): void {
   if (typeof document === "undefined") return;
-  if (lockedTheme) return;
   lastSettings = settings;
   if (themes) lastThemes = themes;
   if (typeof window !== "undefined" && !media) {

@@ -1,23 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { POLICY_PAGES } from "./policies.generated";
-import { policyForPath } from "./PolicyPage";
 
 describe("public policy pages", () => {
-  it("answers the URLs the footer links to", () => {
-    // A policy nobody can link to is not published.
-    expect(policyForPath("/privacy")?.slug).toBe("privacy");
-    expect(policyForPath("/security")?.slug).toBe("security");
-    expect(policyForPath("/terms")?.slug).toBe("terms");
-    expect(policyForPath("/terms/")?.slug).toBe("terms");
-    expect(policyForPath("/Privacy")?.slug).toBe("privacy");
-  });
-
-  it("leaves every other path to the app", () => {
-    expect(policyForPath("/")).toBeUndefined();
-    expect(policyForPath("/anything-else")).toBeUndefined();
-  });
-
   it("carries the words from the Markdown, converted", () => {
     const privacy = POLICY_PAGES.find((page) => page.slug === "privacy")!;
     // Real content, not a stub, and no leftover markup.

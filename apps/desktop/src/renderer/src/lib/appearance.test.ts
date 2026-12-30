@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { applyAppearance, applyStoredTheme } from "./appearance";
 
@@ -21,29 +21,11 @@ function stubDocument() {
   return root;
 }
 
-describe("the website's theme", () => {
-  let root: ReturnType<typeof stubDocument>;
-  beforeEach(() => {
-    root = stubDocument();
-  });
-
-  it("stays dark once locked, whatever settings arrive afterwards", () => {
-    /*
-     * The landing page embeds the real app over a demo bridge, and that app
-     * loads settings and applies them like any other. Without the lock the
-     * site painted dark and went light a second later, when the demo's
-     * "follow the system" theme arrived on a light Mac.
-     */
-    applyStoredTheme("dark");
-    expect(root.dataset.theme).toBe("dark");
-
-    applyAppearance({ appearanceTheme: "system" } as never);
-    expect(root.dataset.theme).toBe("dark");
-    expect(root.dataset.surface).toBe("dark");
-  });
-
-  it("follows the chosen theme again when nothing is forced", () => {
+describe("the theme", () => {
+  it("follows the chosen one once settings arrive", () => {
+    const root = stubDocument();
     applyStoredTheme();
+    expect(root.dataset.theme).toBe("system");
     applyAppearance({ appearanceTheme: "light" } as never);
     expect(root.dataset.theme).toBe("light");
   });

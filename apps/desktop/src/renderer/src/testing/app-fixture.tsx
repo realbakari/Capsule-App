@@ -1,7 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { DEFAULT_CAPSULE_SETTINGS, summarizeRun, type ChatMessage, type Project, type Run, type RunEvent, type Session } from "@capsule/shared";
 import App from "../App";
-import { createDemoBridge } from "../features/landing/demoBridge";
+import { createDemoBridge } from "./demo-bridge";
 import { settle, until } from "./control-harness";
 
 const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString();

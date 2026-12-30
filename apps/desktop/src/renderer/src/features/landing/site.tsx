@@ -1,0 +1,67 @@
+/*
+ * The website as documents: every page's words, and what its head says about
+ * it. `scripts/build-site.mjs` runs this and writes the files.
+ */
+import type { ReactNode } from "react";
+import { renderToStaticMarkup, renderToString } from "react-dom/server";
+import { GuidePage, GuidesPage, type Guide } from "./GuidePage";
+import { LandingPage } from "./LandingPage";
+import { PolicyPage } from "./PolicyPage";
+import { PublicPage } from "./PublicPage";
+import { POLICY_PAGES } from "./policies.generated";
+import { SiteShell } from "./SiteShell";
+import { HOME, MAC_DOWNLOAD, PUBLIC_PAGES, QUESTIONS, RELEASE, REPO, SITE, THEME_KEY } from "./site-content";
+export { SITE } from "./site-content";
+
+/** Applied before the first paint, so a reader who chose the other theme never sees a flash of this one. */
+export const THEME_SCRIPT = `try{const t=localStorage.getItem(${JSON.stringify(THEME_KEY)});if(t)document.documentElement.dataset.theme=t}catch{}`;
+
+interface Page { path: string; title: string; description: string; body: ReactNode; /** What search engines read about it, beyond the words. */ facts?: object; unlisted?: boolean }
+
+const organization = { "@type": "Organization", name: "Capsule", url: SITE, logo: `${SITE}/icon.png`, sameAs: [REPO] };
+const homeFacts = { "@graph": [
+  { "@type": "WebSite", name: "Capsule", url: SITE },
+  { "@type": "SoftwareApplication", name: "Capsule", description: HOME.description, url: SITE, image: `${SITE}/share.png`, applicationCategory: "DeveloperApplication",
+    operatingSystem: "macOS, Windows", softwareVersion: RELEASE, downloadUrl: MAC_DOWNLOAD, license: "https://opensource.org/license/mit", offers: { "@type": "Offer", price: "0", priceCurrency: "USD" }, publisher: organization },
+] };
+const questionFacts = { "@type": "FAQPage", mainEntity: QUESTIONS.flatMap(({ items }) => items).map(({ question, answer }) => ({ "@type": "Question", name: question, acceptedAnswer: { "@type": "Answer", text: answer } })) };
+const trail = (guide: Guide) => ({ "@type": "BreadcrumbList", itemListElement: [{ name: "Documentation", item: `${SITE}/docs` }, { name: guide.title, item: SITE + guide.href }].map((item, index) => ({ "@type": "ListItem", position: index + 1, ...item })) });
+
+export function sitePages(guides: Guide[]): Page[] {
+  return [
+    { path: "/", title: HOME.search, description: HOME.description, body: <LandingPage />, facts: homeFacts },
+    ...PUBLIC_PAGES.map((page) => ({ path: `/${page.slug}`, title: page.search, description: page.description, body: <PublicPage slug={page.slug} />, facts: page.slug === "faq" ? questionFacts : undefined })),
+    { path: "/docs", title: "Documentation · Capsule", description: "Install Capsule, connect your coding agents, and make and review your first change. Guides and reference for every feature.", body: <GuidesPage guides={guides} /> },
+    ...guides.map((guide, index) => ({ path: guide.href, title: `${guide.title} · Capsule docs`, description: guide.description, body: <GuidePage guides={guides} index={index} />, facts: trail(guide) })),
+    ...POLICY_PAGES.map((page) => ({ path: `/${page.slug}`, title: `${page.title} · Capsule`, description: `${page.title} for Capsule, a desktop app for coding agents.`, body: <PolicyPage page={page} /> })),
+    { path: "/404", title: "Page not found · Capsule", description: "", unlisted: true, body: <SiteShell current=""><header className="site-page-heading"><h1>Page not found</h1><p>It may have moved. Try the <a href="/docs">documentation</a> or the <a href="/">home page</a>.</p></header></SiteShell> },
+  ];
+}
+
+/** One whole document. `files` are the built stylesheet and script, and `policy` its content policy. */
+export function renderPage(page: Page, files: { css: string; js: string }, policy: string): string {
+  const address = SITE + (page.path === "/" ? "/" : page.path);
+  const head = renderToStaticMarkup(<>
+    <meta charSet="utf-8" />
+    <meta httpEquiv="Content-Security-Policy" content={policy} />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{page.title}</title>
+    {page.unlisted ? <meta name="robots" content="noindex" /> : <>
+      <meta name="description" content={page.description} />
+      <link rel="canonical" href={address} />
+      <meta property="og:type" content="website" /><meta property="og:site_name" content="Capsule" />
+      <meta property="og:title" content={page.title} /><meta property="og:description" content={page.description} /><meta property="og:url" content={address} />
+      <meta property="og:image" content={`${SITE}/share.png`} /><meta property="og:image:width" content="1200" /><meta property="og:image:height" content="630" />
+      <meta property="og:image:alt" content="Capsule reviewing a change that a coding agent made" />
+      <meta name="twitter:card" content="summary_large_image" />
+    </>}
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbfaf8" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0d0d0c" />
+    <link rel="icon" href="/icon.png" />
+    <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+    <link rel="stylesheet" href={files.css} />
+    <script type="module" src={files.js} />
+    {page.facts ? <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({ "@context": "https://schema.org", ...page.facts }).replaceAll("<", "\\u003c") }} /> : null}
+  </>);
+  return `<!doctype html>\n<html lang="en"><head>${head}</head><body>${renderToString(page.body)}</body></html>\n`;
+}

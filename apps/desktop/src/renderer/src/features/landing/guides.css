@@ -10,8 +10,26 @@
 }
 .guide-menu, .guide-toc { position: sticky; top: 5.5rem; max-height: calc(100dvh - 7rem); overflow: auto; scrollbar-width: thin; }
 .guide-menu { display: flex; flex-direction: column; }
-.guide-tree { overflow: auto; scrollbar-width: thin; position: relative; }
+.guide-tree { margin-top: 0.75rem; overflow: auto; scrollbar-width: thin; position: relative; }
 .guide-mobile { display: none; }
+/* The overview has no contents list, so its text takes that room. */
+.guide-layout-wide { grid-template-columns: 14rem minmax(0, 58rem); }
+.guide-lead { max-width: 42rem; margin: 0; color: var(--site-link); font-size: 1.1875rem; line-height: 1.6; }
+.guide-start { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; margin: 2.25rem 0 0; padding: 0; list-style: none; }
+.guide-start a { display: grid; align-content: start; gap: 0.3rem; height: 100%; padding: 1.125rem 1.25rem 1.25rem; border-radius: 0.875rem; background: var(--site-surface); text-decoration: none; transition: background-color var(--site-quick) ease-out; }
+.guide-start a:hover { background: var(--site-surface-2); }
+.guide-start strong { display: flex; align-items: center; gap: 0.5rem; font-weight: 560; }
+.guide-start span { color: var(--site-text-2); font-size: 0.9375rem; line-height: 1.5; }
+.guide-group { margin-top: 3rem; }
+.guide-group h2 { margin: 0 0 0.25rem; font-size: 1.25rem; font-weight: 560; letter-spacing: -0.02em; }
+.guide-group ul { margin: 0; padding: 0; list-style: none; }
+.guide-group li { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 0.25rem 1.5rem; padding: 0.75rem 0; border-bottom: 1px solid var(--site-line); font-size: 0.9375rem; line-height: 1.5; }
+.guide-group li a { font-weight: 500; text-decoration-color: transparent; }
+.guide-group li a:hover { text-decoration-color: currentColor; }
+.guide-group li span { color: var(--site-text-2); }
+@media (max-width: 720px) {
+  .guide-start, .guide-group li { grid-template-columns: minmax(0, 1fr); }
+}
 .guide-layout nav h2 { font-size: 0.875rem; margin: 1.6rem 0 0.5rem 0.65rem; font-weight: 580; }
 .guide-layout .guide-toc h2 { margin-top: 0; }
 .guide-layout nav a, .guide-dialog nav a { display: block; padding: 0.4rem 0.65rem; border-radius: 0.5rem; text-decoration: none; font-size: 0.875rem; line-height: 1.45; color: var(--site-text-2); }
@@ -29,12 +47,12 @@
 .guide h1 { font-size: clamp(2rem, 3vw, 2.8rem); line-height: 1.11; font-weight: 560; letter-spacing: -0.04em; margin: 1rem 0 1.5rem; }
 .guide { min-width: 0; overflow-wrap: anywhere; }
 .guide-prose { font-size: 1.025rem; line-height: 1.72; color: var(--site-link); }
-.guide-prose :is(strong,h2,h3,h4,a) { color: var(--site-text); font-weight: 560; }
+.guide-prose :is(strong,h2,h3,h4) { color: var(--site-text); font-weight: 560; }
 .guide-prose h2 { font-size: 1.55rem; margin: 2.6rem 0 1rem; line-height: 1.25; letter-spacing: -0.025em; }
 .guide-prose h3 { font-size: 1.2rem; margin: 2rem 0 0.8rem; }
 .guide-prose :is(ol,ul) { padding-left: 1.45rem; }
 .guide-prose li + li { margin-top: 0.65rem; }
-.guide-prose a { text-decoration: underline; text-underline-offset: 0.2em; text-decoration-color: var(--site-text-3); }
+.guide-prose a { color: var(--site-text); text-decoration: underline; text-underline-offset: 0.2em; text-decoration-color: var(--site-text-3); }
 .guide-prose a:hover { text-decoration-color: currentColor; }
 .guide-prose pre, .guide-prose code { font: 0.9rem/1.55 var(--mono); background: var(--site-surface-2); padding: 0.12rem 0.27rem; border-radius: 0.32rem; }
 .guide-prose pre { padding: 1rem; overflow: auto; border-radius: 0.7rem; white-space: pre-wrap; }

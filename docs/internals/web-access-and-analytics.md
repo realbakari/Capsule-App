@@ -117,7 +117,7 @@ On the host (`server.ts`):
 `https://www.cpcl.dev/app#pair=<token>&host=<origin>`. It gives nothing on This
 network without HTTPS, because browsers block that address from a secure page.
 
-In the page (`features/hosted`): `build-public-pages.mjs` writes `/app/index.html`
+In the page (`features/hosted`): `build-site.mjs` writes `/app/index.html`
 with a `capsule-page` marker. `isHostedPage` needs the marker and the path, so a
 computer that serves the same build at `/app` still behaves as its own page.
 `main.tsx` takes the link out of the address first, and the rest of the public

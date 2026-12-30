@@ -1,5 +1,4 @@
 import { createRoot } from "react-dom/client";
-import { runLandingRegressions } from "./landing-regressions";
 import { useState } from "react";
 import { ProjectActionDialog } from "../features/shell/ProjectActionDialog";
 import { SkillsDirectory } from "../features/library/SkillsDirectory";
@@ -95,7 +94,6 @@ import type { Skill, Agent, HarnessStatus } from "@capsule/shared";
 
 declare global {
   interface Window {
-    runLandingRegressions: typeof runLandingRegressions;
     testWorkspace: Record<string, unknown>;
     runRendererRegressions: (part: number) => Promise<string>;
     runSurfaceRegressions: typeof runSurfaceRegressions;
@@ -116,7 +114,6 @@ declare global {
 }
 
 window.runSurfaceRegressions = runSurfaceRegressions;
-window.runLandingRegressions = runLandingRegressions;
 
 const ANSI_NAMES_FOR_TEST = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white", "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightMagenta", "brightCyan", "brightWhite"];
 function assert(condition: unknown, message: string): void {

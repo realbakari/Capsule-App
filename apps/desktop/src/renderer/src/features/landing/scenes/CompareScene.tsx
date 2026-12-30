@@ -6,15 +6,22 @@ import type { Layout } from "../stage/layout";
 import { Lines } from "./parts";
 
 export interface CompareState {
+  /** Which of the readings below is showing while they work. */
+  tick: number;
   /** Candidates that have finished, Codex first. */
   finished: number;
   choice: "open" | "applying" | "kept";
 }
 
-const initial: CompareState = { finished: 0, choice: "open" };
-const poster: CompareState = { finished: 2, choice: "kept" };
+const initial: CompareState = { tick: 0, finished: 0, choice: "open" };
+const poster: CompareState = { tick: 3, finished: 2, choice: "kept" };
 
 const PROMPT = "The cart counts three copies of a book as one item. Fix the count.";
+/** What each has written so far: when, files, lines added and removed. */
+const READINGS = {
+  claude: [["1m 05s", 0, 0, 0], ["1m 48s", 1, 6, 1], ["2m 31s", 1, 11, 3], ["3m 20s", 2, 13, 3]],
+  codex: [["1m 05s", 2, 21, 9], ["1m 48s", 4, 57, 28], ["2m 10s", 6, 88, 41], ["2m 10s", 6, 88, 41]],
+} as const;
 const CANDIDATES = [
   { id: "claude", name: "Claude Code", order: 2, time: "3m 48s", files: 2, added: 14, removed: 3, reply: "The badge now adds up each item’s quantity. I changed the count and its test, and nothing else.", keep: true },
   { id: "codex", name: "Codex", order: 1, time: "2m 10s", files: 6, added: 88, removed: 41, reply: "I moved the count into a new cart store and updated the five components that read it.", keep: false },
@@ -31,12 +38,13 @@ function draw(state: CompareState, layout: Layout) {
       <div className="cs-cards">{CANDIDATES.map((item) => {
         const done = state.finished >= item.order;
         const won = kept && item.keep;
+        const [time, files, added, removed] = done ? [item.time, item.files, item.added, item.removed] : READINGS[item.id][state.tick]!;
         return <div key={item.id} className="cs-card" data-kept={won || undefined} data-quiet={(kept && !item.keep) || undefined}>
           <div className="cs-head"><AgentGlyph id={item.id} name="" size={17} /><span><b>{item.name}</b><small>Default model</small></span>
-            <span className="cs-badge" data-kept={won || undefined}><Swap show={won ? 2 : done ? 1 : 0} items={["Working", `Done · ${item.time}`, <><CheckIcon size={12} />Kept</>]} /></span></div>
-          <div className="cs-facts" data-on={done || undefined}>
-            <span>Changes</span><span>{item.files} files <Lines added={item.added} removed={item.removed} /></span>
-            <span>Checks</span><span className="sc-add">Passed</span>
+            <span className="cs-badge" data-kept={won || undefined}><Swap show={won ? 2 : done ? 1 : 0} items={[<><i className="cs-live" />Working · {time}</>, `Done · ${item.time}`, <><CheckIcon size={12} />Kept</>]} /></span></div>
+          <div className="cs-facts">
+            <span>Changes</span><span>{files ? <>{files} {files === 1 ? "file" : "files"} <Lines added={added} removed={removed} /></> : <span className="sc-faint">No changes</span>}</span>
+            <span>Checks</span><Swap show={done ? 1 : 0} items={[<span key="wait" className="sc-faint">Not run</span>, <span key="done" className="sc-add">Passed</span>]} />
           </div>
           <div className="cs-reply"><Swap show={done ? 1 : 0} items={[<span key="wait" className="sc-faint">Waiting for a reply…</span>, item.reply]} /></div>
           <div className="cs-actions" data-on={done || undefined}><span><DiffIcon size={13} />View diff</span>

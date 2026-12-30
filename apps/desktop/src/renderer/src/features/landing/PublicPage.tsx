@@ -1,50 +1,7 @@
-import { AgentGlyph } from "../shell/AgentGlyph";
-import { SceneSections } from "./SceneSections";
-import { Arrow, Chevron, SiteShell } from "./SiteShell";
-import { AGENTS, guidePath, GUIDES, MAC_DOWNLOAD, PUBLIC_PAGES, RELEASE, RELEASE_DATE, RELEASE_URL, REPO, type PublicPageSlug } from "./site-content";
-
-const QUESTIONS = [
-  { group: "Getting started", question: "What do I need to get started?", answer: "Start with a project folder and an account for your coding agent. During setup, Capsule can install supported agents and guide you through sign-in.", file: "providers.md" },
-  { group: "Getting started", question: "Do I need a Gateway?", answer: "No. Capsule runs local agents directly by default. A Gateway can connect remote agents and messaging channels.", file: "providers.md" },
-  { group: "Getting started", question: "Does Capsule include model access?", answer: "No. Your agent account determines which models you can use and what you pay.", file: "providers.md" },
-  { group: "Your work", question: "Where does Capsule store my work?", answer: "Capsule stores conversations, runs, and settings on your computer. Checkpoints stay in your Git repository. Your agent may send prompts, code, and command output to its provider.", href: "/privacy" },
-  { group: "Your work", question: "Does Capsule verify every change?", answer: "No. Check the diff and the test results. A completed task can still have failing tests.", file: "verification.md" },
-  { group: "Your work", question: "Can I undo what an agent did?", answer: "Yes, in a Git project. Preview an earlier checkpoint, then restore the files, the conversation, or both. Keep a separate backup of your project.", file: "checkpoints.md" },
-  { group: "Other devices", question: "Can I use Capsule from a browser or phone?", answer: "Yes. Pair a browser with the computer running Capsule. It starts in read-only mode, and you can grant permission to reply. Your agents keep running on the computer.", file: "reading-from-another-device.md" },
-  { group: "Other devices", question: "Does Capsule run on Windows?", answer: "An unsigned preview is available for Windows 10 and 11 on x64. Agent support varies. Check the installation notes before you start.", file: "windows.md" },
-  { group: "Other devices", question: "Can different agents work together?", answer: "Yes. Put them in a channel. They hand each other work, each in its own project, and ask you when they need you.", file: "channels.md" },
-] as const;
-
-function SiteQuestions() {
-  const groups = ["Getting started", "Your work", "Other devices"];
-  return <div className="site-faq-groups">{groups.map((group) => <section key={group}><h2>{group}</h2><div className="site-question-list">{QUESTIONS.filter((item) => item.group === group).map((item) => <details key={item.question}><summary className="site-summary"><span>{item.question}</span><Chevron /></summary><div className="site-answer"><p>{item.answer}</p><a className="site-text-link" href={"file" in item ? guidePath(item.file) : item.href}>Read more<Arrow /></a></div></details>)}</div></section>)}</div>;
-}
-
-const CATEGORIES = ["Getting started", "Workflow", "Connections"] as const;
-
-function Resources() {
-  return <>
-    <div className="site-guides">{CATEGORIES.map((category) => <section key={category} aria-labelledby={`guides-${category.toLowerCase().replace(/ /gu, "-")}`}>
-      <h2 id={`guides-${category.toLowerCase().replace(/ /gu, "-")}`}>{category}</h2>
-      <ul>{GUIDES.filter((guide) => guide.category === category).map((guide) => <li key={guide.file}><a href={guidePath(guide.file)}><strong>{guide.title}<Arrow /></strong><span>{guide.description}</span></a></li>)}</ul>
-    </section>)}</div>
-    <p className="site-guides-more">Commands, settings and troubleshooting are in the <a href="/docs">full documentation</a>.</p>
-  </>;
-}
-
-function About() {
-  return <div className="site-prose">
-    <p className="site-prose-lead">Capsule keeps what you asked for, what the agent did and what changed in one place, so you can still follow a change weeks later.</p>
-    <h2>Your agents and accounts</h2>
-    <p>Capsule runs coding agents installed on your computer and signed in to your own accounts. It does not sell model access.</p>
-    <h2>Your repository</h2>
-    <p>Work happens in ordinary folders, branches and worktrees. You can open the same code in your editor and keep working outside Capsule.</p>
-    <h2>Your history</h2>
-    <p>In a Git project, Capsule saves a checkpoint after each turn. You can compare your files with an earlier turn and restore them.</p>
-    <h2>Open source</h2>
-    <p>Capsule is free under the MIT license. The <a href={REPO}>source code, issues and releases</a> are public.</p>
-  </div>;
-}
+import { Questions } from "./Questions";
+import { Scenes } from "./SceneSections";
+import { Arrow, SiteShell } from "./SiteShell";
+import { guidePath, MAC_DOWNLOAD, PUBLIC_PAGES, RELEASE, RELEASE_DATE, RELEASE_URL, REPO, type PublicPageSlug } from "./site-content";
 
 function Updates() {
   return <div className="site-changelog">
@@ -70,19 +27,6 @@ function Updates() {
   </div>;
 }
 
-function Roadmap() {
-  const rows = [
-    { status: "Available", title: "Capsule for macOS", text: "Runs on Apple Silicon. Signed and notarized.", href: "/features", label: "Features" },
-    { status: "Preview", title: "Capsule for Windows", text: "Runs on Windows 10 and 11, x64. The preview is unsigned, and agent support varies.", href: "/docs/windows", label: "Preview notes" },
-    { status: "In development", title: "iPhone and iPad", text: "Follow conversations and answer requests from a paired device. Agents keep running on your computer.", href: "/docs/mobile-app", label: "How pairing works" },
-    { status: "Ongoing", title: "Agent support", text: "Which agents support model choice, permissions and other controls.", href: "/docs/compatibility", label: "Compatibility" },
-  ];
-  return <div className="site-roadmap">
-    <ol>{rows.map((row) => <li key={row.title}><span className={`site-status site-status-${row.status.toLowerCase().replace(/\s+/g, "-")}`}>{row.status}</span><div><h2>{row.title}</h2><p>{row.text}</p><a className="site-text-link" href={row.href}>{row.label}<Arrow /></a></div></li>)}</ol>
-    <div className="site-callout"><div><h2>Something missing?</h2><p>Tell us what you need.</p></div><a className="site-btn site-btn-secondary" href={`${REPO}/issues/new/choose`}>Open an issue</a></div>
-  </div>;
-}
-
 function Support() {
   const routes = [
     { href: "/docs", title: "Read the guides", text: "Setup and troubleshooting." },
@@ -102,7 +46,7 @@ function Support() {
 }
 
 const MORE = [
-  { title: "Terminal, browser and files", text: "Run your project, open it in a browser panel and edit its files beside the conversation.", file: "projects-and-previews.md" },
+  { title: "Terminal, browser and files", text: "Run your project, open it in a browser panel and edit its files beside the conversation.", file: "run-and-preview.md" },
   { title: "Checkpoints", text: "Restore your files, the conversation or both to an earlier turn.", file: "checkpoints.md" },
   { title: "Automations", text: "Send a prompt or a command on a schedule. Each run starts a new conversation.", file: "automations.md" },
   { title: "Skills", text: "Attach written instructions to a message so the agent follows them.", file: "skills.md" },
@@ -115,24 +59,22 @@ const MORE = [
 
 function Features() {
   return <>
-    <SceneSections detailed />
+    <Scenes ids={["switch", "compare", "team", "review", "board", "phone"]} detailed />
     <section className="site-section" aria-labelledby="features-more">
       <div className="site-section-head"><h2 id="features-more">Also in Capsule</h2></div>
       <ul className="site-more">{MORE.map((item) => <li key={item.file}><a href={guidePath(item.file)}><strong>{item.title}<Arrow /></strong><span>{item.text}</span></a></li>)}</ul>
     </section>
-    <section className="site-section" aria-labelledby="features-agents-title">
-      <div className="site-section-head"><h2 id="features-agents-title">Supported agents</h2></div>
-      <ul className="site-agent-list">{AGENTS.map(({ id, name }) => <li key={id}><AgentGlyph id={id} name={name} size={20} />{name}</li>)}</ul>
-    </section>
   </>;
 }
 
+const CONTENT: Record<PublicPageSlug, () => React.JSX.Element> = { features: Features, updates: Updates, faq: () => <Questions />, support: Support };
+
 export function PublicPage({ slug }: { slug: PublicPageSlug }) {
   const page = PUBLIC_PAGES.find((item) => item.slug === slug)!;
-  const content = slug === "features" ? <Features /> : slug === "about" ? <About /> : slug === "updates" ? <Updates /> : slug === "roadmap" ? <Roadmap /> : slug === "resources" ? <Resources /> : slug === "faq" ? <SiteQuestions /> : <Support />;
+  const Content = CONTENT[slug];
   return <SiteShell current={`/${slug}`}>
     <header className="site-page-heading"><h1>{page.title}</h1><p>{page.description}</p></header>
-    <div className={`site-page-content site-page-${slug}`}>{content}</div>
-    {slug === "features" || slug === "updates" ? <section className="site-closing" aria-labelledby="closing-title"><h2 id="closing-title">Download Capsule {RELEASE}</h2><p>Free for macOS on Apple Silicon, with a Windows preview.</p><div className="site-cta"><a className="site-btn site-btn-primary" href={MAC_DOWNLOAD}>Download for macOS</a><a className="site-btn site-btn-secondary" href="/#download">Other platforms</a></div></section> : null}
+    <div className="site-page-content"><Content /></div>
+    {slug === "features" || slug === "updates" ? <section className="site-closing" aria-labelledby="closing-title"><h2 id="closing-title">Start with the agent you already have</h2><p>Free for macOS on Apple Silicon, with a Windows preview.</p><div className="site-cta"><a className="site-btn site-btn-primary" href={MAC_DOWNLOAD}>Download for macOS</a><a className="site-btn site-btn-secondary" href="/#download">Other platforms</a></div></section> : null}
   </SiteShell>;
 }

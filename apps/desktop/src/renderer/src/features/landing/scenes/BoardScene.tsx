@@ -3,7 +3,6 @@ import { AgentGlyph } from "../../shell/AgentGlyph";
 import { CheckIcon, LinkIcon, PlayIcon, PlusIcon, UndoIcon } from "../../shell/icons";
 import { Stage } from "../stage/Stage";
 import type { Layout } from "../stage/layout";
-import "./scenes.css";
 
 export interface BoardState {
   /** The first card is marked done, and moves. */

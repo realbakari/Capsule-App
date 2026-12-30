@@ -1,52 +1,66 @@
-import { useLayoutEffect, useState } from "react";
 import { CheckIcon, CopyIcon } from "../shell/icons";
 import { AgentGlyph } from "../shell/AgentGlyph";
+import { Questions } from "./Questions";
+import { Scenes } from "./SceneSections";
+import { Scene } from "./scenes/Scene";
 import { Arrow, Chevron, SiteShell } from "./SiteShell";
-import { SceneSections } from "./SceneSections";
-import { HeroScene } from "./scenes/HeroScene";
 import { AGENTS, MAC_DOWNLOAD, RELEASE, RELEASE_URL, REPO, WINDOWS_DOWNLOAD } from "./site-content";
 
 const CLONE_COMMAND = "git clone https://github.com/realbakari/Capsule-App.git && cd Capsule-App && pnpm install && pnpm dev";
 
-function AgentStrip() {
-  return <section className="agent-strip" aria-label="Supported agents">
-    <p>Uses the agents and accounts you already have.</p>
-    <ul>{AGENTS.slice(0, 6).map(({ id, name }) => <li key={id}><AgentGlyph id={id} name={name} size={18} />{name}</li>)}</ul>
-    <a className="site-text-link" href="/docs/providers">All agents<Arrow /></a>
-  </section>;
-}
+const JOBS = [
+  { title: "A bug with more than one likely cause", text: "Give it to two agents at once and keep the fix you trust.", href: "/docs/best-of-n", guide: "Comparing agents" },
+  { title: "A migration you keep putting off", text: "Give it to a team. One agent leads and hands parts to the others.", href: "/docs/teams", guide: "Agent teams" },
+  { title: "A pile of small fixes", text: "Put each one on the board. They run in separate worktrees, so they don’t collide.", href: "/docs/board", guide: "The board" },
+  { title: "The same chore every Monday", text: "Put the prompt on a schedule. While Capsule is open, each run lands in a new conversation.", href: "/docs/automations", guide: "Automations" },
+];
+
+const YOURS = [
+  { title: "Your plans", text: "Sign in to each agent with the plan or API key you have. Its provider bills you as before, and Capsule adds nothing." },
+  { title: "Your computer", text: "Projects and conversations are stored on your computer. An agent sends its provider what it needs for the task, as it does without Capsule." },
+  { title: "Your repository", text: "Agents work in ordinary branches and worktrees, so your editor and Git tools see all of it. If a turn goes wrong, put the files back." },
+];
 
 export function LandingPage() {
-  const [copyState, setCopyState] = useState<"ready" | "copied" | "failed">("ready");
-  // A download link from another page can arrive before React creates its target.
-  useLayoutEffect(() => {
-    if (window.location.hash === "#download") {
-      document.getElementById("download")?.scrollIntoView({ behavior: "instant" });
-    }
-  }, []);
-
-  async function copyCommand() {
-    try { await navigator.clipboard.writeText(CLONE_COMMAND); setCopyState("copied"); }
-    catch { setCopyState("failed"); }
-  }
   return <SiteShell current="/">
     <section className="site-hero" aria-labelledby="site-title">
-      <h1 id="site-title">One workspace for<br /> you and your agents.</h1>
-      <div className="site-hero-detail">
-        <p>Capsule is a desktop app for running coding agents such as Claude Code and Codex. Each task gets its own conversation. You see what the agent does, answer when it asks, and commit the result.</p>
-      </div>
+      <h1 id="site-title">Put every coding agent to work</h1>
+      <p>Capsule runs Claude Code, Codex, Gemini CLI and nine more on the plans you already pay for. Start a task with one, finish it with another, and read every change before you merge it.</p>
       <div className="site-cta">
-        <a className="site-btn site-btn-primary" href="#download"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M8 1v10m-4-4 4 4 4-4M2 12v2h12v-2"/></svg>Download Capsule</a>
-        <a className="site-btn site-btn-secondary" href="/docs">Quickstart<Arrow /></a>
+        <a className="site-btn site-btn-primary" href={MAC_DOWNLOAD} data-windows={WINDOWS_DOWNLOAD}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M8 1v10m-4-4 4 4 4-4M2 12v2h12v-2" /></svg><span>Download for macOS</span></a>
+        <a className="site-btn site-btn-secondary" href="/docs/quickstart">Quickstart<Arrow /></a>
       </div>
+      <p className="site-fine">Free and open source. For Macs with Apple Silicon, with a <a href="#download">Windows preview</a>.</p>
     </section>
 
-    <div className="site-shot"><HeroScene /></div>
-    <AgentStrip />
-    <SceneSections />
+    <div className="site-shot"><Scene name="hero" /></div>
+
+    <section className="site-agents" aria-labelledby="agents-title">
+      <h2 id="agents-title">Twelve agents. One branch to merge.</h2>
+      <p>They work on the same project, in the same conversation if you like. <a href="/docs/compatibility">What each one supports</a></p>
+      <Scene name="flow" />
+      <ul>{AGENTS.map(({ id, name }) => <li key={id}><AgentGlyph id={id} name={name} size={18} />{name}</li>)}</ul>
+    </section>
+
+    <Scenes ids={["switch", "compare", "team", "review"]} />
+
+    <section className="site-section" aria-labelledby="jobs-title">
+      <div className="site-section-head"><h2 id="jobs-title">Work worth handing over</h2></div>
+      <ul className="site-more site-jobs">{JOBS.map(({ title, text, href, guide }) => <li key={title}><a href={href}><strong>{title}</strong><span>{text}</span><em>{guide}<Arrow /></em></a></li>)}</ul>
+    </section>
+
+    <section className="site-section" aria-labelledby="yours-title">
+      <div className="site-section-head"><h2 id="yours-title">No new account. No new bill.</h2><p>Capsule is free under the MIT license, and <a href={REPO}>all of its code is on GitHub</a>.</p></div>
+      <div className="site-yours">{YOURS.map(({ title, text }) => <div key={title}><h3>{title}</h3><p>{text}</p></div>)}</div>
+    </section>
+
+    <section className="site-section site-asked" aria-labelledby="asked-title">
+      <div className="site-section-head"><h2 id="asked-title">Questions</h2></div>
+      <div><Questions home /><a className="site-text-link" href="/faq">All questions<Arrow /></a></div>
+    </section>
 
     <section id="download" className="site-section site-download" aria-labelledby="download-title">
-      <div className="site-section-head"><h2 id="download-title">Download Capsule {RELEASE}</h2><p>Free and open source. Agent usage is billed separately. <a href={RELEASE_URL}>Release notes and checksums</a></p></div>
+      <div className="site-section-head"><h2 id="download-title">Start with the agent you already have</h2><p>Install Capsule, sign in to one agent and open a project. <a href={RELEASE_URL}>What’s in {RELEASE}</a></p></div>
       <div className="site-download-grid">
         <article>
           <div><h3>macOS</h3><p>Apple Silicon. Signed and notarized.</p></div>
@@ -54,7 +68,7 @@ export function LandingPage() {
           <p className="site-fine">Open the disk image and drag Capsule to Applications.</p>
         </article>
         <article>
-          <div><h3>Windows <span className="site-tag">Preview</span></h3><p>Windows 10 and 11, x64. Unsigned preview.</p></div>
+          <div><h3>Windows <span className="site-tag">Preview</span></h3><p>Windows 10 and 11, x64. Unsigned.</p></div>
           <a className="site-btn site-btn-secondary" href={WINDOWS_DOWNLOAD}>Download for Windows</a>
           <p className="site-fine">Windows may warn about an unknown publisher. <a href="/docs/windows">Installing the preview</a></p>
         </article>
@@ -63,10 +77,10 @@ export function LandingPage() {
         <summary className="site-summary"><span>Build from source</span><Chevron /></summary>
         <div className="site-source-body">
           <p>Needs Node.js 22 or newer and pnpm 10 or newer.</p>
-          <div className="site-clone"><code>{CLONE_COMMAND}</code><button type="button" className="site-copy" onClick={() => void copyCommand()} aria-label="Copy the build command">
-            <span className="site-icon-swap" data-state={copyState === "copied" ? "done" : "idle"}><CopyIcon size={15} /><CheckIcon size={15} /></span>
+          <div className="site-clone"><code>{CLONE_COMMAND}</code><button type="button" className="site-copy" aria-label="Copy the build command" hidden>
+            <span className="site-icon-swap"><CopyIcon size={15} /><CheckIcon size={15} /></span>
           </button></div>
-          <p className="site-fine" role="status">{copyState === "copied" ? "Command copied." : copyState === "failed" ? "Couldn’t reach the clipboard. Select and copy the command above." : "Installs dependencies and launches Capsule."}</p>
+          <p className="site-fine" role="status">Installs dependencies and starts Capsule.</p>
           <a className="site-text-link" href={`${REPO}/blob/main/CONTRIBUTING.md`}>Contributor setup<Arrow external /></a>
         </div>
       </details>

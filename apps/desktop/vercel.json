@@ -1,6 +1,11 @@
 {
-  "outputDirectory": "out/renderer",
-  "redirects": [{ "source": "/pricing", "destination": "/faq", "permanent": true }],
+  "outputDirectory": "out/site",
+  "redirects": [
+    { "source": "/pricing", "destination": "/faq", "permanent": true },
+    { "source": "/about", "destination": "/", "permanent": true },
+    { "source": "/roadmap", "destination": "/updates", "permanent": true },
+    { "source": "/resources", "destination": "/docs", "permanent": true }
+  ],
   "headers": [
     {
       "source": "/app/:path*",
@@ -19,7 +24,7 @@
     { "source": "/docs", "destination": "/docs/index.html" },
     { "source": "/docs/:slug([a-z0-9-]+)", "destination": "/docs/:slug/index.html" },
     {
-      "source": "/(privacy|security|terms|features|about|updates|roadmap|resources|faq|support)",
+      "source": "/(privacy|security|terms|features|updates|faq|support)",
       "destination": "/$1/index.html"
     }
   ]

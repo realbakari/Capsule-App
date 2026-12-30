@@ -1,16 +1,14 @@
 import { RATE_LIMIT_DIFF } from "./checkout-sample";
-import type { CapsuleApi } from "../../../../preload/index";
+import type { CapsuleApi } from "../../../preload/index";
 import {
   DEFAULT_CAPSULE_SETTINGS, PRESET_HARNESSES, summarizeRun,
   type ChatMessage, type GitChange, type GitPullRequest, type GitStatus, type HarnessId, type Project, type Run, type RunEvent,
   type RunHistoryQuery, type Session,
 } from "@capsule/shared";
-import { RELEASE } from "./site-content";
 
 /*
- * A read-only stand-in for the Electron preload bridge, used only on the web
- * URL, where `?showcase=1` mounts the real application shell over it with a
- * representative workspace.
+ * A read-only stand-in for the Electron preload bridge, with a
+ * representative workspace. Tests mount the real application over it.
  *
  * Writes are unavailable and reads return explicitly shaped sample data: nothing here
  * reaches a gateway, a filesystem, or a database.
@@ -311,7 +309,7 @@ export function createDemoBridge(): CapsuleApi {
     listPullRequests: (projectId: string) => ok({ items: PULL_REQUESTS[projectId] ?? [] }),
     getSettings: () => ok({ ...DEFAULT_CAPSULE_SETTINGS, appearanceTheme: "dark" }),
     // There is nothing to update in a sample, and saying so must not surface as an error.
-    updateStatus: () => ok({ state: "unknown", current: RELEASE }),
+    updateStatus: () => ok({ state: "unknown", current: "1.0.0" }),
   };
   return new Proxy(api, {
     get: (target, key) => {

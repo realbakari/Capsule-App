@@ -21,5 +21,5 @@ it("keeps the host's settings in the folder the host builds from", () => {
 
 it("builds the public pages without the host's settings file", async () => {
   // On the host that file has no headers during the build, so a build that reads it fails only there.
-  expect(await read("scripts/build-public-pages.mjs")).not.toMatch(/["'`]vercel\.json/);
+  expect(await read("scripts/build-site.mjs")).not.toMatch(/["'`]vercel\.json/);
 });

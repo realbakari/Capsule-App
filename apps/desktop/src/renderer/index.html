@@ -1,10 +1,9 @@
 <!doctype html>
 <!--
-  The desktop shell starts dark and applies the saved appearance before React
-  renders. The public website (cpcl.dev and its generated pages) is dark only,
-  and so is the sample workspace it embeds.
+  The desktop window, a paired browser and the web app at /app. The website's
+  own pages are built apart from it, by scripts/build-site.mjs.
 -->
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="system">
   <head>
     <meta charset="UTF-8" />
     <meta
@@ -13,17 +12,7 @@
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="./icon.png" />
-    <title>Capsule · One workspace for you and your coding agents</title>
-    <meta name="description" content="Plan projects, run coding agents on your machine, and review diffs before you ship. Capsule is a free, open source workspace for software development." />
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Capsule" />
-    <meta property="og:title" content="Capsule · One workspace for you and your coding agents" />
-    <meta property="og:description" content="Build software from idea to pull request. Plan with your team, run coding agents on your machine, and review changes from your desk or phone." />
-    <link rel="canonical" href="https://cpcl.dev/" />
-    <meta property="og:url" content="https://cpcl.dev/" />
-    <meta property="og:image" content="https://cpcl.dev/icon.png" />
-    <meta name="twitter:card" content="summary" />
-    <meta name="theme-color" content="#0d0d0c" />
+    <title>Capsule</title>
     <!--
       The ground colour, before any stylesheet or script has run. Without it
       the document paints the browser default for the moments before the app's
@@ -77,7 +66,6 @@
     </style>
   </head>
   <body>
-    <noscript>Capsule brings your projects, coding agents, and code reviews into one workspace. <a href="https://github.com/realbakari/Capsule-App/releases/latest">Download Capsule</a> or <a href="/docs">read the setup guide</a>. Enable JavaScript to view the sample workspace.</noscript>
     <div id="root"></div>
     <script type="module" src="./src/main.tsx"></script>
   </body>

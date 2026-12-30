@@ -6,33 +6,33 @@ import type { ReactNode } from "react";
 import { AgentGlyph } from "../../shell/AgentGlyph";
 import { ProjectMark } from "../../shell/ProjectMark";
 import { ArrowUpIcon, ChartIcon, CheckIcon, ChevronRightIcon, GitBranchIcon, ListIcon, MessageSquareIcon, MicIcon, PanelLeftIcon, PanelRightIcon, PaperclipIcon, SearchIcon, SettingsIcon, ShieldCheckIcon, TerminalIcon } from "../../shell/icons";
+import { AGENTS } from "../site-content";
 import { Reveal, Swap } from "../stage/Reveal";
-import "./scenes.css";
 
-export interface ThreadRow { project: string; title: string; agent: "claude" | "codex"; when: ReactNode; }
+export interface ThreadRow { project: string; title: string; agent: (typeof AGENTS)[number]["id"]; when: ReactNode; /** Another agent's work that finishes while the scene plays: its turn to. */ done?: number; }
 
 /** Conversations that sit beside whichever one a scene is about. */
 export const OTHER_THREADS: readonly ThreadRow[] = [
-  { project: "storefront", title: "Dark mode", agent: "codex", when: <span className="sc-done"><CheckIcon size={12} />Done</span> },
-  { project: "help-center", title: "Order history pages", agent: "codex", when: "2h" },
-  { project: "ledger-api", title: "Flaky timezone test", agent: "codex", when: "1d" },
+  { project: "storefront", title: "Dark mode", agent: "codex", when: "2h", done: 1 },
+  { project: "help-center", title: "Order history pages", agent: "gemini", when: "2h", done: 2 },
+  { project: "ledger-api", title: "Flaky timezone test", agent: "cursor", when: "1d" },
   { project: "help-center", title: "React 19 upgrade", agent: "claude", when: "2d" },
   { project: "ledger-api", title: "Webhook retries", agent: "claude", when: "3d" },
 ];
 
-function Row({ row, selected }: { row: ThreadRow; selected?: boolean }) {
+function Row({ row, selected, others = Infinity }: { row: ThreadRow; selected?: boolean; others?: number }) {
   return <div className="sc-row" data-selected={selected || undefined}>
-    <ProjectMark name={row.project} /><span className="sc-row-title">{row.title}</span><AgentGlyph id={row.agent} name="" size={12} /><span className="sc-row-when">{row.when}</span>
+    <ProjectMark name={row.project} /><span className="sc-row-title">{row.title}</span><AgentGlyph id={row.agent} name="" size={12} /><span className="sc-row-when">{row.done === undefined ? row.when : <Swap show={others < row.done ? 0 : 1} items={[<span key="on" className="sc-working">Working</span>, <span key="done" className="sc-done"><CheckIcon size={12} />Done</span>]} />}</span>
   </div>;
 }
 
-export function Sidebar({ row, joined = true }: { row: ThreadRow; joined?: boolean }) {
+export function Sidebar({ row, joined = true, others }: { row: ThreadRow; joined?: boolean; /** How many of the other agents have finished. All, unless said. */ others?: number }) {
   return <div className="sc-sidebar">
     <div className="sc-sidebar-top"><span className="sc-lights"><i /><i /><i /></span><PanelLeftIcon size={15} /></div>
     <div className="sc-search"><SearchIcon size={14} />Search<ListIcon size={14} /></div>
     <div className="sc-rows">
       <Reveal open={joined}><Row row={row} selected /></Reveal>
-      {OTHER_THREADS.map((item) => <Row key={item.title} row={item} />)}
+      {OTHER_THREADS.map((item) => <Row key={item.title} row={item} others={others} />)}
     </div>
     <div className="sc-projects">Projects<span>3</span><ChevronRightIcon size={13} /></div>
     <div className="sc-sidebar-foot"><SettingsIcon size={15} /><MessageSquareIcon size={15} /><ChartIcon size={15} /></div>
@@ -48,14 +48,14 @@ export function Titlebar({ project, children, compact, bare }: { project: string
   </div>;
 }
 
-export function Composer({ draft, placeholder, caret, changed, branch, working }: {
-  draft: string; placeholder: string; caret?: boolean; changed?: number; branch?: string; working?: boolean;
+export function Composer({ draft, placeholder, caret, changed, branch, working, agent }: {
+  draft: string; placeholder: string; caret?: boolean; changed?: number; branch?: string; working?: boolean; agent?: ReactNode;
 }) {
   return <div className="sc-composer-area">
     <div className="sc-composer">
       <div className="sc-composer-text">{draft ? <span>{draft}</span> : null}{caret ? <i className="sc-caret" /> : null}{draft ? null : <span className="sc-faint">{placeholder}</span>}</div>
       <div className="sc-composer-tools"><PaperclipIcon size={15} />
-        <span className="sc-model"><AgentGlyph id="claude" name="" size={14} />Claude Code</span><MicIcon size={15} />
+        <span className="sc-model" data-target="agent">{agent ?? <><AgentGlyph id="claude" name="" size={14} />Claude Code</>}</span><MicIcon size={15} />
         <span className="sc-send" data-target="send" data-ready={Boolean(draft) || undefined} data-working={(working && !draft) || undefined}><ArrowUpIcon size={15} /><i /></span>
       </div>
     </div>

@@ -76,10 +76,11 @@ function createClock() {
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const frame = () => new Promise<void>((resolve) => { requestAnimationFrame(() => resolve()); });
 
-export function createPlayer<S extends object>({ root, layout, touch, script, initial, ending, change, onPhase }: {
+export function createPlayer<S extends object>({ root, layout, touch, loop = false, script, initial, ending, change, onPhase }: {
   root: HTMLElement;
   layout: Layout;
   touch: boolean;
+  loop?: boolean;
   script: Script<S>;
   initial: S;
   ending: S;
@@ -93,7 +94,7 @@ export function createPlayer<S extends object>({ root, layout, touch, script, in
   let phase: Phase = "idle";
   /** Held by the person, until they press Play; a hidden tab holds it separately. */
   let paused = false;
-  /** Between Replay and the scene being back at its start. */
+  /** Between a start and the scene being back at its opening frame. */
   let rewinding = false;
 
   const enter = (next: Phase) => { phase = next; onPhase(next); };
@@ -217,7 +218,8 @@ export function createPlayer<S extends object>({ root, layout, touch, script, in
     run = mine;
     try {
       enter("playing");
-      await script(open(mine.signal));
+      const act = open(mine.signal);
+      do await script(act); while (loop);
       if (mine.signal.aborted) return;
       clear();
       change(() => ending);
@@ -229,12 +231,20 @@ export function createPlayer<S extends object>({ root, layout, touch, script, in
     }
   }
 
+  /** From whatever is showing, the poster included, back to the opening frame and on from there. */
+  function rewind() {
+    enter("playing");
+    root.dataset.leaving = "";
+    rewinding = true;
+    window.setTimeout(() => { void reset().then(() => { rewinding = false; delete root.dataset.leaving; if (phase === "playing" && !run) void play(); }); }, 220);
+  }
+
   const onVisibility = () => { if (document.hidden) freeze(); else thaw(); };
   document.addEventListener("visibilitychange", onVisibility);
   if (document.hidden) freeze();
 
   return {
-    start() { if (phase === "idle") void play(); },
+    start() { if (phase === "idle") rewind(); },
     stop() {
       // A person's pause outlasts scrolling away; the scene waits where they left it.
       if (paused || phase === "idle") return;
@@ -251,13 +261,7 @@ export function createPlayer<S extends object>({ root, layout, touch, script, in
         // Paused while going back to the start, so there is no run to resume.
         if (run || rewinding) enter("playing"); else void play();
       }
-      else if (phase === "idle") void play();
-      else if (phase === "done") {
-        enter("playing");
-        root.dataset.leaving = "";
-        rewinding = true;
-        window.setTimeout(() => { void reset().then(() => { rewinding = false; delete root.dataset.leaving; if (phase === "playing" && !run) void play(); }); }, 220);
-      }
+      else rewind();
     },
     dispose() {
       run?.abort();

@@ -6,7 +6,7 @@ Run commands from the repository root. Use the smallest check that reproduces th
 | --- | --- |
 | `pnpm verify:quick` | Typecheck, lint, renderer import guard, verification state, IPC scopes, announcements and timeline |
 | `pnpm verify:agents` | Harness, transport, host and remote-control fixtures |
-| `pnpm verify:desktop` | Engine and paired browser flows, renderer, showcase, browser regressions, build and Electron smoke |
+| `pnpm verify:desktop` | Engine and paired browser flows, renderer, website, browser regressions, build and Electron smoke |
 | `pnpm verify:ios` | Xcode unit tests and a sample approval UI launch and relaunch |
 | `pnpm verify:e2e` | Desktop followed by native checks |
 | `pnpm verify:full` | Typecheck, lint, all Vitest tests, build, desktop smoke and native checks |
@@ -31,7 +31,7 @@ A pull request runs its checks on eleven machines at once.
 | Tests 1 to 4 | Linux | Every test except the interface checks, a quarter each |
 | Mac interface 1 and 2 | Mac | Renderer, browser, feature and shell checks in Electron, split between the two |
 | Mac files | Mac | Git, worktrees, large folders and running programs |
-| Mac programs and controls | Mac | Terminals, agents, the simulator, the main process, and the control, sidebar, showcase, whole app and media checks |
+| Mac programs and controls | Mac | Terminals, agents, the simulator, the main process, and the control, sidebar, website, whole app and media checks |
 | Mac app | Mac | Build and the desktop smoke test |
 | Windows interface | Windows | Renderer checks in Electron |
 

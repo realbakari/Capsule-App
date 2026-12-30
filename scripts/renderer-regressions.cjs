@@ -39,17 +39,6 @@ app.whenReady().then(async () => {
     await check(`runRendererRegressions(${part})`);
     // What follows resizes the window through whole pages, once, after the first part.
     if (part !== 1) { app.exit(0); return; }
-    for (const width of [380, 900, 1280]) {
-      window.setContentSize(width, 800);
-      // The native resize arrives asynchronously, so measure only once the page has it.
-      await window.webContents.executeJavaScript(`new Promise((resolve, reject) => {
-        const deadline = performance.now() + 5000;
-        const look = () => innerWidth === ${width} ? requestAnimationFrame(() => requestAnimationFrame(resolve))
-          : performance.now() > deadline ? reject(new Error("Window stayed at " + innerWidth + ", not ${width}")) : requestAnimationFrame(look);
-        look();
-      })`);
-      await check("runLandingRegressions()");
-    }
     window.setContentSize(800, 600);
     for (const scheme of ["dark", "light"]) {
       await window.webContents.debugger.sendCommand("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });

@@ -9,7 +9,7 @@ export function plan(scope) {
   const build = [["pnpm", "build"], ["node", "scripts/smoke-test.mjs"]];
   const ios = [["xcodebuild"]];
   const flows = ["apps/desktop/src/main/remote-flow.test.ts", "packages/core/src/engine.test.ts",
-    "scripts/renderer-regressions.test.mjs", "scripts/showcase-regressions.test.mjs", "scripts/browser-regressions.test.mjs"];
+    "scripts/renderer-regressions.test.mjs", "scripts/site-regressions.test.mjs", "scripts/browser-regressions.test.mjs"];
   switch (scope) {
     case "quick": return [...checks, tests("scripts/verification.test.mjs", "scripts/renderer-boundary.test.mjs", "packages/shared/src/ipc-scopes.test.ts",
       "apps/desktop/src/renderer/src/lib/thread-announcement.test.ts", "apps/desktop/src/renderer/src/lib/turn-timeline.test.ts")];

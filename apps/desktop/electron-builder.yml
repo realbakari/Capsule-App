@@ -6,6 +6,8 @@ directories:
 afterPack: scripts/after-pack.cjs
 files:
   - out/**/*
+  # The website, which the host serves and the app never opens.
+  - "!out/site"
 # Native modules load a .node binary by path, which cannot be read from inside
 # the asar archive.
 asarUnpack:

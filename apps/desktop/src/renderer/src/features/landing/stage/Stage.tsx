@@ -9,9 +9,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CS
 import { PauseIcon, PlayIcon, RotateClockwiseIcon } from "../../shell/icons";
 import type { Phase, Player, Script } from "./act";
 import type { Layout } from "./layout";
-import "./stage.css";
 
-const SERVER = typeof window === "undefined";
 const COMPACT = "(max-width: 719px)";
 const STILL = "(prefers-reduced-motion: reduce)";
 /** The phone design's width, the column a 390 px screen leaves. */
@@ -43,19 +41,25 @@ export interface StageProps<S extends object> {
   height: number;
   compactHeight: number;
   initial: S;
-  /** The settled last frame. It is what the prerendered page and reduced motion show. */
+  /** The frame that tells the story on its own. It is what the page carries, and what reduced motion keeps. */
   poster: S;
+  /** Where the scene comes to rest, if that is not the poster. */
+  ending?: S;
   /** Whether the pointer is a finger, in either design. */
   touch?: boolean;
+  /** Start over when it ends. The script puts back what it changed, so nothing jumps. */
+  loop?: boolean;
   /** Must be stable: a function declared outside the component. */
   load: () => Promise<Script<S>>;
   children: (state: S, layout: Layout) => ReactNode;
 }
 
-export function Stage<S extends object>({ name, label, width, height, compactHeight, initial, poster, touch = false, load, children }: StageProps<S>) {
+export function Stage<S extends object>({ name, label, width, height, compactHeight, initial, poster, ending = poster, touch = false, loop = false, load, children }: StageProps<S>) {
   const compact = useMedia(COMPACT);
   const still = useMedia(STILL);
-  const [state, setState] = useState<S>(() => (SERVER || still ? poster : initial));
+  const [state, setState] = useState<S>(poster);
+  /** The page carries both designs and shows one. Once here, only that one is drawn. */
+  const [here, setHere] = useState(false);
   const [phase, setPhase] = useState<Phase>("idle");
   const view = useRef<HTMLDivElement>(null);
   const player = useRef<Player>(undefined);
@@ -63,32 +67,32 @@ export function Stage<S extends object>({ name, label, width, height, compactHei
 
   useEffect(() => {
     const box = view.current;
-    const root = box?.querySelector<HTMLElement>(".stage-canvas");
+    const root = box?.querySelector<HTMLElement>(`.stage-canvas[data-layout="${layout}"]`);
     if (!box || !root) return;
-    if (still) { setState(poster); setPhase("still"); return; }
-    setState(initial);
-    setPhase("idle");
+    setHere(true);
+    setState(poster);
+    setPhase(still ? "still" : "idle");
+    if (still) return;
     let gone = false;
     let seen = false;
-    const scroller = box.closest(".site");
     const near = new IntersectionObserver(([entry]) => {
       if (!entry?.isIntersecting) return;
       near.disconnect();
       Promise.all([import("./act"), load()]).then(([{ createPlayer }, script]) => {
         if (gone) return;
-        player.current = createPlayer({ root, layout, touch, script, initial, ending: poster, change: setState, onPhase: setPhase });
+        player.current = createPlayer({ root, layout, touch, loop, script, initial, ending, change: setState, onPhase: setPhase });
         if (seen) player.current.start();
       }, () => {
-        // The script did not arrive: show how it ends rather than how it begins.
-        if (!gone) { setState(poster); setPhase("still"); }
+        // The script did not arrive, so the poster is what there is to see.
+        if (!gone) setPhase("still");
       });
-    }, { root: scroller, rootMargin: "600px 0px" });
+    }, { rootMargin: "600px 0px" });
     const inView = new IntersectionObserver(([entry]) => {
       if (!entry) return;
       seen = entry.intersectionRatio >= 0.4;
       if (seen) player.current?.start();
       else if (!entry.isIntersecting) player.current?.stop();
-    }, { root: scroller, threshold: [0, 0.4] });
+    }, { threshold: [0, 0.4] });
     near.observe(box);
     inView.observe(box);
     return () => {
@@ -98,11 +102,11 @@ export function Stage<S extends object>({ name, label, width, height, compactHei
       player.current?.dispose();
       player.current = undefined;
     };
-  }, [still, layout, touch, initial, poster, load]);
+  }, [still, layout, touch, loop, initial, poster, ending, load]);
 
   const control = CONTROL[phase];
   const Icon = control.icon;
-  const layouts: Layout[] = SERVER ? ["wide", "compact"] : [layout];
+  const layouts: Layout[] = here ? [layout] : ["wide", "compact"];
   return <div className="stage" data-scene={name} data-phase={phase}>
     <div ref={view} role="img" aria-label={label}>
       {layouts.map((item) => <div key={item} className="stage-view" data-layout={item} aria-hidden="true"

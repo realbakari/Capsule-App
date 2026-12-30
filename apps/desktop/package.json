@@ -8,7 +8,7 @@
   "type": "module",
   "scripts": {
     "dev": "node ../../scripts/dev-desktop.mjs",
-    "build": "node ../../scripts/ensure-electron.mjs && node ../../scripts/ensure-voice.mjs && electron-vite build && node ../../scripts/build-policy-pages.mjs && node ../../scripts/build-public-pages.mjs",
+    "build": "node ../../scripts/ensure-electron.mjs && node ../../scripts/ensure-voice.mjs && electron-vite build && node ../../scripts/build-policy-pages.mjs && node ../../scripts/build-site.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {

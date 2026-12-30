@@ -99,7 +99,7 @@ describe("which page may read a link", () => {
     // The entry runs on import, so its order is read rather than run. The built page is checked in the browser.
     const entry = readFileSync(new URL("../../main.tsx", import.meta.url), "utf8");
     const at = (text: string) => { const index = entry.indexOf(text); expect(index, text).toBeGreaterThan(0); return index; };
-    expect(at("takeHostedLink()")).toBeLessThan(at("applyStoredTheme(window.capsule"));
+    expect(at("takeHostedLink()")).toBeLessThan(at("applyStoredTheme()"));
     expect(at("!hosted && !isPublicSite()")).toBeLessThan(at("resolveRemoteToken()."));
     expect(entry).toContain("ownPage ? readShareToken");
     expect(entry).toContain("!ownPage || shareToken ? undefined :");

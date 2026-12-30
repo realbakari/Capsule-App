@@ -18,6 +18,8 @@ export interface HeroState {
   review: boolean;
   message: string;
   push: "ready" | "working" | "done";
+  /** How many of the agents in the sidebar have finished their own work. */
+  others: number;
 }
 
 export const REQUEST = "Limit checkout to 10 requests a minute per account.";
@@ -30,8 +32,8 @@ export const STEPS = [
   "Run the checkout tests",
 ] as const;
 
-const initial: HeroState = { draft: "", sent: false, steps: 0, live: "", time: "", ask: "none", settled: false, files: false, review: false, message: "", push: "ready" };
-const poster: HeroState = { draft: "", sent: true, steps: STEPS.length, live: "", time: "", ask: "answered", settled: true, files: true, review: true, message: MESSAGE, push: "done" };
+const initial: HeroState = { draft: "", sent: false, steps: 0, live: "", time: "", ask: "none", settled: false, files: false, review: false, message: "", push: "ready", others: 0 };
+const poster: HeroState = { draft: "", sent: true, steps: STEPS.length, live: "", time: "", ask: "answered", settled: true, files: true, review: true, message: MESSAGE, push: "done", others: 2 };
 
 const ICONS = [<SearchIcon key="0" size={14} />, <DiffIcon key="1" size={14} />, <DiffIcon key="2" size={14} />, <TerminalIcon key="3" size={14} />, <TerminalIcon key="4" size={14} />];
 const LINES: Array<[number, number] | undefined> = [undefined, [25, 1], [16, 0], undefined, undefined];
@@ -83,7 +85,7 @@ function draw(state: HeroState, layout: Layout) {
   const running = state.sent && !state.settled;
   const when = !running ? "now" : state.ask === "waiting" ? <span className="sc-warn">Approval</span> : <span className="sc-working">Working</span>;
   return <div className="sc sc-window hero-scene" data-layout={layout} data-review={state.review || undefined}>
-    {compact ? null : <Sidebar joined={state.sent} row={{ project: "ledger-api", title: "Checkout rate limit", agent: "claude", when }} />}
+    {compact ? null : <Sidebar joined={state.sent} others={state.others} row={{ project: "ledger-api", title: "Checkout rate limit", agent: "claude", when }} />}
     <div className="sc-main">
       <Titlebar project="ledger-api" compact={compact}><Swap show={state.sent ? 1 : 0} items={["New conversation", "Checkout rate limit"]} /></Titlebar>
       <div className="sc-column">
@@ -116,5 +118,5 @@ const load = () => import("./scripts").then((module) => module.hero);
 
 export function HeroScene() {
   return <Stage name="a request, start to commit" width={1152} height={612} compactHeight={600} initial={initial} poster={poster} load={load}
-    label="Capsule’s window. A request to limit checkout to 10 requests a minute is sent to Claude Code. It lists each step as it works, asks before it starts a database, and runs the tests. Its three changed files are then committed and pushed from Review.">{draw}</Stage>;
+    label="Capsule’s window, with Codex and Gemini CLI at work on other tasks in the sidebar. A request to limit checkout to 10 requests a minute is sent to Claude Code. It lists each step as it works, asks before it starts a database, and runs the tests. Its three changed files are then committed and pushed from Review.">{draw}</Stage>;
 }

@@ -5,8 +5,11 @@
 import type { Act } from "../stage/act";
 import type { BoardState } from "./BoardScene";
 import type { CompareState } from "./CompareScene";
+import { BRANCHES, MERGE, NOTHING, type FlowState, type Leg } from "./FlowScene";
+import type { TeamState } from "./TeamScene";
 import { PHONE_STEPS, type PhoneState } from "./PhoneScene";
 import { BLOCK, NOTE, type ReviewState } from "./ReviewScene";
+import { CARRY_ON, type SwitchState } from "./SwitchScene";
 import { MESSAGE, REQUEST, STEPS, type HeroState } from "./HeroScene";
 
 export async function hero(act: Act<HeroState>) {
@@ -26,6 +29,8 @@ export async function hero(act: Act<HeroState>) {
     await act.set({ steps: index, live: STEPS[index]!, time: times[index]! });
     await act.wait([820, 950, 850][index]!);
   }
+  // The others get on with theirs meanwhile.
+  await act.set({ others: 1 });
 
   act.beat("ask");
   await act.set({ steps: 3, live: "" });
@@ -47,7 +52,7 @@ export async function hero(act: Act<HeroState>) {
   act.beat("reply");
   await act.set({ settled: true });
   await act.wait(650);
-  await act.set({ files: true });
+  await act.set({ files: true, others: 2 });
   await act.wait(1000);
 
   act.beat("review");
@@ -63,6 +68,108 @@ export async function hero(act: Act<HeroState>) {
   act.beat("commit");
   await act.set({ push: "done" });
   await act.wait(1800);
+}
+
+export async function flow(act: Act<FlowState>) {
+  await act.set({ drawn: true });
+  await act.wait(800);
+  for (const [branch, commits] of BRANCHES.entries()) {
+    act.beat(`branch ${branch + 1}`);
+    await act.set({ branch });
+    await act.wait(200);
+    const legs = [...NOTHING];
+    const go = async (step: number, leg: Leg) => { legs[step] = leg; await act.set({ legs: [...legs] }); };
+    const carry = async (step: number) => { await go(step, "out"); await act.wait(720); await go(step, "landed"); };
+    // Each sets off while the one before is still on its way.
+    await Promise.all(commits.map(async (_, step) => {
+      await act.wait(step * 480);
+      await go(step, "in");
+      await act.wait(700);
+      await carry(step);
+    }));
+    await act.wait(520);
+    // The merge is yours, so nothing runs in from an agent.
+    await carry(MERGE);
+    await act.wait(2600);
+    // What this branch added leaves the way it came, last first.
+    for (let step = MERGE; step >= 0; step -= 1) { await go(step, "none"); await act.wait(80); }
+    await act.wait(260);
+  }
+}
+
+export async function team(act: Act<TeamState>) {
+  act.beat("goal");
+  await act.wait(400);
+  await act.set({ goal: true });
+  await act.wait(600);
+  await act.set({ signal: "goal" });
+  await act.wait(600);
+  await act.set({ signal: undefined, lead: 1 });
+  await act.wait(800);
+  act.beat("split");
+  await act.set({ signal: "split" });
+  await act.wait(560);
+  for (const given of [1, 2, 3]) {
+    await act.set({ given });
+    await act.wait(80);
+  }
+  await act.set({ signal: undefined, lead: 2 });
+  await act.wait(800);
+  act.beat("tell");
+  await act.set({ told: 1 });
+  await act.wait(1900);
+  await act.set({ told: 2 });
+  await act.wait(700);
+  act.beat("ask");
+  await act.set({ done: [0], signal: "asking" });
+  await act.wait(600);
+  await act.set({ signal: "question" });
+  await act.wait(600);
+  await act.set({ signal: undefined, ask: "waiting" });
+  await act.wait(1800);
+  act.beat("answer");
+  await act.set({ ask: "answered" });
+  await act.wait(650);
+  await act.set({ signal: "answer", done: [0, 1] });
+  await act.wait(600);
+  await act.set({ signal: "answered" });
+  await act.wait(1200);
+  act.beat("fit");
+  await act.set({ done: [0, 1, 2], signal: "report" });
+  await act.wait(650);
+  await act.set({ signal: undefined, lead: 3 });
+  await act.wait(1200);
+}
+
+export async function switching(act: Act<SwitchState>) {
+  act.beat("limit");
+  act.place({ at: "agent", x: -1, y: -2 });
+  await act.wait(1300);
+  await act.set({ stopped: true });
+  await act.wait(1700);
+  act.beat("pick");
+  await act.click("agent");
+  await act.set({ picking: true });
+  await act.wait(600);
+  await act.click({ at: "codex", x: 0.4 });
+  await act.set({ agent: "codex" });
+  await act.wait(260);
+  await act.set({ picking: false });
+  await act.wait(300);
+  await act.type("draft", CARRY_ON, 32);
+  await act.wait(150);
+  await act.click("send");
+  await act.set({ asked: true, draft: "" });
+  act.rest();
+  await act.wait(500);
+  act.beat("work");
+  await act.set({ live: "Read the unfinished template" });
+  await act.wait(1100);
+  await act.set({ live: "Test an order that ships in two boxes" });
+  await act.wait(1300);
+  act.beat("done");
+  await act.set({ live: "", done: true });
+  await act.wait(2000);
 }
 
 export async function board(act: Act<BoardState>) {
@@ -88,9 +195,13 @@ export async function board(act: Act<BoardState>) {
 
 export async function compare(act: Act<CompareState>) {
   act.beat("work");
-  await act.wait(1400);
-  await act.set({ finished: 1 });
-  await act.wait(1300);
+  await act.wait(850);
+  await act.set({ tick: 1 });
+  await act.wait(850);
+  await act.set({ tick: 2, finished: 1 });
+  await act.wait(850);
+  await act.set({ tick: 3 });
+  await act.wait(850);
   await act.set({ finished: 2 });
   act.beat("choose");
   await act.wait(2000);
