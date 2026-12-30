@@ -160,6 +160,19 @@ it("records a turn as failed when the agent will not leave plan mode, and accept
   await expect(f.engine.sendMessage(message(f.session.id, "Again"))).resolves.toBeDefined();
 });
 
+it("shows a follow-up at once, and hands it over when the turn before it is saved", async () => {
+  const f = await fixture();
+  const saved = deferred();
+  f.internal.checkpointPending.set(f.dir, saved.promise);
+  const sending = f.engine.sendMessage(message(f.session.id, "And the other file?"));
+  await vi.waitFor(() => expect(run(f.engine, f.session.id)).toMatchObject({ status: "running", prompt: "And the other file?" }));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(f.send).not.toHaveBeenCalled();
+  saved.resolve();
+  await sending;
+  await vi.waitFor(() => expect(f.send).toHaveBeenCalledOnce());
+});
+
 it("ends a project's agents and waits for their checkpoints before removing it", async () => {
   const f = await fixture();
   const now = new Date().toISOString();

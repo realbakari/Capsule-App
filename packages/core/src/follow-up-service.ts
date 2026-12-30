@@ -208,7 +208,8 @@ export class FollowUpService {
     } else if (state.queue.length > 0) {
       this.save(run.sessionId, { ...state, held: heldReason(run) });
     }
-    this.schedule(run.sessionId, this.options.settleMs ?? 1_500);
+    // What waits was written for this moment: only the others that act on a turn's end go first.
+    this.schedule(run.sessionId, this.options.settleMs ?? 100);
   }
 
   private save(sessionId: string, state: FollowUps): void {

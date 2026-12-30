@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { git, repositoryRoot, tookTooLong } from "./git-process.js";
+import { git, tookTooLong } from "./git-process.js";
 
 /**
  * What the last snapshot of a worktree learned, kept for the next one.
@@ -19,6 +19,9 @@ const FOLDER = "capsule";
 export const OWN_INDEX_SETTINGS = ["-c", "core.splitIndex=false", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"] as const;
 
 export const snapshotIndexPath = (gitDir: string, head: string) => path.join(gitDir, FOLDER, `snapshot-index-${head}`);
+
+/** The top of a repository's files, and a folder's place under it: empty, or ending in a slash. */
+export interface RepositoryFolder { root: string; prefix: string }
 
 /** Copies an index so that its time is never later than the original's: a later one would hide an edit made in the same second. */
 export async function copyIndex(from: string, to: string): Promise<void> {
@@ -47,11 +50,10 @@ export async function keepSnapshotIndex(gitDir: string, head: string, index: str
  *
  * `loose` are the files Git would add as new, from the repository root.
  */
-export async function seedFromSnapshot(cwd: string, prefix: string, head: string, kept: string, copy: string, loose: ReadonlySet<string>, env: NodeJS.ProcessEnv, timeout?: number): Promise<boolean> {
+export async function seedFromSnapshot(cwd: string, { root, prefix }: RepositoryFolder, head: string, kept: string, copy: string, loose: ReadonlySet<string>, env: NodeJS.ProcessEnv, timeout?: number): Promise<boolean> {
   try { await copyIndex(kept, copy); } catch { return false; }
   const listed = await git(cwd, [...OWN_INDEX_SETTINGS, "diff-index", "--cached", "--raw", "-z", "--no-renames", "--no-relative", "--ignore-submodules=none", head], env, timeout);
   if (!listed.ok) return false;
-  const root = await repositoryRoot(cwd);
   const fields = listed.stdout.split("\0");
   const drop: string[] = [];
   for (let at = 0; at + 1 < fields.length; at += 2) {

@@ -3576,7 +3576,6 @@ export class CapsuleEngine {
     if ([...this.verificationPending.values()].some((check) => check.cwd === startingCwd)) {
       throw new Error("A workspace check is running. Cancel it or wait before starting another turn.");
     }
-    if (startingCwd) await this.checkpointPending.get(startingCwd);
     const attachments = validateMessageAttachments(input.attachments ?? []);
     if (!input.content.trim() && attachments.length === 0) {
       throw new Error("Write a message or attach a file first.");
@@ -3674,6 +3673,8 @@ export class CapsuleEngine {
     const baseline = this.captureTurnBaseline(run, session);
 
     if (command) {
+      // Its shell steps can change files too.
+      await baseline;
       const shell = await runCommandShell(command, this.commandShellContext(project, startingCwd));
       const expandedText = shell.text;
       commandProblems.push(...command.problems, ...shell.problems);
@@ -6625,6 +6626,8 @@ export class CapsuleEngine {
    */
   private async captureTurnBaseline(run: Run, session: Session): Promise<void> {
     const cwd = run.workingDirectory;
+    // The turn before is saved first, so that nothing this one changes can count as its work.
+    if (cwd) await this.checkpointPending.get(cwd);
     if (!cwd || this.stopped || session.temporary || this.temporary.has(session.id)) return;
     const saved = await captureCheckpoint(cwd, threadSnapshotRef(session.id, "base", run.id), { skipLarge: true }).catch((error: unknown) => ({ ok: false, detail: String(error), notRepository: false }));
     if (!saved.ok && !saved.notRepository) this.log(`Could not save the folder before turn ${run.id}: ${saved.detail}`);
