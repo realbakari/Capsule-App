@@ -208,6 +208,19 @@ export async function runUiPolishRegressions(host: HTMLElement) {
       assert(place.title === "@@ -20,2 +20,3 @@ function read() {", `A hunk's tooltip says ${place.title}`);
       assert(document.querySelector(".file-diff-chip--add")?.textContent === "+1" && !document.querySelector(".file-diff-chip--del"), "A file with nothing removed still counts it");
     }
+    // The lines a patch leaves out come in from the whole file, nearest first, and are not open to notes.
+    const everyLine = parseUnifiedDiff(`diff --git a/b.ts b/b.ts\n--- a/b.ts\n+++ b/b.ts\n@@ -1,30 +1,31 @@\n${Array.from({ length: 20 }, (_, index) => ` line ${index + 1}\n`).join("")}+added\n${Array.from({ length: 10 }, (_, index) => ` line ${index + 21}\n`).join("")}`)[0]!;
+    const near = parseUnifiedDiff("diff --git a/b.ts b/b.ts\n--- a/b.ts\n+++ b/b.ts\n@@ -20,4 +20,5 @@\n line 20\n+added\n line 21\n line 22\n line 23\n")[0]!;
+    for (const split of [false, true]) {
+      root.render(<FileDiff key={`more-${split}`} file={near} split={split} expanded onAddComment={() => {}} readWhole={async () => everyLine} />);
+      const drawn = () => document.querySelector(`.file-diff-body${split ? ".is-split" : ":not(.is-split)"}`);
+      await until(() => drawn()?.querySelector('[aria-label="Show the 19 lines above"]'));
+      const notes = drawn()!.querySelectorAll(".diff-gutter-add-btn").length;
+      drawn()!.querySelector<HTMLButtonElement>('[aria-label="Show the 19 lines above"]')!.click();
+      await until(() => Array.from(drawn()?.querySelectorAll("code") ?? []).some((code) => code.textContent?.trim() === "line 1"));
+      assert(!drawn()!.querySelector('[aria-label$=" above"]') && drawn()!.querySelector('[aria-label="Show the 7 lines below"]'), "The lines still left out are not counted from the whole file");
+      assert(drawn()!.querySelectorAll(".diff-gutter-add-btn").length === notes, "A line outside the patch can be noted");
+    }
     // Without controls, a hunk at the top of its file has nothing to say.
     root.render(<FileDiff key="top" file={file} split={false} expanded />);
     await until(() => document.querySelector(".file-diff-body:not(.is-split) .diff-row"));

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseUnifiedDiff, type GitDiffOptions, type OmittedDiffFile, type ReviewCommit, type ReviewTargets } from "@capsule/shared";
 import { git, gitExcerpt, inRepository, repositoryRoot } from "./git-process.js";
-import { CANONICAL_PATCH_FLAGS } from "./git-output.js";
+import { patchFlags } from "./git-output.js";
 import { readFailure } from "./git.js";
 import { withUtf16Text } from "./utf16-diff.js";
 
@@ -15,7 +15,7 @@ export const REVIEW_NEW_FILE_BYTES = 1_000_000;
 export const REVIEW_NEW_FILE_LIMIT = 200;
 const REVIEW_COMMIT_LIMIT = 100;
 
-const DIFF = ["--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--find-renames", ...CANONICAL_PATCH_FLAGS];
+const DIFF = ["--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--find-renames"];
 
 export interface ReviewPatch {
   patch: string;
@@ -31,7 +31,7 @@ export interface ReviewPatch {
  * whatever follows the byte budget, come back in `omitted` instead of
  * failing the whole read.
  */
-export async function readReviewPatch(cwd: string, args: string[], relative: string | undefined, options: { untracked: boolean; ignoreWhitespace?: boolean }): Promise<ReviewPatch> {
+export async function readReviewPatch(cwd: string, args: string[], relative: string | undefined, options: { untracked: boolean; ignoreWhitespace?: boolean; whole?: boolean }): Promise<ReviewPatch> {
   // Paths are named from the repository root, and new files above a project's subfolder belong in the diff.
   cwd = await repositoryRoot(cwd);
   const paths = ["--", ...(relative ? [relative] : [])];
@@ -39,7 +39,7 @@ export async function readReviewPatch(cwd: string, args: string[], relative: str
   const index = options.untracked ? await untrackedIndex(cwd, paths, omitted) : undefined;
   try {
     const env = index ? { ...process.env, GIT_INDEX_FILE: index.file } : process.env;
-    const diff = [...DIFF, ...(options.ignoreWhitespace ? ["-w"] : []), ...args, ...paths];
+    const diff = [...DIFF, ...patchFlags(options), ...args, ...paths];
     const result = await gitExcerpt(cwd, diff, REVIEW_DIFF_BYTES, 30_000, env)
       .catch(async (error: Error) => { throw new Error(await readFailure(cwd, error.message, "Could not read the diff.")); });
     if (!result.truncated) return { patch: await withUtf16Text(cwd, result.stdout, options.ignoreWhitespace), omitted };
@@ -130,12 +130,12 @@ async function hasHead(cwd: string): Promise<boolean> {
 /** Every change in the working tree against the last commit, new files included. */
 export async function readWorkingTreePatch(cwd: string, relative?: string, options: GitDiffOptions = {}): Promise<ReviewPatch> {
   const base = await hasHead(cwd) ? "HEAD" : await emptyTree(cwd);
-  return readReviewPatch(cwd, [base], relative, { untracked: true, ignoreWhitespace: options.ignoreWhitespace });
+  return readReviewPatch(cwd, [base], relative, { ...options, untracked: true });
 }
 
 export async function readGitDiff(workingDirectory: string, relative?: string, options: GitDiffOptions = {}): Promise<string> {
   return inRepository(workingDirectory, async () => (await readWorkingTreePatch(workingDirectory, relative, options)).patch,
-    JSON.stringify(["readGitDiff", workingDirectory, relative, Boolean(options.ignoreWhitespace)]));
+    JSON.stringify(["readGitDiff", workingDirectory, relative, Boolean(options.ignoreWhitespace), Boolean(options.whole)]));
 }
 
 async function resolves(cwd: string, ref: string): Promise<boolean> {
@@ -224,6 +224,6 @@ export async function readCommitPatch(cwd: string, oid: string, relative: string
   if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(oid)) throw new Error("Choose a commit by its full commit ID.");
   const parent = await git(cwd, ["rev-parse", "--verify", "--quiet", `${oid}^1^{commit}`]);
   const from = parent.ok ? parent.stdout.trim() : await emptyTree(cwd);
-  const read = await readReviewPatch(cwd, [from, oid], relative, { untracked: false, ignoreWhitespace: options.ignoreWhitespace });
+  const read = await readReviewPatch(cwd, [from, oid], relative, { ...options, untracked: false });
   return { ...read, ...(parent.ok ? { base: from } : {}) };
 }

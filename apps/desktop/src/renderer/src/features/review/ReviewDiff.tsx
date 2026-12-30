@@ -138,6 +138,14 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
     clearReviewComments(thread);
     requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("textarea.composer-field")?.focus());
   };
+  const readWhole = async (relative: string) => {
+    const options = { ignoreWhitespace, whole: true };
+    try {
+      const result = selection.kind === "turn" ? await api.turnDiff(selection.runId!, { ...options, relative })
+        : await api.gitScopedDiff(projectId, selection.kind, relative, sessionId, { ...options, ...(selection.kind === "branch" ? { base: selection.base } : selection.kind === "commit" ? { commit: selection.oid } : {}) });
+      return parseUnifiedDiff(result.patch)[0];
+    } catch (error) { setNotice(formatUserError(error)); return undefined; }
+  };
   // Staging a file from the list, or an agent editing one, changes the status; read again.
   const changes = JSON.stringify(git?.files ?? []);
   const scope: DiffScope = selection.kind;
@@ -419,6 +427,7 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
                     {headerTools?.(file)}
                     <button type="button" className="icon-btn" title="Copy path" aria-label={`Copy path of ${file.path}`} onClick={() => copyPath(file.path)}><CopyIcon size={13} /></button>
                     {openInEditor && file.status !== "deleted" ? <button type="button" className="icon-btn" title="Open in editor" aria-label={`Open ${file.path} in editor`} onClick={() => openInEditor(file.path)}><ExternalLinkIcon size={13} /></button> : null}
+                  readWhole={file.status === "modified" && !file.converted ? () => readWhole(file.path) : undefined}
                   </>}
                   onAddComment={readOnly ? undefined : (_path, line, side) => { const target = diffPlace(file, line, side); if (target) startReviewDraft(thread, target); }}
                   lineNote={(line, side) => {

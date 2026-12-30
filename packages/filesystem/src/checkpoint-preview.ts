@@ -1,6 +1,6 @@
 import type { TurnDiffOptions, TurnDiffResult } from "@capsule/shared";
 import { hasCheckpoint } from "./checkpoints.js";
-import { CANONICAL_PATCH_FLAGS, parseNumstat } from "./git-output.js";
+import { patchFlags, parseNumstat } from "./git-output.js";
 import { gitExcerpt, inRepository } from "./git-process.js";
 import { gitDataOffloaded, OFFLOADED_DATABASE } from "./git.js";
 
@@ -38,7 +38,7 @@ function readCheckpoint(cwd: string, to: string, from: string, options: TurnDiff
     // A literal pathspec keeps punctuation in a filename from becoming a glob.
     // The parser needs canonical prefixes even for binary/metadata-only patches
     // without ---/+++ headers. Never inherit diff.noprefix or mnemonicPrefix.
-    const base = ["--literal-pathspecs", "diff", "--ignore-submodules=none", "--no-ext-diff", "--no-textconv", "--no-renames", ...CANONICAL_PATCH_FLAGS, ...(options.ignoreWhitespace ? ["-w"] : [])];
+    const base = ["--literal-pathspecs", "diff", "--ignore-submodules=none", "--no-ext-diff", "--no-textconv", "--no-renames", ...patchFlags(options)];
     const range = [from, to, "--", ...(relative ? [relative] : [])];
     const files: TurnDiffResult["files"] = [];
     let filesTruncated = false;

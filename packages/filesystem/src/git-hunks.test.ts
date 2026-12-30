@@ -26,6 +26,15 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
+it("reads every line of one file when asked, in each scope", async () => {
+  write("app.txt", lines(40, (n) => n === 20 ? "TWENTY" : `line ${n}`));
+  git("add", ".");
+  for (const scope of ["staged", "uncommitted"] as const) {
+    const [near, whole] = await Promise.all([false, true].map(async (all) => parseUnifiedDiff((await readScopedDiff(root, scope, "app.txt", { whole: all })).patch)[0]!.hunks[0]!.lines.length));
+    expect([near, whole]).toEqual([8, 41]);
+  }
+});
+
 async function file(scope: Exclude<DiffScope, "turn">, name: string): Promise<DiffFile | undefined> {
   return parseUnifiedDiff((await readScopedDiff(root, scope)).patch).find((item) => item.path === name);
 }

@@ -1989,6 +1989,7 @@ function registerIpc(): void {
       {
         ignoreWhitespace: optBool((options as { ignoreWhitespace?: unknown } | undefined)?.ignoreWhitespace, channel, 4),
         base: optStr((options as { base?: unknown } | undefined)?.base, channel, 4),
+        whole: optBool((options as { whole?: unknown } | undefined)?.whole, channel, 4),
         commit: optStr((options as { commit?: unknown } | undefined)?.commit, channel, 4),
       },
     );
@@ -2578,9 +2579,9 @@ function registerIpc(): void {
   );
   handle(IPC_CHANNELS.providerUsage, () => requireEngine().providerUsage());
   handle(IPC_CHANNELS.turnDiff, (runId, options) => {
-    const value = options as { relative?: unknown; summaryOnly?: unknown; ignoreWhitespace?: unknown } | undefined;
+    const value = options as { relative?: unknown; summaryOnly?: unknown; ignoreWhitespace?: unknown; whole?: unknown } | undefined;
     const channel = IPC_CHANNELS.turnDiff;
-    return requireEngine().turnDiff(id(runId, channel, 0), { relative: optStr(value?.relative, channel, 1), summaryOnly: optBool(value?.summaryOnly, channel, 1), ignoreWhitespace: optBool(value?.ignoreWhitespace, channel, 1) });
+    return requireEngine().turnDiff(id(runId, channel, 0), { relative: optStr(value?.relative, channel, 1), summaryOnly: optBool(value?.summaryOnly, channel, 1), ignoreWhitespace: optBool(value?.ignoreWhitespace, channel, 1), whole: optBool(value?.whole, channel, 1) });
   });
   handle(IPC_CHANNELS.restoreToTurn, (request) => {
     const channel = IPC_CHANNELS.restoreToTurn;

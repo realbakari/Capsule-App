@@ -3,6 +3,10 @@ import type { GitChange } from "@capsule/shared";
 /** Machine-read patches must not inherit terminal colors, custom prefixes or a prose form for submodules. */
 export const CANONICAL_PATCH_FLAGS = ["--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--submodule=short"];
 
+/** The flags for the ways Review can ask for a patch. */
+export const patchFlags = (options: { ignoreWhitespace?: boolean; whole?: boolean }): string[] =>
+  [...CANONICAL_PATCH_FLAGS, ...(options.ignoreWhitespace ? ["-w"] : []), ...(options.whole ? ["--unified=1000000"] : [])];
+
 /** Porcelain v1 -z: renamed destination first, then original name. */
 export function parsePorcelain(text: string): GitChange[] {
   const fields = text.split("\0");

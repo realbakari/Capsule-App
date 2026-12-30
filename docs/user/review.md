@@ -31,6 +31,9 @@ edited, a bar runs under the words that changed. A line that was mostly rewritte
 has no bars. A change that lets a file run as a program, or stops that, is named
 beside the file.
 
+A change comes with three lines on each side. The arrow at the start of its
+heading shows 20 more above it, and one under the last change shows more below.
+
 The **View** menu puts the old and new code side by side or wraps long lines.
 Drag the panel's left edge to give the code more room. From the keyboard, `Tab`
 to the edge and press `←` to widen the panel, `→` to narrow it, or `Home` and

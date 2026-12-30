@@ -1066,11 +1066,15 @@ export interface TurnDiffOptions {
   relative?: string;
   /** Compare lines with all whitespace ignored (git diff -w). */
   ignoreWhitespace?: boolean;
+  /** Every line of the file, not only those around a change. */
+  whole?: boolean;
 }
 
 export interface GitDiffOptions {
   /** Compare lines with all whitespace ignored (git diff -w). */
   ignoreWhitespace?: boolean;
+  /** Every line of the file, not only those around a change. */
+  whole?: boolean;
   /** Branch: the ref to measure from, local or remote. Absent: the default branch. */
   base?: string;
   /** Commit: the full commit ID to show. */

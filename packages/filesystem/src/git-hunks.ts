@@ -8,7 +8,7 @@ import { readCommitPatch, readReviewPatch, readWorkingTreePatch, reviewBase } fr
 
 /** `from` is the branch the work was started from, measured from when no base was chosen. */
 export async function readScopedDiff(cwd: string, scope: GitDiffScope, relative?: string, options: GitDiffOptions & { from?: string } = {}): Promise<ScopedDiff> {
-  const read = { ignoreWhitespace: options.ignoreWhitespace };
+  const read = { ignoreWhitespace: options.ignoreWhitespace, whole: options.whole };
   return inRepository(cwd, async () => {
     const result = await (async (): Promise<ScopedDiff> => {
       if (scope === "uncommitted") return readWorkingTreePatch(cwd, relative, options);
@@ -22,7 +22,7 @@ export async function readScopedDiff(cwd: string, scope: GitDiffScope, relative?
       return { base, ...await readReviewPatch(cwd, [mergeBase.stdout.trim()], relative, { ...read, untracked: true }) };
     })();
     return { patch: result.patch, ...(result.base ? { base: result.base } : {}), ...(result.omitted?.length ? { omitted: result.omitted } : {}) };
-  }, JSON.stringify(["readScopedDiff", cwd, scope, relative, Boolean(options.ignoreWhitespace), options.base ?? "", options.from ?? "", options.commit ?? ""]));
+  }, JSON.stringify(["readScopedDiff", cwd, scope, relative, Boolean(options.ignoreWhitespace), Boolean(options.whole), options.base ?? "", options.from ?? "", options.commit ?? ""]));
 }
 
 type Target = "index" | "worktree";
