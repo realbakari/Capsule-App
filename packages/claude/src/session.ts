@@ -6,7 +6,7 @@ import path from "node:path";
 import { query, type Query, type ModelInfo, type SDKMessage, type SDKResultMessage, type SDKUserMessage, type CanUseTool, type HookCallback, type PermissionResult, type PermissionMode, type OnElicitation, type ElicitationResult, type ModelUsage, type SDKAPIRetryMessage, type SDKModelRefusalFallbackMessage, type SDKRateLimitInfo, type FastModeDisabledReason, type FastModeState } from "@anthropic-ai/claude-agent-sdk";
 import { spawnCommand, stopChild } from "@capsule/process";
 import { AgentAuthRequiredError, AgentTimeoutError, withDeadline, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession, type SteerTranscript } from "@capsule/acp";
-import { changeBetween, changeFromHunks, drasticCommand, drasticPowerShell, formatResetTime, mcpElicitationRefusal, permissionSubject, readDelegationDetails, readMcpElicitation, readRequestReason, subagentTitle, type PermissionSubject, type ToolFileChange, readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readClaudeSubscriptionUsage, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ProviderSubscriptionUsage, type ReportedContextUsage, returnedPictures } from "@capsule/shared";
+import { changeBetween, changeFromHunks, isAgentCommand, drasticCommand, drasticPowerShell, formatResetTime, mcpElicitationRefusal, permissionSubject, readDelegationDetails, sanitizeDisplayText, readMcpElicitation, readRequestReason, subagentTitle, type PermissionSubject, type ToolFileChange, readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readClaudeSubscriptionUsage, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ProviderSubscriptionUsage, type ReportedContextUsage, returnedPictures } from "@capsule/shared";
 import { confirmsGoal, goalProgress, localReply, reportedGoal, savedOutcome, type ClaudeGoal } from "./goal.js";
 import { ClaudePlan } from "./plan.js";
 import { ClaudeInput } from "./input.js";
@@ -27,7 +27,6 @@ const FAST_REFUSALS: Partial<Record<FastModeDisabledReason, string>> = {
 const SHELLS: ReadonlySet<string> = new Set(["Bash", "PowerShell"]);
 /** `/clear` and its aliases: Claude keeps running but moves to a new session. */
 /** One of Claude's own commands, or the person's. */
-const COMMAND = /^\/[\w:-]+(?=\s|$)/u;
 const CLEARS = /^\s*\/(?:clear|reset|new)(?:\s|$)/;
 /** Opening waits for the CLI's own MCP servers and a saved conversation, which can take minutes; a setting never does. */
 const START_TIMEOUT_MS = 180_000;
@@ -293,7 +292,7 @@ export class DirectClaudeSession implements DirectAgentSession {
     if (!this.running || !this.nativeId) throw new Error("This agent session is not running.");
     if (this.turn || this.setting) throw new Error("This agent already has an active operation.");
     // Claude looks for a command only in the last text it is given, and still reads what comes before that.
-    const command = typeof input === "string" ? undefined : input.find((block) => block.type === "text" && COMMAND.test(block.text));
+    const command = typeof input === "string" ? undefined : input.find((block) => block.type === "text" && isAgentCommand(block.text));
     if (command && typeof input !== "string") input = [...input.filter((block) => block !== command), command];
     // Claude Code takes a goal only as a message that is nothing else.
     const content: SDKUserMessage["message"]["content"] = goal ? `/goal ${goal.objective}` : typeof input === "string" ? input : input.map((block) => {
@@ -324,7 +323,7 @@ export class DirectClaudeSession implements DirectAgentSession {
    */
   async steer(text: string): Promise<void> {
     const turn = this.turn;
-    if (!turn || this.closed || !this.nativeId || turn.cancelling || turn.planned || turn.clears || turn.goal || text.startsWith("/")) throw new Error("Claude cannot take this message during its turn.");
+    if (!turn || this.closed || !this.nativeId || turn.cancelling || turn.planned || turn.clears || turn.goal || isAgentCommand(text)) throw new Error("Claude cannot take this message during its turn.");
     const uuid = randomUUID();
     this.input.push({ type: "user", uuid, session_id: this.nativeId, parent_tool_use_id: null, priority: "next", origin: { kind: "human" }, message: { role: "user", content: text } });
     (turn.steers ??= new Map()).set(uuid, { text, read: false });

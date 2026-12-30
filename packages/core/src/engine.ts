@@ -3,7 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import { checkRun } from "./run-verification.js";
 import { FolderActivity, foldersOverlap } from "./folder-activity.js";
-import { directAttachmentProblem, mcpDelivery, notesForAgent, TEAM_WAKE_OPEN, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type ToolStatus, type VerificationResult, withoutApostrophes } from "@capsule/shared";
+import { directAttachmentProblem, isAgentCommand, trimMessage, mcpDelivery, notesForAgent, TEAM_WAKE_OPEN, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type ToolStatus, type VerificationResult, withoutApostrophes } from "@capsule/shared";
 import { ACTIVE_RUN_STATUSES, ENDED_RUN_STATUSES, requestedTool, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
 import { cleanReply, localTimings, TextBudget, OUTPUT_LIMIT_ERROR, foldText, searchSessionTitles, searchTerms } from "@capsule/shared";
 import type { FollowUpOp, FollowUps } from "@capsule/shared";
@@ -1861,7 +1861,7 @@ export class CapsuleEngine {
   async steerHarness(sessionId: string, instruction: string): Promise<HarnessControlResult> {
     this.assertWorkAllowed();
     const session = this.requireHarnessSession(sessionId);
-    const text = instruction.trim();
+    const text = trimMessage(instruction);
     if (!text) throw new Error("Steer instruction is empty");
     if (this.commandCall(text, this.requireProject(session.projectId))) {
       throw new Error("A Capsule command runs as its own turn.");
@@ -3544,7 +3544,7 @@ export class CapsuleEngine {
     // A run gets its contract once the agent is ready, so none means no earlier turn reached it.
     const goalOnly = (run: Pick<Run, "agentId" | "prompt">) => run.agentId === "claude" && Boolean(goalCommand(run.prompt));
     // An agent reads its own command only at the very start of a message.
-    const agentCommand = (text: string) => /^\/[\w:-]+(?=\s|$)/u.test(text.trim()) && !goalCommand(text) && !this.commandCall(text, project);
+    const agentCommand = (text: string) => isAgentCommand(text) && !goalCommand(text) && !this.commandCall(text, project);
     // Neither can carry what goes with a first message, so that waits for the next.
     const reached = priorRuns.filter((run) => run.contractId);
     const instructedBefore = reached.some((run) => !goalOnly(run) && !agentCommand(run.prompt));
@@ -3584,7 +3584,7 @@ export class CapsuleEngine {
     }
     const command = call ? prepareCommand(call, { cwd: startingCwd, room: MAX_MESSAGE_ATTACHMENTS - attachments.length }) : undefined;
     if (command) attachments.push(...command.attachments);
-    const prompt = input.content.trim() || `Review the attached file${attachments.length === 1 ? "" : "s"}.`;
+    const prompt = trimMessage(input.content) || `Review the attached file${attachments.length === 1 ? "" : "s"}.`;
     let runtimePrompt = `${prompt}${attachmentPromptBlock(attachments)}`;
     const mode = (firstTurn ? call?.entry.command.mode ?? profileMode(commandProfile) : undefined) ?? input.mode ?? session.mode;
     const harnessId = this.resolveHarnessId(session, project, commandProfile ? session.agentId : input.agentId, mode);
@@ -6106,7 +6106,7 @@ export class CapsuleEngine {
   private interruptedCommand({ id, sessionId, prompt }: InterruptedTurn["run"]): Pick<InterruptedTurn, "command" | "again"> {
     const project = this.repos.getProject(this.repos.getSession(sessionId)?.projectId ?? "");
     if (!project) return {};
-    if (!/^\/[\w:-]+(?=\s|$)/u.test(prompt.trim()) || this.commandCall(prompt, project)) return { command: false };
+    if (!isAgentCommand(prompt) || this.commandCall(prompt, project)) return { command: false };
     const runs = this.repos.listRunOutlines(sessionId);
     const before = this.repos.getRun(runs[runs.findIndex((run) => run.id === id) + 1]?.id ?? "");
     return { command: true, again: before?.prompt === prompt && before.error === INTERRUPTED_ERROR };

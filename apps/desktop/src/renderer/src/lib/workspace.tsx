@@ -1,7 +1,7 @@
 import { modalOpen } from "./modal-focus";
 import { applyAppearance } from "./appearance";
 import { CYCLE_FAVORITE_MODEL_EVENT, useFavoriteModels, useTurnMode } from "./turn-mode";
-import { ACT_ON_PLAN_PROMPT, agentEnabled, isHarnessId, type TurnMode } from "@capsule/shared";
+import { ACT_ON_PLAN_PROMPT, agentEnabled, isAgentCommand, isHarnessId, trimMessage, type TurnMode } from "@capsule/shared";
 import { RequestScope } from "./request-scope";
 import { UNTITLED, blankConversation, resolveWorkspaceSelection, selectionAfterLeaving, selectionFor } from "./workspace-selection";
 import { requestsFor } from "./thread-waiting";
@@ -1799,7 +1799,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     const submissionKey = currentDraftKey, guardKey = inTurn ? `follow-up:${submissionKey}` : submissionKey;
     const submittedRevision = draftRevision.current;
     const typedText = command ?? draft;
-    const content = command ?? (draft.trim() || (skillId ? `Use the ${skills.find((item) => item.id === skillId)?.name ?? "selected"} skill.` : ""));
+    const content = command ?? (trimMessage(draft) || (skillId ? `Use the ${skills.find((item) => item.id === skillId)?.name ?? "selected"} skill.` : ""));
     const filesToSend = command ? [] : attachmentState.current.value;
     const promptSkill = command ? undefined : skillId;
     if ((!content && filesToSend.length === 0) || (busy && !inTurn) || submissions.current.has(guardKey)) return false;
@@ -1822,7 +1822,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
        * expected path, not a failure.
        */
       const steerable = (followUp ?? settings?.followUpBehavior) === "steer" && Boolean(agent) && Boolean(activeRun)
-        && !command && !content.startsWith("/") && filesToSend.length === 0 && !promptSkill
+        && !command && !isAgentCommand(content) && filesToSend.length === 0 && !promptSkill
         && canSteerTurn({ harness: agent, session, status: harnessStatuses[threadId], mayControl: api.isDesktop !== false || api.remoteMode === "control" });
       // Clear first and hold the key, so a second Enter cannot send the same text twice.
       submissions.current.add(guardKey);

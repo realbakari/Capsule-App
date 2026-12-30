@@ -60,6 +60,7 @@ export * from "./usage-summary.js";
 export * from "./day-key.js";
 export * from "./notices.js";
 export * from "./follow-ups.js";
+export * from "./message-text.js";
 export * from "./board.js";
 export * from "./plan-mode.js";
 export * from "./share.js";

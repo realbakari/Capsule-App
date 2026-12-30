@@ -478,7 +478,7 @@ it("puts a message into the turn under way, and ends the turn once Claude has re
     const turn = f.session.prompt("Work");
     await vi.waitFor(() => expect(f.wire()).toContain('"content":"Work"'));
     await expect(f.session.steer("/compact")).rejects.toThrow("during its turn");
-    await f.session.steer("Also the tests");
+    await f.session.steer("/work/a.ts needs tests too");
     expect(await turn).toEqual({ stopReason: "end_turn" });
     expect(f.wire()).toContain('"priority":"next"');
     await expect(f.session.steer("Too late")).rejects.toThrow("during its turn");

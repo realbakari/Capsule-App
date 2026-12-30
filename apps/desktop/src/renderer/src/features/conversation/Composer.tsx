@@ -49,7 +49,7 @@ import {
 import { ComposerMenu, detectTrigger, listedPath, matchesSpaced, spacedMention, type SuggestItem } from "./ComposerMenu";
 import { StashPanel } from "./StashPanel";
 import { ContextFullNotice, SecretNotice } from "./ComposerNotices";
-import { findSecrets } from "@capsule/shared";
+import { findSecrets, isAgentCommand } from "@capsule/shared";
 import { useNextStep } from "./use-next-step";
 import { useIssueMentions } from "./use-issue-mentions";
 import { stopReading } from "../../lib/read-aloud";
@@ -649,7 +649,7 @@ export function Composer({
     if (waitForFiles(continueToNew ? "next" : "send")) return;
     if (workspace.queuedEdit) { await workspace.saveQueuedEdit(); return; }
     // The agent hears nothing until its question is answered, so what is written now is the answer.
-    if (answering && (draft.trim() || attachments.length) && !skillId && !/^\s*[/!]/u.test(draft)) {
+    if (answering && (draft.trim() || attachments.length) && !skillId && !isAgentCommand(draft) && !draft.trimStart().startsWith("!")) {
       const { request, question } = answering, text = draft, files = attachments;
       setDraft("");
       for (const file of files) workspace.removeAttachment(file.path);
@@ -935,7 +935,7 @@ export function Composer({
   const running = Boolean(activeRun) || (workspace.turnStarting && hasContent);
   const takesSteers = canSteerTurn({ harness: harnesses.find((item) => item.id === session?.harnessId), session, status: harnessStatus, mayControl: !readOnlyViewer });
   /* Whether this draft could go into the running turn at all; the setting picks between that and the queue. */
-  const canSteerDraft = attachments.length === 0 && !skillId && !draft.trimStart().startsWith("/") && takesSteers;
+  const canSteerDraft = attachments.length === 0 && !skillId && !isAgentCommand(draft) && takesSteers;
   const steerTurn = settings?.followUpBehavior === "steer" && canSteerDraft && Boolean(activeRun);
   const resolvingContext = resolver.pending.filter((item) => !item.error);
   const contextWait = resolvingContext.length
