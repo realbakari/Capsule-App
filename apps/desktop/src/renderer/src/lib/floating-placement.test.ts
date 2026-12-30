@@ -8,6 +8,12 @@ it("keeps a header menu below its trigger and clips its height to available spac
   expect(floatingPlacement({ top: 10, bottom: 40, left: 20, right: 100 }, { width: 200, height: 900 }, { width: 800, height: 500 }))
     .toEqual({ left: 20, top: 46, maxWidth: 784, maxHeight: 446 });
 });
+it("stays on the side it opened while its list is filtered", () => {
+  const control = { top: 330, bottom: 354, left: 20, right: 200 };
+  const place = (height: number, above?: boolean) => floatingPlacement(control, { width: 300, height }, { width: 800, height: 800 }, { preferAbove: true, above, maxHeight: 384 }).top;
+  expect(place(384)).toBe(360);
+  expect(place(300, false)).toBe(360);
+});
 it("grows a menu from the edge nearest its trigger", () => {
   const trigger = { top: 10, bottom: 40, left: 20, right: 100 };
   expect(originToward(trigger, { left: 20, top: 46, width: 200, height: 300 })).toBe("40px 0px");

@@ -64,6 +64,7 @@ export function MenuSelect({
 
   useLayoutEffect(() => {
     if (!open || !root.current) return;
+    let above: boolean | undefined;
     const place = () => {
       const rect = root.current?.getBoundingClientRect();
       if (!rect) return;
@@ -72,7 +73,8 @@ export function MenuSelect({
       const width = Math.max(minWidth, pop.current?.getBoundingClientRect().width ?? 0);
       const height = pop.current?.scrollHeight ?? MAX_HEIGHT;
       const placed = floatingPlacement(rect, { width, height },
-        { width: window.innerWidth, height: window.innerHeight }, { preferAbove: true, maxHeight: MAX_HEIGHT });
+        { width: window.innerWidth, height: window.innerHeight }, { preferAbove: true, above, maxHeight: MAX_HEIGHT });
+      above ??= placed.top < rect.top;
       const transformOrigin = originToward(rect, { left: placed.left, top: placed.top, width, height: Math.min(height, placed.maxHeight) });
       const next = { ...placed, minWidth, transformOrigin };
       setPos((current) => Object.keys(next).every((key) => current[key as keyof typeof next] === next[key as keyof typeof next]) ? current : next);
@@ -81,11 +83,12 @@ export function MenuSelect({
     const observer = new ResizeObserver(place);
     observer.observe(root.current);
     if (pop.current) observer.observe(pop.current);
-    window.addEventListener("resize", place);
+    const resize = () => { above = undefined; place(); };
+    window.addEventListener("resize", resize);
     window.addEventListener("scroll", place, true);
     return () => {
       observer.disconnect();
-      window.removeEventListener("resize", place);
+      window.removeEventListener("resize", resize);
       window.removeEventListener("scroll", place, true);
     };
   }, [open]);
