@@ -8,13 +8,14 @@ function Updates() {
     <article className="site-release">
       <aside><span className="site-release-version">{RELEASE}</span><time dateTime={RELEASE_DATE}>December 30, 2026</time></aside>
       <div>
-        <h2>Pick up a long conversation where you left it</h2>
+        <h2>Hand over a task from any app</h2>
         <ul>
-          <li>Compact a Claude Code or Codex conversation you reopen or import before you send anything.</li>
-          <li>In a Markdown file, pictures show in place and links open the file or heading they name.</li>
-          <li>Paste a name such as src/index.ts:3 into the file search to open it at that line.</li>
-          <li>Restoring files writes only the ones that changed, and is faster in large projects.</li>
-          <li>A worktree with a rebase or merge in progress is kept, and a damaged record no longer stops Capsule from opening.</li>
+          <li>On a Mac, press ⌥⇧Space in any app, right-click text or files, or use Shortcuts and Siri to start a task.</li>
+          <li>Agents from different makers and projects can work together in one channel, with you in it.</li>
+          <li>The menu bar shows what needs you, what is working and how much of each agent’s limit is left.</li>
+          <li>Capsule can install Claude Code, Codex, Grok Build and Copilot for you. Antigravity CLI works too.</li>
+          <li>What you quote sits above your message as a block, and each step an agent takes is one readable card.</li>
+          <li>New in 0.24: compact a long conversation before you carry on, and find a file by its name and line.</li>
           <li>New in 0.23: switch agents in the same conversation, between turns.</li>
           <li>New in 0.22: the agent’s plan in the conversation, agents that ask less, clearer Details and Review, and PDFs, sound and video in the panel.</li>
           <li>Updating from 0.21.0 or older changes the way your workspace is stored. Older versions cannot open it afterwards.</li>
