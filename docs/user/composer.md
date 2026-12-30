@@ -28,7 +28,8 @@ favorites, and press `⌥⌘M` to move to the next favorite.
   message: your prompts and the replies, shortened when they are long. It does
   not get the first agent's reasoning or tool output. The first agent closes,
   which also ends anything it left running. To start clean with a short summary instead,
-  [hand off](during-a-turn.md#hand-off-to-a-new-conversation).
+  [hand off](during-a-turn.md#hand-off-to-a-new-conversation). A line in the
+  conversation marks where the new agent took over.
 - Some models offer a faster **Speed** below the effort. It can use more of your
   plan or cost extra, so it stays on **Standard** until you change it. The
   control names the speed while a faster one is on. A model without one goes back
@@ -56,7 +57,8 @@ picture is also attached.
 - File types depend on the agent. For example, Claude Code reads PDFs and Codex
   does not.
 - Pasted text between 32 KB and 2 MB becomes an attachment where the agent
-  allows it. Press `⇧⌘V` to keep it in the message.
+  allows it. Press `⇧⌘V` to keep it in the message. Text over 2 MB is not pasted,
+  so save it as a file and attach that.
 - Dropping a folder adds its path to the message, not its contents.
 - A paired browser cannot attach local files.
 

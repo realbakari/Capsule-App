@@ -117,7 +117,7 @@ describe("work log notes", () => {
       ["allowed", "Run command", "git push"],
       ["denied", "Edit file", "src/a.ts"],
       ["unanswered", "Question", undefined],
-      ["answered", "main", "Which branch?: main"],
+      ["answered", "main", "Which branch? main"],
     ]);
   });
 

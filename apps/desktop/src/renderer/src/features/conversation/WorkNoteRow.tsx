@@ -43,8 +43,8 @@ export function WorkNoteRow({ note, rowKey }: { note: WorkNote; rowKey: string }
       <Icon size={14} aria-hidden />
       <span className="work-note-label">{DECISION_LABEL[note.outcome]}{note.outcome === "unanswered" ? "" : ":"}</span>
       {note.outcome === "unanswered" ? null : <span className="work-note-subject" dir="auto">
-        {/* Several answers are each shown with their question; one is enough on its own. */}
-        {note.outcome === "answered" && note.detail && !note.detail.endsWith(`: ${note.subject}`) ? note.detail : note.subject}{note.detail && note.outcome !== "answered" ? <span className="mono work-note-detail"> {note.detail}</span> : null}
+        {/* The question went with its card, and an answer says little without it. */}
+        {note.outcome === "answered" ? note.detail : note.subject}{note.detail && note.outcome !== "answered" ? <span className="mono work-note-detail"> {note.detail}</span> : null}
       </span>}
     </div>;
   }

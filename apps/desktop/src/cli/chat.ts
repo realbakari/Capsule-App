@@ -457,7 +457,7 @@ export class Chat {
     if (ask.index + 1 < asked.length) { ask.index++; ask.at = 0; ask.chosen = new Set(); ask.editor = new Editor(); ask.since = Date.now(); return; }
     this.settled(ask);
     if (await this.call(async () => { await this.client.call("answerAgentQuestion", ask.approval.id, ask.answers); return true; })) {
-      const told = asked.map((item) => item.secret ? "a private answer" : (ask.answers[item.id] ?? []).join(", "));
+      const told = asked.map((item) => `${item.question} ${item.secret ? "a private answer" : (ask.answers[item.id] ?? []).join(", ")}`);
       this.say(`You answered: ${told.join(" · ")}`, "green");
     } else await this.refreshAsks();
     void this.countWaiting();

@@ -58,7 +58,7 @@ function workNote(event: RunEvent, data: Record<string, unknown>, stream: string
     if (!answers.length) return undefined;
     return { ...base, kind: "decision", outcome: "answered",
       subject: answers.length === 1 ? answers[0]!.answer : `${answers.length} questions`,
-      detail: answers.map((row) => `${row.question}: ${row.answer}`).join("\n") };
+      detail: answers.map((row) => `${row.question}${/[?:.]$/u.test(row.question) ? "" : ":"} ${row.answer}`).join("\n") };
   }
   return undefined;
 }

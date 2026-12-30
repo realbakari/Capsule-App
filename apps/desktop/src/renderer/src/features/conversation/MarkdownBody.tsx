@@ -1,5 +1,5 @@
 import { Fragment, createElement, memo, useMemo, type ReactNode } from "react";
-import { markdownBlocks } from "../../lib/markdown-blocks";
+import { streamingBlocks } from "../../lib/markdown-blocks";
 import type { Token } from "markdown-it";
 import { parseMarkdown, markdownHref, markdownFilePath, sectionIndex } from "../../lib/markdown";
 import { normalizeGitHubMarkdown, tagIsText } from "../../lib/github-markdown";
@@ -287,7 +287,7 @@ const MarkdownBlock = memo(function MarkdownBlock({ content, ...actions }: BodyP
 export function MarkdownBody({ streaming, ...props }: BodyProps & { /** The text is still growing: only its last block is read again. */ streaming?: boolean }) {
   if (!streaming) return <FinishedBody {...props} />;
   const { content, ...actions } = props;
-  return <div className="body">{markdownBlocks(content).map((block, index) => <MarkdownBlock key={index} content={block} {...actions} />)}</div>;
+  return <div className="body">{streamingBlocks(content).map((block, index) => <MarkdownBlock key={index} content={block} {...actions} />)}</div>;
 }
 
 function FinishedBody({ content, ...actions }: BodyProps) {

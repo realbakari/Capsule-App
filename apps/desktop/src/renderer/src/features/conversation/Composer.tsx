@@ -1,6 +1,7 @@
 import { SkillMark } from "../library/SkillMark";
 import { contextTone } from "../../lib/context-window";
 import { formatUserError } from "../../lib/errors";
+import { formatBytes } from "../../lib/process-metrics";
 import { agentControls, folderBasename, reportedAgentControls, harnessCapabilities, nextFavoriteModel, planModeSupport, withoutPlanChoice, type PlanRoute } from "@capsule/shared";
 import { approvalCarrier, approvalPreset, type HarnessPermissionProfile } from "@capsule/shared";
 import { TurnModeChip } from "./TurnModeChip";
@@ -146,6 +147,9 @@ const ESCAPE_SETTLE_MS = 600;
 /** What a held message does once its files are ready: send, send and start another, or go into the running turn. */
 type HeldSend = "send" | "next" | "queue" | "steer";
 type Dropped = { dataTransfer: DataTransfer; preventDefault: () => void };
+
+/** The most text kept as an attachment. In the message box itself it would freeze the window. */
+const MAX_PASTE_BYTES = 2 * 1024 * 1024;
 
 export function Composer({
   awayFromLatest = false,
@@ -1134,7 +1138,12 @@ export function Composer({
             const supportsText = capabilities.route !== "direct" || (harnessStatus?.parsed?.reported ?? discovery.result?.reported)?.embeddedContext === true;
             const inline = Date.now() <= inlinePasteUntil.current;
             inlinePasteUntil.current = 0;
-            if (bytes >= 32 * 1024 && bytes <= 2 * 1024 * 1024 && supportsText && api.isDesktop !== false && !inline && event.target === textareaRef.current) {
+            if (bytes > MAX_PASTE_BYTES) {
+              event.preventDefault();
+              workspace.setNotice(`That is ${formatBytes(bytes)} of text, too much for a message. Save it as a file in the project and mention it with @.`);
+              return;
+            }
+            if (bytes >= 32 * 1024 && supportsText && api.isDesktop !== false && !inline && event.target === textareaRef.current) {
               event.preventDefault();
               const start = textareaRef.current.selectionStart;
               const end = textareaRef.current.selectionEnd;

@@ -72,7 +72,7 @@
 .sidebar-shelf-toggle[aria-expanded="false"] > svg { transform: rotate(-90deg); }
 
 /* ───────────── Where the last visit ended, in the transcript ───────────── */
-.thread-visit-rule {
+.thread-visit-rule, .thread-takeover {
   display: flex;
   align-items: center;
   gap: 0.625rem;
@@ -82,13 +82,14 @@
   font-weight: var(--weight-semibold);
   letter-spacing: 0.01em;
 }
-.thread-visit-rule::before, .thread-visit-rule::after {
+.thread-visit-rule::before, .thread-visit-rule::after, .thread-takeover::before, .thread-takeover::after {
   content: "";
   flex: 1;
   height: 1px;
   background: color-mix(in srgb, var(--accent) 40%, transparent);
 }
-
+.thread-takeover { color: var(--text-faint); font-weight: var(--weight-regular); }
+.thread-takeover::before, .thread-takeover::after { background: var(--border-color); }
 
 /* Under the last turn of a settled or snoozed thread. */
 .shelf-note {

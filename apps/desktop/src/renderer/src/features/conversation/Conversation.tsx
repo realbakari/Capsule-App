@@ -12,7 +12,7 @@ import { quoteMarkdown } from "../../lib/quote";
 import { plainText } from "../../lib/spoken-text";
 import { askToRead, canReadAloud, readAloud, stopReading, useReading } from "../../lib/read-aloud";
 import { dayBreaks, dayLabel } from "../../lib/day-dividers";
-import { delegatedTasks, type DelegatedTask } from "@capsule/shared";
+import { isHarnessId, delegatedTasks, type DelegatedTask } from "@capsule/shared";
 import { quietMinutes, workingAgents, stepUnderWay } from "../../lib/live-status";
 import { AlertTriangleIcon, ChevronDownIcon, ChevronRightIcon, CpuIcon, DiffIcon, FileIcon, GoalIcon, HistoryIcon, SparkIcon, TerminalIcon, UsersIcon, VolumeIcon, XIcon } from "../shell/icons";
 import { RunElapsed } from "./RunElapsed";
@@ -430,6 +430,17 @@ export function Conversation() {
       return run ? [[turn.id, { ...turnTranscript(turn.messages, turnEvents.byRun.get(run.id) ?? [], run, { reasoning, all: turnEvents.asked(run.id) }), run, plan: tasksFromRunEvents(turnEvents.byRun.get(run.id) ?? []) }] as const] : [];
     }));
   }, [turns, runs, activeRun, turnEvents.byRun, session?.id, project?.id, reasoning]);
+  /* Where another agent took over. It read what was said, not the first one's steps, so the change is worth seeing later. */
+  const takeovers = useMemo(() => {
+    const found = new Map<string, string>();
+    let last: string | undefined;
+    for (const turn of turns) {
+      const agent = transcripts.get(turn.id)?.run.agentId;
+      if (last && agent && agent !== last && isHarnessId(last) && isHarnessId(agent)) found.set(turn.id, harnessDisplayName(harnesses, agent, "another agent"));
+      last = agent ?? last;
+    }
+    return found;
+  }, [turns, transcripts, harnesses]);
   const earlierSteps = (turnId: string) => { const run = transcripts.get(turnId)?.run; return run && turnEvents.earlier(run); };
   const unreadSteps = (turnId: string) => { const run = transcripts.get(turnId)?.run; return run && turnEvents.unread(run, latestRun?.id); };
   const planTasks = useMemo(() => activeRun ? tasksFromRunEvents(workspaceEvents.filter((event) => event.runId === activeRun.id)) : [], [activeRun?.id, workspaceEvents]);
@@ -797,6 +808,7 @@ export function Conversation() {
                 ) : (
                   <Fragment key={turn.id}>
                   {dayRule(turn.id)}
+                  {takeovers.has(turn.id) && <div className="thread-takeover" role="note">Switched to {takeovers.get(turn.id)}</div>}
                   {turn.id === firstNewTurnId && <div className="thread-visit-rule" role="note">New since your last visit</div>}
                   <TurnTranscript key={transcripts.get(turn.id)?.run.id ?? turn.id}
                     onOpenFile={openFile} reveal={findReveal?.turnId === turn.id ? findReveal.messageId : undefined}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseMarkdown } from "./markdown";
-import { markdownBlocks } from "./markdown-blocks";
+import { markdownBlocks, streamingBlocks } from "./markdown-blocks";
 
 const REPLY = [
   "# Plan", "", "First **paragraph**", "over two lines.", "", "- one", "", "- two", "", "  still two", "", "1. first", "", "2. second", "", "Between lists.", "",
@@ -28,4 +28,16 @@ describe("Markdown still being written", () => {
       expect(settled).toEqual(whole.slice(0, settled.length));
     }
   });
+});
+
+it.each([
+  ["Here is what changed:\n- ", "Here is what changed:"],
+  ["Here is what changed:\n- One", "Here is what changed:\n- One"],
+  ["Title\n==", "Title"],
+  ["Files:\n| File | Lines |", "Files:"],
+  ["Files:\n| File | Lines |\n| --- |", "Files:"],
+  ["| File | Lines |\n| --- | --- |\n| a", "| File | Lines |\n| --- | --- |\n| a"],
+  ["```sh\nls\n-", "```sh\nls\n-"],
+])("holds back a line that could still become something else: %j", (text, shown) => {
+  expect(streamingBlocks(text).join("\n")).toBe(shown);
 });
