@@ -42,7 +42,8 @@ jobs:
 
   build-mac:
     needs: verify-version
-    runs-on: macos-15
+    # Its SDK has the system dictation that the speech helper uses.
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4

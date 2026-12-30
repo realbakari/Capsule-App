@@ -80,7 +80,8 @@ jobs:
 
   mac-app:
     name: Mac app
-    runs-on: macos-15
+    # The same as the release, so what builds here builds there.
+    runs-on: macos-26
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
