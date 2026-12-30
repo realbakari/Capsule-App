@@ -520,8 +520,9 @@ By default a message sent during a turn steers it (`followUpBehavior`). It is qu
 instead when it carries files or a skill, or when the route refuses to steer. **The
 engine owns the queue** (`FollowUpService`), so it runs with the window closed.
 
-- It holds 20 per conversation, and sends the next one 1.5 seconds after a run
-  ends.
+- A person can add up to 20 per conversation. What the agent never read comes back
+  whatever the count, so nothing is lost. The next one
+  goes as soon as a run ends.
 - **A run that was stopped, failed or blocked holds the queue, and only a person
   releases it.** Automations, channels and hooks send as `automatic` and never lift
   the hold. A follow-up written for a success may be wrong after a failure.

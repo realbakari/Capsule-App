@@ -69,8 +69,12 @@ export const EMPTY_FOLLOW_UPS: FollowUps = { queue: [] };
 
 export function enqueuePrompt(queue: QueuedPrompt[], prompt: FollowUpPrompt, now = new Date()): { queue: QueuedPrompt[]; accepted: boolean } {
   if (queue.length >= FOLLOW_UP_LIMIT) return { queue, accepted: false };
-  const id = `queued-${now.getTime()}-${Math.random().toString(36).slice(2, 8)}`;
-  return { queue: [...queue, { ...prompt, id, createdAt: now.toISOString() }], accepted: true };
+  return { queue: [...queue, queuedPrompt(prompt, now)], accepted: true };
+}
+
+/** A prompt for the queue. The limit is on what the person adds, never on what comes back to it. */
+export function queuedPrompt(prompt: FollowUpPrompt, now = new Date()): QueuedPrompt {
+  return { ...prompt, id: `queued-${now.getTime()}-${Math.random().toString(36).slice(2, 8)}`, createdAt: now.toISOString() };
 }
 
 export function removeQueued(queue: QueuedPrompt[], id: string): QueuedPrompt[] {
@@ -193,7 +197,7 @@ export function readFollowUps(raw: string | undefined): FollowUps {
   try {
     const parsed = JSON.parse(raw) as Partial<FollowUps> | null;
     const queue = Array.isArray(parsed?.queue)
-      ? parsed.queue.filter((item): item is QueuedPrompt => Boolean(item && typeof item.id === "string" && typeof item.content === "string" && Array.isArray(item.attachments) && typeof item.createdAt === "string")).slice(0, FOLLOW_UP_LIMIT)
+      ? parsed.queue.filter((item): item is QueuedPrompt => Boolean(item && typeof item.id === "string" && typeof item.content === "string" && Array.isArray(item.attachments) && typeof item.createdAt === "string"))
       : [];
     const resume = parsed?.resume && typeof parsed.resume.runId === "string" && typeof parsed.resume.prompt === "string" && typeof parsed.resume.at === "number" ? parsed.resume : undefined;
     return { queue, ...(resume ? { resume } : {}), ...(typeof parsed?.blocked === "string" ? { blocked: parsed.blocked } : {}), ...(typeof parsed?.held === "string" ? { held: parsed.held, ...(parsed.orphaned === true ? { orphaned: true } : {}) } : {}) };

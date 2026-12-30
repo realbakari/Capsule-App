@@ -1,5 +1,5 @@
 import {
-  applyFollowUpOp,
+  applyFollowUpOp, queuedPrompt,
   detectUsageLimit,
   goalCommand,
   readFollowUps,
@@ -147,10 +147,8 @@ export class FollowUpService {
 
   /** The turn was stopped, or Capsule quit, before the agent read these. They wait at the front, as the rest of the queue does after a stop. */
   returnUnread(sessionId: string, texts: readonly string[], held = "Paused after the turn was stopped."): void {
-    const before = this.get(sessionId);
-    const added = texts.reduce((state, content) => applyFollowUpOp(state, { type: "add", prompt: { content, attachments: [] } }, new Date(this.now)), before);
-    const fresh = added.queue.slice(before.queue.length);
-    this.save(sessionId, { ...added, queue: [...fresh, ...before.queue], held });
+    const state = this.get(sessionId);
+    this.save(sessionId, { ...state, queue: [...texts.map((content) => queuedPrompt({ content, attachments: [] }, new Date(this.now))), ...state.queue], held });
   }
 
   /** What stood in the way may be gone: look again now rather than at the next retry. */
@@ -166,8 +164,8 @@ export class FollowUpService {
 
   /** The interrupted turn again, ahead of what was queued behind it. */
   continueTurn(sessionId: string, prompt: FollowUpPrompt, runId: string): void {
-    const added = applyFollowUpOp(this.get(sessionId), { type: "add", prompt }, new Date(this.now));
-    this.save(sessionId, { ...added, queue: [{ ...added.queue.at(-1)!, resumeOf: runId }, ...added.queue.slice(0, -1)] });
+    const state = this.get(sessionId);
+    this.save(sessionId, { ...state, queue: [{ ...queuedPrompt(prompt, new Date(this.now)), resumeOf: runId }, ...state.queue] });
   }
 
   stop(): void {

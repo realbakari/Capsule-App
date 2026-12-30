@@ -248,8 +248,7 @@ export class Teams {
         if (!team.paused) this.save({ ...team, paused: `The team started ${TEAM_WAKE_LIMIT} turns on its own and now waits for the person.` });
         continue;
       }
-      const from = waiting ? member.wakeFrom ?? member.readTo : member.readTo;
-      const messages = this.host.messages(teamId, from).filter((message) => message.from !== member.name);
+      const messages = this.unread(team, member);
       if (!messages.length) continue;
       try {
         if (!this.host.queueWake(member.sessionId, wakePrompt(messages), byPerson)) stuck.push({ name, why: "its last turn did not finish, so its messages wait until the person writes to it" });
@@ -260,15 +259,20 @@ export class Teams {
       }
       this.save({
         ...team, wakes: team.wakes + (waiting || byPerson ? 0 : 1),
-        members: team.members.map((item) => item === member ? { ...item, readTo: messages.at(-1)!.seq, wakeFrom: from } : item),
+        members: team.members.map((item) => item === member ? { ...item, readTo: messages.at(-1)!.seq, wakeFrom: member.wakeFrom ?? member.readTo } : item),
       });
     }
     return stuck;
   }
 
+  /** The turn that was waiting began, so its messages have been read. Until then the person can still remove it. */
+  received(sessionId: string): void {
+    const team = this.of(sessionId);
+    if (team) this.save({ ...team, members: team.members.map((item) => item.sessionId === sessionId ? { ...item, wakeFrom: undefined } : item) });
+  }
+
   private unread(team: Team, member: TeamMember): TeamMessage[] {
-    const from = this.host.wakeWaiting(member.sessionId) ? member.wakeFrom ?? member.readTo : member.readTo;
-    return this.host.messages(team.id, from).filter((message) => message.from !== member.name);
+    return this.host.messages(team.id, member.wakeFrom ?? member.readTo).filter((message) => message.from !== member.name);
   }
 
   private markRead(team: Team, member: TeamMember): void {

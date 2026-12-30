@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { FollowUpPrompt, Run } from "@capsule/shared";
+import { FOLLOW_UP_LIMIT, type FollowUpPrompt, type Run } from "@capsule/shared";
 import { AUTO_RESUME_LIMIT, FollowUpService, SEND_ATTEMPT_LIMIT, type FollowUpHost } from "./follow-up-service.js";
 
 function harness(options: { autoResume?: boolean } = {}) {
@@ -53,6 +53,16 @@ describe("follow-ups kept by the engine", () => {
     await service.drain("s1");
     expect(sent.map((item) => item.prompt.content)).toEqual(["Then add tests"]);
     expect(service.get("s1").queue).toEqual([]);
+  });
+
+  it("takes back what the agent never read, however full the queue is", () => {
+    const { service } = harness();
+    for (let index = 0; index < FOLLOW_UP_LIMIT; index++) service.apply("s1", { type: "add", prompt: { content: `queued ${index}`, attachments: [] } });
+    service.returnUnread("s1", ["one", "two"]);
+    service.continueTurn("s1", { content: "again", attachments: [] }, "run-1");
+    expect(service.get("s1").queue.map((item) => item.content).slice(0, 4)).toEqual(["again", "one", "two", "queued 0"]);
+    expect(service.get("s1").queue).toHaveLength(FOLLOW_UP_LIMIT + 3);
+    expect(() => service.apply("s1", { type: "add", prompt: { content: "one more", attachments: [] } })).toThrow(/full/);
   });
 
   it("sends on the next try after the disk had no room to record the send", async () => {

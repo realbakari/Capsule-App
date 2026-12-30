@@ -2166,11 +2166,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       if (draftScopes.isCurrent(draftScope)) setFollowUps(taken);
       try { await api.steerHarness(sessionId, item.content); }
       catch (error) {
-        const { content, attachments: files, skillId: skill } = item;
+        const { id: _id, createdAt: _createdAt, ...prompt } = item;
         try {
-          const back = await api.updateFollowUps(sessionId, { type: "add", prompt: { content, attachments: files, ...(skill ? { skillId: skill } : {}) }, ...(following ? { before: following } : {}) });
+          const back = await api.updateFollowUps(sessionId, { type: "add", prompt, ...(following ? { before: following } : {}) });
           if (draftScopes.isCurrent(draftScope)) setFollowUps(back);
-        } catch { keepInStash({ prompt: content, attachments: files, ...(skill ? { skillId: skill } : {}) }); throw new Error(`The message was not sent and is in Stash. ${formatUserError(error)}`); }
+        } catch { keepInStash({ prompt: item.content, attachments: item.attachments, ...(item.skillId ? { skillId: item.skillId } : {}) }); throw new Error(`The message was not sent and is in Stash. ${formatUserError(error)}`); }
         throw error;
       }
       await refresh();

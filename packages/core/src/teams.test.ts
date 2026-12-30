@@ -29,7 +29,7 @@ function board(change: Partial<Team> = {}) {
     stopped: () => false, emit: () => undefined, log: () => undefined, now,
   };
   const teams = new Teams(host);
-  return { teams, messages, held, full, sent, now, team: () => team, say: (from: string, text: string) => teams.call(from, "post_message", { text }).detail };
+  return { teams, messages, queues, held, full, sent, now, team: () => team, say: (from: string, text: string) => teams.call(from, "post_message", { text }).detail };
 }
 const run = (sessionId: string, createdAt: string, status: Run["status"] = "completed") => ({ id: `run-${sessionId}`, sessionId, projectId: "p", status, createdAt }) as Run;
 
@@ -71,6 +71,21 @@ describe("team hand-offs", () => {
     say("claude", "@codex try again");
     teams.apply("t", { type: "continue" });
     expect(sent).toEqual(["codex"]);
+  });
+
+  it("keeps a message unread until the turn it waits for begins", () => {
+    const { teams, queues, say } = board();
+    const read = () => (teams.call("codex", "read_messages", {}).data as Array<{ text: string }> | undefined)?.map((message) => message.text);
+    say("claude", "@codex add tests");
+    // The person removes the waiting turn: the message was never sent.
+    queues.delete("codex");
+    say("claude", "@codex and the docs");
+    expect(queues.get("codex")).toMatch(/add tests[^]*and the docs/);
+    queues.delete("codex");
+    expect(read()).toEqual(["@codex add tests", "@codex and the docs"]);
+    say("claude", "@codex now ship it");
+    queues.delete("codex"); teams.received("codex");
+    expect(read()).toBeUndefined();
   });
 
   it("gives everyone who was waiting a turn when the person writes to a paused team", () => {

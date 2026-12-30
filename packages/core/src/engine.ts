@@ -607,7 +607,9 @@ export class CapsuleEngine {
     keys: (prefix) => this.repos.listSettingKeys(prefix),
     sessionExists: (sessionId) => Boolean(this.repos.getSession(sessionId)),
     isBusy: (sessionId) => this.sessionBusy(sessionId),
-    send: async (sessionId, prompt, recorded) => { await this.sendMessage({ sessionId, ...prompt }, "automatic", recorded); },
+    send: async (sessionId, prompt, recorded) => {
+      await this.sendMessage({ sessionId, ...prompt }, "automatic", () => { recorded(); if (prompt.content.startsWith(TEAM_WAKE_OPEN)) this.teams.received(sessionId); });
+    },
     blocker: (sessionId) => this.turnBlocker(sessionId),
     emit: (sessionId, followUps) => this.events.emit("state", { command: "follow-ups-updated", sessionId, followUps }),
     autoResume: () => this.settings.autoResumeOnLimit === true,
