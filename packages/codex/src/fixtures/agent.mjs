@@ -270,7 +270,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     }
     if (scenario === "beyond-approval") {
       approvalId = 900 + counter;
-      send({ id: approvalId, method: "item/commandExecution/requestApproval", params: { threadId, turnId, itemId: "command", command: "pwd", networkApprovalContext: { host: "example.com" } } });
+      send({ id: approvalId, method: "item/commandExecution/requestApproval", params: { threadId, turnId, itemId: "command", command: "pwd", networkApprovalContext: { host: "example.com" }, additionalPermissions: { fileSystem: { write: ["/tmp/cache"] } } } });
       return;
     }
     if (scenario === "approval" || scenario === "file-approval") {

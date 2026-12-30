@@ -808,7 +808,8 @@ export class DirectCodexSession implements DirectAgentSession {
     const itemId = id(params.itemId);
     const reason = readRequestReason(params.reason);
     const preview = [text(params.command), text(params.grantRoot), itemId ? this.filePreviews.get(itemId) : undefined,
-      params.networkApprovalContext ? JSON.stringify(params.networkApprovalContext) : undefined].filter(Boolean).join("\n");
+      params.networkApprovalContext ? JSON.stringify(params.networkApprovalContext) : undefined,
+      params.additionalPermissions ? readAccess(params.additionalPermissions)?.lines.join("\n") ?? JSON.stringify(params.additionalPermissions) : undefined].filter(Boolean).join("\n");
     const changes = files && itemId ? this.fileChanges.get(itemId) : undefined;
     const cwd = typeof params.cwd === "string" ? [params.cwd] : [];
     const title = files ? "Allow proposed file changes?" : "Allow this command?";

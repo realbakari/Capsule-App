@@ -57,7 +57,22 @@ struct ThreadRowTests {
         #expect(!offered((1...20).map { "npm test --shard=\($0)" }.joined(separator: " && ")))
         #expect(!offered("npm test", ["canApproveOnce": .bool(false)]))
         #expect(!offered("npm test", ["truncated": .bool(true)]))
+        #expect(!offered("npm test", ["insists": .bool(true)]))
+        #expect(!offered("npm test", ["insists": .bool(false), "preview": .string("npm test\n/Users/me/other")]))
+        #expect(offered("npm test", ["subject": .object(["kind": .string("execute"), "command": .string("npm test")]), "preview": .string("command: npm test")]))
         #expect(!offered("npm test", ["questions": .array([.object(["id": .string("q"), "question": .string("Which?"), "options": .array([])])])]))
+    }
+
+    @Test func aNotificationNamesTheCommandItOffersToAllow() {
+        func ask(_ command: String) -> Approval {
+            Approval(id: "a", runId: "r", agentName: "Claude", action: "Run a command", target: "~/app", reason: "", status: .pending,
+                     details: .object(["kind": .string("execute"), "rawInput": .object(["command": .string(command)])]), createdAt: "2026-01-01T00:00:00Z")
+        }
+        let body = Notice.approval(ask("npm test"), threadID: "t", threadTitle: "Totals").body
+        #expect(body.contains("npm test"))
+        let run = Run(id: "r", sessionId: "t", status: .approvalRequired, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z")
+        #expect(Workspace.activityState(run: run, approval: ask("npm test"), step: nil).denyOnly == nil)
+        #expect(Workspace.activityState(run: run, approval: ask("npm test\nrm -rf build"), step: nil).denyOnly == true)
     }
 
     @Test func aQuotedPartIsReadApartFromTheWords() {

@@ -91,7 +91,7 @@ struct TurnBody: View {
                     .font(.footnote.weight(.medium))
                     .lineLimit(state.isQuestion == true ? 2 : 1)
                 if let detail = state.approvalDetail, !detail.isEmpty {
-                    Text(detail).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(compact || stale ? 1 : 2)
+                    Text(detail).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(2)
                 }
                 if stale { Text("Not connected. This may already be answered.").font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
                 if state.isQuestion == true {

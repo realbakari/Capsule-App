@@ -217,9 +217,11 @@ one to the scope table must come with its rules.
 - **Choices the computer refuses are not drawn.** `details.canApproveOnce` false
   leaves only Deny. **Allow for this thread** is hidden on `direct:` threads.
   Both match the engine's checks in `resolveApproval`.
-- **The list offers Deny and Allow once only when `QuickAnswer.offered`**: the
-  sentence holds the whole request, nothing was flagged, and it is not
-  truncated.
+- **Allow once is offered only when `QuickAnswer.offered`**: the sentence holds the
+  whole request, nothing was flagged, it is not truncated, and the agent did not mark it
+  as asking for more than its command (`insists`). The list, the
+  notification's buttons and the Lock Screen all ask it, so none can offer what
+  another would not. A cut request ends in "…" and offers only Deny.
 - **An approval with `details.questions` is a question.** It is answered through
   `answerAgentQuestion`, and "Don't answer" denies it.
 - **A question that closes elsewhere gives back what was typed.** `keepAnswer`

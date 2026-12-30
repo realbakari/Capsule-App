@@ -104,7 +104,7 @@ extension Workspace {
                 approvalID: approval?.id, approvalAction: approval?.headline,
                 approvalDetail: approval.flatMap { $0.isQuestion ? nil : approvalDetail($0) },
                 isQuestion: approval?.isQuestion == true ? true : nil,
-                denyOnly: approval.map { $0.canApproveOnce ? nil : true } ?? nil)
+                denyOnly: approval.map { QuickAnswer.offered($0) ? nil : true } ?? nil)
         }
         let phase: CapsuleActivityAttributes.ContentState.Phase = switch run.status {
         case .completed, .unknown: .finished
@@ -118,7 +118,7 @@ extension Workspace {
     /// The command or path the agent asked about, short enough for the Lock Screen.
     nonisolated static func approvalDetail(_ approval: Approval) -> String {
         let text = approval.subject.map(ToolStep.unwrapShell) ?? (approval.target.isEmpty ? approval.reason : approval.target)
-        return String(text.prefix(140))
+        return text.count > 140 ? String(text.prefix(139)) + "…" : text
     }
 
     /// `now` skips the pacing, for when what the widget shows must go (another computer, or none).

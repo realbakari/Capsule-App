@@ -72,6 +72,11 @@ nonisolated struct Notice: Equatable, Sendable {
             return Notice(kind: .question, threadID: threadID, threadTitle: threadTitle, detail: firstLine(question))
         }
         let who = approval.agentName ?? String(localized: "The agent")
+        let summary = RequestSummary(approval)
+        // Allow is offered beside this, so it names the command and not only the folder it runs in.
+        if summary.code != nil {
+            return Notice(kind: .needsApproval, threadID: threadID, threadTitle: threadTitle, detail: "\(who): \(summary.text)")
+        }
         // A title that is already a question, "Allow Bash?", says the rest by itself.
         let asks = approval.action.hasPrefix("Allow ") && approval.action.hasSuffix("?")
         let what = asks ? "\(who): \(approval.action) \(approval.subject ?? approval.namedTarget ?? "")"

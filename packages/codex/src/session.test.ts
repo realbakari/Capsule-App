@@ -171,7 +171,7 @@ it("names the exact command, or every file a change touches, for the person or p
     return details;
   };
   expect(await ask("approval")).toMatchObject({ kind: "execute", command: "pwd", insists: false, subject: { kind: "execute", command: "pwd" } });
-  expect(await ask("beyond-approval")).toMatchObject({ kind: "execute", insists: true });
+  expect(await ask("beyond-approval")).toMatchObject({ kind: "execute", insists: true, preview: "pwd\n{\"host\":\"example.com\"}\nWrite /tmp/cache" });
   const unnamed = await ask("file-approval");
   expect([unnamed?.kind, unnamed?.locations, unnamed?.command, unnamed?.insists]).toEqual(["edit", [], undefined, true]);
   expect(await ask("file-change-approval")).toMatchObject({ kind: "delete", locations: ["src/a.ts", "src/b.ts", "src/old.ts"],

@@ -23,7 +23,7 @@ Pairing the same phone again replaces its earlier pairing.
 
 **Waiting on you** lists each conversation that needs an answer.
 
-- **Approvals.** Read the request, then choose **Allow once** or **Deny**. If the preview is shortened, check the full request on your computer. A red edge names a known risk, such as **Deletes files**. No warning does not mean that a request is safe. **More choices** has **Deny and reply** and, for some agents, **Allow for this conversation**, which lasts until the agent session ends.
+- **Approvals.** Read the request, then choose **Allow once** or **Deny**. If the preview is shortened, check the full request on your computer. The list, a notification and the Lock Screen offer **Allow once** only when they show the whole request. Otherwise they offer **Deny**, and you open the conversation to read the rest. A red edge names a known risk, such as **Deletes files**. No warning does not mean that a request is safe. **More choices** has **Deny and reply** and, for some agents, **Allow for this conversation**, which lasts until the agent session ends.
 - **Questions.** Pick an answer or type your own, then **Send answer**. **Don't answer** lets the agent use its own judgment. If a question closes before you answer, what you wrote moves to the message box.
 
 If the app cannot confirm an answer, it says so and does not send it again.

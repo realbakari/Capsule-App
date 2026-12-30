@@ -243,12 +243,15 @@ nonisolated struct Approval: Codable, Identifiable, Hashable, Sendable {
 }
 
 extension Approval {
-    /// The command or file the tool wants, when the agent said.
+    /// The command, page or file the tool wants, as the computer shows it (`requestOperation`).
     nonisolated var subject: String? {
-        // Prefer the same bounded tool preview the desktop reviewed.
-        if let preview = details?["preview"]?.string, !preview.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return preview
+        let preview = details?["preview"]?.string.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        // What else a request asks for, such as leaving the sandbox, comes after its command.
+        if details?["insists"] != nil, let preview { return preview }
+        for key in ["command", "url"] {
+            if let named = details?["subject"]?[key]?.string, !named.isEmpty { return named }
         }
+        if let preview { return preview }
         if case .object(let input)? = details?["rawInput"], let command = input["command"]?.string { return command }
         if let title = details?["title"]?.string, !title.isEmpty { return title }
         return nil

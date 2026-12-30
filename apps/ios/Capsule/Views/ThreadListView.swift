@@ -800,12 +800,13 @@ struct WaitingCard: View {
     }
 }
 
-/// Whether a request may be answered without opening its conversation.
+/// Whether a request may be allowed without opening its conversation: from the list, a notification or the Lock Screen.
 nonisolated enum QuickAnswer {
-    /// Only when the sentence holds the whole request, nothing in it was flagged, and the computer takes a one-time yes.
-    static func offered(_ approval: Approval, _ summary: RequestSummary) -> Bool {
-        !approval.isQuestion && approval.canApproveOnce && summary.code != nil && summary.body == nil && summary.risks.isEmpty
-            && approval.details?["truncated"]?.bool != true
+    /// Only when the sentence holds the whole request, nothing in it was flagged or asks for more than its command says, and the computer takes a one-time yes.
+    static func offered(_ approval: Approval, _ summary: RequestSummary? = nil) -> Bool {
+        let summary = summary ?? RequestSummary(approval)
+        return !approval.isQuestion && approval.canApproveOnce && summary.code != nil && summary.body == nil && summary.risks.isEmpty
+            && approval.details?["truncated"]?.bool != true && approval.details?["insists"]?.bool != true
     }
 }
 
