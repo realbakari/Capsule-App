@@ -87,6 +87,19 @@ describe("a conversation in the terminal", () => {
     await it_.type("a");
     expect(it_.sent("resolveApproval")).toEqual([["a1", "approved_session"]]);
   });
+  it("does not offer the rest of the conversation where the agent takes one answer at a time", async () => {
+    const it_ = start();
+    await it_.settle();
+    await it_.say("run", run);
+    await it_.say("approval", ask({ details: { command: "rm -rf build", canApproveSession: false } }));
+    await it_.settle(800);
+    expect(it_.page.text).toContain("Allow once");
+    expect(it_.page.text).not.toContain("Allow for this conversation");
+    await it_.type("a");
+    expect(it_.sent("resolveApproval")).toEqual([]);
+    await it_.type("y");
+    expect(it_.sent("resolveApproval")).toEqual([["a1", "approved_once"]]);
+  });
   it("gives the next request its own pause, so one key never answers two", async () => {
     const it_ = start();
     await it_.settle();

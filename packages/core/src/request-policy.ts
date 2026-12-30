@@ -48,8 +48,8 @@ const STRICTEST = ["deny", "ask", "allow", "none"] as const;
 const first = (rulings: readonly PermissionDecision[], order: readonly PermissionDecision["decision"][]) =>
   rulings.reduce((best, next) => order.indexOf(next.decision) < order.indexOf(best.decision) ? next : best);
 
-/** One ruling for a request: any part can deny it or put it to the person, and every part has to be allowed. */
-function rule(parts: readonly PermissionSubject[], config: EffectiveExtendedConfig, context: RequestContext): PermissionDecision {
+/** One ruling by the rules alone: any part can deny it or put it to the person, and every part has to be allowed. */
+export function rulingFor(parts: readonly PermissionSubject[], config: EffectiveExtendedConfig, context: RequestContext): PermissionDecision {
   const rules = sourcedRules(config.permissions).filter(({ list }) => list !== "allow" || !context.personOnly);
   const each = parts.map((part) => first(
     // Rules are written for the project's folder, and a worktree is a copy of it somewhere else.
@@ -79,7 +79,7 @@ export function decideRequest(
 ): PermissionAnswer | Promise<PermissionAnswer> {
   const parts = "kind" in request ? [request] : request;
   const subject: PermissionSubject = { ...parts[0]!, paths: [...new Set(parts.flatMap((part) => part.paths))] };
-  const ruling = rule(parts, config, context);
+  const ruling = rulingFor(parts, config, context);
   if (ruling.decision === "deny" || ruling.decision === "allow") {
     return { decision: ruling.decision, audit: describeDecision(ruling, context.home) };
   }

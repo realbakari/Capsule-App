@@ -1,5 +1,5 @@
 import type { HarnessPermissionProfile } from "./harness.js";
-import { isEverydayCommand, isPlainPage, isProtectedPath } from "./everyday-commands.js";
+import { isEverydayCommand, isPlainPage, isProtectedPath, isSecretPath } from "./everyday-commands.js";
 import { isInsideFolder } from "./paths.js";
 
 /**
@@ -167,6 +167,7 @@ export function directApprovalDecision(
   if (ask.ownTool && OWN_WRITES.has(ask.ownTool)) return "allow";
   if (!workspaceRoot || !ask.kind) return "ask";
   const inside = ask.locations.every((location) => isInsideFolder(location, workspaceRoot));
+  if (ask.locations.some(isSecretPath)) return "ask";
   if (READ_KINDS.has(ask.kind)) return inside ? "allow" : "ask";
   if (ask.kind === "fetch") return ask.url && isPlainPage(ask.url) ? "allow" : "ask";
   if (ask.planning) return "ask";

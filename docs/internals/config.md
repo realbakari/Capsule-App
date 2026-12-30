@@ -247,14 +247,19 @@ rule, or no rule, goes to hooks and then to the person.
   rule is a person saying they want to decide. Among hooks, deny beats ask and
   ask beats allow.
 - **Deny and ask rules also read inside groups.** `splitCommand` gives them the
-  commands within brackets or after a word such as `then`. An allow rule still
-  has to match each segment as written, and never matches one whose quoting is
-  a guess.
+  commands within brackets or after a word such as `then`, and
+  `commandReadings` in `shell-words.ts` adds what a wrapper such as `sudo`,
+  `env` or `bash -c` would run. Allow rules match each segment as written, never
+  one whose quoting is a guess. Several may cover a chain between them, and
+  `onlyLooks` lets its `cd` and read-only steps through.
 - **Always allow is a desktop-only write.** A paired device approves one
-  request. `suggestAllowRule` offers a command's first two words and ` *`, one
-  exact path, a host, or an MCP tool, and nothing when that rule would not cover
-  the whole command. An allow rule for an untrusted project's
+  request. `suggestAllowRules` offers a rule for each command, one exact path, a
+  host, or an MCP tool. A command's rule is the words that say what it does and
+  ` *`, or the exact command when those words are an option, a wrapper or a
+  deletion. It offers nothing when the rules would not cover the whole request. An allow rule for an untrusted project's
   local file is refused, because it would wait there unused.
+- **A changed rule also answers waiting requests.** `settleAllowedApprovals`
+  skips questions and requests only a person may answer.
 
 `packages/core/src/hooks.ts` owns `HookRunner`. A hook has 30 seconds by default
 and 120 at most.

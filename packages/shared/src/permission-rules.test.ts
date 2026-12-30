@@ -6,7 +6,7 @@ import {
   describeDecision,
   parsePermissionRule,
   permissionSubject,
-  suggestAllowRule,
+  suggestAllowRules,
   type PermissionSubject,
   type SourcedPermissionRule,
 } from "./permission-rules.js";
@@ -278,33 +278,59 @@ describe("permissionSubject", () => {
   });
 });
 
-describe("suggestAllowRule", () => {
-  it("writes the rule an always-allow choice saves", () => {
-    expect(suggestAllowRule(run("pnpm test --run src"))).toBe("execute(pnpm test *)");
-    expect(suggestAllowRule(run("ls"))).toBe("execute(ls *)");
-    expect(suggestAllowRule(edit("/work/app/src/a.ts"))).toBe("edit(/work/app/src/a.ts)");
-    expect(suggestAllowRule(fetchUrl("https://Docs.Example.com/a?b=1"))).toBe("fetch(domain:docs.example.com)");
-    expect(suggestAllowRule(subject({ kind: "mcp", mcp: { server: "browser", tool: "navigate" } }))).toBe("mcp(browser:navigate)");
+describe("deny and ask rules see the command a wrapper runs", () => {
+  const PUSH = [
+    "GIT_SSH_COMMAND=x git push", "env A=1 git push", "env -u A git push", "command git push", "sudo git push", "sudo -u root git push", "nohup git push", "timeout 5 git push", "timeout -k 1 5 git push",
+    "nice -n 10 git push", "ls | xargs -n 1 git push", "git -C . push", "git -c a=b push origin", "/usr/bin/git push", "\\git push", "'git' push", "bash -c 'git push'", "bash -lc 'cd x && sudo git push'", "eval git push", "FOO=$(date) git push",
+  ];
+  it.each(PUSH)("%s", (command) => {
+    expect(decide([["allow", "execute"], ["deny", "execute(git push *)"]], run(command))).toBe("deny");
+    expect(decide([["ask", "execute(git push *)"]], run(command))).toBe("ask");
+    // What a rule allows stays exactly what it says.
+    expect(decide([["allow", "execute(git push *)"]], run(command))).toBe("none");
   });
 
-  it("allows the request it was made from", () => {
-    for (const request of [run("pnpm test --run"), edit("/work/app/src/a.ts"), fetchUrl("https://github.com/a")]) {
-      expect(decide([["allow", suggestAllowRule(request)!]], request)).toBe("allow");
-    }
+  it.each(["git commit -m 'git push'", "grep -r 'git push' .", "echo git push", "git status push", "timeout 5 git pull"])("leaves alone: %s", (command) =>
+    expect(decide([["deny", "execute(git push *)"]], run(command))).toBe("none"));
+});
+
+describe("suggestAllowRules", () => {
+  it.each([
+    ["pnpm test --run src", ["pnpm test *"]], ["ls", ["ls *"]], ["pnpm test 2>&1", ["pnpm test *"]], ["python3 scripts/check.py a", ["python3 scripts/check.py *"]],
+    // The words that say what it does, not only the group they are in.
+    ["npm run build", ["npm run build *"]], ["gh pr create --fill", ["gh pr create *"]], ["docker compose up -d", ["docker compose up *"]],
+    // Two words would allow far more than was asked, so only this command is.
+    ["python3 -c x", ["python3 -c x"]], ["bash -lc ls", ["bash -lc ls"]], ["rm -rf build", ["rm -rf build"]], ["rm build", ["rm build"]], ["sudo make install", ["sudo make install"]],
+    ["git -C ../x status", ["git -C ../x status"]], ["CI=1 pnpm test", ["CI=1 pnpm test"]], ["pnpm --filter web test", ["pnpm --filter web test"]], ["env A=1 make x", ["env A=1 make x"]], ["node", ["node"]],
+    // One for each command, leaving out steps that only look around.
+    ["pnpm test && pnpm lint", ["pnpm test *", "pnpm lint *"]], ["cd packages/web && pnpm test 2>&1 | tail -20", ["pnpm test *"]], ["pnpm test src && pnpm test docs", ["pnpm test *"]],
+  ])("%s", (command, rules) => {
+    const suggested = suggestAllowRules(run(command), context.root);
+    expect(suggested).toEqual(rules.map((rule) => `execute(${rule})`));
+    expect(decide(suggested.map((rule) => ["allow", rule]), run(command))).toBe("allow");
+  });
+
+  it("writes one exact path, a host or a tool", () => {
+    expect(suggestAllowRules(edit("/work/app/src/a.ts"))).toEqual(["edit(/work/app/src/a.ts)"]);
+    expect(suggestAllowRules(fetchUrl("https://Docs.Example.com/a?b=1"))).toEqual(["fetch(domain:docs.example.com)"]);
+    expect(suggestAllowRules(subject({ kind: "mcp", mcp: { server: "browser", tool: "navigate" } }))).toEqual(["mcp(browser:navigate)"]);
   });
 
   it("offers nothing it cannot say exactly", () => {
-    expect(suggestAllowRule(edit("/a.ts", "/b.ts"))).toBeUndefined();
-    expect(suggestAllowRule(edit("/w/*.ts"))).toBeUndefined();
-    expect(suggestAllowRule(run("echo *"))).toBeUndefined();
-    for (const command of ["pnpm test && pnpm lint", "ls; pwd", "pnpm test > out.txt", "echo `date`"]) expect(suggestAllowRule(run(command)), command).toBeUndefined();
-    expect(suggestAllowRule(run("pnpm test src && pnpm test docs"))).toBe("execute(pnpm test *)");
-    expect(suggestAllowRule(subject({ kind: "think", title: "Plan" }))).toBeUndefined();
+    for (const request of [edit("/a.ts", "/b.ts"), edit("/w/*.ts"), subject({ kind: "think", title: "Plan" }),
+      ...["echo *", "python3 -c 'print(1)'", "pnpm test > out.txt", "echo `date`", "pnpm a && pnpm b && pnpm c && pnpm d && pnpm e", "pnpm test && cd ../other"].map(run)]) expect(suggestAllowRules(request, context.root)).toEqual([]);
   });
+});
+
+it("allows a chain only when a rule covers every command in it", () => {
+  const rules: Array<[SourcedPermissionRule["list"], string]> = [["allow", "execute(pnpm test *)"], ["allow", "execute(pnpm lint *)"]];
+  for (const command of ["pnpm test && pnpm lint", "cd web && pnpm test | tail -5"]) expect(decide(rules, run(command)), command).toBe("allow");
+  for (const command of ["pnpm test && pnpm deploy", "pnpm test; rm -rf src", "pnpm test && cat ../secrets", "pnpm test | tee out", "pnpm test && cat .env", "pnpm test $(pnpm lint)", "cd web && ls"]) expect(decide(rules, run(command)), command).toBe("none");
+  expect(decide([...rules, ["deny", "execute(pnpm lint *)"]], run("pnpm test && pnpm lint"))).toBe("deny");
 });
 
 it("says what an allow rule gives up only when it covers far more than one task", () => {
   const says = (text: string) => { const parsed = parsePermissionRule(text); return parsed.ok ? broadAllowRule(parsed.rule) : "invalid"; };
-  for (const text of ["execute", "execute(*)", "execute(bash *)", "execute(/bin/sh *)", "execute(python3 *)", "execute(sudo*)", "delete", "delete(**)", "mcp"]) expect(says(text), text).toBeTruthy();
+  for (const text of ["execute", "execute(*)", "execute(bash *)", "execute(/bin/sh *)", "execute(python3 *)", "execute(sudo*)", "execute(python3 -c *)", "execute(bash -lc *)", "execute(sudo rm *)", "execute(rm -rf *)", "delete", "delete(**)", "mcp"]) expect(says(text), text).toBeTruthy();
   for (const text of ["execute(pnpm test *)", "execute(git status)", "execute(python3 scripts/check.py)", "edit(src/**)", "edit", "read", "delete(build/**)", "mcp(browser:*)", "fetch(domain:example.com)"]) expect(says(text), text).toBeUndefined();
 });

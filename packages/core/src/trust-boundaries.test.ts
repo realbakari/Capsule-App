@@ -234,7 +234,7 @@ it("keeps unsupported one-time approvals pending and retains the proposed operat
   const details = { locations: ["src/fixture.ts"], preview: "command: inspect", truncated: false, canApproveOnce: false };
   activity({ type: "permission", sessionKey: session.openclawSessionKey!, request: { title: "Inspect", details, canApproveOnce: false, allow, deny, cancel: vi.fn() } });
   const approval = engine.listApprovals("pending")[0]!;
-  expect(approval.details).toEqual(details);
+  expect(approval.details).toEqual({ ...details, canApproveSession: false });
   await expect(engine.resolveApproval(approval.id, "approved_once")).rejects.toThrow();
   expect(engine.listApprovals("pending")).toHaveLength(1);
   expect(allow).not.toHaveBeenCalled();

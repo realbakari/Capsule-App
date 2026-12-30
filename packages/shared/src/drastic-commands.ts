@@ -1,6 +1,5 @@
-import { words } from "./everyday-commands.js";
 import { isInsideFolder } from "./paths.js";
-import { splitCommand } from "./permission-rules.js";
+import { gitArguments, innerScript, programName, splitCommand, unwrapOnce, words } from "./shell-words.js";
 
 /*
  * Commands a person is asked about even where an agent judges its own actions,
@@ -15,8 +14,6 @@ import { splitCommand } from "./permission-rules.js";
 const ADMIN = new Set(["sudo", "doas", "su"]);
 const DISK = new Set(["dd", "diskutil", "fdisk", "parted", "shutdown", "reboot", "halt"]);
 const DELETE = new Set(["rm", "rmdir", "unlink", "shred", "srm", "trash"]);
-const RUNS_ANOTHER = new Set(["env", "command", "exec", "nohup", "time", "nice", "xargs", "builtin", "caffeinate"]);
-const SHELLS = new Set(["sh", "bash", "zsh", "dash", "fish"]);
 const PUBLISHERS = new Set(["npm", "pnpm", "yarn", "bun", "cargo", "gem", "twine", "poetry", "uv", "pod", "docker", "podman"]);
 
 /** Where everyone keeps scratch files. */
@@ -37,28 +34,27 @@ export function deletesOutside(target: string, { folder, scratch }: Reading): bo
 }
 
 function git(args: readonly string[]): string | undefined {
-  let rest = args;
-  while (rest[0]?.startsWith("-")) rest = rest.slice(["-C", "-c", "--git-dir", "--work-tree"].includes(rest[0]) ? 2 : 1);
-  const [verb, ...options] = rest;
+  const [verb, ...options] = gitArguments(args);
   const flag = (letter: string, name: string) => options.some((option) => option === name || new RegExp(`^-[A-Za-z]*${letter}`, "u").test(option));
   if (verb === "push" && !flag("n", "--dry-run")) return "It pushes commits to a remote.";
   if ((verb === "reset" && options.includes("--hard")) || (verb === "clean" && flag("f", "--force") && !flag("n", "--dry-run"))
-    || (verb === "stash" && ["drop", "clear"].includes(options[0] ?? ""))) return "It discards work that was not committed.";
+    || (verb === "stash" && ["drop", "clear"].includes(options[0] ?? ""))
+    // Naming files puts back their saved version. A branch alone keeps every change, or refuses.
+    || (verb === "checkout" && (flag("f", "--force") || options.some((option, index) => option === "." || option.startsWith("./") || (option === "--" && index < options.length - 1))))
+    || (verb === "restore" && (!flag("S", "--staged") || flag("W", "--worktree")))
+    || (verb === "switch" && (flag("f", "--force") || options.includes("--discard-changes")))
+    || (verb === "worktree" && options[0] === "remove" && flag("f", "--force"))) return "It discards work that was not committed.";
   return undefined;
 }
 
 export function drastic(list: readonly string[], reading: Reading): string | undefined {
   let args = list;
   let piped = false;
-  for (;;) {
-    while (args[0] && /^[A-Za-z_]\w*=/u.test(args[0])) args = args.slice(1);
-    const name = args[0]?.split("/").at(-1) ?? "";
-    if (!RUNS_ANOTHER.has(name)) break;
-    if (name === "xargs") piped = true;
-    args = args.slice(1);
-    while (args[0]?.startsWith("-")) args = args.slice(1);
+  for (let next: readonly string[] | undefined = list; next; next = unwrapOnce(next)) {
+    args = next;
+    if (programName(args[0]) === "xargs") piped = true;
   }
-  const program = args[0]?.split("/").at(-1) ?? "";
+  const program = programName(args[0]);
   const rest = args.slice(1);
   if (ADMIN.has(program)) return "It runs as administrator.";
   if (DISK.has(program) || program.startsWith("mkfs")) return "It acts on a disk or the whole computer.";
@@ -70,15 +66,11 @@ export function drastic(list: readonly string[], reading: Reading): string | und
     const from = rest.slice(0, rest.findIndex((arg) => arg.startsWith("-") || arg === "(" || arg === "!"));
     return !reading.folder || from.some((target) => target !== "." && target !== "./" && deletesOutside(target, reading)) ? "It deletes something outside this folder." : undefined;
   }
-  if (program === "git") return git(rest);
+  if (program === "git") return git(args);
   if (PUBLISHERS.has(program) && rest.some((arg) => ["publish", "upload", "push"].includes(arg)) && !rest.includes("--dry-run")) return "It publishes something.";
   if (program === "gh" && ((rest[0] === "pr" && rest[1] === "merge") || (["repo", "release"].includes(rest[0] ?? "") && ["delete", "create", "archive"].includes(rest[1] ?? "")))) return "It changes something on GitHub that others see.";
-  if (program === "eval") return read(rest.join(" "), { ...reading, depth: reading.depth + 1 });
-  if (SHELLS.has(program)) {
-    const at = rest.findIndex((arg) => /^-[a-z]*c$/u.test(arg));
-    return at >= 0 && rest[at + 1] ? read(rest[at + 1]!, { ...reading, depth: reading.depth + 1 }) : undefined;
-  }
-  return undefined;
+  const script = innerScript(args);
+  return script ? read(script, { ...reading, depth: reading.depth + 1 }) : undefined;
 }
 
 /** Text handed to a program that is not a shell is what it reads, not what runs. */

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
 import { DirectAcpHost, DirectAcpSession } from "@capsule/acp";
@@ -178,6 +178,32 @@ it("decides a direct agent's request by rule, and by a hook when no rule matches
     expect.stringMatching(/^Denied by execute\(rm \*\)/),
     expect.stringMatching(/^Allowed by a PermissionRequest hook in .*settings\.json: Reads are fine here\.$/),
   ]));
+});
+
+it("answers requests already waiting once a saved rule covers them, and leaves the rest", async () => {
+  const f = await fixture();
+  const session = await f.thread();
+  const { run } = await f.engine.sendMessage({ sessionId: session.id, content: "[approval] change the router", mode: "chat", agentId: "general" });
+  await vi.waitFor(() => expect(f.engine.listApprovals("pending")).toHaveLength(1), { timeout: 8000 });
+  f.engine.editPermissionRule({ op: "add", list: "allow", rule: "edit(~/Projects/other/**)", scope: "user" });
+  expect(f.engine.listApprovals("pending")).toHaveLength(1);
+  f.engine.editPermissionRule({ op: "add", list: "allow", rule: "edit(~/Projects/app/**)", scope: "user" });
+  await vi.waitFor(() => expect(f.engine.listApprovals("pending")).toEqual([]));
+  await settled(f.engine, run.id);
+  expect(f.engine.listApprovals().map((item) => item.status)).toEqual(["approved_once"]);
+  expect(f.engine.listRunEvents(run.id).filter((event) => event.type === "approval.auto").map((event) => event.message)).toEqual([expect.stringMatching(/^Allowed by edit\(/)]);
+});
+
+it("does not let a link inside the project stand for a file outside it", async () => {
+  const f = await fixture();
+  write(path.join(f.profile, "outside", "notes.md"), "private");
+  write(path.join(f.root, "notes.md"), "shared");
+  symlinkSync(path.join(f.profile, "outside"), path.join(f.root, "linked"));
+  const session = await f.thread();
+  const internal = f.engine as unknown as { presetAllows(session: Session, run: Run, request: unknown): boolean };
+  const { run } = await f.engine.sendMessage({ sessionId: session.id, content: "Read the notes", mode: "chat", agentId: "general" });
+  const reads = (file: string) => internal.presetAllows(session, run, { title: "Read", allow: () => undefined, details: { kind: "read", locations: [path.join(f.root, file)], truncated: false, canApproveOnce: true } });
+  expect([reads("notes.md"), reads("linked/notes.md"), reads("new.md")]).toEqual([true, false, true]);
 });
 
 it("writes an always-allow rule to the file it names, and waits for trust before a project's", async () => {

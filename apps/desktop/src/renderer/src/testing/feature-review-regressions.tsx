@@ -66,7 +66,7 @@ export async function runFeatureReviewRegressions(host: HTMLElement) {
     // A direct agent may supply the operation only in its preview. Keep
     // controls out of the preview and never turn a disabled once into a grant.
     const command: ApprovalRequest = { ...approval("a4", "s1"), target: "Target not reported by the agent",
-      action: "Allow this command?", details: { kind: "execute", preview: "pnpm test\u202e" + "x".repeat(400), locations: [], truncated: true, canApproveOnce: false } };
+      action: "Allow this command?", details: { kind: "execute", preview: "pnpm test\u202e" + "x".repeat(400), locations: [], truncated: true, canApproveOnce: false, canApproveSession: false } };
     const direct = { ...sessions[0]!, openclawSessionKey: "direct:fixture" };
     const styles = document.querySelector<HTMLStyleElement>("#composer-test-styles")!;
     const priorMedia = styles.media;

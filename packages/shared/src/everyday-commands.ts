@@ -1,5 +1,5 @@
 import { isInsideFolder } from "./paths.js";
-import { splitCommand } from "./permission-rules.js";
+import { splitCommand, words, type Word } from "./shell-words.js";
 
 /*
  * Whether a command is everyday work: looking around, tests, builds and local
@@ -12,48 +12,6 @@ import { splitCommand } from "./permission-rules.js";
  * substitutions, redirects to files, inline scripts, unknown variables,
  * comments (an apostrophe in one can hide the next line) and grouping.
  */
-
-/** A word of a command: its text without quotes, and whether a variable in it could change it. */
-interface Word { text: string; variables: string[]; quoted: boolean }
-
-/** The words of one simple command, or nothing when they cannot be read with certainty. */
-export function words(segment: string): Word[] | undefined {
-  const found: Word[] = [];
-  let word: Word | undefined;
-  let quote: "'" | '"' | undefined;
-  for (let index = 0; index < segment.length; index++) {
-    const ch = segment[index]!;
-    if (quote === "'") { if (ch === "'") quote = undefined; else word!.text += ch; continue; }
-    if (ch === "$") {
-      const name = /^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})/u.exec(segment.slice(index));
-      if (!name) return undefined;
-      word ??= { text: "", variables: [], quoted: false };
-      word.variables.push(name[1] ?? name[2]!);
-      word.text += name[0];
-      index += name[0].length - 1;
-      continue;
-    }
-    if (ch === "`") return undefined;
-    if (ch === "\\") {
-      const next = segment[++index];
-      if (next === undefined) return undefined;
-      word ??= { text: "", variables: [], quoted: false };
-      word.text += quote && !'"\\$`'.includes(next) ? `\\${next}` : next;
-      word.quoted = true;
-      continue;
-    }
-    if (quote) { if (ch === '"') quote = undefined; else word!.text += ch; continue; }
-    if (ch === "'" || ch === '"') { quote = ch; word ??= { text: "", variables: [], quoted: false }; word.quoted = true; continue; }
-    if (/\s/u.test(ch)) { if (word) found.push(word); word = undefined; continue; }
-    if (ch === "#" && !word) return undefined;
-    if ("(){}<>".includes(ch)) return undefined;
-    word ??= { text: "", variables: [], quoted: false };
-    word.text += ch;
-  }
-  if (quote) return undefined;
-  if (word) found.push(word);
-  return found;
-}
 
 /** A long option may be shortened to any start of its name, so `--outp=x` is `--output=x`. */
 const has = (args: readonly string[], ...flags: string[]) => args.some((arg) => {
@@ -206,6 +164,13 @@ export function isProtectedPath(path: string, root: string): boolean {
   return /(?:^|\/)\.(?:(?:git|claude|codex|capsule|husky|vscode|idea)(?:\/|$)|mcp\.json$)/iu.test(inner);
 }
 
+/** Files that usually hold keys or passwords. An example of one, kept to be read, is not. */
+export function isSecretPath(path: string): boolean {
+  const name = path.split("/").at(-1)!.toLowerCase();
+  if (/^\.env\..*(?:example|sample|template|dist)$/u.test(name)) return false;
+  return /^\.env(?:\..+)?$|^\.(?:netrc|pgpass)$|^id_(?:rsa|dsa|ecdsa|ed25519)$|\.(?:pem|p12|pfx|key)$/u.test(name);
+}
+
 /** A shell's own reading of a word can leave the folder where its text does not. */
 function slippery(word: Word): boolean {
   return /(?:^|\/)\.+[*?[]/u.test(word.text) || word.variables.length > 1 || (word.variables.length === 1 && /\.\$|\$(?:\w+|\{\w+\})\.{1,2}(?:\/|$)/u.test(word.text));
@@ -240,9 +205,16 @@ export function isEverydayCommand(command: string, root: string): boolean {
     const script = ["grep", "egrep", "fgrep", "rg", "sed"].includes(program.text) && !letters(args, "ef") && !has(args, "--regexp", "--file", "--files", "--expression", "--type-list")
       ? rest.findIndex((word) => !word.text.startsWith("-")) : -1;
     if (args.some((arg, index) => !(index === script && rest[index]!.quoted) && !staysInside(arg, root))) return false;
+    if (args.some((arg, index) => index !== script && isSecretPath(arg))) return false;
     if (WRITES.has(program.text) && args.some((arg) => isProtectedPath(arg, root) || arg === "/dev/null")) return false;
     return everyday(program.text, args, rest.every((word) => !word.variables.length), piped.has(index) ? segments[index - 1] : undefined);
   });
+}
+
+/** A step that only moves around the workspace or shows what is in it, such as `cd web` or `tail -20`. */
+export function onlyLooks(segment: string, root: string): boolean {
+  const program = words(segment.replace(/\d*>.*$/u, ""))?.[0]?.text ?? "";
+  return (program === "cd" || LOOK.has(program)) && isEverydayCommand(segment, root);
 }
 
 /**

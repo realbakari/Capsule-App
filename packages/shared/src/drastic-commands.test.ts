@@ -14,11 +14,13 @@ describe("commands a person always answers for", () => {
   it.each([
     ["git push", /remote/], ["git -C . push --force origin main", /remote/], ["git commit -m x && git push", /remote/], ["git reset --hard HEAD~1", /not committed/], ["git clean -fdx", /not committed/], ["git stash drop", /not committed/],
     ["sudo npm i -g x", /administrator/], ["npm publish", /publishes/], ["docker push me/app", /publishes/], ["gh pr merge 4", /GitHub/], ["diskutil eraseDisk JHFS+ X disk2", /disk/], ["env A=1 sudo ls", /administrator/],
+    ["nice -n 10 sudo ls", /administrator/], ["env -u A sudo ls", /administrator/], ["timeout 5 rm -rf ../x", /outside/], ["ls | xargs -n 1 rm", /outside/], ["timeout 60 git push", /remote/],
+    ...["checkout -- .", "checkout .", "checkout -- src/a.ts", "checkout HEAD -- src/a.ts", "checkout -f main", "restore .", "restore src/a.ts", "restore -SW a.ts", "switch -f main", "switch --discard-changes main", "worktree remove --force ../x"].map((rest) => [`git ${rest}`, /not committed/] as const),
   ] as const)("%s", (command, reason) => expect(why(command)).toMatch(reason));
 
   it.each([
     "rm -rf dist node_modules", "rm -f src/a.ts && npm test", "rm *.log", "rm -rf /Users/sam/shop/out", "rm -rf /tmp/build-1", "cd packages/web && rm -rf dist", "find . -name '*.log' -delete",
-    'T=$(mktemp -d); cp a "$T"; rm -rf "$T"', 'rm -rf "$TMPDIR/x"', "git push --dry-run", "git reset HEAD~1", "git clean -n", "git status", "git commit -m 'sudo rm -rf ../x'", "npm publish --dry-run", "npm test", "gh pr view 4", "curl https://example.com",
+    'T=$(mktemp -d); cp a "$T"; rm -rf "$T"', 'rm -rf "$TMPDIR/x"', "git push --dry-run", "git reset HEAD~1", "git clean -n", "git status", "git checkout main", "git checkout -b topic", "git checkout main --", "git switch main", "git restore --staged a.ts", "git worktree remove ../x", "timeout 60 npm test", "git commit -m 'sudo rm -rf ../x'", "npm publish --dry-run", "npm test", "gh pr view 4", "curl https://example.com",
     "cat > notes.md <<'EOF'\nsudo rm -rf /\nEOF", "git commit -m \"$(cat <<'EOF'\ngit push comes later\nEOF\n)\"", "grep -r 'git push' .",
   ])("leaves the rest to the agent's review: %s", (command) => expect(why(command)).toBeUndefined());
 });

@@ -2,9 +2,9 @@ import { EventEmitter } from "node:events";
 import { homedir, tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import { checkRun } from "./run-verification.js";
-import { FolderActivity, foldersOverlap } from "./folder-activity.js";
+import { FolderActivity, folderKey, foldersOverlap } from "./folder-activity.js";
 import { directAttachmentProblem, isAgentCommand, trimMessage, mcpDelivery, notesForAgent, ownToolKind, ownToolQuestion, isChannel, readableToolName, readWake, type ChannelOp, type ChannelPage, type ChannelView, type CreateChannelInput, type TeamMessage, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type ToolStatus, type VerificationResult, withoutApostrophes } from "@capsule/shared";
-import { ACTIVE_RUN_STATUSES, ENDED_RUN_STATUSES, requestedTool, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
+import { ACTIVE_RUN_STATUSES, describeDecision, ENDED_RUN_STATUSES, requestedTool, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
 import { cleanReply, localTimings, TextBudget, OUTPUT_LIMIT_ERROR, foldText, searchSessionTitles, searchTerms } from "@capsule/shared";
 import type { FollowUpOp, FollowUps } from "@capsule/shared";
 import type { ApplyResult, WorktreeApplyStatus } from "@capsule/shared";
@@ -71,7 +71,7 @@ import { cliLoginArgv, type AgentSignInMethod, type AgentSignInOptions } from "@
 import { findCommandCall, prepareCommand, readInvocation, runCommandShell, summarizeCommand, type CommandCall, type CommandShellContext } from "./commands.js";
 import { FollowUpLoopGuard, followUpsFrom, HookRunner, hookSource, PromptBlockedError, promptVerdict, type HookPayload } from "./hooks.js";
 import { AfterTurnCheck } from "./after-turn-check.js";
-import { decideRequest, type PermissionAnswer } from "./request-policy.js";
+import { decideRequest, rulingFor, type PermissionAnswer, type RequestContext } from "./request-policy.js";
 import { mcpServerViews, offeredMcpServers, type McpContext } from "./mcp-servers.js";
 import { probeMcpServer } from "./mcp-probe.js";
 import { AutomationScheduler, type AutomationEntry } from "./automations.js";
@@ -205,6 +205,7 @@ import {
   pollPullRequest,
   pollPullRequestList,
   pullRequestListFailure,
+  isPathContained,
 } from "@capsule/filesystem";
 import {
   MockAgentRuntime,
@@ -5471,7 +5472,12 @@ export class CapsuleEngine {
     const profile = (this.repos.getSession(session.id) ?? session).permissionProfile ?? this.settings.defaultPermission;
     const project = this.repos.getProject(session.projectId);
     const workspace = project ? this.workingDirectoryFor(project, session.id) : undefined;
-    const { kind, locations = [], command, url, insists, subject } = request.details ?? {};
+    const { kind, command, url, insists, subject } = request.details ?? {};
+    // A link inside the project can lead out of it, so what counts is where each path really ends.
+    const locations = (request.details?.locations ?? []).map((location) => {
+      const target = workspace && path.resolve(workspace, location);
+      return target && isPathContained(workspace, target) && !isPathContained(folderKey(workspace), folderKey(target)) ? folderKey(target) : location;
+    });
     const own = this.ownTool(session, subject?.mcp);
     const ownTool = own && `${own.server}/${own.tool}`;
     const ask = { kind, locations, command, url, insists, planning: run.turnMode === "plan", ownTool };
@@ -5490,7 +5496,7 @@ export class CapsuleEngine {
       agentName: session?.harnessId ?? run.agentId, action: ownToolQuestion(session && this.ownTool(session, request.details?.subject?.mcp)) ?? request.title,
       target: asked?.length ? asked[0]!.question : request.details?.locations.join("\n") || TARGET_NOT_REPORTED,
       reason: note ?? request.details?.reason ?? (asked?.length ? "The agent is waiting for your answer." : "The agent is waiting for your approval."),
-      details: request.details,
+      details: { locations: [], truncated: false, canApproveOnce: request.canApproveOnce !== false, ...request.details, canApproveSession: false },
       status: "pending", createdAt: nowIso(),
     };
     this.directApprovals.set(approval.id, { runId: run.id, ...request });
@@ -5538,6 +5544,19 @@ export class CapsuleEngine {
     return verdict.context;
   }
 
+  /** Where a conversation's requests are read from: its project, its own copy of it, and what hooks hear. */
+  private requestContext(session: Session, project: Project, route: "direct" | "gateway"): RequestContext {
+    const folder = this.workingDirectoryFor(project, session.id);
+    return {
+      root: project.workingDirectory ?? homedir(),
+      ...(project.workingDirectory ? { projectRoot: project.workingDirectory } : {}),
+      ...(project.workingDirectory && folder && folder !== project.workingDirectory ? { worktree: folder } : {}),
+      home: homedir(),
+      caseInsensitivePaths: process.platform === "darwin" || process.platform === "win32",
+      payload: { ...this.hookPayload(session, project), route },
+    };
+  }
+
   /**
    * An agent's permission request, by rules then hooks. An automatic answer
    * is written to the run's work log; "ask" leaves it to the person.
@@ -5546,16 +5565,7 @@ export class CapsuleEngine {
   private decidePermissionRequest(session: Session, run: Run, asked: PermissionSubject | readonly PermissionSubject[], route: "direct" | "gateway", personOnly = false): Settled | Promise<Settled> {
     const project = this.requireProject(session.projectId);
     const subject = "kind" in asked ? asked : asked[0]!;
-    const folder = this.workingDirectoryFor(project, session.id);
-    const answer = decideRequest(asked, this.config.extended(project.workingDirectory), this.hooks, {
-      root: project.workingDirectory ?? homedir(),
-      ...(project.workingDirectory ? { projectRoot: project.workingDirectory } : {}),
-      ...(project.workingDirectory && folder && folder !== project.workingDirectory ? { worktree: folder } : {}),
-      personOnly,
-      home: homedir(),
-      caseInsensitivePaths: process.platform === "darwin" || process.platform === "win32",
-      payload: { ...this.hookPayload(session, project), route },
-    });
+    const answer = decideRequest(asked, this.config.extended(project.workingDirectory), this.hooks, { ...this.requestContext(session, project, route), personOnly });
     const record = (settled: PermissionAnswer): Settled => {
       if (settled.audit) this.appendEvent(run.id, "approval.auto", settled.audit, { decision: settled.decision, request: subject.title, kind: subject.kind });
       if (settled.decision !== "ask") return { decision: settled.decision };
@@ -6275,8 +6285,28 @@ export class CapsuleEngine {
     this.stopUnwantedPrWatches();
     if (!isDeepStrictEqual(previous, next)) this.events.emit("state", { command: "settings-updated" });
     this.events.emit("state", { command: "config-updated" });
+    this.settleAllowedApprovals();
     // A new rule or hook has to see what a working agent does from here on.
     if (!this.usingMock) for (const session of this.repos.listSessions()) void this.tightenOwnReview(session);
+  }
+
+  /** Rules answer the requests already waiting too, so saving one does not leave the same question open in other conversations. */
+  private settleAllowedApprovals(): void {
+    for (const approval of this.repos.listApprovals("pending")) {
+      const { subject, parts, questions, insists, unreadable } = approval.details ?? {};
+      const session = this.repos.getSession(this.repos.getRun(approval.runId)?.sessionId ?? "");
+      if (!session || !subject || questions?.length || insists || unreadable || approval.details?.canApproveOnce === false) continue;
+      const direct = Boolean(session.openclawSessionKey?.startsWith("direct:"));
+      // Nothing is left to hear the answer to a request from before a restart.
+      if (direct && !this.directApprovals.has(approval.id)) continue;
+      const project = this.repos.getProject(session.projectId);
+      if (!project) continue;
+      const ruling = rulingFor(parts ?? [subject], this.config.extended(project.workingDirectory), this.requestContext(session, project, direct ? "direct" : "gateway"));
+      if (ruling.decision !== "allow" && ruling.decision !== "deny") continue;
+      this.appendEvent(approval.runId, "approval.auto", describeDecision(ruling, homedir()), { decision: ruling.decision, request: subject.title, kind: subject.kind });
+      void this.resolveApproval(approval.id, ruling.decision === "allow" ? "approved_once" : "denied")
+        .catch((error: unknown) => this.log(`A saved rule could not answer a waiting request: ${String(error)}`));
+    }
   }
 
   /** Settings for work in a project: its own files layered over the user's. */

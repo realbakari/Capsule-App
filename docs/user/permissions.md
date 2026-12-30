@@ -34,7 +34,8 @@ What a mode can enforce depends on where the agent runs:
   - **Other agents** send Capsule their requests. Reads, edits and everyday
     commands inside the folder go ahead, such as tests, builds and local Git
     work. Installing, pushing, deleting, anything outside the folder and any
-    command Capsule does not recognize ask first.
+    command Capsule does not recognize ask first. So do files that usually hold
+    keys or passwords, such as `.env`, and links that lead out of the folder.
 - Changing from Auto to Ask applies at once for Claude Code. Codex finishes the
   reply it is on first, and a line in the reply says so.
 - If you have rules that deny or ask, or a hook that checks requests, Claude Code

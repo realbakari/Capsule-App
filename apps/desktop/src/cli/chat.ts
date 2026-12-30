@@ -5,7 +5,7 @@ import {
 } from "@capsule/shared";
 import { CommandError, startedFrom, type Client } from "./client.js";
 import { composer, ends, keys, menu, type MenuItem } from "./composer.js";
-import { choices, diffText, finishedPart, layout, lineCount, notice, panel, part, permission, permissionText, question, reply, shortPath, stepText, steps, turnEnd, unseen, userMessage, type Choice, type Layout, type Reading } from "./conversation.js";
+import { choices, diffText, finishedPart, layout, lineCount, notice, panel, part, permission, permissionText, question, reply, shortPath, stepText, steps, turnEnd, unseen, userMessage, type Layout, type Reading } from "./conversation.js";
 import { Editor } from "./editor.js";
 import { isWorking, shortId, type AgentChoice } from "./folder.js";
 import type { Key } from "./keys.js";
@@ -47,7 +47,11 @@ const OPENED = 200;
 const WHEEL_ROWS = 3;
 /** The most conversations the first page lists. /resume has them all. */
 const RECENT = 12;
-const PERMISSION: readonly Choice[] = [{ key: "y", label: "Allow once" }, { key: "a", label: "Allow for this conversation" }, { key: "n", label: "Don't allow" }];
+const PERMISSION = [
+  { key: "y", label: "Allow once", decision: "approved_once" }, { key: "a", label: "Allow for this conversation", decision: "approved_session" }, { key: "n", label: "Don't allow", decision: "denied" },
+] as const;
+/** The answers this request can take. */
+const answersTo = ({ approval: { details } }: Ask) => PERMISSION.filter(({ key }) => key === "n" || (key === "y" ? details?.canApproveOnce : details?.canApproveSession) !== false);
 const COMMANDS: ReadonlyArray<MenuItem & { busy?: boolean }> = [
   { name: "new", hint: "Start another conversation" },
   { name: "resume", hint: "Open an earlier conversation" },
@@ -462,10 +466,8 @@ export class Chat {
     const asked = ask.approval.details?.questions;
     if (!asked?.length) {
       if (key.name !== "text") return ["enter", "newline", "tab", "back-tab", "escape", "up", "down"].includes(key.name);
-      const once = ask.approval.details?.canApproveOnce !== false;
-      if (key.text === "y" && once) void this.decide(ask, "approved_once");
-      else if (key.text === "a") void this.decide(ask, "approved_session");
-      else if (key.text === "n") void this.decide(ask, "denied");
+      const choice = answersTo(ask).find((item) => item.key === key.text);
+      if (choice) void this.decide(ask, choice.decision);
       else if (key.text === "v") this.read("What the agent asks", permissionText(ask.approval));
       return true;
     }
@@ -1098,8 +1100,7 @@ export class Chat {
     const told = this.hint && this.hint.until > Date.now() ? this.hint.text : "";
     const foot = ends(told || paint.muted([more, draft].filter(Boolean).join(" · ")) || (this.sideColumns ? "" : this.place(at.inner - 16)), keys(paint, this.busy ? [["ctrl+c", "stop"]] : []), at);
     if (!asked?.length) {
-      const offered = PERMISSION.filter((item) => item.key !== "y" || ask.approval.details?.canApproveOnce !== false);
-      lines.push(...permission(ask.approval, { title: ask.title, choices: offered, rows: room, root: this.root }, at, paint), foot);
+      lines.push(...permission(ask.approval, { title: ask.title, choices: answersTo(ask), rows: room, root: this.root }, at, paint), foot);
       return { lines };
     }
     const item = asked[ask.index]!;

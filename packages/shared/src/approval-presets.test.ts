@@ -79,6 +79,9 @@ describe("direct approval decisions", () => {
 
   it("allows reads and edits inside the workspace under Auto", () => {
     expect(directApprovalDecision("default", { kind: "read", locations: ["/work/app/src/a.ts"] }, root)).toBe("allow");
+    for (const file of [".env", ".env.local", "certs/site.pem", "id_ed25519"]) for (const kind of ["read", "edit"]) expect(directApprovalDecision("default", { kind, locations: [`${root}/${file}`] }, root), file).toBe("ask");
+    for (const file of [".env.example", ".env.local.sample", "src/env.ts"]) expect(directApprovalDecision("default", { kind: "read", locations: [`${root}/${file}`] }, root), file).toBe("allow");
+    for (const [command, decision] of [["cat .env", "ask"], ["cp .env x", "ask"], ["cat .env.example", "allow"], ["grep '.env' README.md", "allow"]] as const) expect(directApprovalDecision("default", { kind: "execute", locations: [], command }, root), command).toBe(decision);
     expect(directApprovalDecision("default", { kind: "think", locations: [] }, root)).toBe("allow");
     expect(directApprovalDecision("default", { kind: "edit", locations: ["/work/app/src/a.ts", "src/b.ts"] }, root)).toBe("allow");
     expect(directApprovalDecision("default", { kind: "move", locations: ["/work/app/a", "/work/app/b"] }, root)).toBe("allow");

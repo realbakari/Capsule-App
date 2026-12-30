@@ -83,14 +83,14 @@ A rule answers an agent's request before it reaches you. **Settings â†’ Agents â
 | `edit` | Every request of that kind |
 
 - `deny` wins over `ask`, and `ask` wins over `allow`.
-- An `allow` rule must match every path and every part of a command joined with `&&`, `|` or `;`. It never matches a command that writes to a file or substitutes another command.
-- One match is enough for `deny` and `ask`, also for a command in brackets or after a word such as `then`. On a Mac, they ignore the case of a path.
+- An `allow` rule must match every path. In a command joined with `&&`, `|` or `;`, each part needs an `allow` rule, except steps that only move around the project or show its files, such as `cd web` or `tail -20`. A command that writes to a file or substitutes another command never matches.
+- One match is enough for `deny` and `ask`, also for a command in brackets, after a word such as `then`, or started by another command, such as `sudo`, `env` or `bash -c`. On a Mac, they ignore the case of a path.
 - Requests to leave the agent's sandbox, and requests that do not say what they change, reach you unless a `deny` rule answers them.
 - **Rules only work when the agent asks.** An agent in a mode that never asks reaches no rule.
 
 Settings warns about an allow rule that covers far more than one task, such as `execute(bash *)`, which allows every command.
 
-You can also save a rule from an approval. Open **More options** on the card and check the pattern, then choose **Always allow in this project** or **Always allow in every project**. A project rule needs a trusted project. **Allow for this conversation** saves no rule. A command that one rule cannot cover, such as two different commands joined with `&&`, offers no rule to save.
+You can also save a rule from an approval. Open **More options** on the card and check the pattern, then choose **Always allow in this project** or **Always allow in every project**. A project rule needs a trusted project. **Allow for this conversation** saves no rule. Two commands joined with `&&` save one rule each. Where a shorter rule would allow far more than you see, such as for `rm` or `python3 -c`, the rule is that exact command. A saved rule also answers requests that are already waiting.
 
 ## MCP servers
 

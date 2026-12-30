@@ -58,7 +58,7 @@ function ApprovalCard({ approval, session, readOnly, asker, onReply = focusCompo
   const [menu, setMenu] = useState<{ anchor: MenuAnchor; keyboard: boolean }>();
   const failureNote = useRef<HTMLParagraphElement>(null);
   const title = useId();
-  const wider = useWiderAnswers({ approval, projectId: session?.projectId, direct: !!session?.openclawSessionKey?.startsWith("direct:") });
+  const wider = useWiderAnswers({ approval, projectId: session?.projectId });
   useEffect(() => {
     if (error) failureNote.current?.scrollIntoView({ block: "nearest" });
   }, [error]);
