@@ -3766,6 +3766,7 @@ select:focus,
 }
 .file-markdown .body h3.md-h { font-size: 1.7em; letter-spacing: -0.025em; }
 .file-markdown .body .md-h:not(:first-child) { margin-top: 1.65em; }
+.file-markdown .body > .msg-code-wrap:first-child + .md-h { margin-top: 0.8em; }
 .file-markdown .md-table-wrap { border: 1px solid var(--border-color); border-radius: var(--radius-md); }
 .file-markdown .md-table :is(th, td) { overflow-wrap: normal; word-break: normal; padding: 0.55rem 0.75rem; }
 .file-markdown .md-table th { background: var(--bg-hover); color: var(--text); }
@@ -3773,8 +3774,9 @@ select:focus,
 .file-table { padding: 0.75rem; }
 .file-table > .faint { margin: 0 0 0.5rem; font-size: var(--text-xs); }
 /* A table of data keeps its own width, so short columns are not spread across the panel. */
-.file-table .md-table { width: auto; }
-.file-table .md-table td { white-space: pre-line; }
+.file-table .md-table { width: max-content; }
+/* A cell wraps only past a width that is still read at a glance; the table scrolls before that. */
+.file-table .md-table td { max-width: 24rem; white-space: pre-line; }
 .media-preview-pdf {
   display: flex;
   flex: 1;

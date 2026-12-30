@@ -32,7 +32,8 @@ export function withUnchanged(hunks: readonly DiffHunk[], whole: readonly DiffLi
     const at = whole.findIndex((line) => line.oldLine === first?.oldLine && line.newLine === first?.newLine);
     const above = take(index, whole.slice(from, at), "above");
     from = at + hunk.lines.length;
-    return { ...hunk, lines: [...above, ...hunk.lines] };
+    // Git's heading names what is above the hunk it printed, which may now be on screen.
+    return { ...hunk, ...(above.length ? { header: "" } : {}), lines: [...above, ...hunk.lines] };
   });
   grown.at(-1)?.lines.push(...take(hunks.length, whole.slice(from), "below"));
   return { hunks: grown, extra, hidden };

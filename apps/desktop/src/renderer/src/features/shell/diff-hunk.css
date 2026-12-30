@@ -24,6 +24,8 @@
 }
 /* The first one follows the file's header, which already draws the line above. */
 .file-diff-body > :first-child > .diff-hunk-head { margin-top: -0.25rem; border-top: 0; }
+/* So does the last, which only opens what follows it. */
+.file-diff-body > .diff-row:last-child > .diff-hunk-head { margin-bottom: -0.25rem; border-bottom: 0; }
 /* In the gutter's column, where the lines it brings in will start. */
 .diff-more { width: 1.4rem; height: 1.4rem; margin-left: -0.3rem; color: var(--text-muted); }
 /* A heading truncates rather than stacking up. */

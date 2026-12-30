@@ -18,5 +18,6 @@ it("brings in the nearest lines, above a block and below the last, and leaves th
   expect(numbers[0]).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
   expect(numbers[1]).toEqual([25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37]);
   expect(hidden).toEqual([0, 11, 3]);
+  expect(hunks[1]!.header).toBe("");
   expect(extra.size).toBe(12);
 });
