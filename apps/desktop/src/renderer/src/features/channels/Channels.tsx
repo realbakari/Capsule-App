@@ -8,11 +8,14 @@ import { useBoardReads } from "../teams/use-board-reads";
 /*
  * Channels in the renderer: the one list of them and the writes, so the
  * sidebar's count, the page and a conversation's origin agree. A paired device
- * reads them; `writable` is false there and no control is drawn.
+ * may only read them, or also talk there; the rest is `manages`, on this computer.
  */
 
 interface ChannelsValue {
+  /** Write, answer, pin, tick tasks, stop and continue. */
   writable: boolean;
+  /** Create, delete, and change settings and agents. */
+  manages: boolean;
   /** Undefined until they have been read. */
   channels: ChannelView[] | undefined;
   openId: string | undefined;
@@ -27,7 +30,7 @@ interface ChannelsValue {
   remove: (id: string) => Promise<void>;
 }
 
-export const ChannelsContext = createContext<ChannelsValue>({ writable: false, channels: undefined, openId: undefined, open: () => undefined, target: undefined, landed: () => undefined, create: async () => undefined, apply: async () => false, remove: async () => undefined });
+export const ChannelsContext = createContext<ChannelsValue>({ writable: false, manages: false, channels: undefined, openId: undefined, open: () => undefined, target: undefined, landed: () => undefined, create: async () => undefined, apply: async () => false, remove: async () => undefined });
 export const useChannels = () => useContext(ChannelsContext);
 
 /** Go to the conversation a member works in, and there to what one of its turns changed. */
@@ -52,7 +55,7 @@ export function ChannelsProvider({ children }: { children: ReactNode }) {
   const { api, refresh, setNotice, setView } = useWorkspace();
   const [channels, setChannels] = useState<ChannelView[]>();
   const [openId, setOpenId] = useState(remembered);
-  const writable = api.isDesktop !== false;
+  const manages = api.isDesktop !== false, writable = manages || (api.remoteMode === "control" && api.channelPosts === true);
   useBoardReads(() => api.listChannels?.(), setChannels);
 
   const [target, setTarget] = useState<number>();
@@ -95,6 +98,6 @@ export function ChannelsProvider({ children }: { children: ReactNode }) {
     } catch (error) { setNotice(formatUserError(error)); }
   }, [api, open, setNotice]);
 
-  const value = useMemo(() => ({ writable, channels, openId, open, target, landed, create, apply, remove }), [writable, channels, openId, open, target, landed, create, apply, remove]);
+  const value = useMemo(() => ({ writable, manages, channels, openId, open, target, landed, create, apply, remove }), [writable, manages, channels, openId, open, target, landed, create, apply, remove]);
   return <ChannelsContext.Provider value={value}>{children}</ChannelsContext.Provider>;
 }

@@ -1,5 +1,5 @@
 import { id, optBool, optStr, str } from "@capsule/contracts";
-import { CONTROL_CHANNELS, isTurnMode, parseThreadTriageAction, readFollowUpOp, type AgentQuestionAnswers, type AgentQuestionExtras, type MessageAttachment } from "@capsule/shared";
+import { CONTROL_CHANNELS, isTurnMode, parseThreadTriageAction, readChannelOp, readFollowUpOp, type AgentQuestionAnswers, type AgentQuestionExtras, type MessageAttachment } from "@capsule/shared";
 import { commitScope } from "./git-args";
 
 const NO_ATTACHMENTS = "Attach local files from the desktop app.";
@@ -65,6 +65,12 @@ export function remoteControlArgs(channel: string, args: unknown[], { transport,
   if (channel === "setSessionTurnMode") {
     if (!isTurnMode(args[1])) throw new Error("Choose Plan or Act.");
     return [id(args[0], channel, 0), args[1]];
+  }
+  if (channel === "updateChannel") {
+    const op = readChannelOp(args[1]);
+    if (!op) throw new Error("That didn't reach the channel. Try again.");
+    if (["add", "remove", "edit", "archive", "restore"].includes(op.type)) throw new Error("Change a channel's agents and settings on the computer.");
+    return [id(args[0], channel, 0), op];
   }
   if (channel === "updateFollowUps") return followUpArgs(args, uploads, outside);
   if (channel === "uploadAttachment") {

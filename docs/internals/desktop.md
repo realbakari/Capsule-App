@@ -1083,7 +1083,7 @@ Server rules are in
 - Pairing is read only by default. Control needs loopback, an HTTPS proxy or a phone
   that pinned the certificate.
 - A trusted device can send, stop, steer, choose a model, answer requests, triage,
-  archive, commit and push. It cannot edit files, discard, pull, change branch or
+  archive, write in channels, commit and push. It cannot edit files, discard, pull, change branch or
   change settings.
 - The renderer's test for read only is
   `api.isDesktop === false && api.remoteMode !== "control"`.

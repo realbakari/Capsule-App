@@ -9,7 +9,8 @@ CLI; Gateway threads keep their route and execute wherever that Gateway runs.
 The existing `read` grants are unchanged. The `control` grant adds exactly the
 channels in `CONTROL_CHANNELS` (`ipc-scopes.ts`): conversations and their queue,
 turns, steering, once-only approvals and answers, triage (`triageSession`), the
-model (`discoverHarness`, `setSessionModel`), and `gitCommit` and `gitPush`. Each
+model (`discoverHarness`, `setSessionModel`), what is said and done in a channel
+(`updateChannel`, never its agents or settings), and `gitCommit` and `gitPush`. Each
 has an argument rebuilder in `remote-control.ts`; one without is refused. A push
 to the default branch is refused until the device says so by name
 (`toDefaultBranch`), and nothing reaches force push, discard, pull or branches.

@@ -83,14 +83,14 @@ function Pinned({ view: { channel }, messages, show }: { view: ChannelView; mess
 function Agents({ view }: { view: ChannelView }) {
   const { projects, setConfirm } = useWorkspace();
   const open = useOpenMember();
-  const { apply, writable } = useChannels();
+  const { apply, manages } = useChannels();
   const { channel, states } = view;
   const next = useNextMember(channel.members.flatMap(({ harnessId }) => harnessId ? [{ harnessId }] : []));
   const [adding, setAdding] = useState<ChannelCandidate>();
   const [busy, setBusy] = useState(false);
-  const editable = writable && !channel.endedAt;
+  const editable = manages && !channel.endedAt;
   return <div className="channel-scroll">
-    {writable ? <YourPicture /> : null}
+    {manages ? <YourPicture /> : null}
     {channel.members.length ? <ul className="channel-agents">
       {channel.members.map((member) => {
         const state = states[member.sessionId] ?? "gone";

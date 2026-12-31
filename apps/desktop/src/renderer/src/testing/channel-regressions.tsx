@@ -297,6 +297,12 @@ export async function runChannelRegressions(host: HTMLElement) {
     mount(root, paired, "paired");
     await until(() => host.querySelectorAll(".channel-message").length === 5, "A paired device cannot read");
     assert(!host.querySelector(".channel-composer, .channel-create, .channel-now .chip, [aria-label='Channel options'], [aria-label='Make this a task']") && !paired.ops.length, "A paired device is offered a change");
+    const talking = fixture({ busy: true }); Object.assign(talking.workspace.api as object, { isDesktop: false, remoteMode: "control", channelPosts: true });
+    mount(root, talking, "talking");
+    await until(() => host.querySelector(".channel-composer") && host.querySelector(".channel-now .chip"), "A paired device that may control cannot talk");
+    assert(!host.querySelector(".channel-create, [aria-label='Channel options']"), "A paired device is offered the channel's settings");
+    fill(host.querySelector<HTMLTextAreaElement>(".channel-composer textarea")!, "@grok check the tides"); await settle();
+    assert(!host.querySelector(".channel-ask, .channel-own"), "A paired device is offered an agent to add or this computer's picture");
   } finally {
     root.unmount(); window.testWorkspace = previous; for (const kept of ["channel", "channelDrafts", "profile-picture"]) localStorage.removeItem(`capsule.${kept}`);
   }

@@ -127,8 +127,13 @@ the page and a conversation's origin agree.
 
 ## Paired devices
 
-`listChannels`, `readChannel` and `readChannelThread` are reads. Every other channel call
-is a write and is refused to paired devices, including ones with control.
+`listChannels`, `readChannel` and `readChannelThread` are reads. A device with control may
+also call `updateChannel`, for what a person says and does there: `post`, `task`, `pin`,
+`seen`, `stop`, `continue` and `retry`. `remoteControlArgs` refuses the operations that
+change agents or settings, and `createChannel` and `deleteChannel` are refused by scope.
+
+An older Capsule refuses every write. `channelPosts` in the `ready` frame says that this one
+does not, so a newer page or phone draws no message box there.
 
 ## The earlier shared channels
 

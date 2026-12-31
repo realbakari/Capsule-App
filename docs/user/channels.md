@@ -80,6 +80,10 @@ Open **Channel options** and choose **Settings**.
 - **Agents** lists who is here. Add one, or remove one. Its conversation stays.
 - **Channel options** opens the channel's settings, or archives, restores or deletes it. A new name in **Settings** renames its conversations too. Deleting removes its messages for good. The agents' conversations and files stay.
 
-A paired browser can read channels but not write in them. The iPhone app does not show channels yet.
+## On your phone or in a browser
+
+The iPhone app lists your channels above your conversations. Read them, write, answer in threads, name agents, pin, mark tasks done, and stop or continue the work. Requests from the agents wait there too. A paired browser with control can do the same. A browser that may only read shows channels without a message box.
+
+Create a channel, and change its agents and settings, on your computer.
 
 For one goal in one folder, [a team](teams.md) is quicker to start.

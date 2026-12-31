@@ -37,7 +37,10 @@ describe("paired commands across disconnects", () => {
     const bridge = createRemoteBridge("token");
     expect(bridge.remoteMode).toBe("connecting");
     const socket = TestSocket.connections[0]!; socket.open(); socket.frame({ type: "ready", scopes: ["read", "control"] });
-    expect(bridge.remoteMode).toBe("control");
+    // Said by the computer: an older one, which refuses messages in a channel, does not.
+    expect([bridge.remoteMode, bridge.channelPosts]).toEqual(["control", false]);
+    socket.frame({ type: "ready", scopes: ["read", "control"], channelPosts: true });
+    expect(bridge.channelPosts).toBe(true);
     socket.close(); expect(bridge.remoteMode).toBe("connecting");
   });
   it("announces readiness again after a disconnect so the workspace can resnapshot", async () => {

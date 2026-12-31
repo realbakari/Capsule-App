@@ -484,6 +484,8 @@ export async function startRemoteServer(
         clearTimeout(authTimer);
         socket.send(JSON.stringify({ type: "ready", scopes: session.scopes, expiresAt: session.expiresAt,
           protocol: REMOTE_PROTOCOL, maxRequest: maxPayload,
+          // A device with control may write in a channel. An older Capsule does not say so, and refuses.
+          channelPosts: true,
           // Every address it could be reached at, so a phone paired at home also finds it over a VPN.
           ...(transport === "phone" ? { addresses: networkAddresses().slice(0, 8), port: phonePort, uploads: options.phoneUploads ?? [] } : {}),
           ...(options.appVersion ? { version: options.appVersion } : {}) }));

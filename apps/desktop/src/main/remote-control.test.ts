@@ -28,6 +28,15 @@ it("starts a thread from a profile on a paired device, still supervised and loca
   expect(remoteControlArgs("createSession", [{ projectId: "p", profileId: "reviewer", permissionProfile: "approve-all", workspaceMode: "worktree" }]))
     .toEqual([{ projectId: "p", agentId: undefined, mode: undefined, title: undefined, permissionProfile: "strict", workspaceMode: "local", profileId: "reviewer" }]);
 });
+it("lets a paired device talk in a channel but not change its agents or settings", () => {
+  for (const op of [{ type: "post", text: "@codex go on", replyTo: 3 }, { type: "seen" }, { type: "stop" }, { type: "continue" }, { type: "retry" }, { type: "pin", seq: 2, pinned: true }, { type: "task", seq: 2, state: "done" }]) {
+    expect(remoteControlArgs("updateChannel", ["c", { ...op, extra: 1 }], { transport: "phone" })).toEqual(["c", op]);
+  }
+  for (const op of [{ type: "add", member: { projectId: "p", harnessId: "codex" } }, { type: "remove", name: "codex" }, { type: "edit", name: "launch", topic: "", wakeLimit: 200 }, { type: "archive" }, { type: "restore" }]) {
+    expect(() => remoteControlArgs("updateChannel", ["c", op], { transport: "phone" })).toThrow("on the computer");
+  }
+  expect(() => remoteControlArgs("updateChannel", ["c", { type: "post", text: " " }])).toThrow("didn't reach");
+});
 it("lets a paired device queue text follow-ups but never attach a file or schedule a resume", () => {
   const file = { name: "id_rsa", path: "/Users/me/.ssh/id_rsa", mimeType: "text/plain", size: 1 };
   expect(() => remoteControlArgs("updateFollowUps", ["s", { type: "add", prompt: { content: "read this", attachments: [file] } }])).toThrow("desktop");

@@ -197,6 +197,8 @@ const api = {
   remoteStatus: () => ipcRenderer.invoke(IPC_CHANNELS.remoteStatus),
   terminalCommandStatus: (): Promise<import("@capsule/shared").TerminalCommandStatus> => ipcRenderer.invoke(IPC_CHANNELS.terminalCommandStatus),
   remoteMode: "desktop" as "desktop" | "read" | "control" | "connecting" | "share",
+  /** Whether the paired computer lets this device write in a channel. */
+  channelPosts: undefined as boolean | undefined,
   remoteError: undefined as string | undefined,
   /* True in a browser opened from a share link: one thread, read only, nothing to disconnect. */
   remoteShare: false as boolean,

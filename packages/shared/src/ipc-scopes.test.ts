@@ -20,6 +20,11 @@ describe("ipc scopes", () => {
     expect(isChannelAllowed("messageText", ["read"])).toBe(true);
   });
 
+  it("lets a paired device talk in a channel, and only a computer make or delete one", () => {
+    expect([isChannelAllowed("updateChannel", ["control"]), isChannelAllowed("updateChannel", ["read"])]).toEqual([true, false]);
+    for (const channel of ["createChannel", "deleteChannel"]) expect(isChannelAllowed(channel, ["read", "control"])).toBe(false);
+  });
+
   it("defaults an unknown channel to write", () => {
     // A channel added tomorrow is a write until someone decides otherwise:
     // the failure has to be a viewer that cannot do something, never a viewer

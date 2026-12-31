@@ -92,7 +92,7 @@ describe("the web app at cpcl.dev", () => {
     const reply = await pair(server, HOSTED, tokenOf(link));
     expect(reply.status).toBe(200);
     const opened = await dial(server, HOSTED, { token: (JSON.parse(reply.body) as { token: string }).token });
-    expect(opened.ready).toMatchObject({ type: "ready", scopes: ["read"], protocol: 3 });
+    expect(opened.ready).toMatchObject({ type: "ready", scopes: ["read"], protocol: 3, channelPosts: true });
     expect(server.sessions()).toMatchObject([{ hosted: true }]);
   });
 

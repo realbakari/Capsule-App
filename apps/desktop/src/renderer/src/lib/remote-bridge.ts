@@ -119,7 +119,7 @@ export interface RemoteBridgeOptions {
 }
 
 /** What the hosted page reads beside the ordinary bridge. */
-export interface RemoteBridgeState { remoteEnding: RemoteEnding | undefined; remoteVersion: string | undefined }
+export interface RemoteBridgeState { remoteEnding: RemoteEnding | undefined; remoteVersion: string | undefined; /** The computer lets a paired device write in a channel. */ channelPosts: boolean }
 
 /** A CapsuleApi backed by the paired socket. */
 export function createRemoteBridge(token: string, options: RemoteBridgeOptions = {}): CapsuleApi & RemoteBridgeState {
@@ -131,6 +131,7 @@ export function createRemoteBridge(token: string, options: RemoteBridgeOptions =
   let ready = false;
   let control = false;
   let maxRequest = OLD_MAX_REQUEST;
+  let channelPosts = false;
   let authError: string | undefined;
   let ending: RemoteEnding | undefined;
   let version: string | undefined;
@@ -208,6 +209,7 @@ export function createRemoteBridge(token: string, options: RemoteBridgeOptions =
         scopes?: string[];
         protocol?: number;
         maxRequest?: number;
+        channelPosts?: boolean;
         version?: string;
       };
       try {
@@ -231,6 +233,7 @@ export function createRemoteBridge(token: string, options: RemoteBridgeOptions =
         clearTimeout(handshake); failures = 0;
         control = Array.isArray(frame.scopes) && frame.scopes.includes("control");
         maxRequest = typeof frame.maxRequest === "number" ? frame.maxRequest : OLD_MAX_REQUEST;
+        channelPosts = frame.channelPosts === true;
         ready = true;
         const messages = queue;
         queue = [];
@@ -335,6 +338,7 @@ export function createRemoteBridge(token: string, options: RemoteBridgeOptions =
       get remoteError() { return authError; },
       get remoteEnding() { return ending; },
       get remoteVersion() { return version; },
+      get channelPosts() { return channelPosts; },
       remoteShare: Boolean(options.share),
       getPathForFile: () => { throw new Error("File attachments are available in the desktop app, not the browser workspace."); },
       on: (channel: string, handler: (payload: unknown) => void) => {

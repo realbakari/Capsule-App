@@ -137,6 +137,8 @@ export const CONTROL_CHANNELS = [
   "steerHarness",
   // What the agent changed, committed and pushed. Never a discard, a pull, a branch change or a force push.
   "gitCommit", "gitPush",
+  // Talk in a channel. remoteControlArgs lets through what a person says and does there, and none of its settings or agents.
+  "updateChannel",
   // A phone's own file, into a folder Capsule owns; it never names a path here.
   "uploadAttachment",
 ] satisfies ChannelName[];

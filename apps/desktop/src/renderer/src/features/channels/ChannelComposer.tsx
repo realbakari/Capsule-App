@@ -28,7 +28,7 @@ const list = new Intl.ListFormat("en", { type: "conjunction" });
 
 /** Write in a channel, or in one of its threads. It says which agents the message starts before it is sent. */
 export function ChannelComposer({ channel, thread, onSent }: { channel: Channel; thread?: TeamMessage[]; onSent?: () => void }) {
-  const { apply } = useChannels();
+  const { apply, manages } = useChannels();
   const { harnesses, projects, status } = useWorkspace();
   const projectOf = (member: TeamMember) => projects.find((item) => item.id === member.projectId)?.name;
   const root = thread?.[0]?.seq;
@@ -105,7 +105,7 @@ export function ChannelComposer({ channel, thread, onSent }: { channel: Channel;
       <footer>
         <button type="button" className="channel-as-task" aria-pressed={task} title="Track this as a task for the first agent it names" onClick={() => setTask(!task)}><ListTodoIcon size={13} />Task</button>
         <span className="channel-starts" role="status">{absent ? `${absent.id} isn’t here yet` : starts}</span>
-        {absent && projectId ? <button type="button" className="channel-ask" title={`Add ${absent.name} to this channel`} onClick={() => { void apply(channel.id, { type: "add", member: { harnessId: absent.id, projectId } }); field.current?.focus(); }}>Add {absent.id}</button> : null}
+        {absent && projectId && manages ? <button type="button" className="channel-ask" title={`Add ${absent.name} to this channel`} onClick={() => { void apply(channel.id, { type: "add", member: { harnessId: absent.id, projectId } }); field.current?.focus(); }}>Add {absent.id}</button> : null}
         {ask ? <button type="button" className="channel-ask" onClick={() => { write(`@${ask.name} ${text}`); field.current?.focus(); }}>Ask {ask.name}</button> : null}
         <button type="submit" className="send-btn" aria-label="Send" title="Send" disabled={!text.trim() || sending}><ArrowUpIcon size={14} /></button>
       </footer>

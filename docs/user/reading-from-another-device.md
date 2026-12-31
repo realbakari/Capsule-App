@@ -24,10 +24,11 @@ A link works once and lasts five minutes. A paired browser stays paired for twel
 | --- | --- | --- |
 | Read conversations, diffs, project files, Git status and settings | Yes | Yes |
 | Send messages, start conversations, stop a turn, choose a model | No | Yes |
+| Write in channels, pin, mark tasks done, and stop or continue the work there | No | Yes |
 | Approve or deny a request once | No | Yes |
 | Settle and snooze | No | Yes |
 | Commit and push | No | Yes. Pushing to the default branch asks first. |
-| Terminals and their output, file edits, discarding changes, pulling, branches, pull requests, new project folders, attachments, settings | No | No |
+| Terminals and their output, file edits, discarding changes, pulling, branches, pull requests, new project folders, attachments, settings, a channel’s agents | No | No |
 
 In the settings a device reads, the values of an agent's variables and extra arguments are hidden, and an MCP server shows only its host or its program.
 
