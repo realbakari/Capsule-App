@@ -101,6 +101,7 @@ struct MessageView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .liftedWhole()
             .contextMenu {
                 Text(String(localized: "Sent \(message.createdAt.messageTime)"))
                 CopyButton(text: text, cut: isCut)

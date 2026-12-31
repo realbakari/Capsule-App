@@ -25,6 +25,10 @@ nonisolated enum Drafts {
         return kept
     }
 
+    static func removeAll(startingWith prefix: String) {
+        for name in UserDefaults.standard.dictionaryRepresentation().keys where name.hasPrefix(key(prefix)) { UserDefaults.standard.removeObject(forKey: name) }
+    }
+
     /// What stays in the box once `sent` has gone: anything typed after it while it was on its way.
     /// If the sent part itself was edited meanwhile, all of it stays; that text exists nowhere else.
     static func remaining(_ current: String, afterSending sent: String) -> String {

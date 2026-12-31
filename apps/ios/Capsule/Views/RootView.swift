@@ -1,11 +1,18 @@
 import SwiftUI
 
+/// What a window shows beside or over the list.
+enum OpenPlace: Hashable {
+    case thread(String), channel(ChannelPlace)
+    var thread: String? { if case .thread(let id) = self { id } else { nil } }
+}
+
 struct RootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(Workspace.self) private var workspace
     @Environment(\.horizontalSizeClass) private var horizontalSize
-    @State private var selection: String?
-    @State private var path: [String] = []
+    /// What is open, the last on top. The sidebar shows the first in its detail with the rest pushed
+    /// over it, so turning the phone or resizing the window keeps all of it.
+    @State private var path: [OpenPlace] = []
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var columnsBefore: NavigationSplitViewVisibility?
     @State private var pairingLink: PairingSheetRequest?
@@ -21,19 +28,21 @@ struct RootView: View {
             } else if horizontalSize == .compact {
                 // iPhone: a plain stack, so every way into a thread pushes the same way.
                 NavigationStack(path: $path) {
-                    ThreadListView(selection: openBinding)
-                        .navigationDestination(for: String.self) { id in
-                            ThreadView(threadID: id).id(id)
-                        }
+                    ThreadListView(selection: threadBinding, channel: channelBinding)
+                        .navigationDestination(for: OpenPlace.self) { place($0) }
                 }
             } else {
                 NavigationSplitView(columnVisibility: $columns) {
-                    ThreadListView(selection: $selection)
+                    ThreadListView(selection: threadBinding, channel: channelBinding)
                 } detail: {
-                    if let selection {
-                        ThreadView(threadID: selection)
-                            .id(selection)
-                    } else {
+                    switch path.first {
+                    case .thread(let id): ThreadView(threadID: id).id(id)
+                    case .channel(let first):
+                        NavigationStack(path: Binding(get: { Array(path.dropFirst()) }, set: { path = path.prefix(1) + $0 })) {
+                            place(.channel(first)).navigationDestination(for: OpenPlace.self) { place($0) }
+                        }
+                        .id(first)
+                    case nil:
                         ContentUnavailableView("Choose a conversation", systemImage: "bubble.left.and.text.bubble.right",
                                                description: Text("Conversations from your computer appear in the list."))
                             .background(Color.screen)
@@ -72,7 +81,7 @@ struct RootView: View {
                 }
             }
             if let id = UserDefaults.standard.string(forKey: "CapsuleOpen") {
-                Task { try? await Task.sleep(for: .milliseconds(600)); open(id) }
+                Task { try? await Task.sleep(for: .milliseconds(600)); if workspace.channel(id) == nil { open(id) } else { open(.channel(ChannelPlace(channelID: id))) } }
             }
             #endif
         }
@@ -107,15 +116,9 @@ struct RootView: View {
             // Never carry a sample thread into a paired workspace or a later visit.
             // A thread a notification or link just opened isn't one, and stays.
             if wasSample && !isSample {
-                if let last = path.last, workspace.thread(last) == nil { path = [] }
-                if let selection, workspace.thread(selection) == nil { self.selection = nil }
+                if path.contains(where: isGone) { path = [] }
                 columns = .all
             }
-        }
-        .onChange(of: horizontalSize) { _, size in
-            // Rotating an iPad or resizing a window keeps the open thread open.
-            if size == .compact, let selection, path.isEmpty { path = [selection] }
-            if size == .regular, let last = path.last { selection = last; path = [] }
         }
         .alert("This computer isn't paired", isPresented: $linkNotPaired) {
             Button("Pair") { pairingLink = PairingSheetRequest(link: nil) }
@@ -143,18 +146,31 @@ struct RootView: View {
         }
     }
 
-    /// The list writes a thread id here; on iPhone that pushes it.
-    private var openBinding: Binding<String?> {
-        Binding(get: { path.last }, set: { id in if let id { open(id) } })
-    }
-
-    private func open(_ id: String) {
-        if horizontalSize == .compact {
-            if path.last != id { path = [id] }
-        } else {
-            selection = id
+    @ViewBuilder private func place(_ place: OpenPlace) -> some View {
+        switch place {
+        case .thread(let id): ThreadView(threadID: id).id(id)
+        case .channel(let channel):
+            // Pushed, so going back from a thread or a conversation leads to where it was opened.
+            ChannelScreen(place: channel, isOnTop: path.last == place) { if path.last != $0 { path.append($0) } }.id(channel)
         }
     }
+
+    private func isGone(_ place: OpenPlace) -> Bool {
+        switch place { case .thread(let id): workspace.thread(id) == nil; case .channel(let channel): workspace.channel(channel.channelID) == nil }
+    }
+
+    /// The list writes what was chosen here, and marks what it opened.
+    private var shown: OpenPlace? { horizontalSize == .compact ? path.last : path.first }
+    private var threadBinding: Binding<String?> {
+        Binding(get: { shown?.thread }, set: { id in if let id { open(id) } })
+    }
+    private var channelBinding: Binding<String?> {
+        Binding(get: { if case .channel(let place) = shown { place.channelID } else { nil } },
+                set: { id in if let id { open(.channel(ChannelPlace(channelID: id))) } })
+    }
+
+    private func open(_ id: String) { open(.thread(id)) }
+    private func open(_ place: OpenPlace) { if path.last != place { path = [place] } }
 }
 
 struct PairingSheetRequest: Identifiable {

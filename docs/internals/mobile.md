@@ -21,6 +21,7 @@ uses.
 - `ready` also carries `maxRequest`, and for a phone `addresses`, `port` and
   `uploads` (the kinds of file it takes). They are extra fields rather than a new
   protocol number, because the web page needs an exact match on the number.
+- `ready` carries `channelPosts` when a device with control may write in a channel.
 - Close code 4401 ends the pairing. The app stops retrying and asks the user to
   pair again.
 - Close code 4408 says the phone did not sign in within 10 s. It is still paired and tries
@@ -206,6 +207,36 @@ one to the scope table must come with its rules.
   starts at the project. One that leads out of the folder says so and stops.
 - **Secrets.** Session tokens stay in the Keychain
   (`AfterFirstUnlockThisDeviceOnly`), never in defaults or the offline copy.
+
+## Channels
+
+`Workspace+Channels.swift` reads the list, and the feeds and threads on screen
+(`watchedPlaces`), again on `teams-updated`, on a member's run and on every
+`ready`. Nothing else of a channel is fetched.
+
+- **`ChannelNaming` repeats the desktop's rules** (`readMentions`,
+  `channelRecipients`), so the line above the box says whom a message starts.
+  Change both together.
+- **Reading is told to the computer** (`seen`) only while the app is in front and
+  unlocked.
+- **An agent's request in a channel is the ordinary card.** It is found by the
+  member's conversation.
+- **Feeds opened before are in the offline copy.** Threads are not.
+
+## Theme
+
+`ThemeOverride` sets the choice on the window, so every sheet over it follows.
+`preferredColorScheme` left an open sheet dark when the choice went back to System.
+
+## Lock
+
+`AppLock` asks with `deviceOwnerAuthentication`. `SceneDelegate` puts `LockCover`
+in a window of its own above the app, because an overlay would leave sheets in
+sight. Every window that leaves the screen is covered, and the app locks when the
+last one goes to the background, also while iOS is asking. With the lock on,
+notifications and Live Activities offer no Allow. The cover goes up when the scene resigns active, before iOS takes the app
+switcher's picture. A device whose passcode was removed opens and turns the lock
+off: removing it took the passcode.
 
 ## Approvals and questions
 

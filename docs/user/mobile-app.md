@@ -23,6 +23,7 @@ Pairing the same phone again replaces its earlier pairing.
 
 | From the phone | On your computer |
 | --- | --- |
+| Read channels and write in them | Create channels, and change their agents and settings |
 | Start, answer and stop conversations | Change permissions from **Supervised** |
 | Read files and changes, and comment on lines | Edit files and discard changes |
 | Commit and push | Switch branches, and review or merge pull requests |
@@ -49,6 +50,16 @@ If the app cannot confirm an answer, it says so and does not send it again.
 You can attach eight files to a message, up to 3 MB each. Some agents take no more than 2 MB, and the app tells you. Photos are reduced before they are sent. Files you choose while offline show a clock and go to your computer when it is reachable. The message itself waits for you. Capsule keeps the files in its own folder on your computer.
 
 **New conversation** uses your most recent project. Touch and hold the button to pick another. New conversations use **Ask** permissions, which the phone calls **Supervised**. Change them on your computer.
+
+## Work in a channel
+
+[Channels](channels.md) are above your conversations. A number shows what you have not read. It is yellow when an agent asked you something.
+
+- Tap a message to open its thread. Touch and hold it to pin it, make it a task, copy it, see what its turn changed, or open the agent's conversation.
+- Type **@** to name an agent, or tap the **@** button. The line above the box says who the message starts.
+- What an agent wants to do waits at the end of the channel, with **Allow once** and **Deny**.
+- **Stop** ends the work in the channel. **Continue** starts it again.
+- The **i** button lists the agents, tasks and pinned messages.
 
 ## Review and commit
 
@@ -93,9 +104,12 @@ The app reconnects by itself. **Retry now** tries at once. The phone disconnects
 | **Local Network is off** | Turn on **Local Network** for Capsule in iOS Settings. |
 | **Was working** | The phone cannot reach your computer, so the turn may have ended. |
 | Queued messages are held | A turn stopped or failed. Choose **Send now** to continue. |
+| **Update Capsule on your computer to write here** | The computer runs an older version, which lets a phone only read channels. |
 | **Commit…**, **Model** or **Settle** is missing | Update Capsule on your computer, or check that the pairing is not read-only. |
 
 ## Privacy
+
+**Settings → Lock** asks for Face ID, Touch ID or your passcode each time you come back to Capsule, and hides it in the app switcher. While it is on, a request can be allowed only in the app, not from its notification or Live Activity. Notifications, Live Activities, widgets and the app icon’s menu still show conversation titles.
 
 The app talks only to the computers you pair and sends conversations nowhere else. An image from the web in a reply loads only when you tap it. Pairings stay in the device's keychain and are not restored to another device from a backup.
 

@@ -9,6 +9,8 @@ struct ThreadListView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(Workspace.self) private var workspace
     @Binding var selection: String?
+    @Binding var channel: String?
+    @State private var allChannels = false
     @State private var query = ""
     @State private var showArchived = false
     @AppStorage("threads.groupByProject") private var groupByProject = false
@@ -92,7 +94,7 @@ struct ThreadListView: View {
             }
             conversationRows
             // Nothing matched anywhere: the full-screen "No Results" says it alone.
-            let nothingAnywhere = visible.isEmpty && messageHits.isEmpty && !searchingMessages && !searchFailed && request.canSearch
+            let nothingAnywhere = visible.isEmpty && channels.isEmpty && messageHits.isEmpty && !searchingMessages && !searchFailed && request.canSearch
             if !request.text.isEmpty, !nothingAnywhere, !workspace.threads.isEmpty {
                 Section {
                     SectionDivider(label: "In messages").listDividerRow()
@@ -230,9 +232,33 @@ struct ThreadListView: View {
     // Labels are rows, not section headers: a plain list pins headers and paints
     // a band behind them as the list scrolls under the top bar.
     private var conversationRows: some View {
-        ForEach(sections) { section in
-            Section { rows(of: section) }
+        // Channels come after what waits for you and before the rest.
+        let news: Set<String> = ["waiting", Self.awayID]
+        return Group {
+            ForEach(sections.filter { news.contains($0.id) }) { section in Section { rows(of: section) } }
+            if !channels.isEmpty { Section { channelRows } }
+            ForEach(sections.filter { !news.contains($0.id) }) { section in Section { rows(of: section) } }
         }
+    }
+
+    private static let channelCount = 4
+    private var channels: [ChannelSummary] {
+        guard projectFilter == nil else { return [] }
+        return workspace.channels(archived: showArchived || !request.text.isEmpty).filter { request.text.isEmpty || $0.channel.name.localizedStandardContains(request.text) }
+    }
+
+    @ViewBuilder private var channelRows: some View {
+        let shown = allChannels || channels.count <= Self.channelCount + 1 ? channels : Array(channels.prefix(Self.channelCount))
+        SectionDivider(label: "Channels").listDividerRow()
+        ForEach(shown) { summary in
+            Button { channel = summary.id } label: { ChannelRow(summary: summary, outOfTouch: workspace.isOutOfTouch) }
+                .buttonStyle(RowButtonStyle())
+                .accessibilityAddTraits(channel == summary.id && horizontalSize == .regular ? .isSelected : [])
+                .listRowInsets(EdgeInsets(top: 0, leading: WorkspaceLayout.gutter, bottom: 0, trailing: WorkspaceLayout.gutter))
+                .listRowBackground(channel == summary.id && horizontalSize == .regular ? Color.subtleStrong : Color.screen)
+                .listRowSeparator(.hidden)
+        }
+        if shown.count < channels.count { showMore(channels.count - shown.count) { allChannels = true } }
     }
 
     @ViewBuilder private func rows(of section: ListSection) -> some View {
@@ -250,7 +276,7 @@ struct ThreadListView: View {
         ForEach(shown(section)) { thread in
             row(thread, away: away, underProject: section.project != nil)
         }
-        if section.hidden > 0 { showMore(section.hidden) }
+        if section.hidden > 0 { showMore(section.hidden) { wholeBrief = true } }
     }
 
     private func isOpen(_ shelf: ThreadShelf) -> Bool { shelf == .snoozed ? showSnoozed : showSettled }
@@ -261,9 +287,9 @@ struct ThreadListView: View {
         return SectionDivider(label: title, detail: section.detail, dismiss: dismiss).listDividerRow()
     }
 
-    private func showMore(_ count: Int) -> some View {
+    private func showMore(_ count: Int, _ show: @escaping () -> Void) -> some View {
         Button("Show \(count) more") {
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.26)) { wholeBrief = true }
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.26), show)
         }
         .font(.footnote.weight(.semibold))
         .foregroundStyle(Color.textSecondary)
@@ -563,7 +589,7 @@ struct ThreadListView: View {
         let pinned = others.filter { $0.pinned == true }.sorted { ($0.pinOrder ?? 0) < ($1.pinOrder ?? 0) }
         let rest = failed + pinned + others.filter { $0.pinned != true }
         // Alone, the plain list needs no label: its order speaks for itself.
-        let recent = ListSection(id: "all", title: waiting.isEmpty && brief == nil ? nil : "Recent", threads: rest)
+        let recent = ListSection(id: "all", title: waiting.isEmpty && brief == nil && channels.isEmpty ? nil : "Recent", threads: rest)
         return [waitingSection, awaySection(brief), recent].filter { !$0.threads.isEmpty }
     }
 
@@ -605,7 +631,7 @@ struct ThreadListView: View {
             } else {
                 ProgressView()
             }
-        } else if visible.isEmpty {
+        } else if visible.isEmpty, channels.isEmpty {
             if request.text.isEmpty {
                 ContentUnavailableView("Nothing here", systemImage: "line.3.horizontal.decrease",
                                        description: Text("No conversations match this filter."))

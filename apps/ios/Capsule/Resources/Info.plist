@@ -52,6 +52,8 @@
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Capsule uses the camera to scan your computer's pairing code, and to take a photo you choose to send to an agent.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Capsule asks for Face ID before it opens, if you turn on the lock in Settings.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Capsule connects to the Capsule app on your computer over your local network to show your conversations.</string>
 	<key>NSMicrophoneUsageDescription</key>

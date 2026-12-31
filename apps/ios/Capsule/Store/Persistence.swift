@@ -8,6 +8,9 @@ nonisolated struct Snapshot: Codable, Sendable {
     var pendingApprovals: [Approval]
     var messages: [String: [ChatMessage]]
     var savedAt: Date
+    /// Missing from a copy an older version saved.
+    var channels: [ChannelSummary]?
+    var channelPages: [String: ChannelPage]?
 }
 
 /*

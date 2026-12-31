@@ -23,6 +23,17 @@ final class Workspace {
     private(set) var threads: [ChatThread] = []
     private(set) var latestRuns: [String: Run] = [:]
     private(set) var pendingApprovals: [Approval] = []
+    var channels: [ChannelSummary] = []
+    /// The feeds and threads opened since the app started, by place.
+    var channelPages: [String: ChannelPage] = [:]
+    var channelThreads: [ChannelPlace: [ChannelMessage]] = [:]
+    var channelError: String?
+    /// What is on screen of them, and how far back.
+    @ObservationIgnored var watchedPlaces: [ChannelPlace: Watched] = [:]
+    /// The list was read from this computer since it was chosen, so a channel that isn't in it is gone.
+    var channelsLoaded = false
+    @ObservationIgnored let channelsReading = OneAtATime()
+    @ObservationIgnored var sampleMessages: [ChannelMessage] = []
     private(set) var lastSynced: Date?
     private(set) var isSyncing = false
     var syncError: String?
@@ -36,14 +47,17 @@ final class Workspace {
     /// Threads on screen, one per window, so notifications skip what the user is reading.
     private(set) var visibleThreadIDs: Set<String> = []
     /// False once the app leaves the screen or the phone locks: an open thread isn't being read then.
-    @ObservationIgnored private(set) var isForeground = false
-    func isVisible(_ threadID: String?) -> Bool { isForeground && threadID.map(visibleThreadIDs.contains) == true }
+    private(set) var isForeground = false
+    /// Someone can read what's on screen.
+    var isWatching: Bool { isForeground && !AppLock.shared.isLocked }
+    func isVisible(_ threadID: String?) -> Bool { isWatching && threadID.map(visibleThreadIDs.contains) == true }
     /// Coming back shows the open threads again, so what they did meanwhile is read.
     func setForeground(_ foreground: Bool) {
         if foreground, !isForeground { returned = .now }
         isForeground = foreground
         if foreground { markVisibleViewed() }
     }
+    func lockChanged() { if isWatching { markVisibleViewed() } }
     private func markVisibleViewed() {
         // One marked unread by hand stays so until it's opened again.
         for id in visibleThreadIDs where isVisible(id) && !isHeldUnread(id) && latestRuns[id]?.status.isLive == false { markViewed(id) }
@@ -158,6 +172,8 @@ final class Workspace {
         threads = SampleData.threads
         latestRuns = Dictionary(uniqueKeysWithValues: SampleData.runs.map { ($0.sessionId, $0) })
         pendingApprovals = [SampleData.approval]
+        channels = [SampleData.channel]
+        showSampleChannel(SampleData.channelMessages)
         lastSynced = .now
         // Show the brief as if you'd stepped away an hour ago.
         awaySince = Date.now.addingTimeInterval(-3600)
@@ -474,6 +490,7 @@ final class Workspace {
             Drafts.save("", for: Drafts.newThread(in: project))
             DraftFiles.remove(Drafts.newThread(in: project))
         }
+        for channel in host.id == activeHostID && !isSample ? channels : Persistence.loadSnapshot(host.id)?.channels ?? [] { Drafts.removeAll(startingWith: ChannelPlace(channelID: channel.id).draftKey) }
         let gone = Set(known.map(\.id))
         reviewComments = reviewComments.filter { !gone.contains($0.key.threadID) }
         Persistence.setLastViewed(lastViewed)
@@ -540,7 +557,8 @@ final class Workspace {
             if let activeHostID { updateHost(activeHostID) { $0.expiresAt = expires } }
         case .unreachable:
             if let activeHostID { rediscover(activeHostID) }
-        case .hello(let version, let protocolVersion, let uploads):
+        case .hello(let version, let protocolVersion, let uploads, let takesPosts):
+            computerTakesPosts = takesPosts
             computerVersion = version
             computerProtocol = protocolVersion
             computerUploads = uploads
@@ -574,7 +592,7 @@ final class Workspace {
     /// Drops the offline copy for a computer; the live data comes back on the next connection.
     func clearSavedCopy(of host: PairedHost) {
         Persistence.deleteSnapshot(host.id)
-        if host.id == activeHostID { cachedMessages = [:] }
+        if host.id == activeHostID { cachedMessages = [:]; channelPages = [:]; channelsChanged() }
     }
 
     func providerUsage() async -> ProviderUsageSnapshot? {
@@ -590,6 +608,8 @@ final class Workspace {
     private(set) var computerProtocol = 0
     /// The kinds of file it takes from a phone; nil from one that doesn't say.
     private var computerUploads: [String]?
+    /// It lets a paired device write in a channel.
+    private(set) var computerTakesPosts = false
     /// Offered until the computer is known not to take them.
     var takesPDF: Bool { isSample || !isConnected || computerUploads?.contains("application/pdf") == true }
     /// The protocol this app speaks; a computer below it may lack what the app needs.
@@ -665,6 +685,7 @@ final class Workspace {
         switch event {
         case .run(let run):
             let previous = latestRuns[run.sessionId]
+            if previous?.id != run.id || previous?.status != run.status, channels.contains(where: { $0.channel.members.contains { $0.sessionId == run.sessionId } }) { channelsChanged() }
             if run.supersedes(previous) { latestRuns[run.sessionId] = run }
             threadModels[run.sessionId]?.apply(run: run, watching: isVisible(run.sessionId))
             if previous?.status.isLive == true, !run.status.isLive {
@@ -697,6 +718,7 @@ final class Workspace {
             threadModels[sessionID]?.remove(messages: ids)
             cachedMessages[sessionID]?.removeAll { ids.contains($0.id) }
         case .state(let command):
+            if command == "teams-updated" { channelsChanged() }
             if ServerEvent.changesLists(command) { threadsReading.ask { [weak self] in await self?.refreshThreads() } }
         }
         supervise(event)
@@ -757,6 +779,7 @@ final class Workspace {
         guard let connection, isConnected else { return }
         isSyncing = true
         defer { isSyncing = false }
+        channelsChanged()
         let asked = Asked(runs: latestRuns, approvals: pendingApprovals)
         do {
             async let projects = connection.call("listProjects", as: [Project].self)
@@ -1537,6 +1560,7 @@ final class Workspace {
                     content: decision == .deny ? SampleData.deniedReply : SampleData.approvedReply,
                     runId: run.id, createdAt: run.updatedAt))
                 sendSampleQueue(SampleData.testsThread)
+                endSampleWork(saying: decision == .deny ? SampleData.deniedReply : SampleData.approvedReply)
             }
             return
         }
@@ -1635,6 +1659,7 @@ final class Workspace {
         lastRead = nil; settledApprovals = []; lostCreation = nil; recentlyOpen = []
         pendingJump = nil
         projects = []; threads = []; latestRuns = [:]; pendingApprovals = []
+        channels = []; channelPages = [:]; channelThreads = [:]; channelError = nil; channelsLoaded = false; sampleMessages = []
         threadModels = [:]; cachedMessages = [:]; lastSynced = nil; grantedScopes = []
         syncError = nil; actionError = nil; undo = nil; liveSteps = [:]
         modelCatalogs = [:]; steersByDefault = true; defaultAgentID = nil; sampleGit = nil
@@ -1648,6 +1673,8 @@ final class Workspace {
         latestRuns = snapshot.latestRuns
         pendingApprovals = snapshot.pendingApprovals
         cachedMessages = snapshot.messages
+        channels = snapshot.channels ?? []
+        channelPages = snapshot.channelPages ?? [:]
         lastSynced = snapshot.savedAt
     }
 
@@ -1666,7 +1693,8 @@ final class Workspace {
         // Keep the most recently active threads' recent messages, not every thread ever opened.
         let recent = Set(threads.sorted { $0.updatedAt > $1.updatedAt }.prefix(30).map(\.id))
         let snapshot = Snapshot(projects: projects, threads: threads, latestRuns: latestRuns, pendingApprovals: pendingApprovals,
-                                messages: cachedMessages.filter { recent.contains($0.key) }, savedAt: savedAt)
+                                messages: cachedMessages.filter { recent.contains($0.key) }, savedAt: savedAt, channels: channels,
+                                channelPages: channelPages.filter { page in channels.contains { $0.id == page.key } })
         await Task.detached { Persistence.saveSnapshot(snapshot, for: id) }.value
     }
 }

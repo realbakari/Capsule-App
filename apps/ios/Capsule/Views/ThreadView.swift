@@ -347,39 +347,7 @@ struct TranscriptView: View {
         }
         .onChange(of: approvals.count) { _, _ in follow() }
         .overlay(alignment: .bottom) {
-            let shown = !nearBottom && visibleDecisions.isEmpty
-            // The container animates, so the button comes and goes without the transcript moving with it.
-            ZStack {
-                if shown {
-                    // Says what's down there: a decision waiting outranks new text.
-                    let waiting = approvals.first { model.runs[$0.runId]?.status.isLive ?? true }
-                    Button(action: jumpToEnd) {
-                        HStack(spacing: 6) {
-                            if let waiting {
-                                Image(systemName: waiting.isQuestion ? "questionmark.bubble.fill" : "hand.raised.fill")
-                                    .foregroundStyle(Color.attention)
-                                Text(waiting.isQuestion ? "Question waiting" : "Approval waiting")
-                                    .padding(.trailing, 14)
-                            } else {
-                                Image(systemName: "arrow.down")
-                                    .font(.body.weight(.medium))
-                                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                                    .accessibilityLabel(Text("Scroll to end"))
-                            }
-                        }
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.textPrimary)
-                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                        .padding(.leading, waiting == nil ? 0 : 14)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .glassSurface(cornerRadius: 22)
-                    }
-                    .buttonStyle(.plain)
-                    .padding(16)
-                    .transition(.scale(scale: 0.85).combined(with: .opacity))
-                }
-            }
-            .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: shown)
+            JumpToEnd(shown: !nearBottom && visibleDecisions.isEmpty, waiting: approvals.first { model.runs[$0.runId]?.status.isLive ?? true }, action: jumpToEnd)
         }
         .background { Color.screen.ignoresSafeArea() }
     }
@@ -682,11 +650,54 @@ struct TranscriptView: View {
 
 private struct JumpRequest: Equatable { let loading: Bool; let messageID: String? }
 
+/// Goes to the newest message, and says what is down there: a decision waiting outranks new text.
+struct JumpToEnd: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let shown: Bool
+    let waiting: Approval?
+    let action: () -> Void
+
+    var body: some View {
+        // The container animates, so the button comes and goes without the transcript moving with it.
+        ZStack {
+            if shown {
+                Button(action: action) {
+                    HStack(spacing: 6) {
+                        if let waiting {
+                            Image(systemName: waiting.isQuestion ? "questionmark.bubble.fill" : "hand.raised.fill")
+                                .foregroundStyle(Color.attention)
+                            Text(waiting.isQuestion ? "Question waiting" : "Approval waiting")
+                                .padding(.trailing, 14)
+                        } else {
+                            Image(systemName: "arrow.down")
+                                .font(.body.weight(.medium))
+                                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                                .accessibilityLabel(Text("Scroll to end"))
+                        }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.textPrimary)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    .padding(.leading, waiting == nil ? 0 : 14)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .glassSurface(cornerRadius: 22)
+                }
+                .buttonStyle(.plain)
+                .padding(16)
+                .transition(.scale(scale: 0.85).combined(with: .opacity))
+            }
+        }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: shown)
+    }
+}
+
 struct OpenedFile: Identifiable, Hashable {
     let projectID: String
     let ref: FileRef
     /// The thread's own folder, when the file is in it.
     let root: String?
+    /// The conversation that names it, when that isn't the one on screen.
+    var threadID: String?
     var id: String { "\(ref.path):\(ref.line ?? 0)" }
 }
 

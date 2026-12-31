@@ -85,7 +85,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         if let hostID { extra[Self.hostKey] = hostID.uuidString }
         post(id: Self.approvalPrefix + approval.id, title: notice.threadTitle, subtitle: hostID.flatMap(hostName), body: notice.body,
              threadID: thread?.id, timeSensitive: true,
-             category: approval.isQuestion ? Self.questionCategory : QuickAnswer.offered(approval) ? Self.approvalCategory : Self.denyOnlyCategory,
+             category: approval.isQuestion ? Self.questionCategory : !AppLock.shared.isOn && QuickAnswer.offered(approval) ? Self.approvalCategory : Self.denyOnlyCategory,
              extra: extra)
     }
 

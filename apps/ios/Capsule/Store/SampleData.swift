@@ -10,6 +10,7 @@ nonisolated enum SampleData {
     static let weatherThread = "sample-thread-weather"
     static let testsThread = "sample-thread-tests"
     static let docsThread = "sample-thread-docs"
+    static let channelID = "sample-channel"
     static let settledThread = "sample-thread-settled"
     static let snoozedThread = "sample-thread-snoozed"
     static let approvalID = "sample-approval"
@@ -78,6 +79,26 @@ nonisolated enum SampleData {
         AgentCommandInfo(name: "compact", description: "Summarize the conversation to free up context"),
         AgentCommandInfo(name: "review", description: "Review the changes on this branch"),
     ]
+
+    static var channel: ChannelSummary {
+        ChannelSummary(channel: Channel(id: channelID, name: "release-plan", goal: "Ship the hourly chart this week, with every date test passing",
+                                        members: [ChannelMember(sessionId: testsThread, name: "claude", harnessId: "claude", projectId: projectID, role: "Dates and tests"),
+                                                  ChannelMember(sessionId: weatherThread, name: "codex", harnessId: "codex", projectId: projectID, role: "Interface")],
+                                        pins: [1], seenTo: 6),
+                       states: [testsThread: "needs-you", weatherThread: "idle"], unread: 1, asked: 1, answering: [testsThread: 5], stalled: [])
+    }
+
+    static var channelMessages: [ChannelMessage] {
+        [
+            .sample(1, from: "you", "The hourly chart ships this week. @codex build it, and keep the list for VoiceOver.", task: .init(state: "done", owner: "codex"), minutes: 95),
+            .sample(2, from: "codex", "The chart is in, behind the same data as the list. @claude can you check the hours around midnight?", thread: 1, runId: "sample-run-weather", minutes: 71),
+            .sample(3, from: "claude", "Midnight is drawn twice when the clocks change. The cause is `DayBoundary`, not the chart.", thread: 1, minutes: 64),
+            .sample(4, from: "codex", "Then I'll leave the chart as it is:\n\n```swift\nChart(hours) { hour in\n    LineMark(x: .value(\"Hour\", hour.time), y: .value(\"°C\", hour.temperature))\n}\n```", minutes: 40),
+            .sample(5, from: "you", "@claude fix `DayBoundary`, then run the date tests.", task: .init(state: "open", owner: "claude"), minutes: 6),
+            .sample(6, from: "claude", "On it. I'll use the calendar's own start of day.", thread: 5, minutes: 5),
+            .sample(7, from: "codex", "@you should the chart start at the current hour or at midnight? I'd start at the current hour.", minutes: 3),
+        ]
+    }
 
     static var approval: Approval {
         Approval(id: approvalID, runId: "sample-run-tests", agentId: "claude", agentName: "Claude Code", action: "Run a command",

@@ -18,6 +18,7 @@ struct SettingsView: View {
     @State private var systemBlocksNotifications = false
     @State private var systemBlocksActivities = false
     @State private var usage: ProviderUsageSnapshot?
+    @State private var lockProblem: String?
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("display.theme") private var theme = AppTheme.system.rawValue
 
@@ -27,6 +28,18 @@ struct SettingsView: View {
                 computers
 
                 Section(titled: "Appearance") { themePicker }
+
+                Section {
+                    Toggle(isOn: Binding(get: { AppLock.shared.isOn }, set: { on in Task { lockProblem = await AppLock.shared.set(on) } })) {
+                        Text("Require \(AppLock.method)")
+                    }
+                    .tint(Color.success)
+                    if let lockProblem { Text(lockProblem).font(.footnote).foregroundStyle(Color.attention) }
+                } header: {
+                    Text("Lock").foregroundStyle(Color.textMuted)
+                } footer: {
+                    Text("Asked each time you come back to Capsule. Requests can then be allowed only in the app. Notifications, Live Activities, widgets and the app icon’s menu still show conversation titles.").foregroundStyle(Color.textMuted)
+                }
 
                 if workspace.isConnected {
                     UsageSection(snapshot: usage)

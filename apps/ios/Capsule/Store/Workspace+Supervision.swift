@@ -82,7 +82,7 @@ extension Workspace {
         guard let run = latestRuns[threadID] else { return }
         if !run.status.isLive { liveSteps[threadID] = nil }
         let thread = thread(threadID)
-        let state = Self.activityState(run: run, approval: pendingApprovals.first { $0.runId == run.id }, step: liveSteps[threadID])
+        let state = Self.activityState(run: run, approval: pendingApprovals.first { $0.runId == run.id }, step: liveSteps[threadID], locked: AppLock.shared.isOn)
         guard run.status.isLive else { liveActivities.finish(threadID: threadID, state: state); return }
         liveActivities.show(threadID: threadID, title: thread?.title ?? "", project: thread.flatMap { project($0.projectId) }?.name ?? "",
                             hostID: isSample ? nil : activeHostID, state: state)
@@ -91,11 +91,12 @@ extension Workspace {
     /// Another computer's turn, when it already has an activity from the time that computer was the active one.
     func updateActivity(threadID: String, from watcher: HostWatcher) {
         guard liveActivities.isShowing(threadID), let run = watcher.latestRuns[threadID] else { return }
-        let state = Self.activityState(run: run, approval: watcher.pendingApprovals.first { $0.runId == run.id }, step: nil)
+        let state = Self.activityState(run: run, approval: watcher.pendingApprovals.first { $0.runId == run.id }, step: nil, locked: AppLock.shared.isOn)
         if run.status.isLive { liveActivities.update(threadID: threadID, state: state) } else { liveActivities.finish(threadID: threadID, state: state) }
     }
 
-    nonisolated static func activityState(run: Run, approval: Approval?, step: String?) -> CapsuleActivityAttributes.ContentState {
+    /// With the lock on, nothing is allowed from outside the app.
+    nonisolated static func activityState(run: Run, approval: Approval?, step: String?, locked: Bool = false) -> CapsuleActivityAttributes.ContentState {
         let started = Timestamp.date(run.createdAt) ?? .now
         if run.status.isLive {
             return CapsuleActivityAttributes.ContentState(
@@ -104,7 +105,7 @@ extension Workspace {
                 approvalID: approval?.id, approvalAction: approval?.headline,
                 approvalDetail: approval.flatMap { $0.isQuestion ? nil : approvalDetail($0) },
                 isQuestion: approval?.isQuestion == true ? true : nil,
-                denyOnly: approval.map { QuickAnswer.offered($0) ? nil : true } ?? nil)
+                denyOnly: approval.map { !locked && QuickAnswer.offered($0) ? nil : true } ?? nil)
         }
         let phase: CapsuleActivityAttributes.ContentState.Phase = switch run.status {
         case .completed, .unknown: .finished

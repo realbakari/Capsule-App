@@ -74,6 +74,7 @@ struct ThreadRowTests {
         #expect(body.contains("npm test"))
         let run = Run(id: "r", sessionId: "t", status: .approvalRequired, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z")
         #expect(Workspace.activityState(run: run, approval: ask("npm test"), step: nil).denyOnly == nil)
+        #expect(Workspace.activityState(run: run, approval: ask("npm test"), step: nil, locked: true).denyOnly == true)
         #expect(Workspace.activityState(run: run, approval: ask("npm test\nrm -rf build"), step: nil).denyOnly == true)
     }
 

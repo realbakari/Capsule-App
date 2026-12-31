@@ -11,6 +11,10 @@ struct CapsuleApp: App {
         let workspace = Workspace()
         // Here, not in a view: iOS starts the app without one to answer from the Lock Screen.
         workspace.installHandlers()
+        AppLock.shared.changed = {
+            SceneDelegate.updateCovers()
+            workspace.lockChanged()
+        }
         _workspace = State(initialValue: workspace)
     }
 
@@ -129,6 +133,51 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 }
 
 final class SceneDelegate: NSObject, UIWindowSceneDelegate {
+    private var cover: UIWindow?
+    private weak var covered: UIWindow?
+    private weak var scene: UIScene?
+    /// Kept here because a scene's `delegate` is SwiftUI's own, which only passes calls on to this one.
+    private static let all = NSHashTable<SceneDelegate>.weakObjects()
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        self.scene = scene
+        Self.all.add(self)
+        updateCover()
+    }
+    func sceneWillResignActive(_ scene: UIScene) { updateCover(leaving: true) }
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        // On iPad another window may still be in use.
+        let inUse = UIApplication.shared.connectedScenes.contains { $0 != scene && [.foregroundActive, .foregroundInactive].contains($0.activationState) }
+        if !inUse { AppLock.shared.lock() }
+    }
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        updateCover()
+        Task { await AppLock.shared.askOnce() }
+    }
+
+    static func updateCovers() { for delegate in all.allObjects { delegate.updateCover() } }
+
+    private func updateCover(leaving: Bool = false) {
+        guard let scene = scene as? UIWindowScene else { return }
+        let lock = AppLock.shared
+        if lock.isLocked || lock.isOn && !lock.isAsking && (leaving || scene.activationState != .foregroundActive) {
+            if cover == nil {
+                let window = UIWindow(windowScene: scene)
+                window.windowLevel = .alert + 1
+                window.rootViewController = UIHostingController(rootView: LockCover(lock: lock))
+                window.accessibilityViewIsModal = true
+                window.isHidden = false
+                cover = window
+            }
+            // Takes the keyboard down with it, but only when locked: a look at the app switcher keeps the message box open.
+            if lock.isLocked, cover?.isKeyWindow == false { covered = scene.keyWindow; cover?.makeKey() }
+        } else if cover != nil {
+            cover?.isHidden = true
+            cover = nil
+            covered?.makeKey()
+        }
+    }
+
     func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem) async -> Bool {
         QuickActions.handle(shortcutItem)
         return true

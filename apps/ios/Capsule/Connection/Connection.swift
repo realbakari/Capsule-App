@@ -53,8 +53,8 @@ nonisolated enum Signal: Sendable {
     /// The address didn't answer at all (not a refusal or a bad certificate).
     case unreachable
     /// What the computer said about itself when it accepted the connection. `uploads` is the kinds of
-    /// file it takes; nil from a computer that doesn't say.
-    case hello(version: String?, protocolVersion: Int, uploads: [String]?)
+    /// file it takes; nil from a computer that doesn't say. `takesPosts` is whether it lets a paired device write in a channel.
+    case hello(version: String?, protocolVersion: Int, uploads: [String]?, takesPosts: Bool)
     /// It answered here, and can be reached at these too.
     case reached(PairedHost.Place, reports: [PairedHost.Place])
 }
@@ -73,7 +73,7 @@ nonisolated struct RemoteError: LocalizedError, Sendable {
         case "sendMessage", "updateFollowUps":
             RemoteError(message: String(localized: "Your computer didn't confirm the message in time. It may have arrived: check the conversation before sending it again."), mayHaveArrived: true)
         case "createSession", "resolveApproval", "answerAgentQuestion", "stopRun", "forceStopRun",
-             "renameSession", "archiveSession", "restoreSession", "pinSession", "setSessionTurnMode":
+             "renameSession", "archiveSession", "restoreSession", "pinSession", "setSessionTurnMode", "updateChannel":
             RemoteError(message: String(localized: "Your computer didn't confirm this in time. It may have gone through: check before trying again."), mayHaveArrived: true)
         default:
             RemoteError(message: String(localized: "Your computer took too long to answer. Try again."))
@@ -263,7 +263,7 @@ actor Connection {
                 continuation.yield(.renewed(Date(timeIntervalSince1970: expires / 1000)))
             }
             continuation.yield(.hello(version: object["version"] as? String, protocolVersion: (object["protocol"] as? NSNumber)?.intValue ?? 0,
-                                      uploads: object["uploads"] as? [String]))
+                                      uploads: object["uploads"] as? [String], takesPosts: object["channelPosts"] as? Bool ?? false))
             let answered = place, port = (object["port"] as? NSNumber)?.intValue
             let reports = (object["addresses"] as? [String] ?? []).map { PairedHost.Place(host: $0, port: port ?? answered.port) }
             host.reached(at: answered, reports: reports)
