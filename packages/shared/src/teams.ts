@@ -1,3 +1,4 @@
+import { ellipsis } from "./message-text.js";
 import { isHarnessId, type HarnessId } from "./harness.js";
 import type { FollowUpBehavior } from "./runtime.js";
 import { sanitizeUntrusted } from "./untrusted.js";
@@ -200,8 +201,7 @@ export const sender = (from: string): string => from === "you" ? "The person" : 
 
 /** How a message begins, on one line and without its Markdown signs. */
 export function messagePreview(value: string, limit: number): string {
-  const line = sanitizeUntrusted(value.slice(0, limit * 4).replace(/```[\w-]*|[*`]+|^#+\s/gm, ""), { singleLine: true });
-  return line.length > limit ? `${line.slice(0, limit - 1).trimEnd()}…` : line;
+  return ellipsis(sanitizeUntrusted(value.slice(0, limit * 4).replace(/```[\w-]*|[*`]+|^#+\s/gm, ""), { singleLine: true }), limit);
 }
 
 /** Every line of a message is quoted, so no message can hold a line that names another author. When `seen`, sends one line. */

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject, type WheelEvent } from "react";
+import { ellipsis } from "@capsule/shared";
 import { KEY_COMMAND_EVENT, withShortcut } from "../../lib/keybindings";
 import { useWorkspace } from "../../lib/workspace";
 import type { Turn } from "../../lib/turns";
@@ -137,7 +138,7 @@ export function TurnMinimap({ turns, numbered = true, scroller, onJump }: {
           const distance = previewed === null ? undefined : Math.abs(index - previewed);
           return <button key={item.turnId} type="button" className="turn-minimap-tick"
             ref={(node) => { ticks.current[index] = node; }}
-            aria-label={`${numbered ? `Turn ${item.number}: ` : ""}${item.prompt.length > 80 ? `${item.prompt.slice(0, 79)}…` : item.prompt}`}
+            aria-label={`${numbered ? `Turn ${item.number}: ` : ""}${ellipsis(item.prompt, 80)}`}
             aria-current={index === current ? "location" : undefined}
             tabIndex={index === roving ? 0 : -1}
             data-in-view={inView.has(index) || undefined}

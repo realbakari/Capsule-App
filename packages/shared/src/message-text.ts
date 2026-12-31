@@ -3,6 +3,11 @@ export function isAgentCommand(text: string): boolean {
   return /^\/[\w:-]+(?=\s|$)/u.test(text.trim());
 }
 
+/** At most `limit` characters, with "…" in place of the rest. An emoji is two characters to JavaScript, and is never cut in half. */
+export function ellipsis(text: string, limit: number): string {
+  return text.length > limit ? `${text.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, "").trimEnd()}…` : text;
+}
+
 /** A message without the space around it. The first of several lines keeps its indent, which pasted code needs. */
 export function trimMessage(text: string): string {
   const body = text.trimEnd();

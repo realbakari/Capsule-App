@@ -1,4 +1,5 @@
 import { memo, useEffect, useReducer, useState } from "react";
+import { ellipsis } from "@capsule/shared";
 import { useSurfaceTheme } from "../../lib/surface-theme";
 import { svgImageUrl } from "../../lib/markdown-media";
 import { MaximizeIcon } from "../shell/icons";
@@ -19,7 +20,7 @@ function remember(key: string, drawing: Drawing) {
 
 function failure(error: unknown): string {
   const text = (error instanceof Error ? error.message : String(error)).split("\n").map((line) => line.trim()).find(Boolean) ?? "Unknown error";
-  return text.length > 160 ? `${text.slice(0, 159)}…` : text;
+  return ellipsis(text, 160);
 }
 
 /**

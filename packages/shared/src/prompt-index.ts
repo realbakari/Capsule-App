@@ -1,3 +1,4 @@
+import { ellipsis } from "./message-text.js";
 import { ownWords } from "./quotes.js";
 import type { ChatMessage } from "./types.js";
 
@@ -28,7 +29,7 @@ export function promptIndex(messages: readonly ChatMessage[], query = ""): Promp
     entries.push({
       messageId: message.id,
       number: index + 1,
-      text: line.length > DISPLAY_LIMIT ? `${line.slice(0, DISPLAY_LIMIT - 1)}…` : line,
+      text: ellipsis(line, DISPLAY_LIMIT),
       createdAt: message.createdAt,
     });
   });

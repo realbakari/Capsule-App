@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import {
+  ellipsis,
   ANOTHER_KEPT,
   candidateOrdinal,
   candidateTitle,
@@ -329,6 +330,6 @@ export class BestOfNService {
     const text = this.host.repos.getRun(run.id)?.result?.trim()
       || this.host.repos.listMessages(session.id).filter((message) => message.runId === run.id && message.role === "assistant").at(-1)?.content.trim();
     if (!text) return {};
-    return { reply: text.length > REPLY_EXCERPT ? `${text.slice(0, REPLY_EXCERPT).trimEnd()}…` : text };
+    return { reply: ellipsis(text, REPLY_EXCERPT) };
   }
 }

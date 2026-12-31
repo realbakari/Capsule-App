@@ -1,4 +1,4 @@
-import { turnPrompt } from "@capsule/shared";
+import { ellipsis, turnPrompt } from "@capsule/shared";
 import type { Turn } from "../../lib/turns";
 import { isCompactionTurn } from "./CompactionDivider";
 
@@ -28,8 +28,7 @@ const PREVIEW_LIMIT = 240;
 /* The model rebuilds on every streamed frame; clip before collapsing so a long reply costs no more than a short one. */
 const oneLine = (text: string | undefined) => {
   const line = text?.slice(0, PREVIEW_LIMIT * 4).replace(/\s+/gu, " ").trim();
-  if (!line) return undefined;
-  return line.length > PREVIEW_LIMIT ? `${line.slice(0, PREVIEW_LIMIT - 1).trimEnd()}…` : line;
+  return line ? ellipsis(line, PREVIEW_LIMIT) : undefined;
 };
 
 /**

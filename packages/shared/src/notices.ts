@@ -1,3 +1,4 @@
+import { ellipsis } from "./message-text.js";
 import type { CapsuleSettings } from "./runtime.js";
 import type { ApprovalRequest, Run } from "./types.js";
 import { reportsTarget, requestedTool, requestOperation } from "./request-operation.js";
@@ -103,8 +104,7 @@ const DETAIL_LIMIT = 140;
 
 function firstLine(text: string | undefined): string | undefined {
   const line = text?.split("\n").map((part) => part.trim()).find(Boolean);
-  if (!line) return undefined;
-  return line.length > DETAIL_LIMIT ? `${line.slice(0, DETAIL_LIMIT - 1)}…` : line;
+  return line && ellipsis(line, DETAIL_LIMIT);
 }
 
 /** What a settled run has to say, or nothing: stopping a turn yourself is not news, a channel's turn ends in a message that is, and a turn's review shows on that turn. */

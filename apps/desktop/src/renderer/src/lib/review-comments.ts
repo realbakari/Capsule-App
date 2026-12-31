@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { DiffPlace } from "@capsule/shared";
+import { ellipsis, type DiffPlace } from "@capsule/shared";
 import { KeptMap } from "./kept-map";
 
 /**
@@ -135,7 +135,7 @@ export function reviewCommentsBlock(comments: readonly ReviewComment[], inDiff: 
   const lines = ordered.map((comment) => {
     const [first = "", ...rest] = (comment.editing?.trim() || comment.text).trim().split("\n");
     const line = comment.lineText.trim();
-    const quote = inDiff(comment) || !line ? "" : ` ("${line.length > QUOTE_CHARS ? `${line.slice(0, QUOTE_CHARS - 1)}…` : line}")`;
+    const quote = inDiff(comment) || !line ? "" : ` ("${ellipsis(line, QUOTE_CHARS)}")`;
     return [`- ${where(comment)}${quote} — ${first}`, ...rest.map((line) => `  ${line}`)].join("\n");
   });
   return ["Review comments:", ...lines].join("\n");

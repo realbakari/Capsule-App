@@ -1,4 +1,5 @@
 import {
+  ellipsis,
   channelBrief, channelNews, channelWakePrompt, createId, isChannel, memberName, readMentions, readWake, sender, teamBrief, wakeMessageSeqs, wakePrompt,
   TEAM_BOARD_PAGE, TEAM_MAX, TEAM_MESSAGE_LIMIT, TEAM_WAKE_LIMIT,
   type ChannelNews, type FollowUpBehavior, type HarnessId, type Project, type Run, type Session, type StartTeamInput, type Team, type TeamCandidate,
@@ -708,7 +709,7 @@ function stuckLine({ name, why }: Stuck): string {
 }
 
 function excerpt(text: string, limit = REPORT_EXCERPT): string {
-  return text.length > limit ? `${text.slice(0, limit).trimEnd()}…` : text;
+  return ellipsis(text, limit);
 }
 
 function uniqueSorted(seqs: readonly number[]): number[] {

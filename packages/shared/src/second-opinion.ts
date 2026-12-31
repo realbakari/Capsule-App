@@ -1,3 +1,4 @@
+import { ellipsis } from "./message-text.js";
 import { isHarnessId, type HarnessId } from "./harness.js";
 
 /**
@@ -31,7 +32,7 @@ export interface TurnReview {
 }
 
 const QUOTE_LIMIT = 4_000;
-const quoted = (text: string) => `> ${(text.length > QUOTE_LIMIT ? `${text.slice(0, QUOTE_LIMIT)}…` : text).replaceAll("\n", "\n> ")}`;
+const quoted = (text: string) => `> ${ellipsis(text, QUOTE_LIMIT).replaceAll("\n", "\n> ")}`;
 
 /** Asked for only when Capsule acts on the answer by itself. */
 const VERDICT = "End with a line of its own: `Verdict: fix` if anything you listed should be fixed, or `Verdict: clear` if nothing should.";

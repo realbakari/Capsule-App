@@ -1,4 +1,4 @@
-import { imageMimeFromFilename, MOCKUP_VARIABLES } from "@capsule/shared";
+import { ellipsis, imageMimeFromFilename, MOCKUP_VARIABLES } from "@capsule/shared";
 import { markdownFilePath, markdownHref } from "./markdown";
 
 /*
@@ -29,7 +29,7 @@ export function displayImageUrl(url: string): string {
   const parsed = new URL(url);
   const rest = `${parsed.pathname}${parsed.search}`;
   const shown = `${parsed.host}${rest === "/" ? "" : rest}`;
-  return shown.length > 72 ? `${shown.slice(0, 71)}…` : shown;
+  return ellipsis(shown, 72);
 }
 
 /**

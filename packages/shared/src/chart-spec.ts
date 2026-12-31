@@ -1,3 +1,4 @@
+import { ellipsis } from "./message-text.js";
 import { record } from "./values.js";
 
 /*
@@ -34,7 +35,7 @@ function words(value: unknown, limit: number): string | undefined {
   if (typeof value !== "string") return undefined;
   const text = value.replace(/\s+/g, " ").trim();
   if (!text) return undefined;
-  return text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text;
+  return ellipsis(text, limit);
 }
 
 const at = (value: string | number): number => typeof value === "number" ? value : Date.parse(value.replace(" ", "T"));

@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { answerBeforeSignOff, isAgentCommand, trimMessage } from "./message-text.js";
+import { answerBeforeSignOff, ellipsis, isAgentCommand, trimMessage } from "./message-text.js";
 
 describe("what a message is", () => {
   it("tells a command from a path", () => {
     for (const text of ["/compact", "  /plan the work", "/team:review now"]) expect(isAgentCommand(text)).toBe(true);
     for (const text of ["/Users/me/app is the folder", "/tmp/a.log fails", "/", "see /compact"]) expect(isAgentCommand(text)).toBe(false);
+  });
+
+  it("shortens to a limit, and drops an emoji that only half fits", () => {
+    expect(ellipsis("Ship it", 7)).toBe("Ship it");
+    expect(ellipsis("Ship the page", 9)).toBe("Ship the…");
+    expect(ellipsis("Ship 🚢 now", 7)).toBe("Ship…");
+    expect(ellipsis("Ship 🚢 now", 8)).toBe("Ship 🚢…");
   });
 
   it("keeps the indent of pasted code and nothing else around it", () => {

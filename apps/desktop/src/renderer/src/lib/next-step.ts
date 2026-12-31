@@ -4,7 +4,7 @@
  * request is made, and nothing is sent until the person sends it. When the
  * record gives no clear next step, there is no suggestion.
  */
-import { unwrapShell, type RunTask } from "@capsule/shared";
+import { ellipsis, unwrapShell, type RunTask } from "@capsule/shared";
 import type { ToolObservation } from "./turn-timeline";
 
 export interface TurnFacts {
@@ -45,7 +45,7 @@ export function turnFacts({ reply, tools: observed, tasks }: { reply?: string; t
 
 export const clip = (text: string, max: number) => {
   const line = text.replace(/\s+/g, " ").trim();
-  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+  return ellipsis(line, max);
 };
 
 export function endsWithQuestion(reply: string | undefined): boolean {

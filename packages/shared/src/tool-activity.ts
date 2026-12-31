@@ -1,3 +1,4 @@
+import { ellipsis } from "./message-text.js";
 import { changeBetween, readToolChanges, type ToolFileChange } from "./tool-changes.js";
 import { readToolPictures, type ToolPicture } from "./tool-pictures.js";
 import { listedInput } from "./permission-rules.js";
@@ -133,7 +134,7 @@ export function readToolActivityDetails(value: unknown): ToolActivityDetails {
   const purpose = saved.purpose ?? (typeof given.command === "string" || typeof given.subagent_type === "string" ? given.description : undefined);
   if (typeof purpose === "string") {
     const line = sanitizeDisplayText(purpose.slice(0, 400)).replace(/\s+/gu, " ").trim();
-    if (line) details.purpose = line.length > 160 ? `${line.slice(0, 159)}…` : line;
+    if (line) details.purpose = ellipsis(line, 160);
   }
 
   if (typeof saved.blocked === "string" && saved.blocked.trim()) details.blocked = clip(saved.blocked.trim());
