@@ -306,6 +306,14 @@ function readStructuredLoginFlag(stdout: string): boolean | undefined {
   }
 }
 
+/** When a sign-in with an account ends, from the same answer. Someone who uses a key can still hold one, and it does not matter to them. */
+export function readLoginEnd(stdout: string): string | undefined {
+  try {
+    const { loginExpiresAt: ends, authMethod } = JSON.parse(stdout) as Record<string, unknown>;
+    return authMethod === "claude.ai" && typeof ends === "string" && Number.isFinite(Date.parse(ends)) ? new Date(ends).toISOString() : undefined;
+  } catch { return undefined; } // Most agents answer in prose.
+}
+
 const LOGIN_PROBE_TIMEOUT_MS = 5_000;
 const LOGIN_CACHE_TTL_MS = 60_000;
 
@@ -315,7 +323,7 @@ function probeEnv(harnessId: string): NodeJS.ProcessEnv {
   return extra ? { ...process.env, ...extra } : process.env;
 }
 
-const loginStateCache = new Map<string, { state: HarnessLoginState; at: number }>();
+const loginStateCache = new Map<string, { state: HarnessLoginState; at: number; endsAt?: string }>();
 
 export function clearLoginCache(): void {
   loginStateCache.clear();
@@ -355,6 +363,7 @@ export function probeLoginStateNow(
   if (process.env.VITEST) return undefined;
 
   let state: HarnessLoginState;
+  let endsAt: string | undefined;
   try {
     const result = spawnSync(binaryPath, preset.loginProbeArgs, {
       encoding: "utf8",
@@ -368,10 +377,11 @@ export function probeLoginStateNow(
       stderr: result.stderr,
       spawnFailed: Boolean(result.error) || result.status === null,
     });
+    endsAt = readLoginEnd(result.stdout);
   } catch {
     state = "unknown";
   }
-  loginStateCache.set(key, { state, at: Date.now() });
+  loginStateCache.set(key, { state, at: Date.now(), endsAt });
   return state;
 }
 
@@ -386,7 +396,7 @@ export function setLoginStateListener(listener: (() => void) | undefined): void 
 function refreshLoginStateInBackground(preset: HarnessPreset, binaryPath: string, key: string): void {
   if (inFlightProbes.has(key)) return;
   inFlightProbes.add(key);
-  const previous = loginStateCache.get(key)?.state;
+  const previous = loginStateCache.get(key);
   const child = spawn(binaryPath, preset.loginProbeArgs ?? [], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: probeEnv(preset.id) });
   let stdout = "";
   let stderr = "";
@@ -403,8 +413,9 @@ function refreshLoginStateInBackground(preset: HarnessPreset, binaryPath: string
     settled = true;
     clearTimeout(timer);
     inFlightProbes.delete(key);
-    loginStateCache.set(key, { state, at: Date.now() });
-    if (state !== previous) onLoginStateSettled?.();
+    const endsAt = readLoginEnd(stdout);
+    loginStateCache.set(key, { state, at: Date.now(), endsAt });
+    if (state !== previous?.state || endsAt !== previous?.endsAt) onLoginStateSettled?.();
   };
   child.on("error", () => finish("unknown"));
   child.on("close", (code) => {
@@ -512,11 +523,14 @@ export function probeHarnesses(input: {
     const { login: loginBinaryPath, launch: binaryPath, overrideMissing } = harnessBinaries(preset, direct);
     const dedicatedProjectIds = input.dedicatedByHarness[preset.id] ?? [];
     const liveSessionIds = input.liveByHarness?.[preset.id] ?? [];
-    // A live session already proves auth, so do not pay for a probe.
+    const cacheKey = `${preset.id}:${loginBinaryPath}`;
+    // A live session already proves auth, so one probe is enough there: it says when the sign-in ends.
+    if (liveSessionIds.length > 0 && !loginStateCache.has(cacheKey)) probeLoginState(preset, loginBinaryPath);
     const loginState =
       liveSessionIds.length > 0 ? undefined
         : toldBySession.get(preset.id) === "logged_out" ? "logged_out"
           : probeLoginState(preset, loginBinaryPath) ?? (preset.loginProbeArgs ? undefined : toldBySession.get(preset.id));
+    const loginEndsAt = loginStateCache.get(cacheKey)?.endsAt;
     const { readiness, detail } = describeReadiness({
       preset,
       binaryPath,
@@ -537,6 +551,7 @@ export function probeHarnesses(input: {
       liveSessionIds,
       detail: overrideMissing && !binaryPath ? `Nothing runs at ${overrideMissing}, the binary path set for ${preset.name}. Change it in Agents.` : detail,
       ...(loginState ? { loginState } : {}),
+      ...(loginEndsAt ? { loginEndsAt } : {}),
     };
   });
 }

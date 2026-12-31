@@ -25,7 +25,7 @@ import { GatewayBanner } from "../shell/GatewayBanner";
 import { useAskOnTheSide } from "../side-chat/use-side-chat";
 import { TemporaryThreadBanner } from "../threads/ThreadMarks";
 import { useThreadActions } from "../threads/ThreadActions";
-import { FOLDER_MISSING, FOLDER_REQUIRED, GATEWAY_CONNECTION_REQUIRED, agentSetupNotice } from "../../lib/harness-preflight";
+import { FOLDER_MISSING, FOLDER_REQUIRED, GATEWAY_CONNECTION_REQUIRED, agentSetupNotice, signInEnding } from "../../lib/harness-preflight";
 import { AgentSetupNotice } from "./AgentSetupNotice";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import type { AcpConfigOption, ChatMessage, FileEntry, Skill } from "@capsule/shared";
@@ -889,7 +889,7 @@ export function Composer({
   const permissionsControl = approvalSetsAgentMode ? undefined : controls.permissions;
   const sendOnEnter = settings?.composerSendKey !== "cmd-enter";
   const selectedHarness = harnesses.find((item) => item.id === agentId);
-  const setupNotice = session?.paused ? undefined : agentSetupNotice(selectedHarness, sendBlockReason);
+  const setupNotice = session?.paused ? undefined : agentSetupNotice(selectedHarness, sendBlockReason) ?? (sendBlockReason ? undefined : signInEnding(selectedHarness));
   /* A queued message open for editing is text for the agent, whatever it starts with. */
   const bang = workspace.queuedEdit ? undefined : parseBangCommand(draft);
   /* The list of the turn that is running. Once it ends, its own plan card keeps the list. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { harnessDisplayName, isFeaturedHarness, PRESET_HARNESSES } from "@capsule/shared";
-import { classifyLoginProbe, describeReadiness, localDoctorChecks } from "./index.js";
+import { classifyLoginProbe, describeReadiness, localDoctorChecks, readLoginEnd } from "./index.js";
 
 const claude = PRESET_HARNESSES.find((p) => p.id === "claude")!;
 const codex = PRESET_HARNESSES.find((p) => p.id === "codex")!;
@@ -59,6 +59,13 @@ describe("classifyLoginProbe", () => {
     // Claiming "logged out" here would block a harness that is actually fine.
     expect(classifyLoginProbe({ ok: false, spawnFailed: true })).toBe("unknown");
   });
+});
+
+describe("when a sign-in ends", () => {
+  // The names are those `claude auth status` 2.1 prints; the values are made up.
+  const status = (extra: object) => JSON.stringify({ loggedIn: true, authMethod: "claude.ai", loginExpiresAt: "2027-01-06T13:02:34.905Z", ...extra });
+  it("is read from the answer about signing in", () => expect(readLoginEnd(status({}))).toBe("2027-01-06T13:02:34.905Z"));
+  it.each([status({ authMethod: "api_key" }), status({ loginExpiresAt: "soon" }), status({ loginExpiresAt: undefined }), "Logged in using ChatGPT", "{", "null", ""])("is unknown from %j", (answer) => expect(readLoginEnd(answer)).toBeUndefined());
 });
 
 describe("readiness gating on sign-in", () => {

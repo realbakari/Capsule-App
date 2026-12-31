@@ -10,6 +10,7 @@ import { AutomationsSettings } from "./automations/AutomationsSettings";
 import { BestOfNProvider } from "./best-of-n/BestOfN";
 import { ComparePane } from "./best-of-n/ComparePane";
 import { BoardView } from "./board/BoardView";
+import { AgentSetupNotice } from "./conversation/AgentSetupNotice";
 import { CopyButton } from "./conversation/CopyButton";
 import { McpServersSettings } from "./customization/McpServersSettings";
 import { NewPullRequest } from "./git-writing/NewPullRequest";
@@ -60,6 +61,19 @@ async function runLogin(render: Render) {
 }
 
 const checks: Record<string, Body> = {
+  "a sign-in that ends soon": async (scope, render) => {
+    const claude = { ...PRESET_HARNESSES.find((item) => item.id === "claude")!, runtimeRoute: "direct", readiness: "ready", loginEndsAt: "2027-01-06T13:00:00.000Z" } as unknown as HarnessStatus;
+    const api = { agentSignInOptions: async () => ({ harnessId: "claude", canSignOut: false, methods: [] }) };
+    const show = (loginEndsAt: string) => render(<AgentSetupNotice notice={{ kind: "sign-in-ending", title: "It ends soon", detail: "Sign in again." }} harness={{ ...claude, loginEndsAt }} canAct />, { refresh: async () => {} }, api);
+    await show("2027-01-06T13:00:00.000Z");
+    assert(!button(scope, "Check again"), "It offers to check a sign-in that works");
+    button(scope, "Sign in again")!.click();
+    await until(() => document.querySelector(".sign-in-dialog"), "Sign in again opened nothing");
+    button(scope, "Not now")!.click();
+    await until(() => !scope.querySelector(".agent-setup"), "Not now left the warning");
+    await show("2027-02-06T13:00:00.000Z");
+    assert(scope.querySelector(".agent-setup"), "The end of a new sign-in was not said");
+  },
   "undo beside another conversation's apply notice": async (scope, render) => {
     const undone: string[] = [];
     const api = {

@@ -45,12 +45,24 @@ export function harnessPreflightReason(input: {
  * it, and whether that command signs in or installs.
  */
 export interface AgentSetupNotice {
-  kind: "sign-in" | "config" | "install";
+  kind: "sign-in" | "sign-in-ending" | "config" | "install";
   title: string;
   /** The command that fixes it, without the backticks it is quoted in. */
   command?: string;
   /** What to do when there is no single command to run. */
   detail?: string;
+}
+
+/** Long enough to sign in before leaving an agent to work overnight or over a weekend. */
+const SIGN_IN_WARNING_MS = 3 * 24 * 60 * 60_000;
+
+/** A sign-in about to end stops a long turn in the middle, so it is said while there is time. Nothing once it has ended: the agent then says it is signed out. */
+export function signInEnding(harness: HarnessStatus | undefined, now = Date.now()): AgentSetupNotice | undefined {
+  const left = harness?.loginEndsAt ? Date.parse(harness.loginEndsAt) - now : 0;
+  // The date is this computer's, and a Gateway's agent is signed in on another.
+  if (!harness || left <= 0 || left > SIGN_IN_WARNING_MS || harness.runtimeRoute !== "direct") return undefined;
+  const at = new Date(harness.loginEndsAt!).toLocaleString(undefined, { weekday: "long", hour: "numeric", minute: "2-digit" });
+  return { kind: "sign-in-ending", title: `${harness.name}’s sign-in ends ${at}`, detail: "Sign in again so that it can keep working." };
 }
 
 /** The command quoted in a preset's hint: "Run `codex login`" → "codex login". */

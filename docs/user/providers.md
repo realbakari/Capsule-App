@@ -15,6 +15,8 @@ Capsule keeps its own copies in its own folder. If you already have the agent, C
 
 Some agents, such as Grok Build and Muse Code, don't tell Capsule whether you are signed in. Setup keeps **Sign in** beside them until one has worked.
 
+Claude Code says when its sign-in ends. In the last three days, a line above the message box offers **Sign in again**, so that it does not end in the middle of long work. **Not now** hides it until Capsule restarts. Other agents do not say when theirs ends.
+
 **Manage sign-in** opens the same window later. It offers **Sign out** for agents that support it.
 
 ### Agents and their commands

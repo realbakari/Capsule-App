@@ -140,6 +140,8 @@ export interface HarnessStatus extends HarnessPreset {
   liveSessionIds: string[];
   detail: string;
   loginState?: HarnessLoginState;
+  /** When the agent says its sign-in ends, as an ISO date. Only some say. */
+  loginEndsAt?: string;
 }
 
 export interface SpawnHarnessInput {

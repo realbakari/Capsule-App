@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HarnessStatus, SessionRef } from "@capsule/shared";
-import { FOLDER_MISSING, agentSetupNotice, harnessPreflightReason, quotedCommand } from "./harness-preflight";
+import { FOLDER_MISSING, agentSetupNotice, harnessPreflightReason, quotedCommand, signInEnding } from "./harness-preflight";
 
 const harness = (readiness: HarnessStatus["readiness"]): HarnessStatus => ({
   id: "codex",
@@ -76,4 +76,11 @@ describe("agent setup notice", () => {
     expect(agentSetupNotice({ ...harness("ready") }, "status: ready")).toBeUndefined();
     expect(agentSetupNotice(signedOut, signedOut.detail)).toBeUndefined();
   });
+});
+
+it("warns in the last three days of a sign-in, for an agent on this computer", () => {
+  const now = Date.parse("2027-01-04T12:00:00Z"), hour = 3_600_000;
+  const ending = (hours: number, runtimeRoute: "direct" | "openclaw" = "direct") => signInEnding({ ...harness("ready"), runtimeRoute, loginEndsAt: new Date(now + hours * hour).toISOString() }, now);
+  expect(ending(71)).toMatchObject({ kind: "sign-in-ending", title: expect.stringMatching(/^Codex’s sign-in ends \w+/) });
+  expect([ending(73), ending(-1), ending(5, "openclaw"), signInEnding({ ...harness("ready"), runtimeRoute: "direct" }, now)]).toEqual([undefined, undefined, undefined, undefined]);
 });
