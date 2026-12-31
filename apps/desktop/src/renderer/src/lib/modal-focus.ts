@@ -8,6 +8,7 @@ interface Modal {
   close?: () => void;
   /** The shortcut that opened it, which closes it again. */
   toggle?: string;
+  node?: HTMLElement | null;
 }
 
 /** Open modals, the topmost last. Only that one answers the keyboard. */
@@ -37,7 +38,7 @@ export function useModalFocus(ref: RefObject<HTMLElement | null>, open: boolean,
     if (!open) return;
     const node = ref.current;
     const opener = captureOpener(node);
-    const entry: Modal = {};
+    const entry: Modal = { node };
     const leave = enterModal(entry);
     const first = (initial && node?.querySelector<HTMLElement>(initial)) || node?.querySelector<HTMLElement>(FOCUSABLE);
     (first ?? node)?.focus();
@@ -61,6 +62,8 @@ export function useModalFocus(ref: RefObject<HTMLElement | null>, open: boolean,
       document.removeEventListener("keydown", onKey, true);
       leave();
       returnFocus(opener, node);
+      // What opened it can be gone, such as Install once it has installed. The dialog underneath takes the keyboard, not the page.
+      if (document.activeElement === document.body) topModal()?.node?.focus();
     };
   }, [open, ref, initial]);
 }

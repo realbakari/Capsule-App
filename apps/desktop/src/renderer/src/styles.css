@@ -4128,8 +4128,8 @@ summary > .panel-pr-waiting { font-size: var(--text-2xs); }
 }
 .clone-progress { display: flex; align-items: center; gap: 0.6rem; font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .clone-progress progress { flex: 1; height: 0.3rem; accent-color: var(--text); }
-.clone-repository-dialog h3,
-.clone-repository-dialog > p { margin: 0; }
+/* A dialog laid out as a grid spaces its header like everything else in it. */
+:is(.clone-repository-dialog, .project-action-dialog, .sign-in-dialog) > .dialog-header { margin-bottom: 0; }
 .clone-repository-dialog label,
 .project-action-dialog label {
   display: grid;
@@ -4163,18 +4163,14 @@ summary > .panel-pr-waiting { font-size: var(--text-2xs); }
   box-shadow: 0 0 0 1px var(--ring);
   background: var(--surface-sunken);
 }
+/* Not a field: nothing is typed here, so it has no box of its own. */
 .clone-destination {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  background: var(--surface-sunken);
-  border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
-  border-radius: var(--radius-md);
-  padding: 0.4rem 0.65rem 0.4rem 0.75rem;
   min-width: 0;
-  height: 2.25rem;
-  box-sizing: border-box;
+  min-height: 1.75rem;
 }
 .clone-destination > span {
   min-width: 0;
@@ -4186,27 +4182,6 @@ summary > .panel-pr-waiting { font-size: var(--text-2xs); }
 }
 .clone-destination > span.placeholder {
   color: var(--text-faint);
-}
-.clone-destination button.ghost {
-  flex-shrink: 0;
-  background: color-mix(in srgb, var(--text) 8%, transparent);
-  border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
-  font-size: var(--text-xs);
-  font-weight: 500;
-  padding: 0 0.65rem;
-  height: 1.625rem;
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease, color var(--motion-fast) ease;
-}
-.clone-destination button.ghost:hover {
-  background: color-mix(in srgb, var(--text) 14%, transparent);
-  border-color: color-mix(in srgb, var(--text) 18%, transparent);
-  color: var(--text);
 }
 .dialog .actions {
   display: flex;
@@ -4493,8 +4468,12 @@ summary > .panel-pr-waiting { font-size: var(--text-2xs); }
 }
 /* Ticks and sliders are graphite wherever they are, not the system's blue. */
 body { accent-color: var(--accent); }
-/* The browser insets these by a few pixels, which puts them off the text above and the switches beside them. */
-:where(input[type="checkbox"], input[type="radio"]) { margin-left: 0; }
+/* The browser insets these by a few pixels, which puts them off the text above and the switches beside them. A radio's inset is uneven, so it also sat below the middle of its row. They grow with the text. */
+:where(input[type="checkbox"], input[type="radio"]) { width: 0.8125rem; height: 0.8125rem; margin-block: 0; margin-left: 0; }
+/* Drawn here because the browser's own radio refuses a corner radius, which left a square focus ring round a circle. The dot is the border's hole, so it also shows in high contrast. */
+:where(input[type="radio"]) { flex: none; box-sizing: border-box; appearance: none; border: 1px solid var(--text-faint); border-radius: var(--radius-full); }
+:where(input[type="radio"]:checked) { border: 0.25rem solid var(--accent); }
+:where(input[type="radio"]:disabled) { opacity: var(--disabled-opacity); }
 :where(input[type="range"]) { margin-inline: 0; }
 .appearance-editor-head p.muted { margin-top: 0.25rem; font-size: var(--text-xs); line-height: 1.45; }
 .contrast-control {

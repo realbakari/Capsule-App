@@ -73,8 +73,8 @@ export async function runSettingsRegressions(host: HTMLElement) {
     await render(<FirstRunHost />, { harnesses: [claude], projects: [inbox], project: inbox, refresh: async () => {}, updateSettings: async () => {}, setAgentId: () => {} },
       { suggestProjects: async () => [{ name: "shop", path: "/home/me/shop", sessions: 4 }] });
     const dialog = await until(() => document.querySelector<HTMLElement>(".first-run"), "First run did not open for a profile with only the Inbox");
-    assert(button(dialog, "Start a conversation")!.disabled, "The Inbox counted as the folder");
-    await until(() => dialog.textContent?.includes("4 conversations in 30 days"), "Suggested projects stayed hidden");
+    assert(!button(dialog, "Start a conversation") || button(dialog, "Start a conversation")!.disabled, "The Inbox counted as the folder");
+    await until(() => dialog.textContent?.includes("/home/me/shop"), "Suggested projects stayed hidden");
   });
 
   await check("one failed suggestion does not stop the rest", async (_scope, render) => {

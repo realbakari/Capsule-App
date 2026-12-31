@@ -78,12 +78,12 @@ export function StartupScreen({ error: given, closing, retry }: { error?: string
     <section className="workspace-startup-card" aria-labelledby="workspace-startup-title">
       <span className="empty-thread-mark" aria-hidden />
       <h1 id="workspace-startup-title">{closing ? "Closing Capsule…" : error ? "Could not open your workspace" : "Opening your workspace…"}</h1>
-      {closing ? <p role="status">Stopping owned agents and closing your workspace. Saved projects and conversations will be available when you reopen Capsule.</p>
+      {closing ? <p role="status">Stopping agents and saving your work.</p>
         : error ? <>
           <p role="alert">{error}</p>
           <p className="muted">Your saved projects and conversations have not been reset.</p>
           <div className="workspace-startup-actions">
-            <button className="chip" type="button" onClick={() => void again()}>Retry</button>
+            <button className="send" type="button" onClick={() => void again()}>Try again</button>
             {desktop ? <button className="chip" type="button" onClick={() => { void window.capsule.revealDatabase?.().catch(() => undefined); }}>Show file</button> : null}
             {desktop ? <CopyDetails error={error} /> : null}
             {desktop ? <StartupUpdate /> : null}

@@ -22,7 +22,7 @@ interface ProjectSource {
  * a promise.
  */
 const SOURCES: ProjectSource[] = [
-  { id: "folder", label: "Local folder", detail: "Attach a folder on this computer", icon: FolderIcon },
+  { id: "folder", label: "Open a folder", detail: "Already on this computer", icon: FolderIcon },
   { id: "new", label: "New project", detail: "Starts empty, from a name", icon: FolderPlusIcon },
   { id: "git-url", label: "Git URL", detail: "Clone from any host over HTTPS or SSH", icon: GlobeIcon },
   {

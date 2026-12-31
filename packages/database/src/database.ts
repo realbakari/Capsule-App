@@ -22,7 +22,7 @@ const COPY_KEPT_MS = 14 * 24 * 60 * 60_000;
 function damaged(filePath: string, cause: unknown): DatabaseRefusedError {
   const copy = size(copyPath(filePath)) > 0 ? ` Capsule also kept ${path.basename(copyPath(filePath))} beside it, from before the last update.` : "";
   return new DatabaseRefusedError(
-    `Capsule's database is damaged and can't be read: ${path.basename(filePath)}. Nothing was changed. Put back a copy from a backup such as Time Machine, then choose Retry.${copy}`, { cause });
+    `Capsule's database is damaged and can't be read: ${path.basename(filePath)}. Nothing was changed. Put back a copy from a backup such as Time Machine, then choose Try again.${copy}`, { cause });
 }
 
 const size = (file: string): number => fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0;
@@ -37,7 +37,7 @@ function refuseUnusable(filePath: string): void {
   if (!size(filePath)) {
     // SQLite discards a log whose database is gone, and with it whatever had not been folded in.
     const left = [`${filePath}-wal`, `${filePath}-journal`].find((file) => size(file) > 0);
-    if (left) throw new DatabaseRefusedError(`Capsule's database ${name} is missing, but its latest changes are still in ${path.basename(left)}. Nothing was changed. Put ${name} back in the same folder, then choose Retry.`);
+    if (left) throw new DatabaseRefusedError(`Capsule's database ${name} is missing, but its latest changes are still in ${path.basename(left)}. Nothing was changed. Put ${name} back in the same folder, then choose Try again.`);
     return;
   }
   let probe: Database.Database | undefined;

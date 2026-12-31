@@ -82,7 +82,7 @@ export function CloneRepositoryDialog({
         ref={dialog}
         role="dialog"
         aria-modal="true"
-        aria-label="Clone Git repository"
+        aria-labelledby="clone-title"
         tabIndex={-1}
         className="dialog clone-repository-dialog"
         onClick={(event) => event.stopPropagation()}
@@ -94,7 +94,7 @@ export function CloneRepositoryDialog({
       >
         <div className="dialog-header">
           <div>
-            <h3>Clone Git repository</h3>
+            <h3 id="clone-title">Clone a repository</h3>
             <p>Add a project from an HTTPS or SSH remote.</p>
           </div>
           <button
@@ -130,10 +130,10 @@ export function CloneRepositoryDialog({
             <span className={parentDirectory ? "path" : "placeholder"}>
               {parentDirectory
                 ? shownParent
-                : "Select destination folder…"}
+                : "Not chosen yet"}
             </span>
             <button
-              className="ghost"
+              className="chip"
               type="button"
               onClick={() => {
                 void api.pickDirectory().then((directory) => {
