@@ -60,15 +60,17 @@ describe("calling a tool", () => {
     expect((await callBrowserTool(page, "browser_scroll", { deltaY: Infinity })).ok).toBe(false);
     expect((await callBrowserTool(page, "browser_type", { snapshotId: "id", ref: 1, text: "x".repeat(10001) })).ok).toBe(false);
   });
-  it("refuses overlapping actions without building an unbounded queue", async () => {
+  it("starts the next call only once the one before it has finished", async () => {
     let finish!: () => void;
-    const target: BrowserTarget = { contents: () => ({ on: vi.fn(), removeListener: vi.fn(), isLoadingMainFrame: () => false, loadURL: () => new Promise<void>((resolve) => { finish = resolve; }), getURL: () => "https://example.com" }) as never };
+    const loadURL = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const target: BrowserTarget = { contents: () => ({ on: vi.fn(), removeListener: vi.fn(), isLoadingMainFrame: () => false, loadURL, getURL: () => "https://example.com" }) as never };
     const request = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "browser_navigate", arguments: { url: "https://example.com" } } };
-    const first = handleMcpRequest(target, request);
-    const second = await handleMcpRequest(target, request);
-    expect(JSON.stringify(second)).toContain("already in progress");
+    const first = handleMcpRequest(target, request), second = handleMcpRequest(target, request);
+    await vi.waitFor(() => expect(loadURL).toHaveBeenCalledTimes(1));
     finish(); await first;
-    expect(JSON.stringify(await handleMcpRequest(target, { ...request, params: { name: "browser_status" } }))).not.toContain("already in progress");
+    await vi.waitFor(() => expect(loadURL).toHaveBeenCalledTimes(2));
+    finish();
+    expect((await second)?.result).toMatchObject({ isError: false });
   });
   it("returns the answer as text the agent can read", async () => {
     const reply = await handleMcpRequest(page, {

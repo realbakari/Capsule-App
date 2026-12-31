@@ -368,7 +368,7 @@ const browserAccess = new BrowserAccess(browserTarget, (owner, harnessId) => bac
   browserAsks.set(owner, now);
   // Only this computer can grant it, so only this computer is asked.
   desktopEvents.toWindow(IPC_EVENTS.state, { command: "browser-access-requested", threadId: owner });
-}, { allowed: () => engine?.getSettings().agentBrowserPage === true, open: (owner, harnessId, url) => backgroundBrowsers.openOwn(owner, harnessId, url) });
+}, backgroundBrowsers);
 
 /** The window's document is gone, and its Browser panel with it: nothing is left showing the grant. */
 function endBrowserSession(): void {
@@ -473,10 +473,6 @@ function ensureUpdater(): Updater {
     stageInstall: nativeStager ? (signal) => nativeStager.stage(signal) : undefined,
     prepareInstall: async () => {
       if (startFailed) return;
-      // An idle shell loses nothing, the same as when quitting. Windows cannot say which are idle.
-      const refuseBusy = async () => { if (process.platform === "win32" ? terminals.size : await busyTerminals(terminals.values(), process.platform)) throw new Error("A terminal is still running something. Let it finish, or stop it, before restarting to install."); };
-      await refuseBusy();
-      if (backgroundBrowsers.size > 0) throw new Error("Close background browser pages before restarting to install.");
       if (!engine) throw new Error("Capsule is still starting. Try again shortly.");
       await engine.prepareForUpdate(updateRestart.anyway);
       stopAllTerminals();
@@ -818,7 +814,8 @@ function createWindow(): BrowserWindow {
       }
       if (input.type !== "keyDown" || input.key.toLowerCase() !== "f" || !(input.meta || input.control) || input.shift || input.alt) return;
       event.preventDefault();
-      desktopWindow.send(IPC_EVENTS.state, { command: "browser-find", webContentsId: contents.id });
+      if (key === "r") contents.reload();
+      else desktopWindow.send(IPC_EVENTS.state, { command: key === "f" ? "browser-find" : "browser-address", webContentsId: contents.id });
     });
     contents.once("destroyed", () => {
       browserGuestIds.delete(contents.id);
@@ -1372,7 +1369,7 @@ function applyMenuBar(settings?: CapsuleSettings): void {
 
 async function applyDesktopSettings(settings?: CapsuleSettings): Promise<void> {
   analytics?.setConsent(settings?.analyticsEnabled === true);
-  if (!settings?.agentBrowserPage) backgroundBrowsers.closeOwn();
+  backgroundBrowsers.followSetting();
   // A throwaway startup fixture must not change this Mac's login item,
   // power state, menu-bar preference, or remote-access listener.
   if (process.env.CAPSULE_SMOKE_TEST) return;
@@ -2237,6 +2234,8 @@ function registerIpc(): void {
   });
   handle(IPC_CHANNELS.setBrowserControl, (threadId, allowed) => {
     if (typeof threadId !== "string" || typeof allowed !== "boolean") throw new Error("Invalid browser control request.");
+    // The agent's own page makes way for the one the person gives it.
+    if (allowed && backgroundBrowsers.isOwn(threadId)) backgroundBrowsers.close(threadId);
     if (allowed && backgroundBrowsers.has(threadId)) throw new Error("This conversation has a background page. Expand Background page to manage its agent access, or close it before controlling the visible page.");
     browserAccess.allow(threadId, allowed);
   });
@@ -3174,7 +3173,7 @@ async function startEngineOnce(): Promise<void> {
        * thread's panel, and only while the setting allows it; both are read
        * at call time, so turning either off cuts a running agent off too.
        */
-      const simulator = simulatorMcp?.register({
+      const simulator = engine?.getSettings().agentSimulatorAccess === false ? undefined : simulatorMcp?.register({
         threadId,
         allowed: () => engine?.getSettings().agentSimulatorAccess === true,
       });

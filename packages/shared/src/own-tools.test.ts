@@ -21,6 +21,7 @@ describe("a step with one of Capsule's own tools", () => {
   it("counts browser steps as such, and leaves other servers' tools their names", () => {
     expect(summarizeToolRun([step({ title: "browser_click", status: "completed" }), step({ title: "mcp__capsule-browser__browser_snapshot", status: "completed" })])).toBe("Took 2 steps in the browser");
     expect(toolLabel(step({ title: "mcp__tracker__browser_click", status: "completed" }))).toBe("tracker: browser click");
+    expect(toolLabel(step({ title: "read_guide", status: "completed" }))).toBe("Read a guide");
     expect(toolLabel(step({ title: "remember", status: "completed" }))).toBe("remember");
   });
 

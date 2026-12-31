@@ -2,13 +2,14 @@ import { app, BrowserWindow } from "electron";
 import { createServer } from "node:http";
 import assert from "node:assert/strict";
 import { browserSnapshot, browserScreenshot, openPage, type BrowserTarget } from "../browser-tools";
-import { callBrowserTool, startBrowserMcpServer } from "../browser-mcp";
+import { callBrowserTool, startBrowserMcpServer, type BrowserMcpServer } from "../browser-mcp";
 import { observeBrowser, browserDiagnostics } from "../browser-diagnostics";
 import { secureBrowserSession } from "../browser-security";
 import { BackgroundBrowsers } from "../background-browsers";
 import { BrowserAccess } from "../browser-access";
 import { copyBrowserScreenshot } from "../browser-clipboard";
 import { createHash } from "node:crypto";
+import { createSocket } from "node:dgram";
 import { askBeforeLeaving } from "../browser-leave";
 
 // No real project, profile, website, agent or sign-in is involved in this test.
@@ -50,9 +51,11 @@ void app.whenReady().then(async () => {
     response.setHeader("content-type", "text/html");
     if (request.url === "/stuck.png") return;
     if (request.url === "/broken") response.statusCode = 500;
+    if (request.url === "/sent-away") { response.writeHead(302, { location: "http://outside.test/" }).end(); return; }
     response.end(request.url === "/hop" ? "<!doctype html><script>location.href = '/app'</script><p>One moment</p>"
       : request.url === "/stuck" ? "<!doctype html><title>Stuck</title><button>Ready to use</button><img src='/stuck.png'>"
       : request.url === "/broken" ? "<!doctype html><title>Sorry</title><body><script>fetch('/broken?token=never-listed').then(() => document.body.append('Asked again'))</script>"
+      : request.url === "/away" ? "<!doctype html><title>Away</title><a href='http://outside.test/'>Another site</a>"
       : request.url === "/links" ? "<!doctype html><title>Links</title><a href='/app' target='_blank'>In a new tab</a>"
       : request.url?.startsWith("/panel") ? `<!doctype html><webview src="/editor" partition="capsule-leave-test" style="width:400px;height:300px"></webview>`
       : request.url?.startsWith("/rename") ? `<!doctype html><input id="rename" value="half a name"><webview src="/form" partition="capsule-press-test" style="display:flex;width:400px;height:300px"></webview>`
@@ -339,14 +342,19 @@ async function usesAnAppAsAPersonWould(url: string) {
   await opensItsOwnPage(url);
 }
 
-/** Pages that send themselves on, never finish, answer with an error or open a tab, all reached the way an agent reaches them. */
-async function openedAsItIs(target: BrowserTarget, url: string) {
-  const server = await startBrowserMcpServer(), { url: address, headers } = server.register(target);
-  const call = async (name: string, args: object) => {
-    const answer = await fetch(address, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) });
+/** Calls a tool the way an agent does. */
+function overMcp(server: BrowserMcpServer, target: BrowserTarget) {
+  const { url, headers } = server.register(target);
+  return async (name: string, args: object) => {
+    const answer = await fetch(url, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) });
     const { result } = await answer.json() as { result: { isError?: boolean; content: Array<{ text: string }> } };
     return { failed: Boolean(result.isError), text: result.content.map((part) => part.text).join("\n") };
   };
+}
+
+/** Pages that send themselves on, never finish, answer with an error or open a tab, all reached the way an agent reaches them. */
+async function openedAsItIs(target: BrowserTarget, url: string) {
+  const server = await startBrowserMcpServer(), call = overMcp(server, target);
   const works = async (name: string, args: object, says: RegExp) => { const { failed, text } = await call(name, args); assert(!failed, text); assert.match(text, says); return text; };
   try {
     await works("browser_navigate", { url: `${url}app` }, /Opened/);
@@ -370,27 +378,60 @@ async function openedAsItIs(target: BrowserTarget, url: string) {
   } finally { await server.close(); }
 }
 
-/** With the setting on, an agent nobody gave the browser opens a page of its own; without it, it is refused and the person is asked. */
+/** An agent nobody gave the browser opens what this computer serves on a page of its own. Any other site needs the setting, or the person. */
 async function opensItsOwnPage(url: string) {
-  let allowed = false;
+  let anySite = false;
   const asked: string[] = [], visible = { contents: () => { throw new Error("the person's page was used"); } };
-  const pages = new BackgroundBrowsers(() => allowed);
-  const access = new BrowserAccess(visible, (owner, harness) => pages.target(owner, harness), (owner) => asked.push(owner), { allowed: () => allowed, open: (owner, harness, to) => pages.openOwn(owner, harness, to) });
+  const pages = new BackgroundBrowsers(() => anySite);
+  const access = new BrowserAccess(visible, (owner, harness) => pages.target(owner, harness), (owner) => asked.push(owner), pages);
   const agent = (owner: string) => access.target(owner, "fixture-agent");
-  assert(!(await callBrowserTool(agent("a"), "browser_navigate", { url })).ok); assert.deepEqual(asked, ["a"]);
-  allowed = true;
-  assert.match((await callBrowserTool(agent("a"), "browser_snapshot", {})).detail, /Call browser_navigate/);
-  const target = agent("a"), opened = await callBrowserTool(target, "browser_navigate", { url: `${url}app` });
-  assert(opened.ok, opened.detail);
-  assert((await callBrowserTool(target, "browser_snapshot", {})).ok, "the agent could not read the page it opened");
-  assert.equal(target.contents()!.session.isPersistent(), false);
+  const server = await startBrowserMcpServer(), agents = new Map<string, ReturnType<typeof overMcp>>();
+  const ask = async (owner: string, name: string, args: object) => {
+    if (!agents.has(owner)) agents.set(owner, overMcp(server, agent(owner)));
+    const { failed, text } = await agents.get(owner)!(name, args);
+    return { ok: !failed, detail: text };
+  };
+  const away = "http://outside.test/";
+  assert(!(await ask("a", "browser_navigate", { url: away })).ok); assert.deepEqual([asked, pages.size], [["a"], 0]);
+  assert.match((await ask("a", "browser_snapshot", {})).detail, /Call browser_navigate/);
+  const target = agent("a"), opened = await ask("a", "browser_navigate", { url: `${url}away` });
+  assert(opened.ok, opened.detail); assert.match(opened.detail, /files and links from other sites do not load/);
+  const contents = target.contents()!;
+  assert.equal(contents.session.isPersistent(), false);
+  // Nothing on it leaves this computer: not by address, link, redirect, script, picture, frame or call between browsers.
+  const calls = createSocket("udp4"); let called = 0; calls.on("message", () => { called++; });
+  await new Promise<void>((resolve) => calls.bind(0, "127.0.0.1", resolve));
+  const tried = await contents.executeJavaScript(`(async () => {
+    const peer = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:${calls.address().port}' }] });
+    peer.createDataChannel('x'); await peer.setLocalDescription();
+    const failed = (make) => new Promise((done) => { const el = make(); el.onerror = () => done('blocked'); el.onload = () => done('loaded'); document.body.append(el); });
+    const answers = [await fetch('${away}steal').then(() => 'loaded', () => 'blocked'), await failed(() => Object.assign(new Image(), { src: '${away}a.png' })),
+      await fetch('/app').then((answer) => answer.ok)];
+    await new Promise((done) => setTimeout(done, 400)); peer.close();
+    return answers;
+  })()`) as unknown[];
+  calls.close();
+  assert.deepEqual([...tried, called], ["blocked", "blocked", true, 0]);
+  // One that was tried and failed is listed. A refused one never left.
+  assert(!browserDiagnostics(contents).some((entry) => entry.kind === "request"), "a request to another site was tried");
+  assert.match(await contents.session.resolveProxy(away), /127\.0\.0\.1:9/); assert.equal(await contents.session.resolveProxy(url), "DIRECT");
+  const look = (await browserSnapshot(target)).data as { snapshotId: string; elements: Array<{ ref: number }> };
+  assert((await ask("a", "browser_click", { snapshotId: look.snapshotId, ref: look.elements[0]!.ref })).ok);
+  assert.equal(contents.getURL(), `${url}away`);
+  assert(!(await ask("a", "browser_navigate", { url: `${url}sent-away` })).ok); assert(!contents.getURL().includes("outside.test"));
+  assert(!(await ask("a", "browser_navigate", { url: away })).ok); assert.deepEqual(asked, ["a", "a"]);
+  // The person sees the page as the agent's own, with where it pointed.
+  const seen = await pages.inspect("a", false);
+  assert.equal(seen.own, true); assert.equal(seen.pointer?.count, 1); assert(seen.pointer.x > 0 && seen.pointer.x < 1 && seen.pointer.y > 0 && seen.pointer.y < 1);
+  assert.equal(pages.kept, 0);
+  // With the setting on, pages opened under the other rule go, and any address opens.
+  anySite = true; pages.followSetting(); assert.equal(pages.size, 0);
+  assert(pages.mayOpen("a", away)); assert((await ask("a", "browser_navigate", { url })).ok);
   // More conversations than there are pages: the oldest one of an agent's own makes room.
-  for (const owner of ["b", "c", "d", "e"]) { const next = await callBrowserTool(agent(owner), "browser_navigate", { url }); assert(next.ok, next.detail); }
+  for (const owner of ["b", "c", "d", "e"]) { const next = await ask(owner, "browser_navigate", { url }); assert(next.ok, next.detail); }
   assert.deepEqual([pages.size, pages.has("a"), pages.has("e")], [4, false, true]);
-  allowed = false;
-  assert(!(await callBrowserTool(agent("e"), "browser_snapshot", {})).ok, "the page outlived the setting");
   pages.revokeAgent("e"); assert.equal(pages.has("e"), false, "the page outlived its agent");
-  pages.closeOwn(); assert.equal(pages.size, 0, "turning the setting off left agents' pages open");
-  assert.deepEqual(asked, ["a"]);
-  pages.closeAll();
+  anySite = false; pages.followSetting(); assert.equal(pages.size, 0, "turning the setting off left pages that may go anywhere");
+  assert.deepEqual(asked, ["a", "a"]);
+  pages.closeAll(); await server.close();
 }

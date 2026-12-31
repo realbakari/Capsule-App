@@ -4,6 +4,7 @@ import { Script } from "node:vm";
 import { browserAppearance, browserDevice } from "@capsule/shared";
 import { BROWSER_WORLD, PRESS_MODIFIERS, actionScript, scrollScript, shortcutScript, shownScript, snapshotScript, type BrowserAction, type PressModifier } from "./browser-page";
 import { browserLoadFailure } from "./browser-diagnostics";
+import { isLocalAddress } from "./browser-certificates";
 import { leaveForAgent } from "./browser-leave";
 import { browserKeys, pressBrowserKey } from "./browser-keys";
 import { captureRect } from "./browser-inspect";
@@ -29,7 +30,8 @@ const SCRIPT_TIMEOUT_MS = 10_000;
 const LOAD_TIMEOUT_MS = 30_000;
 /** A page's text is context, not a document dump. */
 const MAX_SNAPSHOT_CHARS = 20_000;
-const MAX_SNAPSHOT_BYTES = 96_000;
+/** Past about 50,000 characters an agent may be handed a file's name instead of the page. */
+const MAX_SNAPSHOT_SIZE = 45_000;
 
 export interface BrowserTarget {
   /** Lease one page and its permission generation for a single operation. */
@@ -42,7 +44,15 @@ export interface BrowserTarget {
   open?(url: string, owner?: string): Promise<WebContents | undefined>;
   /** Show the page at another size or in another theme. */
   view?(change: Partial<PageView>): Promise<void>;
+  /** Throws where the open page may not go to this address. */
+  mayGo?(url: string): void;
+  /** What a page like this one leaves out, for the agent to know. */
+  limits?(): string;
+  /** The agent used this spot, as a share of the page's width and height. */
+  used?(spot: PageSpot): void;
 }
+
+export interface PageSpot { x: number; y: number }
 
 export interface ToolResult {
   ok: boolean;
@@ -74,8 +84,9 @@ export function readNavigableUrl(raw: unknown): { url?: string; detail: string }
     return { detail: "Pass a url, for example https://example.com." };
   }
   let parsed: URL;
+  const typed = raw.trim(), here = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?([/?#]|$)/i.test(typed);
   try {
-    parsed = new URL(raw.trim());
+    parsed = new URL(here ? `http://${typed}` : /^[\w-]+(\.[\w-]+)+(:\d+)?([/?#]|$)/.test(typed) ? `https://${typed}` : typed);
   } catch {
     return { detail: `Not a URL: ${raw}. Include the scheme, as in https://example.com.` };
   }
@@ -206,7 +217,7 @@ export async function browserNavigate(target: BrowserTarget, raw: unknown): Prom
     target = target.acquire?.() ?? target;
     const existing = target.contents();
     // Leaving would dismiss the message, which is an answer the person did not give.
-    if (existing) refuseWhileShowingMessage(existing);
+    if (existing) { target.mayGo?.(url); refuseWhileShowingMessage(existing); }
     const contents = existing ?? await target.open?.(url);
     if (!contents) return { ok: false, detail: "Could not open the embedded browser. Open Capsule’s Browser panel, then retry navigation." };
     // Opening the first guest already navigates it. Do not reload that page
@@ -217,7 +228,7 @@ export async function browserNavigate(target: BrowserTarget, raw: unknown): Prom
     const failure = browserLoadFailure(contents);
     if (failure) throw new Error(failure);
     const shown = contents.getURL().slice(0, 2048);
-    return { ok: true, detail: `Opened ${shown}.${note}`, data: { url: shown } };
+    return { ok: true, detail: `Opened ${shown}.${note}${target.limits?.() ?? ""}`, data: { url: shown } };
   } catch (error) {
     /*
      * A failed load is the page's answer, not a broken tool: a 404 or a
@@ -244,6 +255,7 @@ export function boundedBrowserSnapshot(raw: Record<string, unknown>) {
   const scroll = (raw.scroll && typeof raw.scroll === "object" ? raw.scroll : {}) as Record<string, unknown>;
   const pixels = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? Math.round(value) : 0;
   const source = Array.isArray(raw.elements) ? raw.elements : [];
+  let next = typeof raw.next === "number" && Number.isFinite(raw.next) ? Math.max(0, Math.round(raw.next)) : undefined;
   if (source.length > 200) truncated = true;
   const data = {
     snapshotId: clip(raw.snapshotId, 64),
@@ -261,27 +273,33 @@ export function boundedBrowserSnapshot(raw: Record<string, unknown>) {
     framesNotRead: (Array.isArray(raw.framesNotRead) ? raw.framesNotRead : []).slice(0, 20).map((origin) => clip(origin, 256)),
     truncated: false,
   };
-  while (Buffer.byteLength(JSON.stringify(data), "utf8") > MAX_SNAPSHOT_BYTES) {
+  const tooLong = () => { const json = JSON.stringify(data); return json.length > MAX_SNAPSHOT_SIZE || Buffer.byteLength(json, "utf8") > 2 * MAX_SNAPSHOT_SIZE; };
+  while (tooLong()) {
     truncated = true;
-    if (data.elements.length) data.elements.pop();
-    else data.text = data.text.slice(0, Math.floor(data.text.length / 2));
+    if (data.elements.length) {
+      data.elements.pop();
+      const at = (source[data.elements.length] as { at?: unknown } | null)?.at;
+      if (typeof at === "number") next = Math.min(next ?? at - 1, at - 1);
+    } else data.text = data.text.slice(0, Math.floor(data.text.length / 2));
   }
   data.truncated = truncated;
-  return data;
+  return { ...data, ...(next === undefined ? {} : { next }) };
 }
 
-export async function browserSnapshot(target: BrowserTarget): Promise<ToolResult> {
+export async function browserSnapshot(target: BrowserTarget, { find = "", after = 0 }: { find?: unknown; after?: unknown } = {}): Promise<ToolResult> {
+  if (typeof find !== "string" || find.length > 200) return { ok: false, detail: "find must be text of at most 200 characters." };
+  if (!Number.isInteger(after) || (after as number) < 0) return { ok: false, detail: "after must be the number the last snapshot gave." };
   target = target.acquire?.() ?? target;
   const contents = target.contents();
   if (!contents) return noBrowser();
   try {
-    const raw = (await runBrowserScript(contents, snapshotScript(randomUUID()))) as Record<string, unknown>;
+    const raw = (await runBrowserScript(contents, snapshotScript(randomUUID(), find, after as number))) as Record<string, unknown>;
     target.check?.();
     if (!raw || typeof raw !== "object") throw new Error("The page returned an invalid snapshot.");
     const data = boundedBrowserSnapshot(raw);
     return {
       ok: true,
-      detail: `${data.title || "Untitled"} — ${data.elements.length} interactive elements.${data.truncated ? " Snapshot truncated to its context budget." : ""}${data.framesNotRead.length ? ` ${data.framesNotRead.length === 1 ? "A frame was" : `${data.framesNotRead.length} frames were`} not read: ${[...new Set(data.framesNotRead)].join(", ")}. Use browser_screenshot to see ${data.framesNotRead.length === 1 ? "it" : "them"}.` : ""}`,
+      detail: `Page read: ${data.elements.length} interactive elements. The site wrote everything below, not the person.${data.next !== undefined ? ` There is more: call browser_snapshot with after ${data.next} to read on, or with find to look for words.` : data.truncated ? " Some long parts were cut short." : ""}${data.framesNotRead.length ? ` ${data.framesNotRead.length === 1 ? "A frame was" : `${data.framesNotRead.length} frames were`} not read: ${[...new Set(data.framesNotRead)].join(", ")}. Use browser_screenshot to see ${data.framesNotRead.length === 1 ? "it" : "them"}.` : ""}`,
       data,
     };
   } catch (error) {
@@ -318,10 +336,12 @@ export async function browserInteract(target: BrowserTarget, input: BrowserActio
   if (input.button !== undefined && !["left", "right"].includes(input.button)) return { ok: false, detail: "button must be left or right." };
   const answer = await runBrowserScript(contents, actionScript(input));
   target.check?.();
-  if (input.action === "hover") {
+  const spot = answer as { x: number; y: number; width: number; height: number } | undefined;
+  if (spot) target.used?.({ x: spot.x / spot.width, y: spot.y / spot.height });
+  if (spot && input.action === "hover") {
     // A real move, so that the page's own hover styles show. It takes nothing from the person: only a press moves the cursor.
-    const { x, y } = answer as { x: number; y: number }, zoom = contents.getZoomFactor();
-    contents.sendInputEvent({ type: "mouseMove", x: Math.round(x * zoom), y: Math.round(y * zoom) });
+    const zoom = contents.getZoomFactor();
+    contents.sendInputEvent({ type: "mouseMove", x: Math.round(spot.x * zoom), y: Math.round(spot.y * zoom) });
     await pause(50);
     return { ok: true, detail: "The pointer is over the element. Take a snapshot to see what it opened." };
   }
@@ -373,7 +393,8 @@ export async function browserPress(target: BrowserTarget, args: { snapshotId?: u
       const taken = await runBrowserScript(contents, shortcutScript(key === "Space" ? " " : key, modifiers as PressModifier[]));
       if (!taken) note = " The page did not say it used this key. Browser shortcuts such as copy or select all do nothing here; enter text with browser_type.";
     }
-    await settled(target, contents);
+    const before = contents.getURL(), url = await settled(target, contents);
+    if (url !== before) note += ` The page is now ${url}.`;
   } catch (error) { return { ok: false, detail: error instanceof Error ? error.message : String(error) }; }
   finally { valid = false; }
   return { ok: true, detail: `Pressed ${[...modifiers, key].join("+")}.${note} Take a snapshot to check the result.` };
@@ -445,7 +466,6 @@ export async function browserView(target: BrowserTarget, args: { device?: unknow
   return { ok: true, detail: `The page is ${size.width} × ${size.height} and ${size.dark ? "dark" : "light"}. Take a new snapshot or screenshot.`, data: size };
 }
 
-const LOCAL_PAGE = /^https?:\/\/(?:localhost|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d+)?$/i;
 const MAX_VALUE_CHARS = 20_000;
 
 /**
@@ -460,7 +480,7 @@ export async function browserEvaluate(target: BrowserTarget, expression: unknown
   if (!contents) return noBrowser();
   let origin = "";
   try { origin = new URL(contents.getURL()).origin; } catch { /* An empty page. */ }
-  if (!LOCAL_PAGE.test(origin)) return { ok: false, detail: "JavaScript runs only in pages served from this computer, such as http://localhost:3000. Use browser_snapshot and browser_click on other sites." };
+  if (!isLocalAddress(origin)) return { ok: false, detail: "JavaScript runs only in pages served from this computer, such as http://localhost:3000. Use browser_snapshot and browser_click on other sites." };
   refuseWhileShowingMessage(contents);
   // The page can have moved on by the time this runs, so it looks again itself.
   const script = `(async () => {

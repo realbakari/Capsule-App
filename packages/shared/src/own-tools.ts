@@ -40,6 +40,7 @@ const OWN_TOOLS: Record<string, { words: Words; kind?: ToolKind }> = {
   list_tasks: { words: ["Read the board", "Reading the board", "Read the board"] },
   remember: { words: ["Suggest a note", "Suggesting a note", "Suggested a note"] },
   read_notes: { words: ["Read the project’s notes", "Reading the project’s notes", "Read the project’s notes"] },
+  read_guide: { words: ["Read a guide", "Reading a guide", "Read a guide"] },
   list_team: { words: ["Check the team", "Checking the team", "Checked the team"] },
   read_messages: { words: ["Read the team board", "Reading the team board", "Read the team board"] },
   post_message: { words: ["Post on the team board", "Posting on the team board", "Posted on the team board"] },
@@ -56,8 +57,8 @@ const NAMED = [new RegExp(`^(?:mcp__)?${SERVERS}(?:__|[:/.]\\s*|\\s+)(\\w+)$`, "
 
 function find(title: string): string | undefined {
   const text = title.trim();
-  // One agent reports only the tool. Those two names begin with whose they are; "remember" alone could be anyone's.
-  const name = NAMED.map((form) => form.exec(text)?.[1]).find(Boolean) ?? (/^(?:browser|simulator)_\w+$/u.test(text) ? text : undefined);
+  // One agent reports only the tool. These names say whose they are; "remember" alone could be anyone's.
+  const name = NAMED.map((form) => form.exec(text)?.[1]).find(Boolean) ?? (/^(?:(?:browser|simulator)_\w+|read_guide)$/u.test(text) ? text : undefined);
   return name && Object.hasOwn(OWN_TOOLS, name) ? name : undefined;
 }
 

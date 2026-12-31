@@ -3,9 +3,8 @@ import { randomBytes } from "node:crypto";
 
 /**
  * A loopback HTTP MCP server with one revocable bearer token per agent
- * process. The browser tools have their own copy of this transport; this one
- * is generic so a second tool family does not grow a second set of rules.
- * Loopback is not authentication: tokens are process-scoped, never global.
+ * process. Loopback is not authentication: tokens are process-scoped, never
+ * global.
  */
 
 const PROTOCOL_VERSION = "2025-06-18";
@@ -21,7 +20,14 @@ export interface LocalMcpTool {
   name: string;
   description: string;
   inputSchema: { type: "object"; properties: Record<string, unknown>; required: string[]; additionalProperties: false };
+  annotations?: { readOnlyHint: true };
+  _meta?: Record<string, unknown>;
 }
+
+/** Changes nothing, so an agent may ask for it without stopping to check. */
+export const READS = { annotations: { readOnlyHint: true as const } };
+/** An agent that looks tools up by name only when it wants one still starts with this one in full. */
+export const AT_HAND = { _meta: { "anthropic/alwaysLoad": true } };
 
 export interface LocalMcpConnection {
   url: string;
@@ -56,13 +62,29 @@ async function readBody(request: IncomingMessage): Promise<string> {
 export interface LocalMcpOptions<Target> {
   name: string;
   version: string;
+  /** When to reach for these tools. Some agents see this and the tools' names before anything else. */
+  instructions?: string;
   tools: readonly LocalMcpTool[];
   call(target: Target, name: string, args: Record<string, unknown>): Promise<LocalToolResult>;
   /** Wrap each call, for example in update admission. */
   admit?: (operation: () => Promise<Record<string, unknown> | undefined>) => Promise<Record<string, unknown> | undefined>;
 }
 
-export async function handleLocalMcpRequest<Target>(options: LocalMcpOptions<Target>, target: Target, busy: Set<Target>, input: unknown): Promise<Record<string, unknown> | undefined> {
+/** Calls an agent sends together run one after another, in the order they came. */
+export type LocalMcpTurns<Target> = Map<Target, { last: Promise<unknown>; size: number }>;
+const MAX_TURNS = 8;
+
+async function inTurn<Target>(turns: LocalMcpTurns<Target>, target: Target, run: () => Promise<LocalToolResult>): Promise<LocalToolResult> {
+  const line = turns.get(target) ?? { last: Promise.resolve(), size: 0 };
+  if (line.size >= MAX_TURNS) return { ok: false, detail: `${MAX_TURNS} calls are already in progress. This one was not started. Wait for an answer, then send it again.` };
+  line.size++;
+  turns.set(target, line);
+  const mine = line.last.then(run);
+  line.last = mine.catch(() => undefined);
+  try { return await mine; } finally { if (--line.size === 0) turns.delete(target); }
+}
+
+export async function handleLocalMcpRequest<Target>(options: LocalMcpOptions<Target>, target: Target, turns: LocalMcpTurns<Target>, input: unknown, check?: () => void): Promise<Record<string, unknown> | undefined> {
   const invalid = { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid JSON-RPC request." } };
   if (!input || typeof input !== "object" || Array.isArray(input)) return invalid;
   const request = input as Record<string, unknown>;
@@ -75,27 +97,21 @@ export async function handleLocalMcpRequest<Target>(options: LocalMcpOptions<Tar
   if (!params || typeof params !== "object" || Array.isArray(params)) return { ...invalid, id };
   const values = params as Record<string, unknown>;
   switch (method) {
-    case "initialize": return reply({ protocolVersion: PROTOCOL_VERSION, capabilities: { tools: { listChanged: false } }, serverInfo: { name: options.name, version: options.version } });
+    case "initialize": return reply({ protocolVersion: PROTOCOL_VERSION, capabilities: { tools: { listChanged: false } }, serverInfo: { name: options.name, version: options.version }, ...(options.instructions ? { instructions: options.instructions } : {}) });
     case "ping": return reply({});
     case "tools/list": return reply({ tools: options.tools });
     case "tools/call": {
-      if (busy.has(target)) return reply(toolPayload({ ok: false, detail: "An operation is already in progress. Wait for it to finish; do not retry side effects blindly." }));
-      busy.add(target);
-      try {
-        const name = typeof values.name === "string" ? values.name : "";
-        const args = (values.arguments ?? {}) as Record<string, unknown>;
-        const tool = options.tools.find((entry) => entry.name === name);
-        if (!tool) return reply(toolPayload({ ok: false, detail: `No such tool: ${name}.` }));
-        if (!args || typeof args !== "object" || Array.isArray(args)) return reply(toolPayload({ ok: false, detail: "Tool arguments must be an object." }));
-        if (Object.keys(args).some((key) => !(key in tool.inputSchema.properties))) return reply(toolPayload({ ok: false, detail: "Unexpected tool arguments. Check tools/list for the supported fields." }));
-        let result: LocalToolResult;
-        try {
-          result = await options.call(target, name, args);
-        } catch (error) {
-          result = { ok: false, detail: error instanceof Error ? error.message : "The operation failed." };
-        }
-        return reply(toolPayload(result));
-      } finally { busy.delete(target); }
+      const name = typeof values.name === "string" ? values.name : "";
+      const args = (values.arguments ?? {}) as Record<string, unknown>;
+      const tool = options.tools.find((entry) => entry.name === name);
+      if (!tool) return reply(toolPayload({ ok: false, detail: `No such tool: ${name}.` }));
+      if (!args || typeof args !== "object" || Array.isArray(args)) return reply(toolPayload({ ok: false, detail: "Tool arguments must be an object." }));
+      const fields = Object.keys(tool.inputSchema.properties), extra = Object.keys(args).filter((key) => !fields.includes(key));
+      if (extra.length) return reply(toolPayload({ ok: false, detail: `Unexpected tool arguments: ${extra.join(", ").slice(0, 200)}. ${name} takes ${fields.join(", ") || "none"}.` }));
+      return reply(toolPayload(await inTurn(turns, target, async () => {
+        try { check?.(); return await options.call(target, name, args); }
+        catch (error) { return { ok: false, detail: error instanceof Error ? error.message : "The operation failed." }; }
+      })));
     }
     default: return { jsonrpc: "2.0", id, error: { code: -32601, message: `Unknown method: ${method}` } };
   }
@@ -103,7 +119,7 @@ export async function handleLocalMcpRequest<Target>(options: LocalMcpOptions<Tar
 
 export function startLocalMcpServer<Target extends object>(options: LocalMcpOptions<Target>): Promise<LocalMcpServer<Target>> {
   const clients = new Map<string, { target: Target; check: () => void }>();
-  const busy = new Set<Target>();
+  const turns: LocalMcpTurns<Target> = new Map();
   const admit = options.admit ?? ((operation) => operation());
   let port = 0, inFlight = 0;
   const server = createServer((request, response) => {
@@ -117,13 +133,13 @@ export function startLocalMcpServer<Target extends object>(options: LocalMcpOpti
     if (request.url !== "/mcp") { send(404, { error: "Not found" }); return; }
     if (request.method !== "POST") { send(405, { error: "Use POST." }); return; }
     if (!request.headers["content-type"]?.startsWith("application/json")) { send(415, { error: "Use application/json." }); return; }
-    if (inFlight >= 8) { send(429, { error: "Too many requests." }); return; }
+    if (inFlight >= 64) { send(429, { error: "Too many requests." }); return; }
     inFlight++;
     void (async () => {
       try {
         const parsed: unknown = JSON.parse(await readBody(request));
         client.check();
-        const answer = await admit(() => handleLocalMcpRequest(options, client.target, busy, parsed));
+        const answer = await admit(() => handleLocalMcpRequest(options, client.target, turns, parsed, client.check));
         if (answer) send(200, answer);
         else response.writeHead(202).end();
       } catch (error) {

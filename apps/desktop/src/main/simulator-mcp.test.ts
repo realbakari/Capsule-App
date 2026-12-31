@@ -16,7 +16,7 @@ vi.mock("./simulator", async (original) => ({
 }));
 
 import { localTimings } from "@capsule/shared";
-import { handleLocalMcpRequest, toolSchema, type LocalMcpOptions } from "./local-mcp";
+import { handleLocalMcpRequest, toolSchema, type LocalMcpOptions, type LocalMcpTurns } from "./local-mcp";
 import { SIMULATOR_TOOLS, callSimulatorTool, startSimulatorMcpServer, type SimulatorTarget } from "./simulator-mcp";
 
 const options: LocalMcpOptions<{ id: string }> = {
@@ -25,7 +25,7 @@ const options: LocalMcpOptions<{ id: string }> = {
   call: async (_target, name, args) => ({ ok: true, detail: `${name}:${String(args.text)}` }),
 };
 const target = { id: "t" };
-const request = (method: string, params?: unknown, id: string | number | undefined = 1) => handleLocalMcpRequest(options, target, new Set(), { jsonrpc: "2.0", id, method, params });
+const request = (method: string, params?: unknown, id: string | number | undefined = 1) => handleLocalMcpRequest(options, target, new Map(), { jsonrpc: "2.0", id, method, params });
 
 describe("local MCP transport", () => {
   it("answers initialize and lists its tools", async () => {
@@ -34,7 +34,7 @@ describe("local MCP transport", () => {
   });
 
   it("never executes a notification, even one naming a tool", async () => {
-    expect(await handleLocalMcpRequest(options, target, new Set(), { jsonrpc: "2.0", method: "tools/call", params: { name: "echo", arguments: { text: "x" } } })).toBeUndefined();
+    expect(await handleLocalMcpRequest(options, target, new Map(), { jsonrpc: "2.0", method: "tools/call", params: { name: "echo", arguments: { text: "x" } } })).toBeUndefined();
   });
 
   it("rejects unknown tools and unexpected arguments before calling anything", async () => {
@@ -42,7 +42,7 @@ describe("local MCP transport", () => {
     expect(unknown.isError).toBe(true);
     const extra = (await request("tools/call", { name: "echo", arguments: { text: "x", other: 1 } }))?.result as { isError: boolean; content: Array<{ text: string }> };
     expect(extra.isError).toBe(true);
-    expect(extra.content[0]?.text).toMatch(/Unexpected tool arguments/);
+    expect(extra.content[0]?.text).toMatch(/Unexpected tool arguments: other\. echo takes text\./);
   });
 
   it("runs a valid call and reports the tool's detail", async () => {
@@ -51,12 +51,27 @@ describe("local MCP transport", () => {
     expect(result.content[0]?.text).toBe("echo:hi");
   });
 
-  it("refuses overlapping operations on one target instead of queueing", async () => {
-    const busy = new Set([target]);
-    const result = (await handleLocalMcpRequest(options, target, busy, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "echo", arguments: { text: "x" } } }))?.result as { isError: boolean; content: Array<{ text: string }> };
-    expect(result.isError).toBe(true);
-    // Tasks, notes and teams answer through here too, and have no device.
-    expect(result.content[0]?.text).not.toContain("device");
+  it("runs calls sent together one after another, and refuses more than it can hold", async () => {
+    const order: string[] = [], turns: LocalMcpTurns<{ id: string }> = new Map();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const slow: typeof options = { ...options, call: async (_target, _name, args) => { order.push(`start ${String(args.text)}`); await held; order.push(`end ${String(args.text)}`); if (args.text === "0") throw new Error("broke"); return { ok: true, detail: "done" }; } };
+    const call = (text: string) => handleLocalMcpRequest(slow, target, turns, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "echo", arguments: { text } } }).then((answer) => (answer?.result as { isError: boolean }).isError);
+    const sent = Array.from({ length: 9 }, (_, index) => call(String(index)));
+    expect(await sent[8]).toBe(true);
+    expect(order).toEqual(["start 0"]);
+    release();
+    // One that failed does not take the next with it.
+    expect(await Promise.all(sent.slice(0, 8))).toEqual([true, ...Array.from({ length: 7 }, () => false)]);
+    expect(order).toEqual(Array.from({ length: 8 }, (_, index) => [`start ${index}`, `end ${index}`]).flat());
+    expect(turns.size).toBe(0);
+  });
+
+  it("does not start a call that waited until its agent was gone", async () => {
+    const call = vi.fn(async () => ({ ok: true, detail: "done" }));
+    const answer = await handleLocalMcpRequest({ ...options, call }, target, new Map(), { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "echo", arguments: { text: "x" } } }, () => { throw new Error("expired"); });
+    expect(answer?.result).toMatchObject({ isError: true });
+    expect(call).not.toHaveBeenCalled();
   });
 });
 

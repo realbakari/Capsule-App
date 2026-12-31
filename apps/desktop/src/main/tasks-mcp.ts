@@ -1,5 +1,5 @@
 import { AGENT_TASK_PROMPT_LIMIT, AGENT_TASK_TITLE_LIMIT, BOARD_DEPENDENCY_LIMIT } from "@capsule/shared";
-import { startLocalMcpServer, toolSchema, type LocalMcpOptions, type LocalMcpServer, type LocalMcpTool, type LocalToolResult } from "./local-mcp";
+import { READS, startLocalMcpServer, toolSchema, type LocalMcpOptions, type LocalMcpServer, type LocalMcpTool, type LocalToolResult } from "./local-mcp";
 
 /**
  * `capsule-tasks`: lets an agent put follow-up work on the board of the
@@ -14,7 +14,7 @@ export interface TaskTarget {
 export const TASK_TOOLS = [
   {
     name: "create_task",
-    description: "Put a new task on this project's board as its own thread. It is a draft the person reviews and starts, unless they let agents start tasks in this project. Returns the task id.",
+    description: "Put a new task on this project's board as its own thread, for work the person should see as a card, not for your own list of steps. It is a draft the person reviews and starts, unless they let agents start tasks in this project. Returns the task id. You are not told when it ends: check list_tasks.",
     inputSchema: toolSchema({
       title: { type: "string", maxLength: AGENT_TASK_TITLE_LIMIT, description: "Short title for the board card." },
       prompt: { type: "string", maxLength: AGENT_TASK_PROMPT_LIMIT, description: "The full prompt the new thread starts with. It does not see this conversation, so include what it needs." },
@@ -30,6 +30,7 @@ export const TASK_TOOLS = [
   },
   {
     name: "list_tasks",
+    ...READS,
     description: "List tasks on this project's board: drafts and tasks created by agents, with their state and whether you created them.",
     inputSchema: toolSchema(),
   },
@@ -38,7 +39,8 @@ export const TASK_TOOLS = [
 type Call = (threadId: string, name: string, args: Record<string, unknown>) => Promise<LocalToolResult>;
 
 /** A server whose calls are answered for the thread its token belongs to. */
-export const startThreadMcpServer = (name: string, tools: readonly LocalMcpTool[]) => (call: Call, admit?: LocalMcpOptions<TaskTarget>["admit"]): Promise<LocalMcpServer<TaskTarget>> =>
-  startLocalMcpServer<TaskTarget>({ name, version: "1", tools, call: (target, tool, args) => call(target.threadId, tool, args), ...(admit ? { admit } : {}) });
+export const startThreadMcpServer = (name: string, tools: readonly LocalMcpTool[], instructions: string) => (call: Call, admit?: LocalMcpOptions<TaskTarget>["admit"]): Promise<LocalMcpServer<TaskTarget>> =>
+  startLocalMcpServer<TaskTarget>({ name, version: "1", tools, instructions, call: (target, tool, args) => call(target.threadId, tool, args), ...(admit ? { admit } : {}) });
 
-export const startTasksMcpServer = startThreadMcpServer("capsule-tasks", TASK_TOOLS);
+export const startTasksMcpServer = startThreadMcpServer("capsule-tasks", TASK_TOOLS,
+  "The board of this project, which the person works from. Search here to add a card for separate or later work, or to check on cards you made.");

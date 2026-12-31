@@ -15,7 +15,7 @@ describe("the notes and team servers", () => {
       const a = notes.register({ threadId: "thread-a" });
       const b = team.register({ threadId: "thread-b" });
       const names = async (connection: typeof a) => (await post(connection.url, connection.headers, { jsonrpc: "2.0", id: 1, method: "tools/list" })).body.result?.tools?.map((tool) => tool.name);
-      expect(await names(a)).toEqual(["remember", "read_notes"]);
+      expect(await names(a)).toEqual(["remember", "read_notes", "read_guide"]);
       expect(await names(b)).toEqual(["list_team", "read_messages", "post_message"]);
       const said = await post(b.url, b.headers, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "post_message", arguments: { text: "@codex hello", threadId: "thread-a" } } });
       expect(said.status).toBe(200);

@@ -9,13 +9,17 @@ const USABLE = [
     .map((role) => `[role="${role}"]`),
 ].join(",");
 
-export function snapshotScript(snapshotId: string): string {
+export function snapshotScript(snapshotId: string, find = "", after = 0): string {
   return `(() => {
     const nodes = new Map();
     const elements = [];
     const framesNotRead = [];
     const usable = ${JSON.stringify(USABLE)};
-    let visited = 0, text = '', truncated = false;
+    const wanted = ${JSON.stringify(find.trim().toLowerCase())}, after = ${after};
+    // Places on the page are counted in the order it is read, so that a later read can go on from one.
+    let visited = 0, text = '', truncated = false, next;
+    const wants = (...values) => !wanted || values.some((value) => value && value.toLowerCase().includes(wanted));
+    const stopAt = (place) => { truncated = true; next = Math.min(next ?? place, place); };
     const styleOf = (el) => (el.ownerDocument.defaultView || window).getComputedStyle(el);
     const visible = (el) => {
       const style = styleOf(el);
@@ -51,7 +55,7 @@ export function snapshotScript(snapshotId: string): string {
     };
     const add = (value) => {
       text += value;
-      if (text.length > 20000) { text = text.slice(0, 20000); truncated = true; }
+      if (text.length > 20000) { text = text.slice(0, 20000); stopAt(visited - 1); }
     };
     // A frame from another site, or one the page locked down, cannot be read from here.
     const enterFrame = (frame, depth) => {
@@ -70,9 +74,10 @@ export function snapshotScript(snapshotId: string): string {
     if (depth > 12) { truncated = true; return; }
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
-      if (++visited > 5000) { truncated = true; break; }
-      const node = walker.currentNode;
+      if (++visited > after + (wanted ? 100000 : 5000)) { stopAt(visited - 1); break; }
+      const node = walker.currentNode, past = visited <= after;
       if (node.nodeType === Node.TEXT_NODE) {
+        if (past || !wants(node.textContent)) continue;
         const parent = node.parentElement || node.getRootNode().host;
         if (parent && !parent.closest('script,style,noscript,textarea,[type="password"]') && visible(parent)) {
           add((node.textContent || '').slice(0, 2000) + '\\n');
@@ -82,12 +87,13 @@ export function snapshotScript(snapshotId: string): string {
       const el = node;
       if (el.shadowRoot) walk(el.shadowRoot, depth + 1);
       if (el.matches('iframe,frame')) { if (visible(el)) enterFrame(el, depth); continue; }
-      if (el.matches('script,style,noscript') || !visible(el) || !(el.matches(usable) || madeClickable(el))) continue;
-      if (elements.length >= 200) { truncated = true; continue; }
+      if (past || el.matches('script,style,noscript') || !visible(el) || !(el.matches(usable) || madeClickable(el))) continue;
+      if (!wants(labelFor(el), valueOf(el), el.getAttribute('href'))) continue;
+      if (elements.length >= 200) { stopAt(visited - 1); continue; }
       const ref = elements.length + 1;
       nodes.set(ref, { element: el, signature: signature(el) });
       const toggles = el.tagName === 'INPUT' && (el.type === 'checkbox' || el.type === 'radio');
-      elements.push({ ref, tag: el.tagName.toLowerCase(), type: el.getAttribute('type'), role: el.getAttribute('role') || undefined,
+      elements.push({ ref, at: visited, tag: el.tagName.toLowerCase(), type: el.getAttribute('type'), role: el.getAttribute('role') || undefined,
         label: labelFor(el),
         disabled: Boolean(el.disabled || el.getAttribute('aria-disabled') === 'true'),
         value: valueOf(el), checked: either(toggles ? el.checked : undefined, el.getAttribute('aria-checked')),
@@ -99,7 +105,7 @@ export function snapshotScript(snapshotId: string): string {
     walk(document.body || document.documentElement, 0);
     globalThis.__capsuleSnapshot = { id: ${JSON.stringify(snapshotId)}, url: location.href, nodes, signature };
     const page = document.scrollingElement || document.documentElement;
-    return { snapshotId: ${JSON.stringify(snapshotId)}, url: location.href.slice(0,2048), title: document.title.slice(0,512), text, elements, framesNotRead, truncated,
+    return { snapshotId: ${JSON.stringify(snapshotId)}, url: location.href.slice(0,2048), title: document.title.slice(0,512), text, elements, framesNotRead, truncated, next,
       scroll: { top: Math.round(page.scrollTop), viewHeight: innerHeight, viewWidth: innerWidth, pageHeight: page.scrollHeight } };
   })()`;
 }
@@ -193,18 +199,19 @@ export function actionScript(input: BrowserAction): string {
     if (Date.now() > ${Date.now() + 10_000}) throw new Error('Browser action expired. Take a new snapshot.');
     const input = ${JSON.stringify(input)};${FIND}${PRESS}
     // A page not made for a phone is laid out wide and then shrunk to fit one.
-    const seen = visualViewport, shown = ({ x, y }) => ({ x: (x - seen.offsetLeft) * seen.scale, y: (y - seen.offsetTop) * seen.scale });
+    const seen = visualViewport, view = { width: seen.width * seen.scale, height: seen.height * seen.scale };
+    const shown = ({ x, y }) => ({ x: (x - seen.offsetLeft) * seen.scale, y: (y - seen.offsetTop) * seen.scale });
     const el = find(input.ref);
     if (input.action === 'box') {
       reach(el);
       const box = el.getBoundingClientRect();
       if (el.ownerDocument !== document) throw new Error('Take a picture of the whole page: this element is inside a frame.');
-      return { ...shown({ x: box.left, y: box.top }), width: box.width * seen.scale, height: box.height * seen.scale, view: { width: seen.width * seen.scale, height: seen.height * seen.scale } };
+      return { ...shown({ x: box.left, y: box.top }), width: box.width * seen.scale, height: box.height * seen.scale, view };
     }
-    if (input.action === 'hover') return shown(reach(el));
+    if (input.action === 'hover') return { ...shown(reach(el)), ...view };
     if (el.disabled || el.getAttribute('aria-disabled') === 'true') throw new Error('This element is disabled or read-only.');
     if (el.matches('input[type="password"],input[type="file"]')) throw new Error('Password entry and file uploads require the person using Capsule.');
-    const at = reach(el);
+    const at = reach(el), spot = { ...shown(at), ...view };
     if (input.action === 'click') {
       if (at.under.closest('a[download]') || el.closest('a[download]')) throw new Error('Downloads require the person using Capsule.');
       const right = input.button === 'right';
@@ -252,7 +259,7 @@ export function actionScript(input: BrowserAction): string {
       if (!el.matches('select')) throw new Error('Choose a select element from the snapshot. For a menu the page made itself, click it open, then click the option.');
       const options = [...el.options].filter((option) => !option.disabled);
       const option = options.find((item) => item.value === input.text) || options.find((item) => item.label.trim() === input.text.trim());
-      if (!option) throw new Error('No enabled option has that value or label.');
+      if (!option) throw new Error('No enabled option has that value or label. Options: ' + (options.slice(0, 50).map((item) => item.label.trim().slice(0, 60)).join(', ') || 'none') + (options.length > 50 ? ', and ' + (options.length - 50) + ' more' : '') + '.');
       if (el.multiple) option.selected = true; else el.value = option.value;
       el.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
       el.dispatchEvent(new Event('change', { bubbles: true }));
@@ -276,7 +283,7 @@ export function actionScript(input: BrowserAction): string {
       el.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
       el.dispatchEvent(new Event('change', { bubbles: true }));
     }
-    return true;
+    return spot;
   })()`;
 }
 

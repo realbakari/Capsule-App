@@ -11,8 +11,8 @@ export class BrowserAccess {
     private readonly background?: (owner: string, harnessId: string) => BrowserTarget | undefined,
     /** Told when an agent is refused, so the window can offer the grant where the person is looking. */
     private readonly refused?: (owner: string) => void,
-    /** A private page the agent may open for itself, when the person has turned that on. */
-    private readonly own?: { allowed(): boolean; open(owner: string, harnessId: string, url: string): Promise<BrowserTarget> },
+    /** A private page the agent may open for itself, for the addresses it may go to. */
+    private readonly own?: { mayOpen(owner: string, url?: string): boolean; openOwn(owner: string, harnessId: string, url: string): Promise<BrowserTarget> },
   ) {}
 
   select(owner: string | undefined): void {
@@ -35,29 +35,32 @@ export class BrowserAccess {
 
   revoke(owner: string): void { if (owner === this.owner) { this.allowed = false; this.generation++; } }
 
+  private refuse(owner: string): never {
+    this.refused?.(owner);
+    throw new Error("Browser access is off for this conversation. Capsule has asked the user to allow it: they can press Allow on the notice, or open the Browser panel, press the shield button and choose Allow agent control. Switching threads or closing the panel ends access. Pages this computer serves, such as http://localhost:3000, need no permission: open one with browser_navigate.");
+  }
+
   target(owner: string, harnessId = ""): BrowserTarget {
     const background = () => this.background?.(owner, harnessId);
     // The page the person lets this agent use comes first. Without one, the agent has its own, or none.
-    const usesOwn = () => !background() && !(owner === this.owner && this.allowed) && this.own?.allowed() === true;
+    const usesOwn = () => !background() && !(owner === this.owner && this.allowed) && Boolean(this.own);
     const check = () => {
       const page = background();
       if (page) { page.check?.(); return; }
       if (usesOwn()) return;
-      if (owner !== this.owner || !this.allowed) {
-        this.refused?.(owner);
-        throw new Error("Browser access is off for this conversation. Capsule has asked the user to allow it: they can press Allow on the notice, or open the Browser panel, press the shield button and choose Allow agent control. Switching threads or closing the panel ends access.");
-      }
+      if (owner !== this.owner || !this.allowed) this.refuse(owner);
     };
+    const mayGo = (url: string) => { if (this.own && !this.own.mayOpen(owner, url)) this.refuse(owner); };
     return {
       acquire: () => {
         const source = background();
-        if (source) return source.acquire?.() ?? source;
+        if (source) return { ...source.acquire?.() ?? source, mayGo };
         if (usesOwn()) {
           let page: BrowserTarget | undefined;
           const lease = () => { if (page) page.check?.(); else check(); };
           return {
-            check: lease, contents: () => { lease(); return page?.contents(); },
-            open: async (url) => { lease(); page = await this.own!.open(owner, harnessId, url); return page.contents(); },
+            check: lease, contents: () => { lease(); return page?.contents(); }, limits: () => page?.limits?.() ?? "",
+            open: async (url) => { lease(); mayGo(url); page = await this.own!.openOwn(owner, harnessId, url); return page.contents(); },
           };
         }
         const generation = this.generation;
@@ -81,7 +84,13 @@ export class BrowserAccess {
         };
       },
       check,
-      contents: () => { check(); return usesOwn() ? undefined : (background() ?? this.browser).contents(); },
+      contents: () => {
+        check();
+        if (!usesOwn()) return (background() ?? this.browser).contents();
+        // The page the person has open here is what it may be after, so they are asked for that one.
+        if (owner === this.owner && !this.own!.mayOpen(owner) && this.browser.contents()) this.refuse(owner);
+        return undefined;
+      },
       open: async (url) => {
         check();
         const page = await this.browser.open?.(url, owner);

@@ -2,6 +2,7 @@ import { BrowserWindow, type Event } from "electron";
 import { randomUUID } from "node:crypto";
 import { browserDevice, type BackgroundBrowserCommand, type BackgroundBrowserView } from "@capsule/shared";
 import { emulateAppearance, emulateDevice } from "./browser-view";
+import { isLocalAddress } from "./browser-certificates";
 import { browserScreenshot, openPage, readNavigableUrl, type BrowserTarget } from "./browser-tools";
 import { secureBrowserSession } from "./browser-security";
 import { observeBrowser } from "./browser-diagnostics";
@@ -15,8 +16,12 @@ interface Page {
   timer: ReturnType<typeof setTimeout>;
   agentAllowed: boolean;
   agentGeneration: number;
-  /** The agent opened it for itself, under the setting that lets it. It ends with the agent, or with the setting. */
+  /** The agent opened it for itself. It ends with the agent. */
   own?: boolean;
+  /** Everything it loads comes from this computer, so a page cannot carry the project's files anywhere. */
+  local: boolean;
+  /** Where the agent last pointed, and how many times it has. */
+  pointer?: BackgroundBrowserView["pointer"];
   harnessId?: string;
   remoteShared: boolean;
   error?: string;
@@ -29,12 +34,20 @@ interface Page {
 export class BackgroundBrowsers {
   private readonly pages = new Map<string, Page>();
 
-  constructor(private readonly ownAllowed: () => boolean = () => false) {}
+  constructor(private readonly anySite: () => boolean = () => false) {}
 
   has(owner: string): boolean { return this.pages.has(owner); }
+  isOwn(owner: string): boolean { return this.pages.get(owner)?.own === true; }
+  /** Whether an agent may go there unasked: anywhere on a page the person gave it or with the setting on, else only to what this computer serves. */
+  mayOpen(owner: string, url = ""): boolean {
+    const page = this.pages.get(owner);
+    return (page ? !page.local : this.anySite()) || isLocalAddress(url);
+  }
   get size(): number { return this.pages.size; }
+  /** Pages the person started. An agent's own holds nothing they would miss. */
+  get kept(): number { return [...this.pages.values()].filter((page) => !page.own).length; }
 
-  async control(owner: string, command: BackgroundBrowserCommand, harnessId?: string): Promise<BackgroundBrowserView> {
+  async control(owner: string, command: BackgroundBrowserCommand, harnessId?: string, local = false): Promise<BackgroundBrowserView> {
     if (command.kind === "close") { this.close(owner); return { exists: false }; }
     let page = this.pages.get(owner);
     if (command.kind === "start") {
@@ -48,24 +61,25 @@ export class BackgroundBrowsers {
         webSecurity: true, allowRunningInsecureContent: false, backgroundThrottling: false, disableDialogs: true,
       } });
       const partition = window.webContents.session;
+      const opens = (address: string) => Boolean(readNavigableUrl(address).url) && (!local || isLocalAddress(address));
       secureBrowserSession(partition);
       observeBrowser(window.webContents);
       window.webContents.setAudioMuted(true);
       // There is one page, so what would open in a tab of its own opens here.
       window.webContents.setWindowOpenHandler(({ url: opened }) => {
-        if (readNavigableUrl(opened).url) void window.loadURL(opened).catch(() => { /* Its diagnostics say why. */ });
+        if (opens(opened)) void window.loadURL(opened).catch(() => { /* Its diagnostics say why. */ });
         return { action: "deny" };
       });
       window.webContents.on("will-prevent-unload", (event) => event.preventDefault());
-      const guardNavigation = (event: Event, destination: string) => { if (!readNavigableUrl(destination).url) event.preventDefault(); };
+      const guardNavigation = (event: Event, destination: string) => { if (!opens(destination)) event.preventDefault(); };
       window.webContents.on("will-navigate", guardNavigation);
       window.webContents.on("will-redirect", guardNavigation);
       window.webContents.session.webRequest.onBeforeRequest((details, callback) => {
         // WebSocket subresources carry live reload and app updates. Top-level
         // navigation still goes through the separate HTTP(S)-only guards.
-        callback({ cancel: !/^(https?:|wss?:|data:|blob:)/.test(details.url) });
+        callback({ cancel: !/^(?:data:|blob:)/.test(details.url) && !(/^(?:https?|wss?):/.test(details.url) && (!local || isLocalAddress(details.url))) });
       });
-      const entry: Page = { window, expiresAt: Date.now() + LIFETIME_MS, agentAllowed: false, agentGeneration: 0, remoteShared: false, epoch: 0,
+      const entry: Page = { window, expiresAt: Date.now() + LIFETIME_MS, agentAllowed: false, agentGeneration: 0, remoteShared: false, epoch: 0, local,
         timer: setTimeout(() => { if (this.pages.get(owner) === entry) this.close(owner); }, LIFETIME_MS) };
       entry.timer.unref();
       window.on("closed", () => {
@@ -83,7 +97,11 @@ export class BackgroundBrowsers {
       window.webContents.on("render-process-gone", () => { entry.error = "The page process stopped. Close this page and start it again."; entry.cached = undefined; entry.epoch++; });
       this.pages.set(owner, entry);
       page = entry;
-      try { await openPage(window.webContents, url); }
+      try {
+        // Name lookups and calls between browsers are not requests, so those go to a proxy that is not there. Chromium never sends this computer's own addresses to one.
+        if (local) { window.webContents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp"); await partition.setProxy({ proxyRules: "127.0.0.1:9" }); }
+        await openPage(window.webContents, url);
+      }
       catch (failure) { entry.error = failure instanceof Error ? failure.message : String(failure); }
     } else {
       if (!page || page.window.isDestroyed()) throw new Error("No background page is running for this conversation.");
@@ -102,25 +120,25 @@ export class BackgroundBrowsers {
 
   /** A page the agent opens for itself. Another conversation's own page, the oldest, makes room when all are taken. */
   async openOwn(owner: string, harnessId: string, url: string): Promise<BrowserTarget> {
-    if (!this.ownAllowed()) throw new Error("Agents may not open their own page. The person can allow it in Settings.");
+    if (!this.mayOpen(owner, url)) throw new Error("Agents may open only what this computer serves. The person can allow other sites in Settings.");
     if (this.pages.size >= MAX_PAGES) {
       const oldest = [...this.pages].find(([, page]) => page.own && !page.remoteShared);
       if (oldest) this.close(oldest[0]);
     }
-    await this.control(owner, { kind: "start", url });
+    await this.control(owner, { kind: "start", url }, undefined, !this.anySite());
     const page = this.pages.get(owner);
     if (!page) throw new Error("The page closed while it was opening.");
     page.own = true;
     await this.control(owner, { kind: "agent", allowed: true }, harnessId);
     if (page.error) throw new Error(page.error);
-    return this.target(owner, harnessId)!;
+    return this.target(owner, harnessId)!.acquire!();
   }
 
   target(owner: string, harnessId: string): BrowserTarget | undefined {
     const page = this.pages.get(owner);
     if (!page) return undefined;
     const check = () => {
-      if (this.pages.get(owner) !== page || page.window.isDestroyed() || !page.agentAllowed || page.harnessId !== harnessId || (page.own && !this.ownAllowed())) {
+      if (this.pages.get(owner) !== page || page.window.isDestroyed() || !page.agentAllowed || page.harnessId !== harnessId) {
         throw new Error("Background page access is off for this agent. Enable it in this conversation's Browser panel.");
       }
     };
@@ -135,6 +153,8 @@ export class BackgroundBrowsers {
         };
         return {
           check: checkLease, contents: () => { checkLease(); return page.window.webContents; },
+          limits: () => page.local ? " It is a private page for what this computer serves: files and links from other sites do not load here." : "",
+          used: (spot) => { page.pointer = { ...spot, count: (page.pointer?.count ?? 0) + 1 }; page.cached = undefined; },
           view: async ({ device, appearance }) => {
             checkLease();
             const { webContents } = page.window, size = browserDevice(device);
@@ -157,7 +177,7 @@ export class BackgroundBrowsers {
     const epoch = page.epoch;
     const capture = (async (): Promise<BackgroundBrowserView> => {
       const contents = page.window.webContents;
-      const result: BackgroundBrowserView = { exists: true, agentAllowed: page.agentAllowed, remoteShared: page.remoteShared,
+      const result: BackgroundBrowserView = { exists: true, agentAllowed: page.agentAllowed, remoteShared: page.remoteShared, own: page.own, pointer: page.pointer,
         expiresAt: page.expiresAt, url: contents.getURL().slice(0, 2048), error: page.error, capturedAt: Date.now() };
       if (!page.error && !contents.isLoading()) {
         try {
@@ -183,8 +203,8 @@ export class BackgroundBrowsers {
     this.pages.delete(owner); clearTimeout(page.timer); page.epoch++;
     if (!page.window.isDestroyed()) page.window.destroy();
   }
-  /** Agents may no longer open pages of their own, so the ones they have go too. */
-  closeOwn(): void { for (const [owner, page] of [...this.pages]) if (page.own) this.close(owner); }
+  /** The setting changed, so pages opened under the other rule go. */
+  followSetting(): void { for (const [owner, page] of [...this.pages]) if (page.own && page.local === this.anySite()) this.close(owner); }
   revokeAgent(owner: string): void {
     const page = this.pages.get(owner);
     if (page?.own) { this.close(owner); return; }

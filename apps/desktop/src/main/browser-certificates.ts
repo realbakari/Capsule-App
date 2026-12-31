@@ -5,6 +5,11 @@ function onThisComputer(host: string): boolean {
   return host === "localhost" || host.endsWith(".localhost") || host === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(host);
 }
 
+/** An address this computer answers itself. */
+export function isLocalAddress(address: string): boolean {
+  try { return onThisComputer(new URL(address).hostname); } catch { return false; }
+}
+
 /** What a dev server's own certificate is refused for. A revoked or malformed one stays refused. */
 const MAY_OPEN = /ERR_CERT_(?:AUTHORITY_INVALID|COMMON_NAME_INVALID|DATE_INVALID)$/;
 

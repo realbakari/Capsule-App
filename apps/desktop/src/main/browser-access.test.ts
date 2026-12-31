@@ -52,6 +52,18 @@ describe("browser ownership", () => {
     access.select("first");
     expect(() => first.contents()).toThrow();
   });
+  it("asks for the page the person has open, and for nothing else it does not need", () => {
+    const asked: string[] = [];
+    let shown: never | undefined = {} as never;
+    const own = { mayOpen: (_owner: string, url = "") => url.startsWith("http://localhost"), openOwn: async () => ({ contents: () => undefined }) };
+    const access = new BrowserAccess({ contents: () => shown }, undefined, (owner) => asked.push(owner), own);
+    access.select("thread");
+    expect(() => access.target("thread").contents()).toThrow("need no permission");
+    expect(access.target("elsewhere").contents()).toBeUndefined();
+    shown = undefined;
+    expect(access.target("thread").contents()).toBeUndefined();
+    expect(asked).toEqual(["thread"]);
+  });
   it("rechecks ownership after opening a guest", async () => {
     let ready!: (page: never) => void;
     const access = new BrowserAccess({ contents: () => undefined, open: () => new Promise((resolve) => { ready = resolve; }) });

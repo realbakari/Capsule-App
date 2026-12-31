@@ -1,7 +1,7 @@
 import { nativeImage } from "electron";
 import { assertBundleId, assertOpenableUrl, launch, listApps, listDevices, openUrl, screenshot } from "@capsule/simulator";
 import { localTimings } from "@capsule/shared";
-import { startLocalMcpServer, toolSchema, type LocalMcpServer, type LocalToolResult } from "./local-mcp";
+import { READS, startLocalMcpServer, toolSchema, type LocalMcpServer, type LocalToolResult } from "./local-mcp";
 import { attachedSimulator, keyboardApps, touchBridge, touchReady } from "./simulator";
 
 /**
@@ -20,15 +20,15 @@ export interface SimulatorTarget {
 const point = { type: "number", minimum: 0, maximum: 10000 };
 
 export const SIMULATOR_TOOLS = [
-  { name: "simulator_status", description: "Which iOS Simulator this thread may use, its state, and its screen size in points (the coordinate space for taps). Fails when no simulator is attached in Capsule's Simulator panel.", inputSchema: toolSchema() },
-  { name: "simulator_screenshot", description: "Capture the attached simulator's whole screen as a bounded JPEG. Use it to verify what a tap or launch did.", inputSchema: toolSchema() },
+  { name: "simulator_status", ...READS, description: "Which iOS Simulator this thread may use, its state, and its screen size in points (the coordinate space for taps). Fails when no simulator is attached in Capsule's Simulator panel.", inputSchema: toolSchema() },
+  { name: "simulator_screenshot", ...READS, description: "Capture the attached simulator's whole screen as a bounded JPEG. Use it to verify what a tap or launch did.", inputSchema: toolSchema() },
   { name: "simulator_tap", description: "Tap at a point (x, y in points, origin top-left). Takes about a second. Not proof of success: screenshot afterwards.", inputSchema: toolSchema({ x: point, y: point }, ["x", "y"]) },
   { name: "simulator_swipe", description: "Drag from one point to another in points; a scroll is a swipe. Optional duration in milliseconds (50 to 5000).", inputSchema: toolSchema({ fromX: point, fromY: point, toX: point, toY: point, durationMs: { type: "number", minimum: 50, maximum: 5000 } }, ["fromX", "fromY", "toX", "toY"]) },
   { name: "simulator_type", description: "Type text into the field that currently has keyboard focus on the device. Tap a field first; fails when no keyboard is up.", inputSchema: toolSchema({ text: { type: "string", maxLength: 2000 } }, ["text"]) },
   { name: "simulator_key", description: "Press Return or Delete on the device keyboard.", inputSchema: toolSchema({ key: { type: "string", enum: ["return", "delete"] } }, ["key"]) },
   { name: "simulator_home", description: "Press the Home button.", inputSchema: toolSchema() },
   { name: "simulator_open_url", description: "Open a URL or deep link (any scheme except file and javascript) on the device.", inputSchema: toolSchema({ url: { type: "string", maxLength: 2048 } }, ["url"]) },
-  { name: "simulator_apps", description: "List the user-installed apps on the device with their bundle identifiers.", inputSchema: toolSchema() },
+  { name: "simulator_apps", ...READS, description: "List the user-installed apps on the device with their bundle identifiers.", inputSchema: toolSchema() },
   { name: "simulator_launch", description: "Launch an installed app by bundle identifier. Build and install with your own tools first; this does not install. Not proof it is in the foreground: screenshot afterwards.", inputSchema: toolSchema({ bundleId: { type: "string", maxLength: 255 } }, ["bundleId"]) },
 ] as const;
 
@@ -63,10 +63,11 @@ export async function callSimulatorTool(target: SimulatorTarget, name: string, a
       let image = nativeImage.createFromBuffer(await screenshot(device.udid));
       const size = image.getSize();
       if (!size.width) return { ok: false, detail: "The simulator returned no frame." };
-      const ratio = Math.min(1, 1280 / Math.max(size.width, size.height));
+      const status = bridge.status(device.udid), ready = status.state === "ready" && status.width > 0;
+      // One pixel to a point, so that a place in the picture is the place to tap.
+      const ratio = Math.min(1, ready ? status.width / size.width : 1280 / Math.max(size.width, size.height));
       if (ratio < 1) image = image.resize({ width: Math.round(size.width * ratio), height: Math.round(size.height * ratio) });
-      const status = bridge.status(device.udid);
-      return { ok: true, detail: "The whole simulator screen; it may show sensitive content.", data: { pixels: size, ...(status.state === "ready" ? { points: { width: status.width, height: status.height } } : {}) }, image: { data: image.toJPEG(75).toString("base64"), mimeType: "image/jpeg" } };
+      return { ok: true, detail: `The whole simulator screen; it may show sensitive content.${ready ? " Its pixels are points: tap where you see it." : ""}`, data: { picture: image.getSize(), ...(ready ? { points: { width: status.width, height: status.height } } : {}) }, image: { data: image.toJPEG(75).toString("base64"), mimeType: "image/jpeg" } };
     }
     case "simulator_tap": {
       await touchReady(device.udid);
@@ -121,6 +122,7 @@ export function startSimulatorMcpServer(admit?: (operation: () => Promise<Record
     name: "capsule-simulator",
     version: "1",
     tools: SIMULATOR_TOOLS,
+    instructions: "The iOS Simulator the person attached to this conversation. Search here to launch an app you built, use it, and photograph the screen.",
     ...(admit ? { admit } : {}),
     call: async (target, name, args) => {
       const finish = localTimings.start("simulator.tool");
