@@ -4,7 +4,9 @@ import { FORK_FIELDS, fetchPullRequest as fetchPullRequestFrom, parseFork } from
 import { inRepository } from "./git-process.js";
 import { ReadBackoff } from "./read-backoff.js";
 import { spawn } from "node:child_process";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import { gitHeld } from "./git-trust.js";
 import { avatarsFor } from "./avatars.js";
 import { remoteCommandFailure } from "./remote-errors.js";
 import { INCOMPLETE_GITHUB_RESPONSE, isIncompleteResponse, readGhJson } from "./github-read.js";
@@ -40,13 +42,16 @@ import {
  * IPC call is answered, and the app is indistinguishable from hung. Everything
  * that reaches the network and local Git reads use asynchronous subprocesses.
  */
-function runAsync(
+/** Runs Git or `gh`, which starts Git to learn which repository it is in. */
+async function runAsync(
   command: string,
   args: string[],
   cwd: string,
   timeout = 12_000,
   input?: string,
 ): Promise<{ ok: boolean; stdout: string; stderr: string; }> {
+  const held = await gitHeld(cwd);
+  if (held) return { ok: false, stdout: "", stderr: held };
   return new Promise((resolve) => {
     let child: ReturnType<typeof spawn>;
     try {
@@ -114,7 +119,7 @@ const readBackoff = new ReadBackoff();
 
 export async function ghAvailable(): Promise<boolean> {
   if (ghPresent && (ghPresent.ok || Date.now() - ghPresent.at < GH_RETRY_MS)) return ghPresent.ok;
-  ghProbe ??= runAsync("gh", ["--version"], process.cwd(), 5_000).then((result) => result.ok);
+  ghProbe ??= runAsync("gh", ["--version"], tmpdir(), 5_000).then((result) => result.ok);
   const pending = ghProbe;
   const ok = await pending;
   if (ghProbe === pending) { ghPresent = { ok, at: Date.now() }; ghProbe = undefined; }

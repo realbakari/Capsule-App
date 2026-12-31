@@ -6,6 +6,7 @@ import {
   num,
   oneOf,
   optBool,
+  optIds,
   optStr,
   parseArgs,
   payload,
@@ -56,6 +57,9 @@ describe("id", () => {
 
 describe("optional parsers", () => {
   it("treat undefined and null as absent", () => {
+    expect(optIds(undefined, "c", 0)).toBeUndefined();
+    expect(optIds(["a"], "c", 0)).toEqual(["a"]);
+    for (const wrong of ["a", [1], [""]]) expect(() => optIds(wrong, "c", 0)).toThrow(IpcArgumentError);
     expect(optStr(undefined, "c", 0)).toBeUndefined();
     expect(optStr(null, "c", 0)).toBeUndefined();
     expect(optBool(undefined, "c", 0)).toBe(false);

@@ -15,6 +15,10 @@ import {
   restoreCheckpoint,
   SNAPSHOT_FILE_BYTES,
 } from "./checkpoints.js";
+import { setGitTrust } from "./git-trust.js";
+
+// These repositories have hooks or filters of their own, in projects the person trusts. git-trust.test.ts covers the others.
+setGitTrust({ isTrusted: () => true });
 
 const made: string[] = [];
 

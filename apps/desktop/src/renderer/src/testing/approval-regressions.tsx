@@ -102,6 +102,20 @@ export async function runApprovalRegressions(host: HTMLElement) {
     const face = (card: HTMLElement) => getComputedStyle(card.querySelector(".approval-once")!).backgroundColor;
     assert(face(calm!) !== face(risky!), "Approving a deletion looks like approving a routine command");
 
+    /* A command whose Git would start the folder's own program can be allowed once, and nothing wider is offered. */
+    const wider = async (id: string, details: object) => {
+      const asked = run(id, "git status");
+      await show([{ ...asked, details: { ...asked.details!, ...details } } as ApprovalRequest], id);
+      await pause(700);
+      moreButton()!.click(); await settle();
+      const offered = ["Deny and reply", "Allow for this conversation", "Always allow in every project"].filter((label) => item(label)).join();
+      document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); await settle();
+      return offered;
+    };
+    const plain = await wider("plain-git", {}), heldGit = await wider("held-git", { runsHeldGit: true });
+    assert(plain === "Deny and reply,Allow for this conversation,Always allow in every project", `An ordinary command lost its wider answers: ${plain}`);
+    assert(heldGit === "Deny and reply" && button(container, "Approve once"), `Held Git offers more than once: ${heldGit}`);
+
     /* A count that arrives after the card moves its answers, so a click already on its way is dropped. */
     let counted!: (reach: unknown) => void;
     reach = new Promise((resolve) => { counted = resolve; });

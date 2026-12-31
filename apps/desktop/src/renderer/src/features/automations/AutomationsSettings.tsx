@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { automationFromDraft, automationMessage, describeRRule, nextOccurrence, parseRRule, scheduleChoice, scheduleRule, WEEKDAYS, type AutomationChange, type AutomationView, type ScheduleChoice, type Weekday } from "@capsule/shared";
-import { PENDING_KIND_LABELS, pendingTrust, settingsFileTarget, sourceChip, sourceFileTarget } from "../../lib/config-view";
+import { PENDING_KIND_LABELS, pendingTrust, settingsFileTarget, shownPrograms, sourceChip, sourceFileTarget } from "../../lib/config-view";
 import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
 import { SettingRow, Switch } from "../settings/controls";
@@ -57,7 +57,7 @@ export function AutomationsSettings() {
       title: `Trust ${here?.name ?? "this project"}?`,
       detail: `Its settings files may then run these on this computer: ${untrusted.map((item) => `${PENDING_KIND_LABELS[item.kind].toLowerCase()} “${item.detail}”`).join("; ")}.`,
       confirmLabel: "Trust this project",
-      onConfirm: () => { setConfirm(undefined); run("trust", () => api.configTrust(target.projectId, true)); },
+      onConfirm: () => { setConfirm(undefined); run("trust", () => api.configTrust(target.projectId, true, shownPrograms(untrusted))); },
     });
   };
   const scoped = projectId ? { projectId } : {};

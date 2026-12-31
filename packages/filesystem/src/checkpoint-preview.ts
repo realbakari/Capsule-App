@@ -2,7 +2,8 @@ import type { TurnDiffOptions, TurnDiffResult } from "@capsule/shared";
 import { hasCheckpoint } from "./checkpoints.js";
 import { patchFlags, parseNumstat } from "./git-output.js";
 import { gitExcerpt, inRepository } from "./git-process.js";
-import { gitDataOffloaded, OFFLOADED_DATABASE } from "./git.js";
+import { gitDataOffloaded } from "./git.js";
+import { OFFLOADED_DATABASE } from "./offloaded.js";
 
 export const CHECKPOINT_PATCH_BYTES = 512 * 1024;
 export const CHECKPOINT_SUMMARY_BYTES = 1024 * 1024;

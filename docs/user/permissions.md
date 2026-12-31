@@ -42,11 +42,16 @@ What a mode can enforce depends on where the agent runs:
   - **Codex** works in a sandbox around the conversation's folder, with no
     network. Inside it, Codex edits, deletes and runs commands freely. It asks to
     go beyond it.
-  - **Other agents** send Capsule their requests. Reads, edits and everyday
-    commands inside the folder go ahead, such as tests, builds and local Git
-    work. Installing, pushing, deleting, anything outside the folder and any
-    command Capsule does not recognize ask first. So do files that usually hold
-    keys or passwords, such as `.env`, and links that lead out of the folder.
+  - **Other agents** choose what to ask Capsule about. For requests these agents
+    send to Capsule, reads, edits and everyday commands inside the folder go
+    ahead, such as tests, builds and local Git work. Installing, pushing,
+    deleting, anything outside the folder and any command Capsule does not
+    recognize ask first. So do files that usually hold keys or passwords, such
+    as `.env`, and links that lead out of the folder.
+    Capsule can only answer what it is asked. These agents decide for themselves
+    which steps to ask about, in **Ask** too, and some do not ask before they reach
+    outside the folder. Check the agent's own settings, or use Claude Code or Codex
+    where that matters.
 - Changing from Auto to Ask applies at once for Claude Code. Codex finishes the
   reply it is on first, and a line in the reply says so.
 - Your `deny` and `ask` [rules](settings-files.md#permission-rules) hold for every
@@ -76,6 +81,12 @@ To allow the same kind of command from now on, add an `allow`
 
 Claude Code stops at a command that could delete a whole project, your home folder
 or a disk, and Capsule passes the question on to you, also under **Full**.
+
+Capsule also asks before a command an agent shows it runs Git in a folder whose own
+Git settings start a program you have not allowed, or in a folder it cannot tell from
+the command. [Trust the project](settings-files.md#trusting-a-project) to allow the
+programs in its list. An agent under **Full** may run commands without showing them
+to Capsule, and those are not checked.
 
 ## Plan before changing files
 

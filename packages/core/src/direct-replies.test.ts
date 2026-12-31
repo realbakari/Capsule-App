@@ -253,7 +253,10 @@ it("runs an everyday command under Auto without asking, and asks about a risky o
   expect(f.engine.listApprovals("pending")).toEqual([]);
   f.permission("fixture", { title: "Publish", kind: "execute", rawInput: { command: "git push origin main" } });
   f.permission("fixture", { title: "ls", kind: "execute" });
-  expect(f.engine.listApprovals("pending")).toHaveLength(2);
+  // The folder's Git settings are read before a command with Git in it is answered.
+  await vi.waitFor(() => expect(f.engine.listApprovals("pending")).toHaveLength(2));
+  expect(f.engine.listApprovals("pending").map((item) => item.action).sort()).toEqual(["Publish", "ls"]);
+  expect(f.permissionResponses).toHaveBeenCalledTimes(1);
 });
 
 it("asks for every request under Ask and none under Full", async () => {

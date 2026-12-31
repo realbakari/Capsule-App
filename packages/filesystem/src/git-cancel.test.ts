@@ -7,6 +7,10 @@ import { cancellableGit, cancelGit, RepositoryQueue } from "./git-process.js";
 import { captureCheckpoint } from "./checkpoints.js";
 import { commitChanges, readGitStatus, stageFile } from "./git.js";
 import { pullCurrentBranch, pushCurrentBranch } from "./git-sync.js";
+import { setGitTrust } from "./git-trust.js";
+
+// These repositories have hooks or filters of their own, in projects the person trusts. git-trust.test.ts covers the others.
+setGitTrust({ isTrusted: () => true });
 
 vi.setConfig({ testTimeout: 30_000 });
 const roots: string[] = [];

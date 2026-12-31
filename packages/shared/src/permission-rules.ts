@@ -45,7 +45,7 @@ export interface PermissionSubject {
   paths: string[];
   url?: string;
   mcp?: { server: string; tool: string };
-  /** The agent asked for something here that could not be read, so a rule that denies or asks may cover it. */
+  /** The agent asked for something here that could not be read for certain. A rule that denies or asks may cover it, and one that allows only part does not. */
   unread?: boolean;
 }
 
@@ -179,8 +179,10 @@ function tildify(path: string, home: string | undefined): string {
  * there must be at least one.
  */
 function ruleMatches(rule: PermissionRule, subject: PermissionSubject, context: PermissionContext, mode: "all" | "any"): boolean {
-  if (rule.kind !== subject.kind) return false;
   const target = rule.target;
+  // A request can name a tool and do something else as well.
+  if (rule.kind !== subject.kind && !(mode === "any" && rule.kind === "mcp" && subject.mcp)) return false;
+  if (mode === "all" && subject.unread && target.type !== "any") return false;
   switch (target.type) {
     case "any":
       return true;
@@ -295,6 +297,7 @@ export interface PermissionToolCall {
 }
 
 const MCP_TOOL = /^mcp__(.+?)__(.+)$/;
+const COMMAND_FIELDS = ["command", "cmd", "CommandLine", "commands"];
 const PATH_FIELDS = ["path", "file_path", "filePath", "notebook_path", "abs_path"];
 /** Longer than this, a command is not matched at all, so a clipped copy can never be what an allow rule saw. */
 const MAX_COMMAND_LENGTH = 4096;
@@ -321,19 +324,26 @@ export function listedInput(value: unknown, field: string): string[] | undefined
 /**
  * The request in rule terms. Agents describe a tool call differently; this
  * reads the ACP `kind`, the command from `rawInput.command` (a string or an
- * argv array) or the title, paths from `locations` and the usual `rawInput`
+ * argv array), paths from `locations` and the usual `rawInput`
  * path fields, the URL from `rawInput.url`, and an MCP tool from a
  * `mcp__server__tool` title. Some agents send `commands`, `files` or `requests`
- * instead, each a list.
+ * instead, each a list. Antigravity sends `CommandLine`, and `ServerName` with
+ * `ToolName` under a title that names no server. A title without a command
+ * beside it can be shortened or say anything, so it can refuse and never allow.
  */
 export function permissionSubject(call: PermissionToolCall): PermissionSubject {
   const title = (call.title ?? "").trim().slice(0, MAX_COMMAND_LENGTH + 1);
   const input = call.rawInput && typeof call.rawInput === "object" && !Array.isArray(call.rawInput)
     ? call.rawInput as Record<string, unknown>
     : {};
-  const mcp = MCP_TOOL.exec(title);
-  const written = (call.kind ?? "").toLowerCase();
-  const kind: PermissionKind = mcp ? "mcp" : written !== "mcp" && (PERMISSION_KINDS as readonly string[]).includes(written) ? written as PermissionKind : "other";
+  const written = (call.kind ?? "").toLowerCase() as PermissionKind;
+  const says = written !== "mcp" && written !== "other" && PERMISSION_KINDS.includes(written);
+  const { ServerName: server, ToolName: tool } = input;
+  const named = written === "execute" && typeof server === "string" && typeof tool === "string" && title === `MCP Tool ${tool}` ? [server, tool] : undefined;
+  const mcp = named ?? MCP_TOOL.exec(title)?.slice(1);
+  // A title is the agent's own words, so it makes no tool of a request that says it does something else.
+  const isTool = mcp && (named ? !hasCommand(input) : !says);
+  const kind: PermissionKind = isTool ? "mcp" : says ? written : "other";
   const paths = new Set<string>();
   const addPath = (value: unknown) => { if (typeof value === "string" && value && value.length <= MAX_COMMAND_LENGTH) paths.add(value); };
   for (const location of call.locations ?? []) addPath(location);
@@ -341,12 +351,13 @@ export function permissionSubject(call: PermissionToolCall): PermissionSubject {
   if (Array.isArray(input.paths)) for (const item of input.paths.slice(0, 64)) addPath(item);
   const files = listedInput(input.files, "path");
   for (const path of files ?? []) addPath(path);
-  const command = kind === "execute" ? commandOf(input, title) : undefined;
+  const commands = kind === "execute" ? commandsOf(input) : [];
+  const command = commands?.length === 1 ? commands[0] : hasCommand(input) || kind !== "execute" ? undefined : readable(title.replace(/^`+|`+$/g, ""));
   const pages = listedInput(input.requests, "url");
   const page = input.url ?? (pages?.length === 1 ? pages[0] : undefined);
   const url = typeof page === "string" && page.length <= MAX_COMMAND_LENGTH ? page : undefined;
   // Said in a way, or at a length, that no rule can be held against.
-  const unread = kind === "execute" ? command === undefined : (input.files !== undefined && !files) || (input.requests !== undefined && !url);
+  const unread = (mcp && !isTool) || (kind === "execute" ? commands?.length !== 1 : (input.files !== undefined && !files) || (input.requests !== undefined && !url));
   return {
     kind,
     title,
@@ -354,27 +365,30 @@ export function permissionSubject(call: PermissionToolCall): PermissionSubject {
     ...(command !== undefined ? { command } : {}),
     paths: [...paths],
     ...(url ? { url } : {}),
-    ...(mcp ? { mcp: { server: mcp[1]!, tool: mcp[2]! } } : {}),
+    ...(mcp ? { mcp: { server: mcp[0]!, tool: mcp[1]! } } : {}),
   };
 }
 
 /** Each command or page of a request that has several, since each one stands by itself. */
 export function permissionParts(call: PermissionToolCall): PermissionSubject[] | undefined {
-  const input = (call.rawInput ?? {}) as { commands?: unknown; requests?: unknown };
-  const [list, field] = call.kind === "execute" ? [input.commands, "command"] : call.kind === "fetch" ? [input.requests, "url"] : [];
-  const items = field && listedInput(list, field);
-  return items && items.length > 1 ? items.map((item) => permissionSubject({ ...call, rawInput: { [field]: item } })) : undefined;
+  const input = (call.rawInput ?? {}) as Record<string, unknown>;
+  const [items, field] = call.kind === "execute" ? [commandsOf(input), "command"] : call.kind === "fetch" ? [listedInput(input.requests, "url"), "url"] : [];
+  return items && items.length > 1 ? items.map((item) => permissionSubject({ ...call, rawInput: { [field!]: item } })) : undefined;
 }
 
-function commandOf(input: Record<string, unknown>, title: string): string | undefined {
-  const listed = listedInput(input.commands, "command");
-  // Several are read one by one, by permissionParts. The title may hold only the first of them, or part of it.
-  const raw = input.command ?? input.cmd ?? (input.commands === undefined ? undefined : listed?.length === 1 ? listed[0] : "");
-  const text = typeof raw === "string"
-    ? raw
-    : isStrings(raw) && raw.length > 0
-      ? argvCommand(raw)
-      : title.replace(/^`+|`+$/g, "");
+const hasCommand = (input: Record<string, unknown>) => COMMAND_FIELDS.some((field) => input[field] !== undefined);
+
+/** Every command a request names, whichever field holds it, or undefined when one of them cannot be read. */
+function commandsOf(input: Record<string, unknown>): string[] | undefined {
+  const found = COMMAND_FIELDS.filter((field) => input[field] !== undefined).flatMap((field) => {
+    const raw = input[field];
+    if (field === "commands") return listedInput(raw, "command") ?? [undefined];
+    return [readable(typeof raw === "string" ? raw : isStrings(raw) && raw.length ? argvCommand(raw) : "")];
+  });
+  return found.every((command) => command !== undefined) ? [...new Set(found)] : undefined;
+}
+
+function readable(text: string): string | undefined {
   const command = text.trim();
   return command && command.length <= MAX_COMMAND_LENGTH ? command : undefined;
 }

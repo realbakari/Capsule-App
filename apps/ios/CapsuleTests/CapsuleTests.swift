@@ -794,6 +794,17 @@ struct QuestionTests {
         #expect(request.subject == "pwd")
     }
 
+    /// An older Capsule says nothing about the whole conversation, and its Gateway conversations still take that answer.
+    @Test @MainActor func allowingTheConversationFollowsTheComputer() {
+        let workspace = Workspace(preview: true)
+        workspace.startSample()
+        #expect(workspace.offersAllowForThread(approval(nil)))
+        #expect(workspace.offersAllowForThread(approval(.object(["canApproveSession": .bool(true)]))))
+        #expect(!workspace.offersAllowForThread(approval(.object(["canApproveSession": .bool(false)]))))
+        #expect(approval(nil).canApproveThread(direct: false))
+        #expect(!approval(.object(["canApproveSession": .bool(true)])).canApproveThread(direct: true))
+    }
+
     @Test func approveOnceFollowsTheAgent() {
         #expect(approval(nil).canApproveOnce)
         #expect(!approval(.object(["canApproveOnce": .bool(false)])).canApproveOnce)

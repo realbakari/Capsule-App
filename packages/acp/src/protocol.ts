@@ -295,8 +295,8 @@ export function readPermissionRequest(params: unknown): PermissionRequest | unde
     // Only simple, bounded operation fields. Never render HTML or serialize a
     // whole provider object (which may contain credentials or cyclic values).
     const input = tool.rawInput as Record<string, unknown>;
-    for (const key of ["command", "path", "filePath", "url", "description"]) {
-      if (typeof input[key] === "string") pieces.push(`${key}: ${excerpt(input[key], 4096)}`);
+    for (const key of ["command", "CommandLine", "path", "filePath", "url", "description"]) {
+      if (typeof input[key] === "string") pieces.push(`${key === "CommandLine" ? "command" : key}: ${excerpt(input[key], 4096)}`);
     }
     for (const [list, key] of [["commands", "command"], ["files", "path"], ["requests", "url"]] as const) {
       const items = listedInput(input[list], key);
@@ -340,7 +340,7 @@ function exactOperation(rawInput: unknown): Pick<ApprovalToolDetails, "command" 
   const { command, url } = permissionSubject({ kind: "execute", rawInput });
   // Only a folder the agent names is known to be where its command starts.
   const folder = [input.cwd, input.workdir].find((value): value is string => typeof value === "string" && value.startsWith("/") && value.length <= 1024);
-  return { ...(command && (input.command ?? input.cmd ?? input.commands) !== undefined ? { command: unwrapShell(command), ...(folder ? { folder } : {}) } : {}), ...(url ? { url } : {}) };
+  return { ...(command ? { command: unwrapShell(command), ...(folder ? { folder } : {}) } : {}), ...(url ? { url } : {}) };
 }
 
 /**

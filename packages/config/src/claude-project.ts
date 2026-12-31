@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { INDEX_READ, indexReadEnvironment } from "@capsule/filesystem";
 import type { PendingTrustItem } from "@capsule/shared";
 import { readJsonc } from "./jsonc.js";
 
@@ -40,7 +41,7 @@ function within(folder: string): string[] {
 /** Folders of skills further down, which Claude takes in once it opens a file near them. Git's own list is used, since it is short and quick to read. */
 function skillsBelow(folder: string): string[] {
   try {
-    const files = execFileSync("git", ["ls-files", "-z", "--", ":(glob)*/**/.claude/skills/**"], { cwd: folder, encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 5_000, stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).split("\0");
+    const files = execFileSync("git", [...INDEX_READ, "-z", "--", ":(glob)*/**/.claude/skills/**"], { cwd: folder, env: indexReadEnvironment(), encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 5_000, stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).split("\0");
     return [...new Set(files.flatMap((file) => /^(.+?\/\.claude\/skills)\//u.exec(file)?.[1] ?? []))].map((below) => path.join(folder, below));
   } catch { return []; }
 }

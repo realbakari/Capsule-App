@@ -286,6 +286,18 @@ describe("OpenClawAdapter ACP lifecycle", () => {
     expect(approval.action).toMatch(/edit/i);
   });
 
+  it.each([
+    ["exec.approval.requested", { id: "e", command: "git status", cwd: "/work/app" }],
+    ["exec.approval.requested", { id: "e", request: { command: "git status", cwd: "/work/app" } }],
+    ["agent", { method: "session/request_permission", requestId: "e", params: { toolCall: { kind: "execute", title: "Run", rawInput: { command: "git status", cwd: "/work/app" } } } }],
+  ])("keeps the folder %s says a command starts in", (event, payload) => {
+    const adapter = new OpenClawAdapter();
+    const folders: unknown[] = [];
+    adapter.subscribeToRun("run-1", ({ data }) => folders.push((data?.approval as { details?: { folder?: string } }).details?.folder));
+    (adapter as unknown as { handleEvent(event: unknown): void }).handleEvent({ event, payload: { runId: "run-1", ...payload } });
+    expect(folders).toEqual(["/work/app"]);
+  });
+
   it("reads the request in rule terms, so rules apply on the Gateway route", () => {
     const adapter = new OpenClawAdapter();
     const seen: Array<{ type: string; data?: Record<string, unknown> }> = [];

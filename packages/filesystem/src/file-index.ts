@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { git } from "./git-process.js";
+import { assertGitAllowed } from "./git-trust.js";
 
 const execute = promisify(execFile);
 
@@ -58,6 +59,8 @@ export async function readProjectFiles(root: string): Promise<string[]> {
 }
 
 async function gitFiles(root: string): Promise<string[] | undefined> {
+  // Without its ignore rules, a list would name files the person keeps out.
+  await assertGitAllowed(root);
   const inside = await git(root, ["rev-parse", "--is-inside-work-tree"], process.env, 3_000);
   if (!inside.ok || inside.stdout.trim() !== "true") return undefined;
   // A failed repository read is not permission to bypass its ignore rules.

@@ -1437,10 +1437,10 @@ final class Workspace {
     }
 
     /// "Allow for this conversation", where the computer would accept it: a pinned phone,
-    /// on a thread whose agent remembers the answer (the direct route asks every time).
+    /// on a request that takes it.
     func offersAllowForThread(_ approval: Approval) -> Bool {
         guard mayControl, isSample || activeHost?.fingerprint != nil else { return false }
-        return sessionID(forRun: approval.runId).flatMap(thread)?.isDirect != true
+        return approval.canApproveThread(direct: sessionID(forRun: approval.runId).flatMap(thread)?.isDirect == true)
     }
 
     /// Uploads need the pinned phone channel (the desktop refuses them elsewhere). With no connection

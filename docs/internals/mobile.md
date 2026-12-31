@@ -215,11 +215,15 @@ one to the scope table must come with its rules.
   tap meant for what was there before cannot answer it. Stop has the same guard
   after it trades places with Send.
 - **Choices the computer refuses are not drawn.** `details.canApproveOnce` false
-  leaves only Deny. **Allow for this thread** is hidden on `direct:` threads.
+  leaves only Deny. **Allow for this conversation** is hidden on `direct:` threads and
+  where `details.canApproveSession` is false. An older computer does not send that, and
+  its Gateway threads keep the choice.
   Both match the engine's checks in `resolveApproval`.
 - **Allow once is offered only when `QuickAnswer.offered`**: the sentence holds the
   whole request, nothing was flagged, it is not truncated, and the agent did not mark it
-  as asking for more than its command (`insists`). The list, the
+  as asking for more than its command (`insists`). One whose Git would start a program
+  nobody allowed (`runsHeldGit`) is not offered either, because its sentence does not
+  name the program. The list, the
   notification's buttons and the Lock Screen all ask it, so none can offer what
   another would not. A cut request ends in "…" and offers only Deny.
 - **An approval with `details.questions` is a question.** It is answered through

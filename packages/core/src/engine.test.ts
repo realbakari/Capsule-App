@@ -180,7 +180,7 @@ describe("CapsuleEngine first user flow", () => {
     const waiting = await engine.createSession({ projectId: project.id, title: "Untrusted" });
     expect(engine.listProjectActionRuns(project.id, waiting.id).map((run) => run.actionId)).toEqual(["setup"]);
     expect(() => engine.runProjectAction(project.id, shared.id)).toThrow(/Trust the project/);
-    engine.trustProject(project.id, true);
+    await engine.trustProject(project.id, true);
     const trusted = await engine.createSession({ projectId: project.id, title: "Trusted" });
     expect(engine.listProjectActionRuns(project.id, trusted.id).map((run) => run.actionId).sort()).toEqual([shared.id, "setup"].sort());
 

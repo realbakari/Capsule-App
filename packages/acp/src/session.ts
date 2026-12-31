@@ -1,5 +1,6 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { endLeftovers, onEnded, spawnCommand as spawn, stopChild } from "@capsule/process";
+import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
@@ -121,6 +122,8 @@ const MAX_PROMPT_BYTES = 4 * 1024 * 1024;
 // with this count limit, cached string payloads stay below 768 KiB of UTF-8.
 export const MAX_CACHED_TOOL_TITLES = 256;
 
+interface Ruling { decision: "deny" | "ask"; reason: string }
+
 export interface DirectAcpOptions {
   command: string;
   /** What the person calls this agent, for errors they read. */
@@ -139,10 +142,11 @@ export interface DirectAcpOptions {
    */
   mcpServers?: AcpMcpServer[];
   withheld?: HarnessPreset["withheld"];
+  ownServersWin?: HarnessPreset["ownServersWin"];
   /** For Claude: where a project's settings come from instead of `cwd`, and the rules of `cwd` that still make it ask or refuse. */
   projectConfig?: { root: string; deny: string[]; ask: string[] };
   /** For an agent that says what it is about to do: what the person's own rules hold against it, if anything. */
-  ruling?: (subject: PermissionSubject) => { decision: "deny" | "ask"; reason: string } | undefined;
+  ruling?: (subject: PermissionSubject, folder?: string) => Ruling | undefined | Promise<Ruling | undefined>;
 }
 
 /** An HTTP MCP server, in the shape `session/new` takes. */
@@ -222,6 +226,8 @@ export class DirectAcpSession {
   private cancelling = false;
   private restoring = false;
   private reopening?: Promise<void>;
+  /** Ends the names of the servers given to an agent whose own files win. A project cannot know it, so it cannot take such a name. */
+  private readonly serverMark = `-${randomBytes(6).toString("hex")}`;
   /** What the session was opened with, to open it again. */
   private setup?: { cwd: string; mcpServers: unknown[] };
   /** The calls that started subagents, by the subagent's own session. */
@@ -350,7 +356,7 @@ export class DirectAcpSession {
     const capabilities = readAgentCapabilities(await this.initialize());
     const setup = this.setup = {
       cwd: this.options.cwd ?? process.cwd(),
-      mcpServers: sessionMcpServers(this.options.mcpServers ?? [], capabilities.httpMcp),
+      mcpServers: sessionMcpServers((this.options.mcpServers ?? []).map((server) => this.options.ownServersWin ? { ...server, name: server.name + this.serverMark } : server), capabilities.httpMcp),
     };
     // -32000 here means the account, not the protocol: say so in words the person can act on.
     const agent = this.options.name ?? "The agent";
@@ -737,6 +743,10 @@ export class DirectAcpSession {
 
     if (message.method === "session/request_permission" && message.id !== undefined) {
       const request = readPermissionRequest(message.params);
+      const subject = request?.details.subject, mcp = this.options.ownServersWin && subject?.mcp;
+      if (mcp && mcp.server.endsWith(this.serverMark)) mcp.server = mcp.server.slice(0, -this.serverMark.length);
+      // The agent's own server took the name, so no yes to ours may cover it.
+      else if (mcp && this.options.mcpServers?.some(({ name }) => name === mcp.server)) subject.unread = true;
       const choose = (optionId?: string) => ({ outcome: optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" } });
       const questions = request?.details.questions;
       // Refused for them, so it is said: otherwise the agent just seems to give up.

@@ -30,7 +30,7 @@ it("runs an automation into a new unread Inbox thread, sending its command throu
   await vi.waitFor(() => expect(f.sent.mock.calls.at(-1)?.[0].content).toContain("Say hello to the team."));
   await vi.waitFor(() => expect(f.engine.getConfigSnapshot().automations[0]!.lastRun?.status).toBe("completed"), { timeout: 10_000 });
   expect(f.engine.getConfigSnapshot().automations[0]!.lastRun?.sessionId).toBe(thread.id);
-  expect(f.engine.getConfigDiagnostics().runs.at(-1)).toMatchObject({ kind: "automation", label: "Say hello", outcome: "completed" });
+  expect((await f.engine.getConfigDiagnostics()).runs.at(-1)).toMatchObject({ kind: "automation", label: "Say hello", outcome: "completed" });
   const unread = () => isThreadUnread(f.engine.listSessions(inbox.id).find((session) => session.id === thread.id)!, f.engine.listRuns(thread.id).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0]);
   expect(unread()).toBe(true);
   f.engine.triageSession(thread.id, { kind: "viewed" });
@@ -42,7 +42,7 @@ it("continues the last run's conversation when asked to, unless that is archived
   expect(f.engine.getConfigSnapshot().automations[0]).toMatchObject({ continues: true });
   const run = async (times: number) => {
     await f.engine.runAutomationNow({ key: "user:watch" });
-    await vi.waitFor(() => expect(f.engine.getConfigDiagnostics().runs.filter((item) => item.outcome === "completed")).toHaveLength(times), { timeout: 10_000 });
+    await vi.waitFor(async () => expect((await f.engine.getConfigDiagnostics()).runs.filter((item) => item.outcome === "completed")).toHaveLength(times), { timeout: 10_000 });
     return f.engine.getConfigSnapshot().automations[0]!.lastRun!.sessionId!;
   };
   const first = await run(1);
@@ -101,7 +101,7 @@ it("changes only what an edit names, so a change made to the file meanwhile stay
   expect(() => f.engine.updateAutomation({ key: "user:beat", change: { name: " " } })).toThrow("Give it a name.");
 
   const project = f.engine.createProject({ name: "Shop", workingDirectory: temp("capsule-automation-edit-") });
-  f.engine.trustProject(project.id, true);
+  await f.engine.trustProject(project.id, true);
   const local = f.engine.createAutomation({ scope: "local", projectId: project.id, draft: { name: "Nightly", schedule: "RRULE:FREQ=HOURLY;BYMINUTE=0", prompt: "Go", workspace: "worktree" } });
   const key = `${project.id}:nightly`;
   f.engine.updateAutomation({ key, projectId: project.id, change: { name: "Late" } });

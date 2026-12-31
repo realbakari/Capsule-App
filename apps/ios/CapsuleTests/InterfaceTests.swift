@@ -56,6 +56,8 @@ struct ThreadRowTests {
         #expect(!offered("rm -rf build"))
         #expect(!offered((1...20).map { "npm test --shard=\($0)" }.joined(separator: " && ")))
         #expect(!offered("npm test", ["canApproveOnce": .bool(false)]))
+        #expect(offered("git status"))
+        #expect(!offered("git status", ["runsHeldGit": .bool(true)]))
         #expect(!offered("npm test", ["truncated": .bool(true)]))
         #expect(!offered("npm test", ["insists": .bool(true)]))
         #expect(!offered("npm test", ["insists": .bool(false), "preview": .string("npm test\n/Users/me/other")]))

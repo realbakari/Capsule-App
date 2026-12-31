@@ -5,6 +5,7 @@ import path from "node:path";
 import { onEnded } from "@capsule/process";
 import { localTimings } from "@capsule/shared";
 import { appleGit, GIT_MISSING } from "./apple-git.js";
+import { assertGitAllowed, gitHeld } from "./git-trust.js";
 
 /** Commands that rewrite a folder. Stopping one part-way leaves it half written, so they get minutes, not seconds. */
 export const FOLDER_WRITE_TIMEOUT = 10 * 60_000;
@@ -29,9 +30,9 @@ function gitEnvironment(args: readonly string[], env: NodeJS.ProcessEnv): NodeJS
   return { ...env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", ...(RUNS_HOOKS.has(gitOperation(args)) ? {} : { LC_ALL: "C", LANGUAGE: "" }) };
 }
 
-export function git(cwd: string, args: string[], env = process.env, timeout = 30_000, input?: string): Promise<{ ok: boolean; stdout: string; stderr: string; exitCode?: number }> {
-  if (!appleGit.ready) return appleGit.missing().then((missing) => missing ? { ok: false, stdout: "", stderr: GIT_MISSING, exitCode: undefined } : runGit(cwd, args, env, timeout, input));
-  return runGit(cwd, args, env, timeout, input);
+export async function git(cwd: string, args: string[], env = process.env, timeout = 30_000, input?: string): Promise<{ ok: boolean; stdout: string; stderr: string; exitCode?: number }> {
+  const refusal = await appleGit.missing() ? GIT_MISSING : await gitHeld(cwd);
+  return refusal ? { ok: false, stdout: "", stderr: refusal, exitCode: undefined } : runGit(cwd, args, env, timeout, input);
 }
 
 function runGit(cwd: string, args: string[], env: NodeJS.ProcessEnv, timeout: number, input?: string): Promise<{ ok: boolean; stdout: string; stderr: string; exitCode?: number }> {
@@ -91,6 +92,7 @@ function seconds(ms: number): string {
 /** Display-only reads may return an excerpt. Mutating Git operations must use git(). */
 export async function gitExcerpt(cwd: string, args: string[], maxBytes: number, timeout = 30_000, env: NodeJS.ProcessEnv = process.env): Promise<{ stdout: string; truncated: boolean }> {
   if (await appleGit.missing()) throw new Error(GIT_MISSING);
+  await assertGitAllowed(cwd);
   const end = localTimings.start("git.diff");
   return new Promise((resolve, reject) => {
     execFile("git", args, { cwd, env: gitEnvironment(args, env), encoding: "utf8", timeout, maxBuffer: maxBytes }, (error, stdout, stderr) => {
@@ -289,9 +291,11 @@ const OUTPUT_LIMIT = 16 * 1024 * 1024;
  * in a process group of its own, so a cancel or the time limit ends the hook's
  * programs too, and with display reads let by.
  */
-export function gitWaiting(cwd: string, args: string[], options: { timeout: number; input?: string }): Promise<Awaited<ReturnType<typeof git>> & { cancelled?: boolean }> {
+export async function gitWaiting(cwd: string, args: string[], options: { timeout: number; input?: string }): Promise<Awaited<ReturnType<typeof git>> & { cancelled?: boolean }> {
+  const refusal = await gitHeld(cwd);
+  if (refusal) return { ok: false, stdout: "", stderr: refusal, exitCode: undefined };
   const action = currentAction.getStore();
-  if (action?.cancelled) return Promise.resolve({ ok: false, stdout: "", stderr: "", exitCode: undefined, cancelled: true });
+  if (action?.cancelled) return { ok: false, stdout: "", stderr: "", exitCode: undefined, cancelled: true };
   const operation = gitOperation(args);
   const end = localTimings.start("git.process");
   return queue.letReadsBy(() => new Promise((resolve) => {

@@ -23,6 +23,7 @@ import {
   id,
   num,
   optBool,
+  optIds,
   oneOf,
   optLine,
   optStr,
@@ -2413,7 +2414,7 @@ function registerIpc(): void {
     if (failure) throw new Error(failure);
     return location;
   });
-  handleArgs(IPC_CHANNELS.configTrust, [id, bool], (projectId: string, trusted: boolean) => requireEngine().trustProject(projectId, trusted));
+  handleArgs(IPC_CHANNELS.configTrust, [id, bool, optIds], (projectId: string, trusted: boolean, shown?: string[]) => requireEngine().trustProject(projectId, trusted, shown));
   handleArgs(IPC_CHANNELS.configReload, [optStr], (projectId?: string) => requireEngine().reloadConfig(projectId));
   handleArgs(IPC_CHANNELS.configEditPermissionRule, [permissionRuleEdit], (edit: import("@capsule/shared").PermissionRuleEdit) =>
     requireEngine().editPermissionRule(edit));

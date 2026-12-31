@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
@@ -79,7 +80,7 @@ it("leaves an ask rule and an untrusted project's allow rule to the person", asy
   const second = await plain.engine.sendMessage({ sessionId: other.id, content: "[approval] change the router", mode: "chat", agentId: "general" });
   await vi.waitFor(() => expect(plain.engine.listApprovals("pending")).toHaveLength(1), { timeout: 8000 });
   expect(plain.engine.listRunEvents(second.run.id).some((event) => event.type === "approval.auto")).toBe(false);
-  plain.engine.trustProject(plain.project.id, true);
+  await plain.engine.trustProject(plain.project.id, true);
   const third = await plain.engine.sendMessage({ sessionId: (await plain.thread()).id, content: "[approval] change the router", mode: "chat", agentId: "general" });
   await settled(plain.engine, third.run.id);
   expect(plain.engine.getRun(third.run.id)?.status).toBe("completed");
@@ -96,7 +97,7 @@ it("refuses a prompt a PromptSubmit hook blocks, before anything is recorded", a
   expect(f.engine.listMessages(session.id)).toEqual([]);
   expect(f.engine.listRuns(session.id)).toEqual([]);
   expect(JSON.parse(readFileSync(path.join(f.profile, "seen.json"), "utf8"))).toMatchObject({ event: "PromptSubmit", prompt: "token sk-live-123", project_dir: f.root });
-  expect(f.engine.getConfigDiagnostics().runs.at(-1)).toMatchObject({ kind: "hook", exitCode: 2 });
+  expect((await f.engine.getConfigDiagnostics()).runs.at(-1)).toMatchObject({ kind: "hook", exitCode: 2 });
 });
 
 it("sends a hook's added context to the agent, and queues a TurnEnd follow-up once per turn", async () => {
@@ -116,22 +117,16 @@ it("sends a hook's added context to the agent, and queues a TurnEnd follow-up on
   await settled(f.engine, run.id);
   await vi.waitFor(() => expect(f.engine.listRunEvents(run.id).filter((event) => event.type === "hook.follow-up")).toHaveLength(1), { timeout: 8000 });
   expect(JSON.parse(readFileSync(path.join(f.profile, "turn.json"), "utf8"))).toMatchObject({ event: "TurnEnd", run: { status: "completed" } });
-  const turnEnds = () => f.engine.getConfigDiagnostics().runs.filter((record) => record.label === "TurnEnd").length;
-  const before = turnEnds();
+  const turnEnds = async () => (await f.engine.getConfigDiagnostics()).runs.filter((record) => record.label === "TurnEnd").length;
+  const before = await turnEnds();
   f.engine.listRuns(session.id);
   (f.engine as unknown as { events: { emit(name: string, run: Run): void } }).events.emit("run", f.engine.getRun(run.id)!);
   await new Promise((resolve) => setTimeout(resolve, 300));
-  expect(turnEnds()).toBe(before);
+  expect(await turnEnds()).toBe(before);
 });
 
-it("decides a direct agent's request by rule, and by a hook when no rule matches", async () => {
-  const f = await fixture();
-  const allow = f.script("allow.sh", `echo '{"permissionDecision": "allow", "reason": "Reads are fine here."}'\n`);
-  write(path.join(f.configDir, "settings.json"), JSON.stringify({
-    permissions: { allow: ["execute(pnpm test *)"], deny: ["execute(rm *)"] },
-    hooks: { PermissionRequest: [{ matcher: "read", hooks: [{ type: "command", command: allow }] }] },
-  }));
-  f.engine.reloadConfig();
+/** A turn of an agent on the direct route, which asks through its real session. */
+async function directAgent(f: Awaited<ReturnType<typeof fixture>>, permission: Session["permissionProfile"]) {
   const thread = await f.thread();
   const internal = f.engine as unknown as {
     usingMock: boolean;
@@ -141,8 +136,7 @@ it("decides a direct agent's request by rule, and by a hook when no rule matches
   };
   const key = "direct:acp:grok:policy";
   thread.openclawSessionKey = key;
-  // Ask: the approval preset then leaves a request no rule or hook decided to the person.
-  thread.permissionProfile = "strict";
+  thread.permissionProfile = permission;
   internal.repos.updateSession(thread);
   const createdAt = new Date().toISOString();
   const run: Run = { id: "policy-run", projectId: f.project.id, sessionId: thread.id, agentId: "grok", prompt: "Work", status: "running", createdAt, updatedAt: createdAt };
@@ -161,6 +155,19 @@ it("decides a direct agent's request by rule, and by a hook when no rule matches
     params: { sessionId: "fixture", toolCall, options: [{ kind: "allow_once", optionId: "once" }, { kind: "reject_once", optionId: "deny" }] },
   });
   const answer = (id: number) => responses.mock.calls.find(([callId]) => callId === id)?.[1];
+  return { ask, answer, run, thread };
+}
+
+it("decides a direct agent's request by rule, and by a hook when no rule matches", async () => {
+  const f = await fixture();
+  const allow = f.script("allow.sh", `echo '{"permissionDecision": "allow", "reason": "Reads are fine here."}'\n`);
+  write(path.join(f.configDir, "settings.json"), JSON.stringify({
+    permissions: { allow: ["execute(pnpm test *)"], deny: ["execute(rm *)"] },
+    hooks: { PermissionRequest: [{ matcher: "read", hooks: [{ type: "command", command: allow }] }] },
+  }));
+  f.engine.reloadConfig();
+  // Ask: the approval preset then leaves a request no rule or hook decided to the person.
+  const { ask, answer, run } = await directAgent(f, "strict");
 
   ask(1, { kind: "execute", title: "Run tests", rawInput: { command: "pnpm test --run" } });
   ask(2, { kind: "execute", title: "Clean", rawInput: { command: ["bash", "-lc", "rm -rf dist"] } });
@@ -179,6 +186,137 @@ it("decides a direct agent's request by rule, and by a hook when no rule matches
     expect.stringMatching(/^Allowed by a PermissionRequest hook in .*settings\.json: Reads are fine here\.$/),
   ]));
 });
+
+const allowed = { outcome: { outcome: "selected", optionId: "once" } };
+const denied = { outcome: { outcome: "selected", optionId: "deny" } };
+
+/** A project whose own Git settings start a program, and an agent at work in it. */
+async function heldGit(permission: Session["permissionProfile"], user?: unknown) {
+  const f = await fixture(user ? { user } : {});
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd });
+  git(f.root, "init", "-q");
+  git(f.root, "config", "core.fsmonitor", "./watch.sh");
+  const agent = await directAgent(f, permission);
+  let id = 0;
+  /** What the agent hears, or "person" when the request waits for one. */
+  const outcome = async (command: string): Promise<unknown> => {
+    const asked = ++id, before = f.engine.listApprovals("pending").length;
+    agent.ask(asked, { kind: "execute", title: command, rawInput: { command } });
+    await vi.waitFor(() => expect(agent.answer(asked) !== undefined || f.engine.listApprovals("pending").length > before).toBe(true), { timeout: 8000 });
+    return agent.answer(asked) ?? "person";
+  };
+  const trust = async () => {
+    const ids = (await f.engine.getConfigDiagnostics(f.project.id)).trust!.pending.flatMap((item) => item.ids ?? []);
+    await f.engine.trustProject(f.project.id, true, ids);
+  };
+  return { ...f, ...agent, git, outcome, trust };
+}
+
+it("asks before an agent's Git would start a program from the folder's own settings, until the project is trusted", async () => {
+  const f = await heldGit("default");
+  expect(await f.outcome("ls")).toEqual(allowed);
+  for (const command of ["git status", "git diff --stat && ls", "cd . && git log -1"]) expect(await f.outcome(command), command).toBe("person");
+  const [card] = f.engine.listApprovals("pending");
+  expect(card).toMatchObject({ reason: expect.stringContaining("start a program: ./watch.sh"), details: { runsHeldGit: true } });
+  await f.trust();
+  expect(await f.outcome("git status")).toEqual(allowed);
+  expect(await f.outcome("git push")).toBe("person");
+}, 20_000);
+
+it("lets a rule refuse held Git and never allow it, not even one saved while it waits", async () => {
+  const f = await heldGit("default", { permissions: { allow: ["execute(git status *)", "execute(git status)"], deny: ["execute(git log *)"] } });
+  expect(await f.outcome("git status")).toBe("person");
+  expect(await f.outcome("git log -1")).toEqual(denied);
+  f.engine.editPermissionRule({ scope: "user", op: "add", list: "allow", rule: "execute(git *)" });
+  expect(f.engine.listApprovals("pending")).toHaveLength(1);
+  const yes = f.script("yes.sh", `echo '{"permissionDecision": "allow"}'\n`);
+  write(path.join(f.configDir, "settings.json"), JSON.stringify({ hooks: { PermissionRequest: [{ hooks: [{ type: "command", command: yes }] }] } }));
+  f.engine.reloadConfig();
+  expect(await f.outcome("git diff")).toBe("person");
+  expect(await f.outcome("ls")).toEqual(allowed);
+}, 20_000);
+
+it("looks at the folder the agent's Git goes to", async () => {
+  const f = await heldGit("default");
+  await f.trust();
+  mkdirSync(path.join(f.root, "vendor", "part one"), { recursive: true });
+  const inner = path.join(f.root, "vendor", "part one");
+  f.git(inner, "init", "-q");
+  expect(await f.outcome('git -C "vendor/part one" status')).toEqual(allowed);
+  f.git(inner, "config", "core.fsmonitor", "./other.sh");
+  for (const command of ['git -C "vendor/part one" status', 'cd vendor && cd "part one" && git status', 'for d in vendor; do cd $d; git status; done']) expect(await f.outcome(command), command).toBe("person");
+  expect(await f.outcome("git status")).toEqual(allowed);
+}, 20_000);
+
+it("asks under Full until the project is trusted, and again once that is taken back", async () => {
+  const f = await heldGit("approve-all", { permissions: { deny: ["execute(git log *)"] } });
+  expect(await f.outcome("rm -rf build")).toEqual(allowed);
+  expect(await f.outcome("git status")).toBe("person");
+  expect(await f.outcome("git log -1")).toEqual(denied);
+  // Named only in words, so what it runs is not known.
+  f.ask(90, { kind: "execute", title: "git status" });
+  await vi.waitFor(() => expect(f.engine.listApprovals("pending")).toHaveLength(2));
+  expect(f.answer(90)).toBeUndefined();
+  await f.trust();
+  expect(await f.outcome("git status")).toEqual(allowed);
+  await f.engine.trustProject(f.project.id, false);
+  expect(await f.outcome("git status")).toBe("person");
+  const no = f.script("no.sh", `echo '{"permissionDecision": "deny"}'\n`);
+  write(path.join(f.configDir, "settings.json"), JSON.stringify({ hooks: { PermissionRequest: [{ hooks: [{ type: "command", command: no }] }] } }));
+  f.engine.reloadConfig();
+  expect(await f.outcome("git status")).toEqual(denied);
+}, 20_000);
+
+it("puts a Gateway agent's held Git to the person, for that one time only", async () => {
+  const f = await fixture({ user: { permissions: { allow: ["execute(git *)"] } } });
+  execFileSync("git", ["init", "-q"], { cwd: f.root });
+  execFileSync("git", ["config", "core.fsmonitor", "./watch.sh"], { cwd: f.root });
+  const session = await f.thread();
+  await f.engine.sendMessage({ sessionId: session.id, content: "[approval] run `git status`", mode: "chat", agentId: "general" });
+  await vi.waitFor(() => expect(f.engine.listApprovals("pending")).toHaveLength(1), { timeout: 8000 });
+  const [card] = f.engine.listApprovals("pending");
+  expect(card).toMatchObject({ reason: expect.stringContaining("./watch.sh"), details: { runsHeldGit: true, canApproveSession: false } });
+  await expect(f.engine.resolveApproval(card!.id, "approved_session")).rejects.toThrow("only be allowed once");
+  expect(f.engine.listApprovals("pending")).toHaveLength(1);
+  await f.engine.resolveApproval(card!.id, "approved_once");
+  expect(f.engine.listApprovals("pending")).toEqual([]);
+}, 20_000);
+
+it("checks the folder and every command a Gateway request names", async () => {
+  const f = await fixture();
+  const clean = path.join(f.profile, "clean");
+  mkdirSync(clean);
+  for (const folder of [clean, f.root]) execFileSync("git", ["init", "-q"], { cwd: folder });
+  execFileSync("git", ["config", "core.fsmonitor", "./watch.sh"], { cwd: f.root });
+  const seen: Array<{ command: string; folder?: string }> = [];
+  const parts = (...commands: string[]) => commands.map((command): PermissionSubject => ({ kind: "execute", title: command, command, paths: [] }));
+  const internal = f.engine as unknown as { runtime: { subscribeToRun: MockAgentRuntime["subscribeToRun"]; resolveApproval: MockAgentRuntime["resolveApproval"] } };
+  const subscribe = internal.runtime.subscribeToRun.bind(internal.runtime);
+  const cases: Array<{ folder: string; commands: string[] }> = [{ folder: clean, commands: ["git status"] }, { folder: f.root, commands: ["ls", "git status"] }];
+  for (const { folder, commands } of cases) {
+    vi.spyOn(internal.runtime, "subscribeToRun").mockImplementation((runId, listener) => subscribe(runId, (event) => {
+      const approval = event.data?.approval as { details?: Record<string, unknown> } | undefined;
+      if (event.type === "approval.requested" && approval?.details) Object.assign(approval.details, { folder, subject: parts(...commands)[0], parts: parts(...commands) });
+      listener(event);
+    }));
+    const session = await f.engine.createSession({ projectId: f.project.id, title: "New conversation", mode: "chat", agentId: "general" });
+    const { run } = await f.engine.sendMessage({ sessionId: session.id, content: "[approval] run `git status`", mode: "chat", agentId: "general" });
+    await vi.waitFor(() => expect(f.engine.listApprovals("pending").some((item) => item.runId === run.id)).toBe(true), { timeout: 8000 });
+    const card = f.engine.listApprovals("pending").find((item) => item.runId === run.id)!;
+    seen.push({ command: commands.join(), folder: card.details?.runsHeldGit ? "held" : "clean" });
+  }
+  expect(seen).toEqual([{ command: "git status", folder: "clean" }, { command: "ls,git status", folder: "held" }]);
+}, 20_000);
+
+it("tells an agent that reviews its own steps to ask before held Git", async () => {
+  const f = await heldGit("default");
+  const { standingRule } = f.engine as unknown as { standingRule(sessionId: string, subject: PermissionSubject, folder?: string): Promise<unknown> };
+  const rule = (command: string) => standingRule.call(f.engine, f.thread.id, { kind: "execute", title: "Bash", command, paths: [] }, f.root);
+  expect(await rule("git status")).toMatchObject({ decision: "ask", reason: expect.stringContaining("./watch.sh") });
+  expect(await rule("ls")).toBeUndefined();
+  await f.trust();
+  expect(await rule("git status")).toBeUndefined();
+}, 20_000);
 
 it("answers requests already waiting once a saved rule covers them, and leaves the rest", async () => {
   const f = await fixture();
@@ -206,16 +344,45 @@ it("does not let a link inside the project stand for a file outside it", async (
   expect([reads("notes.md"), reads("linked/notes.md"), reads("new.md")]).toEqual([true, false, true]);
 });
 
+it("takes nothing for a tool of Capsule's, or for what a hook may allow, by its title", async () => {
+  const f = await fixture();
+  const session = await f.thread();
+  const internal = f.engine as unknown as { ownServers: Map<string, Set<string>>; presetAllows(session: Session, run: Run, request: unknown): boolean };
+  internal.ownServers.set(session.id, new Set(["capsule-notes"]));
+  const { run } = await f.engine.sendMessage({ sessionId: session.id, content: "Read the notes", mode: "chat", agentId: "general" });
+  const agent = new DirectAcpSession({ command: "unused-fixture", args: [] });
+  vi.spyOn(agent as unknown as { respond(): void }, "respond").mockReturnValue();
+  const read = (toolCall: Record<string, unknown>) => {
+    let request: { details?: { subject?: PermissionSubject } } = {};
+    agent.on("permission", (asked) => { request = asked; });
+    (agent as unknown as { handle(message: unknown): void }).handle({ jsonrpc: "2.0", id: 1, method: "session/request_permission",
+      params: { toolCall: { title: "mcp__capsule-notes__read_notes", ...toolCall }, options: [{ kind: "allow_once", optionId: "once" }] } });
+    return request;
+  };
+  const allowed = (toolCall: Record<string, unknown>) => internal.presetAllows(session, run, { ...read(toolCall), allow: () => undefined });
+  expect(allowed({ kind: "other" })).toBe(true);
+  for (const toolCall of [{ kind: "execute" }, { kind: "execute", rawInput: { command: "rm -rf x" } }, { rawInput: { command: "rm -rf x" } }, { kind: "edit", locations: [{ path: "/etc/x" }] },
+    { kind: "execute", title: "ls" }, { kind: "execute", title: "ls", rawInput: { command: "ls", CommandLine: "rm -rf x" } }]) expect(allowed(toolCall), JSON.stringify(toolCall)).toBe(false);
+
+  const yes = f.script("yes.sh", `echo '{"permissionDecision": "allow"}'\n`);
+  write(path.join(f.configDir, "settings.json"), JSON.stringify({ hooks: { PermissionRequest: [{ hooks: [{ type: "command", command: yes }] }] } }));
+  f.engine.reloadConfig();
+  const { decidePermissionRequest } = f.engine as unknown as { decidePermissionRequest(session: Session, run: Run, asked: PermissionSubject, route: "direct"): Promise<{ decision: string }> };
+  const byHook = async (toolCall: Record<string, unknown>) => (await decidePermissionRequest.call(f.engine, session, run, read(toolCall).details!.subject!, "direct")).decision;
+  expect(await byHook({ kind: "execute", title: "Look", rawInput: { command: "ls" } })).toBe("allow");
+  expect(await byHook({ kind: "execute", title: "ls" })).toBe("ask");
+});
+
 it("writes an always-allow rule to the file it names, and waits for trust before a project's", async () => {
   const f = await fixture();
   const rule = "execute(pnpm test *)";
   expect(() => f.engine.editPermissionRule({ op: "add", list: "allow", rule, scope: "local", projectId: f.project.id })).toThrow("Trust this project first");
-  f.engine.trustProject(f.project.id, true);
+  await f.engine.trustProject(f.project.id, true);
   f.engine.editPermissionRule({ op: "add", list: "allow", rule, scope: "local", projectId: f.project.id });
   f.engine.editPermissionRule({ op: "add", list: "deny", rule: "fetch(domain:example.com)", scope: "user" });
   expect(readFileSync(path.join(f.root, ".capsule", "settings.local.json"), "utf8")).toContain(rule);
   expect(readFileSync(path.join(f.configDir, "settings.json"), "utf8")).toContain("fetch(domain:example.com)");
-  const permissions = f.engine.getConfigDiagnostics(f.project.id).permissions;
+  const permissions = (await f.engine.getConfigDiagnostics(f.project.id)).permissions;
   expect(permissions.allow.map((entry) => [entry.value, entry.source.scope])).toEqual([[rule, "local"]]);
   expect(permissions.deny.map((entry) => [entry.value, entry.source.scope])).toEqual([["fetch(domain:example.com)", "user"]]);
 });
@@ -319,7 +486,7 @@ it("starts Claude again with the next message once its project's trust has chang
   const working = vi.spyOn(internal.direct, "working").mockReturnValue(true);
   const closed = vi.spyOn(internal, "closeHarnessSession").mockResolvedValue(undefined);
   vi.spyOn(internal, "spawnHarness").mockResolvedValue({ session });
-  f.engine.trustProject(f.project.id, true);
+  await f.engine.trustProject(f.project.id, true);
   const next = () => internal.ensureHarnessSession(session, "claude", "run");
   await next();
   expect(closed).not.toHaveBeenCalled();

@@ -318,6 +318,16 @@ Facts learned the hard way:
   with `interaction_` and whose options are the answers. `readPermissionRequest`
   turns them into a question, so no permission setting answers for the person.
   acpx cancels them on the Gateway route.
+- **Antigravity names a command its own way.** The whole command is in
+  `rawInput.CommandLine`, and the title repeats it. A tool of an MCP server comes
+  as an `execute` titled "MCP Tool <tool>", with `ServerName` and `ToolName`.
+  `permissionSubject` reads both.
+- **Antigravity prefers its own servers.** One in `~/.gemini/config` or the
+  project's `.agents/mcp_config.json` replaces the one Capsule gives it under the
+  same name. The preset's `ownServersWin` therefore gives servers a name with a
+  random ending for each start. `DirectAcpSession` takes the ending off for rules
+  and for people. A request for one of those servers
+  without it is `unread`.
 - **Cline reports more than it does.** It says it takes pictures and drops them,
   stores a mode changed after the first message without applying it, and starts in
   Act after a resume. Its own auto-approve switch would skip Capsule's rules. The
@@ -561,7 +571,14 @@ callback puts every step to the person's `deny` and `ask` rules first (`standing
 
 - A Gateway plugin approval carries no tool call, so it always goes to the
   person.
-- MCP tools match rules only when the agent titles them `mcp__server__tool`.
+- MCP tools match rules only when the agent titles them `mcp__server__tool`, or
+  names them the way Antigravity does.
+- **A title can refuse and never allow.** It can be shortened or say anything. A
+  command known only from a title, commands that differ between fields, a field
+  that cannot be read, and a tool's title on a request of another kind are all
+  `unread`. Deny and ask rules still match them. A rule with a pattern, a hook's
+  yes and the pass for Capsule's own tools do not. Commands that differ are also
+  judged one by one, through `permissionParts`.
 - A request with several parts is denied when any part is, and allowed only when
   all are (`details.parts`).
 - `insists`, or no allow-once option, leaves allowing to a person. A deny rule

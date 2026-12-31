@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { homedir, tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
@@ -48,6 +49,8 @@ interface WorktreeStart {
   upstream?: string;
   /** The branch is already here and only behind the base, so it is moved on rather than made. */
   reuse?: boolean;
+  /** The base is a stranger's commit, so nothing of the person's is copied to it or run on it unasked. */
+  stranger?: boolean;
 }
 
 /** How long opening the workspace waits for a Gateway to answer. */
@@ -74,6 +77,7 @@ import { cliLoginArgv, type AgentSignInMethod, type AgentSignInOptions } from "@
 import { findCommandCall, prepareCommand, readInvocation, runCommandShell, summarizeCommand, type CommandCall, type CommandShellContext } from "./commands.js";
 import { FollowUpLoopGuard, followUpsFrom, HookRunner, hookSource, PromptBlockedError, promptVerdict, type HookPayload } from "./hooks.js";
 import { AfterTurnCheck, type FinishedTurnHost } from "./after-turn-check.js";
+import { agentGitHeld, startsGit } from "./agent-git.js";
 import { decideRequest, rulingFor, type PermissionAnswer, type RequestContext } from "./request-policy.js";
 import { expandMcpUrl, mcpServerViews, offeredMcpServers, type McpContext } from "./mcp-servers.js";
 import { probeMcpServer } from "./mcp-probe.js";
@@ -100,7 +104,10 @@ import {
 } from "@capsule/shared";
 
 /** A permission request's answer, and a hook's reason for asking when the person decides. */
-type Settled = { decision: PermissionAnswer["decision"]; note?: string; undecided?: boolean };
+/** `runsHeldGit` says that Git would start a program here nobody has allowed, so only the person may answer. */
+type Settled = { decision: PermissionAnswer["decision"]; note?: string; undecided?: boolean; runsHeldGit?: boolean };
+/** One yes is for one command: the program Git starts can change before the next. */
+const HELD_GIT = { runsHeldGit: true, canApproveSession: false } as const;
 import { DirectMuseSession } from "@capsule/muse";
 import { DirectCodexSession } from "@capsule/codex";
 import { DirectClaudeSession } from "@capsule/claude";
@@ -180,6 +187,9 @@ import {
   enrichGitStatus,
   listIssues,
   setPullRequestListener,
+  gitRepositories,
+  heldPrograms,
+  setGitTrust,
   FilesystemAdapter,
   initializeRepository,
   lastCommitSubject,
@@ -310,6 +320,7 @@ import {
   type PluginsConfigureInput,
   type PluginsInstallInput,
   type Project,
+  type ProjectAction,
   type ProjectActionRun,
   type SearchResults,
   type Run,
@@ -623,6 +634,7 @@ export class CapsuleEngine {
   private readonly repeatedFailures = new RepeatedFailures();
   /** Conversations whose Claude started before their project was trusted, or stopped being. */
   private readonly trustChanged = new Set<string>();
+  private readonly programNames = randomBytes(32);
   private userApprovedTools = new Set<string>();
   /** Why a thread's saved agent session could not be resumed, for its next turn to say so. */
   private readonly resumeFallbacks = new Map<string, string>();
@@ -1045,6 +1057,10 @@ export class CapsuleEngine {
     setPullRequestListener(() => {
       if (!this.stopped) this.events.emit("state", { command: "git-updated" });
     });
+    setGitTrust({
+      isTrusted: (key) => this.config.isTrusted(key),
+      onHeld: () => { if (!this.stopped) this.events.emit("state", { command: "config-updated" }); },
+    });
     this.bootstrapWorkspace();
     this.loadSettings();
     this.bindInboxToProjectless();
@@ -1192,6 +1208,7 @@ export class CapsuleEngine {
     for (const check of this.verificationPending.values()) check.controller.abort();
     setLoginStateListener(undefined);
     setPullRequestListener(undefined);
+    setGitTrust(undefined);
     this.directUnsub?.();
     this.stopAllPrWatch();
     for (const process of this.actionProcesses.values()) process.stop();
@@ -1830,7 +1847,7 @@ export class CapsuleEngine {
         model: input.model,
         resume: from,
         ...(harnessId === "claude" && cwd ? { projectConfig: this.claudeProjectConfig(cwd, project) } : {}),
-        ruling: (subject) => this.standingRule(session.id, subject),
+        ruling: (subject, folder) => this.standingRule(session.id, subject, folder),
       });
       /*
        * A saved session the agent can no longer open (deleted, moved, from
@@ -3093,7 +3110,7 @@ export class CapsuleEngine {
     this.events.emit("state", { command: "sessions-updated" });
     // After the record exists: an action resolves its working directory
     // through the session, which cannot be read before it is stored.
-    if (session.workspaceMode === "worktree") this.runWorktreeSetupActions(session, project);
+    if (session.workspaceMode === "worktree" && !worktree?.stranger) this.runWorktreeSetupActions(session, project);
     return session;
   }
 
@@ -3454,13 +3471,20 @@ export class CapsuleEngine {
         branch,
         ...(own ? { upstream: fetched.upstream } : {}),
         ...(reuse ? { reuse } : {}),
+        // A branch that is not on this remote was pushed by someone who may not write here.
+        ...(fetched.upstream ? {} : { stranger: true }),
       });
       if (session.workspaceMode !== "worktree") throw new Error("Could not create a worktree for this pull request.");
       const pushes = await trackPullRequest(project.workingDirectory, branch, fetched, head);
-      detail = `Checked out #${input.number} into ${branch}${own ? `, tracking ${fetched.upstream}` : ""}.${pushes}`;
+      detail = `Checked out #${input.number} into ${branch}${own ? `, tracking ${fetched.upstream}` : ""}.${pushes}${fetched.upstream ? "" : this.strangerNote(project)}`;
     }
     this.events.emit("state", { command: "sessions-updated" });
     return { session, draft: pullRequestDraft(input), detail };
+  }
+
+  private strangerNote(project: Project): string {
+    const setup = this.setupActions(project).map((action) => action.name);
+    return ` It comes from outside this repository, so your private files were not copied.${setup.length ? ` Read it before you run ${setup.join(" and ")}.` : ""}`;
   }
 
   pinSession(id: string, pinned: boolean): Session {
@@ -4542,7 +4566,7 @@ export class CapsuleEngine {
     const approval = approvals.find((item) => item.id === approvalId);
     if (!approval) throw new Error("That request is no longer waiting. The agent may have moved on.");
     const direct = this.directApprovals.get(approvalId);
-    if (direct && decision === "approved_session") throw new Error("This agent can only be allowed once here, not for the whole conversation.");
+    if ((direct || approval.details?.canApproveSession === false) && decision === "approved_session") throw new Error("This request can only be allowed once, not for the whole conversation.");
     if (decision !== "denied" && approval.details?.unreadable) throw new Error("Capsule can't read what this request asked for. Deny it, then ask the agent to try again.");
     if (decision === "approved_once" && (direct?.canApproveOnce === false || approval.details?.canApproveOnce === false)) {
       throw new Error("This agent did not offer approval once. Deny this request or change the agent's settings outside Capsule.");
@@ -5181,8 +5205,11 @@ export class CapsuleEngine {
     return this.configFilePath({ kind: "settings", scope: input.scope, ...(input.projectId ? { projectId: input.projectId } : {}) });
   }
 
-  getConfigDiagnostics(projectId?: string): ConfigDiagnostics {
-    return this.config.diagnostics(this.configRoot(projectId));
+  async getConfigDiagnostics(projectId?: string): Promise<ConfigDiagnostics> {
+    const root = this.configRoot(projectId);
+    // When the settings cannot be read, whatever needed Git says so.
+    const held = root ? await heldPrograms(root).catch(() => []) : [];
+    return this.config.diagnostics(root, held.map(({ setting, command, path, keys }) => ({ kind: "git" as const, detail: `${setting}: ${command}`, path, ids: keys.map((key) => this.shownProgram(key)) })));
   }
 
   /** Write or remove one key in one settings file, then publish the result. */
@@ -5197,10 +5224,21 @@ export class CapsuleEngine {
     return this.config.ensureFile(target, this.configRoot("projectId" in target ? target.projectId : undefined));
   }
 
-  trustProject(projectId: string, trusted: boolean): ConfigSnapshot {
+  /** A key is a digest of text that can hold a password. A paired device may read this list, so it gets a name that is good for this run only. */
+  private shownProgram(key: string): string {
+    return createHmac("sha256", this.programNames).update(key).digest("hex");
+  }
+
+  /** `shown` holds the ids that came with the Git programs the person saw. One that came since, or was changed, waits for its own yes. */
+  async trustProject(projectId: string, trusted: boolean, shown: string[] = []): Promise<ConfigSnapshot> {
     const root = this.configRoot(projectId);
     if (!root) throw new Error("This project has no folder to trust.");
+    const held = trusted && shown.length ? await heldPrograms(root) : [];
     this.config.trust(root, trusted);
+    for (const key of held.flatMap(({ keys }) => keys)) if (shown.includes(this.shownProgram(key))) this.config.trust(key, true);
+    // A no takes back every program here, and fails aloud when it cannot say in which repositories they are.
+    if (!trusted) for (const { folder } of await gitRepositories(root)) this.config.trust(folder, false);
+    this.events.emit("state", { command: "git-updated" });
     this.applyConfigChange();
     // Claude reads a project's settings as it starts, so each one running starts again with its next message.
     for (const session of this.repos.listSessions(projectId)) {
@@ -5476,7 +5514,8 @@ export class CapsuleEngine {
       const request = payload.request;
       // A question is the agent asking for an answer, not for permission: no rule, hook or preset answers it.
       if (!session || request.details?.questions?.length) { this.openDirectApproval(session, run, request); return; }
-      const apply = ({ decision, note, undecided }: Settled, late: boolean) => {
+      const apply = ({ decision, note, undecided, runsHeldGit }: Settled, late: boolean) => {
+        if (runsHeldGit && request.details) Object.assign(request.details, HELD_GIT);
         if (decision === "allow") request.allow();
         else if (decision === "deny") request.deny();
         else if (undecided && this.presetAllows(session, run, request)) return;
@@ -5492,7 +5531,7 @@ export class CapsuleEngine {
       const subject = request.details?.subject;
       if (!subject) { apply({ decision: "ask", undecided: true }, false); return; }
       const decision = this.decidePermissionRequest(session, run, request.details?.parts ?? subject, "direct",
-        request.canApproveOnce === false || request.details?.insists === true);
+        request.canApproveOnce === false || request.details?.insists === true, request.details?.folder);
       if (decision instanceof Promise) void decision.then((settled) => apply(settled, true));
       else apply(decision, false);
       // An approval that could not be recorded can never be answered, so the agent is not left waiting on it.
@@ -5705,7 +5744,8 @@ export class CapsuleEngine {
   }
 
   /** The tool, when its server is one Capsule gave this agent and not another that took the name. */
-  private ownTool<T extends { server: string }>(session: Session, tool: T | undefined): T | undefined {
+  private ownTool(session: Session, subject: PermissionSubject | undefined): PermissionSubject["mcp"] {
+    const tool = subject?.kind === "mcp" && !subject.unread ? subject.mcp : undefined;
     return tool && this.ownServers.get(session.id)?.has(tool.server) && this.direct.usesOfferedServer(session.openclawSessionKey ?? "", tool.server) ? tool : undefined;
   }
 
@@ -5726,7 +5766,8 @@ export class CapsuleEngine {
       const end = root && folderKey(target);
       return end && (!isPathContained(folderKey(root), end) || isSecretPath(end)) ? end : location;
     });
-    const own = this.ownTool(session, subject?.mcp);
+    // One that carries a command as well is not a tool of Capsule's.
+    const own = command === undefined ? this.ownTool(session, subject) : undefined;
     const ownTool = own && `${own.server}/${own.tool}`;
     const ask = { kind, locations, url, insists, wipes, planning: run.turnMode === "plan", ownTool };
     if (request.canApproveOnce === false || commands.some((command) => directApprovalDecision(profile, { ...ask, command }, workspace, readable) !== "allow")) return false;
@@ -5741,7 +5782,7 @@ export class CapsuleEngine {
     const asked = request.details?.questions;
     const approval: ApprovalRequest = {
       id: createId("approval"), runId: run.id, agentId: run.agentId,
-      agentName: session?.harnessId ?? run.agentId, action: ownToolQuestion(session && this.ownTool(session, request.details?.subject?.mcp)) ?? request.title,
+      agentName: session?.harnessId ?? run.agentId, action: ownToolQuestion(session && this.ownTool(session, request.details?.subject)) ?? request.title,
       target: asked?.length ? asked[0]!.question : request.details?.locations.join("\n") || TARGET_NOT_REPORTED,
       reason: note ?? request.details?.reason ?? (asked?.length ? "The agent is waiting for your answer." : "The agent is waiting for your approval."),
       details: { locations: [], truncated: false, canApproveOnce: request.canApproveOnce !== false, ...request.details, canApproveSession: false },
@@ -5808,11 +5849,33 @@ export class CapsuleEngine {
   /**
    * An agent's permission request, by rules then hooks. An automatic answer
    * is written to the run's work log; "ask" leaves it to the person.
-   * Synchronous unless a hook runs.
+   * Synchronous unless a hook runs or
+   * the command names Git, whose settings are then read.
    */
-  private decidePermissionRequest(session: Session, run: Run, asked: PermissionSubject | readonly PermissionSubject[], route: "direct" | "gateway", personOnly = false): Settled | Promise<Settled> {
+  private decidePermissionRequest(session: Session, run: Run, asked: PermissionSubject | readonly PermissionSubject[], route: "direct" | "gateway", personOnly = false, folder?: string): Settled | Promise<Settled> {
     const project = this.requireProject(session.projectId);
     const parts = "kind" in asked ? [asked] : asked;
+    const held = this.agentGitHeld(session, project, parts, folder);
+    if (held) return held.then((why) => why === undefined ? this.settlePermission(session, project, run, parts, route, personOnly) : this.settleHeldGit(session, project, run, parts, route, why));
+    return this.settlePermission(session, project, run, parts, route, personOnly);
+  }
+
+  /** Rules and hooks may still refuse it, and nothing but the person may allow it. */
+  private async settleHeldGit(session: Session, project: Project, run: Run, parts: readonly PermissionSubject[], route: "direct" | "gateway", why: string): Promise<Settled> {
+    const { decision, note } = await this.settlePermission(session, project, run, parts, route, true);
+    return decision === "deny" ? { decision } : { decision: "ask", note: note ? `${note} ${why}` : why, runsHeldGit: true };
+  }
+
+  /** Undefined when no part could start Git, so that a request without it is answered at once. */
+  private agentGitHeld(session: Session, project: Project, parts: readonly PermissionSubject[], folder?: string): Promise<string | undefined> | undefined {
+    const cwd = folder ?? this.workingDirectoryFor(project, session.id);
+    // A command that was not reported in full may still be named in the title.
+    const commands = parts.flatMap(({ kind, title, command = kind === "execute" ? title : "" }) => startsGit(command) ? [command] : []);
+    if (!commands.length) return undefined;
+    return Promise.all(commands.map((command) => agentGitHeld(command, cwd))).then((held) => held.find((why) => why !== undefined));
+  }
+
+  private settlePermission(session: Session, project: Project, run: Run, parts: readonly PermissionSubject[], route: "direct" | "gateway", personOnly: boolean): Settled | Promise<Settled> {
     const subject = parts[0]!;
     const answer = decideRequest(parts, this.config.extended(project.workingDirectory), this.hooks, { ...this.requestContext(session, project, route), personOnly: personOnly || changesPlanned(run, parts) });
     const record = (settled: PermissionAnswer): Settled => {
@@ -5851,10 +5914,13 @@ export class CapsuleEngine {
   }
 
   /** What the person's deny and ask rules say about a step an agent is about to take, which it may never have asked about. */
-  private standingRule(sessionId: string, subject: PermissionSubject): { decision: "deny" | "ask"; reason: string } | undefined {
+  private async standingRule(sessionId: string, subject: PermissionSubject, folder?: string): Promise<{ decision: "deny" | "ask"; reason: string } | undefined> {
     const session = this.requireSession(sessionId), project = this.requireProject(session.projectId);
     const ruling = rulingFor([subject], this.config.extended(project.workingDirectory), this.requestContext(session, project, "direct"));
-    if (ruling.decision !== "deny" && ruling.decision !== "ask") return undefined;
+    if (ruling.decision !== "deny" && ruling.decision !== "ask") {
+      const reason = await this.agentGitHeld(session, project, [subject], folder);
+      return reason === undefined ? undefined : { decision: "ask", reason };
+    }
     const reason = describeDecision(ruling, homedir());
     const run = ruling.decision === "deny" ? this.repos.listActiveRuns().find((item) => item.sessionId === sessionId) : undefined;
     if (run) this.appendEvent(run.id, "approval.auto", reason, { decision: "deny", request: subject.title, kind: subject.kind });
@@ -6156,7 +6222,8 @@ export class CapsuleEngine {
     if (event.type === "approval.requested" && event.data?.approval) {
       const approval = event.data.approval as ApprovalRequest;
       if (approval.details?.subject) {
-        const { decision, note } = await this.decidePermissionRequest(session, run, approval.details.subject, "gateway");
+        const { decision, note, runsHeldGit } = await this.decidePermissionRequest(session, run, approval.details.parts ?? approval.details.subject, "gateway", false, approval.details.folder);
+        if (runsHeldGit) Object.assign(approval.details, HELD_GIT);
         if (note) approval.reason = note;
         if (decision !== "ask") {
           try {
@@ -6575,9 +6642,9 @@ export class CapsuleEngine {
   /** Rules answer the requests already waiting too, so saving one does not leave the same question open in other conversations. */
   private settleAllowedApprovals(): void {
     for (const approval of this.repos.listApprovals("pending")) {
-      const { subject, parts, questions, insists, unreadable } = approval.details ?? {};
+      const { subject, parts, questions, insists, runsHeldGit, unreadable } = approval.details ?? {};
       const session = this.repos.getSession(this.repos.getRun(approval.runId)?.sessionId ?? "");
-      if (!session || !subject || questions?.length || insists || unreadable || approval.details?.canApproveOnce === false) continue;
+      if (!session || !subject || questions?.length || insists || runsHeldGit || unreadable || approval.details?.canApproveOnce === false) continue;
       const direct = Boolean(session.openclawSessionKey?.startsWith("direct:"));
       // Nothing is left to hear the answer to a request from before a restart.
       if (direct && !this.directApprovals.has(approval.id)) continue;
@@ -7441,6 +7508,7 @@ export class CapsuleEngine {
       ...(baseRef ? { baseRef } : {}),
       ...(start.upstream ? { upstream: start.upstream } : {}),
       ...(start.reuse ? { reuse: true } : {}),
+      ...(start.stranger ? { stranger: true } : {}),
     };
     let result = await createWorktree(project.workingDirectory, destination, branch, options);
     // A second thread for the same issue: same name, so it gets the thread's suffix.
@@ -7460,8 +7528,7 @@ export class CapsuleEngine {
    * conversation is not "install the dependencies".
    */
   private runWorktreeSetupActions(session: Session, project: Project): void {
-    const setup = (this.withProjectIcon(project).actions ?? []).filter((action) => action.runOnWorktreeCreate);
-    for (const action of setup) {
+    for (const action of this.setupActions(project)) {
       try {
         this.runProjectAction(project.id, action.id, session.id);
         if (action.waitBeforeFirstTurn) this.setupWaits.add(session.id, action);
@@ -7473,6 +7540,10 @@ export class CapsuleEngine {
         this.log(`Could not start the setup action ${action.name}`, { area: "git", sessionId: session.id, detail: String(error) });
       }
     }
+  }
+
+  private setupActions(project: Project): ProjectAction[] {
+    return (this.withProjectIcon(project).actions ?? []).filter((action) => action.runOnWorktreeCreate);
   }
 
   /*

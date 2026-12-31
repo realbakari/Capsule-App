@@ -59,6 +59,10 @@ it in Claude Code's own terminal, which asks for itself. In a worktree whose bra
 files, Claude uses the project's own. This covers the Claude that Capsule starts on
 this computer. Claude through the Gateway reads the repository's files as usual.
 
+A repository has Git settings of its own, and some of them start a program: a hook, a filter, a file watcher or a sign-in helper, for example. Even reading the status of a folder can start one. When a project's own Git settings name a program, Capsule does not run Git there until you trust the project. Review, branches and restore points wait, and so does the list of files to mention. Your yes covers the programs in the list you saw. When one is added or changed, or the script or hook it starts is edited, Capsule asks again about that one. A repository inside the project, such as a submodule, is asked about too. Git settings you made for your whole computer need no question, and that includes Git LFS.
+
+An agent on this computer waits too. When it asks to run Git there, the question comes to you with the name of the program, even if a rule or hook would allow it. Claude Code is asked about each Git command, including those it would run without asking. This includes **Full**, and your answer counts for that one command. Trust the project to stop the questions. Capsule cannot stop what it is not shown: Codex runs some Git commands inside its own sandbox without telling Capsule, other agents may do the same, and a script or test can run Git by itself.
+
 A note above the conversation says that something is waiting. **Show list** names each item and its file. Choose **Trust this project** only after you read the list. You can revoke trust in **Settings → Diagnostics** or the command palette. Capsule remembers trust per folder on this computer.
 
 ## In the Settings screen
@@ -97,6 +101,7 @@ every push, and can neither change an `.env` file nor read your SSH keys.
 
 - `deny` wins over `ask`, and `ask` wins over `allow`.
 - An `allow` rule must match every path. In a command joined with `&&`, `|` or `;`, each part needs an `allow` rule, except steps that only move around the project or show its files, such as `cd web` or `tail -20`. A command that writes to a file or substitutes another command never matches.
+- An `allow` rule with a command pattern needs the command itself. Some agents send only a title for it, which can be shortened. Then you are asked, even if a rule seems to match, and `deny` and `ask` rules still apply.
 - One match is enough for `deny` and `ask`, also for a command in brackets, after a word such as `then`, or started by another command, such as `sudo`, `env` or `bash -c`. On a Mac, they ignore the case of a path.
 - Requests to leave the agent's sandbox, and requests that do not say what they change, reach you unless a `deny` rule answers them.
 - **Claude Code on this computer** has every step held against your `deny` and `ask` rules, in every mode. Two things pass them by: a file you attach yourself with `@`, and a command written into one of Claude's own skills or commands.
