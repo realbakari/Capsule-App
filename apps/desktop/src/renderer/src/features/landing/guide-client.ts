@@ -61,6 +61,7 @@ document.addEventListener("keydown", (event) => {
   if (!dialog.open) void openSearch();
 });
 dialog.addEventListener("keydown", (event) => {
+  if (event.isComposing || event.keyCode === 229) return;
   const first = results.firstElementChild as HTMLElement | null;
   if (event.key === "Enter" && event.target === field) first?.click();
   if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
@@ -70,25 +71,29 @@ dialog.addEventListener("keydown", (event) => {
   (next as HTMLElement | null)?.focus();
 });
 
-function enableCopy(button: HTMLButtonElement, contents: () => string) {
+function enableCopy(button: HTMLButtonElement, contents: () => string | Promise<string>) {
   const label = button.textContent;
   let timer: number | undefined;
   button.hidden = false;
   button.onclick = async () => {
     window.clearTimeout(timer);
-    button.textContent = await navigator.clipboard.writeText(contents()).then(() => "Copied", () => "Select text to copy");
+    // The text is handed over as a promise, because Safari refuses a copy that starts after a wait.
+    const text = Promise.resolve(contents()).then((words) => new Blob([words], { type: "text/plain" }));
+    button.textContent = await navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]).then(() => "Copied", () => "Select text to copy");
     timer = window.setTimeout(() => { button.textContent = label; }, 2200);
   };
 }
-all("header > .guide-copy").forEach((button) => enableCopy(button as HTMLButtonElement, () => {
-  const body = find(".guide-prose").cloneNode(true) as HTMLElement;
-  body.querySelectorAll("button").forEach((item) => item.remove());
-  return `${find(".guide h1").innerText}\n\n${body.textContent!.trim()}`;
+all<HTMLButtonElement>("header > .guide-copy").forEach((button) => enableCopy(button, async () => {
+  const response = await fetch(button.dataset.source!);
+  if (!response.ok) throw new Error(String(response.status));
+  return response.text();
 }));
-all(".guide-prose pre code").forEach((code) => {
+// A message shown as what not to send has nothing to copy.
+all(".guide-code, .guide-ask:not([data-title=Vague])").forEach((block) => {
   const button = Object.assign(document.createElement("button"), { className: "guide-copy", type: "button", textContent: "Copy" });
-  code.parentElement!.prepend(button);
-  enableCopy(button, () => code.textContent!.trimEnd());
+  const text = find("code, p", block);
+  block.append(button);
+  enableCopy(button, () => text.textContent!.trimEnd());
 });
 
 const tree = find(".guide-tree");

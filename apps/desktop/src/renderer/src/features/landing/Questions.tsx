@@ -3,7 +3,7 @@ import { QUESTIONS, type Question } from "./site-content";
 
 function List({ items }: { items: readonly Question[] }) {
   return <div className="site-question-list">{items.map(({ question, answer, href }) => <details key={question}>
-    <summary className="site-summary"><span>{question}</span><Chevron /></summary>
+    <summary><span>{question}</span><Chevron /></summary>
     <div className="site-answer"><p>{answer}</p><a className="site-text-link" href={href}>Read more<Arrow /></a></div>
   </details>)}</div>;
 }

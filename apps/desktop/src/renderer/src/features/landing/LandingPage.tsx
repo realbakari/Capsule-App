@@ -74,7 +74,7 @@ export function LandingPage() {
         </article>
       </div>
       <details className="site-source">
-        <summary className="site-summary"><span>Build from source</span><Chevron /></summary>
+        <summary><span>Build from source</span><Chevron /></summary>
         <div className="site-source-body">
           <p>Needs Node.js 22 or newer and pnpm 10 or newer.</p>
           <div className="site-clone"><code>{CLONE_COMMAND}</code><button type="button" className="site-copy" aria-label="Copy the build command" hidden>

@@ -16,3 +16,16 @@ it("publishes the user guides with working destinations and section links", asyn
     }
   }
 });
+
+it("draws a guide's own parts, and copies it as plain Markdown", async () => {
+  const guides = await userGuides(), all = guides.map((guide) => guide.html).join("\n");
+  // Whatever is not understood would show as its own source.
+  expect(all).not.toMatch(/\[!(?:NOTE|TIP|WARNING)\]|&lt;!--|title=&quot;/u);
+  const asking = guides.find((guide) => guide.href === "/docs/asking");
+  expect(asking.html).toMatch(/class="guide-ask"[^>]*data-title="Vague"/u);
+  expect(guides.flatMap((guide) => guide.parts).filter((part) => part.figure).length).toBeGreaterThan(10);
+  for (const guide of guides) {
+    expect(guide.markdown, guide.href).toMatch(/^# .+/u);
+    expect(guide.markdown, guide.href).not.toMatch(/<!-- figure|\]\((?:\.\/)?[\w-]+\.md/u);
+  }
+});

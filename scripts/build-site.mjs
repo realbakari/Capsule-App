@@ -31,7 +31,7 @@ export async function buildPages(out) {
     const bundle = path.join(temporary, "site.cjs");
     const [{ metafile }] = await Promise.all([
       build({ ...shared, entryPoints: { site: path.join(source, "site-client.ts"), style: path.join(source, "site.css") }, outdir: path.join(out, "site"), entryNames: "[name]-[hash]", chunkNames: "[name]-[hash]",
-        format: "esm", splitting: true, minify: true, target: "es2022", metafile: true, loader: { ".png": "dataurl" } }),
+        format: "esm", splitting: true, minify: true, target: "es2022", metafile: true, loader: { ".png": "dataurl", ".svg": "dataurl" } }),
       build({ ...shared, entryPoints: [path.join(source, "site.tsx")], outfile: bundle, platform: "node", format: "cjs", loader: { ".css": "empty" } }),
     ]);
     const built = (entry) => "/" + path.relative(out, path.resolve(Object.keys(metafile.outputs).find((file) => metafile.outputs[file].entryPoint?.endsWith(entry))));
@@ -51,6 +51,7 @@ export async function buildPages(out) {
       text: section.text.replace(/\s+/g, " ").trim(),
       href: guide.href + (section.id ? `#${section.id}` : ""),
     })))));
+    await Promise.all(guides.map((guide) => write(out, `${guide.href.slice(1)}.md`, guide.markdown)));
     const listed = pages.filter((page) => !page.unlisted);
     await write(out, "sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${listed.map((page) => `  <url><loc>${SITE}${page.path}</loc></url>`).join("\n")}\n</urlset>\n`);
     await write(out, "robots.txt", `User-agent: *\nAllow: /\nSitemap: ${SITE}/sitemap.xml\n`);

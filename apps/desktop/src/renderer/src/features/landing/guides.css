@@ -11,7 +11,7 @@
 .guide-menu, .guide-toc { position: sticky; top: 5.5rem; max-height: calc(100dvh - 7rem); overflow: auto; scrollbar-width: thin; }
 .guide-menu { display: flex; flex-direction: column; }
 .guide-tree { margin-top: 0.75rem; overflow: auto; scrollbar-width: thin; position: relative; }
-.guide-mobile { display: none; }
+.guide-mobile, .guide-here { display: none; }
 /* The overview has no contents list, so its text takes that room. */
 .guide-layout-wide { grid-template-columns: 14rem minmax(0, 58rem); }
 .guide-lead { max-width: 42rem; margin: 0; color: var(--site-link); font-size: 1.1875rem; line-height: 1.6; }
@@ -35,6 +35,7 @@
 .guide-layout nav a, .guide-dialog nav a { display: block; padding: 0.4rem 0.65rem; border-radius: 0.5rem; text-decoration: none; font-size: 0.875rem; line-height: 1.45; color: var(--site-text-2); }
 .guide-layout nav a:hover, .guide-dialog nav a:is(:hover,:focus-visible), .guide-tree a[aria-current], .guide-mobile a[aria-current] { background: var(--site-surface-2); color: var(--site-text); }
 .guide-layout .guide-toc a { font-size: 0.8125rem; }
+.guide-layout nav a[data-inner] { padding-left: 1.4rem; }
 .guide-toc a[aria-current] { color: var(--site-text); }
 .guide-search:not([hidden]), .guide-mobile summary, .guide-copy, .guide-dialog button {
   border: 1px solid var(--site-line-2); background: var(--site-surface); color: var(--site-text-2);
@@ -54,11 +55,44 @@
 .guide-prose li + li { margin-top: 0.65rem; }
 .guide-prose a { color: var(--site-text); text-decoration: underline; text-underline-offset: 0.2em; text-decoration-color: var(--site-text-3); }
 .guide-prose a:hover { text-decoration-color: currentColor; }
-.guide-prose pre, .guide-prose code { font: 0.9rem/1.55 var(--mono); background: var(--site-surface-2); padding: 0.12rem 0.27rem; border-radius: 0.32rem; }
-.guide-prose pre { padding: 1rem; overflow: auto; border-radius: 0.7rem; white-space: pre-wrap; }
-.guide-prose pre code { padding: 0; }
-.guide-prose table { display: block; overflow: auto; border-collapse: collapse; }
-.guide-prose :is(th,td) { min-width: 7rem; font-size: 0.9rem; text-align: left; vertical-align: top; padding: 0.7rem; border-bottom: 1px solid var(--site-line-2); }
+.guide-prose code { padding: 0.12rem 0.3rem; border-radius: 0.32rem; background: var(--site-surface-2); font: 0.9em/1.55 var(--mono); }
+.guide-anchor { margin-left: 0.4rem; color: var(--site-text-3) !important; font-weight: 400; text-decoration: none !important; opacity: 0; transition: opacity var(--site-quick) ease-out; }
+:is(h2, h3):hover > .guide-anchor, .guide-anchor:focus-visible { opacity: 1; }
+/* The first paragraph says what the page is for. */
+.guide-prose > div:first-child > p:first-child { margin-top: 0; font-size: 1.1875rem; line-height: 1.6; }
+
+/* A file, or a command. */
+.guide-prose figure { margin: 1.5rem 0; }
+.guide-code { position: relative; border-radius: 0.75rem; background: var(--site-surface); }
+.guide-code figcaption { padding: 0.65rem 1rem; border-bottom: 1px solid var(--site-line); color: var(--site-text-2); font: 0.8125rem/1.5 var(--mono); }
+.guide-code pre { margin: 0; padding: 0.9rem 1rem; overflow-x: auto; overflow-wrap: normal; border-radius: inherit; }
+.guide-code code { display: block; width: fit-content; min-width: 100%; padding: 0; background: none; color: var(--site-text); font-size: 0.8125rem; line-height: 1.7; }
+.hljs-comment, .hljs-meta { color: var(--site-text-3); }
+.guide-prose .guide-code .guide-copy { position: absolute; top: 0.45rem; right: 0.5rem; }
+.guide-prose .guide-copy { padding: 0.2rem 0.55rem; border-color: transparent; font-size: 0.8125rem; }
+.guide-prose .guide-code .guide-copy { background: var(--site-surface); }
+
+/* A message to send. It sits where your own messages do. */
+.guide-ask { display: grid; justify-items: end; gap: 0.35rem; }
+.guide-ask p { max-width: 34rem; margin: 0; padding: 0.75rem 1rem; border-radius: 1rem 1rem 0.3rem; background: var(--site-surface-2); color: var(--site-text); line-height: 1.6; white-space: pre-line; }
+.guide-ask figcaption { color: var(--site-text-2); font-size: 0.875rem; font-weight: 560; }
+.guide-ask[data-title="Vague"] p { background: none; box-shadow: inset 0 0 0 1px var(--site-line-2); color: var(--site-text-2); }
+.guide-ask[data-title="Clear"] figcaption { color: var(--site-add); }
+.guide-ask .guide-copy { background: none; }
+
+/* A note that stands out from the text around it. */
+.guide-note { margin: 1.5rem 0; padding: 0.9rem 1.1rem; border-radius: 0.75rem; background: var(--site-surface); font-size: 0.9875rem; line-height: 1.65; }
+.guide-note::before { content: attr(aria-label); color: var(--site-text); font-size: 0.875rem; font-weight: 560; }
+.guide-note[data-kind="warning"]::before { color: var(--site-warn); }
+.guide-note p { margin: 0.15rem 0 0; }
+.guide-note p + p { margin-top: 0.6rem; }
+
+.guide-table { margin: 1.5rem 0; overflow-x: auto; }
+.guide-prose table { width: 100%; border-collapse: collapse; }
+.guide-prose :is(th,td) { padding: 0.7rem 1.25rem 0.7rem 0; border-bottom: 1px solid var(--site-line); font-size: 0.9375rem; line-height: 1.55; text-align: left; vertical-align: top; overflow-wrap: break-word; }
+.guide-prose th { color: var(--site-text-2); font-size: 0.875rem; font-weight: 500; }
+.guide-prose td:not(:last-child) { min-width: 8rem; }
+.guide-prose td:last-child { min-width: 12rem; padding-right: 0; }
 .guide-adjacent { display: flex; justify-content: space-between; border-top: 1px solid var(--site-line-2); margin-top: 3rem; padding-top: 1.5rem; }
 .guide-layout .guide-adjacent a { max-width: 50%; color: var(--site-text); }
 .guide-adjacent .guide-next { margin-left: auto; text-align: right; }
@@ -73,16 +107,18 @@
 @media (max-width: 1100px) {
   .guide-layout { grid-template-columns: 13rem minmax(0,42rem); }
   .guide-toc { display: none; }
+  .guide-here { display: block; margin-bottom: 1.75rem; border-block: 1px solid var(--site-line); font-size: 0.9375rem; }
+  .guide-here summary { padding: 0.75rem 0; color: var(--site-text-2); }
+  .guide-here[open] summary { color: var(--site-text); }
+  .guide-here nav { padding-bottom: 0.75rem; }
 }
 @media (max-width: 800px) {
   .guide-layout { display: block; padding-top: 1.25rem; max-width: 44rem; }
   .guide-menu { position: static; max-height: none; margin-bottom: 1.8rem; gap: 0.6rem; }
   .guide-tree, .guide-search kbd { display: none; }
   .guide-mobile { display: block; }
-  .guide-mobile summary { display: list-item; }
   .guide-mobile nav { max-height: 52dvh; overflow: auto; }
   .guide-mobile nav a { padding-block: 0.75rem; }
   .guide-dialog { margin-top: 3dvh; }
   .guide-dialog nav { max-height: 35dvh; }
 }
-.guide-prose pre .guide-copy { float: right; margin: 0 0 0.5rem 0.75rem; font-size: 0.8rem; padding-block: 0.25rem; }

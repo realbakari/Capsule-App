@@ -27,6 +27,7 @@
   --site-primary-hover: light-dark(#38362f, #d6d5cf);
   --site-on-primary: light-dark(#fbfaf8, #0d0d0c);
   --site-add: light-dark(#3d6b3a, #86c793);
+  --site-warn: light-dark(#735c10, #d6c37a);
   --site-focus: var(--site-text);
   --site-bar: light-dark(rgb(251 250 248 / 82%), rgb(13 13 12 / 78%));
   --site-shadow: light-dark(rgb(31 30 28 / 22%), rgb(0 0 0 / 55%));
@@ -263,8 +264,8 @@ a:hover > strong > .site-arrow { color: var(--site-text); transform: translateX(
 .site-download-grid h3 { display: flex; align-items: center; margin: 0; font-size: 1.25rem; font-weight: 600; letter-spacing: -0.02em; }
 .site-download-grid article > div p { margin: 0.25rem 0 0; color: var(--site-text-2); font-size: 0.9375rem; }
 .site-source { margin-top: 1rem; border-radius: 1rem; box-shadow: 0 0 0 1px var(--site-line); }
-.site-source summary, .site-question-list summary, .site-mobile-nav summary { display: flex; align-items: center; justify-content: space-between; gap: 1rem; cursor: pointer; list-style: none; }
-.site-source summary::-webkit-details-marker, .site-question-list summary::-webkit-details-marker, .site-mobile-nav summary::-webkit-details-marker { display: none; }
+.site summary { display: flex; align-items: center; justify-content: space-between; gap: 1rem; cursor: pointer; list-style: none; }
+.site summary::-webkit-details-marker { display: none; }
 .site-source summary { padding: 1.125rem 1.5rem; border-radius: 1rem; font-weight: 500; }
 .site details[open] > summary .site-chevron { transform: scaleY(-1); }
 .site-source-body { display: grid; gap: 0.875rem; justify-items: start; padding: 0 1.5rem 1.5rem; }

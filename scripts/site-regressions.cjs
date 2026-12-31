@@ -190,8 +190,8 @@ app.whenReady().then(async () => {
       await waitFor("location.pathname.startsWith('/docs/') && document.querySelector('.guide h1')");
       assert.equal(await evaluate("document.querySelectorAll('.guide-tree [aria-current=page]').length"), 1);
       await waitFor("!document.querySelector('header > .guide-copy').hidden");
-      await evaluate("window.copied = ''; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { copied = text; } } }); document.querySelector('header > .guide-copy').click()");
-      await waitFor("copied.startsWith(document.querySelector('.guide h1').innerText) && document.querySelector('header > .guide-copy').textContent === 'Copied'");
+      await evaluate("window.copied = ''; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write: async ([item]) => { copied = await (await item.getType('text/plain')).text(); } } }); document.querySelector('header > .guide-copy').click()");
+      await waitFor("copied.startsWith('# ' + document.querySelector('.guide h1').innerText) && document.querySelector('header > .guide-copy').textContent === 'Copied'");
     },
   };
 

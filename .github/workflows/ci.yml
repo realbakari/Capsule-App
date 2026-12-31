@@ -25,7 +25,7 @@ jobs:
     # A hung runner otherwise burns six hours of the account's minutes.
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup
       - name: Typecheck and lint
         run: |
@@ -45,7 +45,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup
       - name: Run a quarter of the tests
         run: pnpm test --exclude "scripts/*-regressions.test.mjs" --shard=${{ matrix.shard }}/4
@@ -71,7 +71,7 @@ jobs:
           - name: programs and controls
             files: packages/terminal packages/harness packages/simulator packages/config apps/desktop/src/main scripts/control-regressions.test.mjs scripts/shell-chrome-regressions.test.mjs scripts/site-regressions.test.mjs scripts/app-regressions.test.mjs scripts/media-regressions.test.mjs scripts/browser-access-regressions.test.mjs
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup
       - name: Run the tests that need a Mac
         run: pnpm test ${{ matrix.files }}
@@ -84,7 +84,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup
       - name: Build application
         run: pnpm build
@@ -100,7 +100,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup
       - name: Run the tests the other Mac jobs leave out
         run: >-
@@ -114,7 +114,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup
       - name: Verify renderer on Windows
         run: pnpm test scripts/renderer-regressions.test.mjs
