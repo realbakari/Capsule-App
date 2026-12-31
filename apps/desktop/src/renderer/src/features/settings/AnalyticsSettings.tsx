@@ -46,7 +46,7 @@ export function AnalyticsSettings({ settings, patch }: {
         }} />
     </SettingRow>
     <AdvancedRows label="What a report contains">
-      <p className="settings-advanced-note">A random installation identifier, the app version, operating system, agent, how the turn ran, its outcome and duration, and Capsule's CPU and memory use. Reports go to a US analytics service, which sees your network address. There is no session recording or click tracking.</p>
+      <p className="settings-advanced-note">A random installation identifier, the app version, operating system, agent, how the turn ran, its outcome and duration, and Capsule’s CPU and memory use. Reports go to a US analytics service, which sees your network address. There is no session recording or click tracking.</p>
       <p className="settings-advanced-note">Turning reports off discards unsent ones and removes the local identifier. Reports already delivered are not erased.</p>
     </AdvancedRows>
     {!api.isDesktop ? <p className="faint">Change this choice on the host computer.</p> : <>

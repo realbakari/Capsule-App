@@ -61,12 +61,15 @@
 .thread-ask-top { display: flex; align-items: baseline; gap: 0.5rem; min-width: 0; }
 .thread-ask-top .thread-title { flex: 1; }
 .thread-ask-top .row-slot { flex: none; width: 0.875rem; align-self: center; }
-.thread-ask .thread-meta { flex: none; padding-right: 0; }
+/* The time keeps its place under the button that covers it, so the title never wraps anew and the list never moves under the pointer. */
+.sidebar .thread-row.thread-ask .thread-meta { flex: none; width: auto; padding-right: 0; }
 .sidebar .thread-ask .thread-title .truncate { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--text); font-weight: var(--weight-semibold); line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
-/* Whole, as far as a list can hold it: eight lines, then the conversation has the rest. */
-.thread-ask-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 8; overflow: hidden; color: var(--subtext-1); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; }
+/* Enough to know what is asked: four lines, then the conversation has the rest. */
+.thread-ask-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; color: var(--subtext-1); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; }
 .thread-ask-text.question { color: var(--text); font-size: var(--text-ui); }
-.thread-ask-text code { color: var(--text); font: var(--text-xs)/1.5 var(--mono); white-space: break-spaces; unicode-bidi: isolate; }
+.thread-ask-text code { margin-inline-start: 0.125rem; color: var(--text); font: var(--text-xs)/1.5 var(--mono); white-space: break-spaces; unicode-bidi: isolate; }
+.thread-ask-text .request-folders, .thread-ask-rest { color: var(--text-muted); }
+.thread-ask-rest { margin-top: -0.25rem; font-size: var(--text-xs); }
 .thread-ask-text mark { background: none; color: var(--yellow); }
 .thread-ask-risk { display: flex; align-items: flex-start; gap: 0.25rem; line-height: 1rem; color: var(--red); font-size: var(--text-xs); font-weight: var(--weight-medium); }
 .thread-ask-risk svg { flex: none; margin-top: 0.125rem; }
@@ -76,7 +79,7 @@
 .thread-ask-foot .thread-agent { margin-left: auto; color: var(--text-muted); }
 /* The actions take the place of the age, on the title's line. */
 .sidebar .thread-row.thread-ask .thread-quick-actions { top: 0.375rem; right: 0.5rem; transform: none; }
-.sidebar .thread-row.thread-ask:is(:hover, :focus-within, [data-menu-open]) .thread-title { margin-right: 0.5rem; }
+.sidebar .thread-row.thread-ask:is(:hover, :focus-within, [data-menu-open]) .thread-title { margin-right: 0; }
 .thread-status.done { color: var(--green); }
 .sidebar .sidebar-shelves { margin-top: 0.5rem; padding-top: 0.375rem; border-top: 1px solid var(--border-color); }
 .sidebar .sidebar-shelves .sidebar-shelf-toggle { padding-left: var(--sidebar-row-inset); }

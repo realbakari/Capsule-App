@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type CSSProperties, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Sidebar } from "../features/shell/Sidebar";
 import { Inspector } from "../features/shell/Inspector";
@@ -25,7 +25,7 @@ function ResizeFixture({ change, enabled = true }: { change: (delta: number) => 
 function SidebarFixture({ base }: { base: Record<string, unknown> }) {
   const [sidebarWidth, setSidebarWidth] = useState(264);
   window.testWorkspace = { ...base, sidebarWidth, setSidebarWidth };
-  return <div data-sidebar-width={sidebarWidth}><Sidebar /></div>;
+  return <div data-sidebar-width={sidebarWidth} style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}><Sidebar /></div>;
 }
 
 export async function runPanelRegressions(host: HTMLElement, base: Record<string, unknown>) {
@@ -230,6 +230,15 @@ export async function runPanelRegressions(host: HTMLElement, base: Record<string
     assert(tray.querySelector('h3 span')?.textContent === String(tray.querySelectorAll('.thread-ask').length) && document.querySelectorAll('.sidebar-recents [data-thread-item][aria-label^="Review access"]').length === 1,
       "The waiting count is wrong or a waiting conversation is listed twice");
     assert(tray.compareDocumentPosition(branched) & Node.DOCUMENT_POSITION_FOLLOWING, "What waits on you is not first");
+    // The row's button covers its time. The title keeps its width, or a two-line one closes up and the rows below move under the pointer.
+    const styles = document.getElementById("composer-test-styles") as HTMLStyleElement, media = styles.media;
+    styles.media = "all";
+    const titleWidth = () => waitingRow.querySelector('.thread-title')!.getBoundingClientRect().width, resting = titleWidth();
+    waitingRow.setAttribute("data-menu-open", "");
+    assert(titleWidth() === resting, `Reaching for what waits on you rewraps its title: ${resting} became ${titleWidth()}`);
+    assert(resting > 100, `The waiting title was not laid out: ${resting}`);
+    waitingRow.removeAttribute("data-menu-open");
+    styles.media = media;
     // Opening it leaves the list where it was: the row under the pointer must not move away.
     const height = tray.getBoundingClientRect().height, needs = waitingRow.textContent;
     const waitingBase = window.testWorkspace;

@@ -52,7 +52,7 @@ describe("an agent's own commands", () => {
       expect(agentCommandRefusal({ name: "compact", session: live(key), commands, agentName: "Claude Code" })).toBeUndefined();
     }
     expect(agentCommandRefusal({ name: "compact", session: live("agent:claude:acp:1"), commands, agentName: "Claude Code" })).toContain("runs through the Gateway");
-    expect(agentCommandRefusal({ name: "missing", session: live("direct:claude:claude:1"), commands, agentName: "Claude Code" })).toContain("doesn't offer /missing");
+    expect(agentCommandRefusal({ name: "missing", session: live("direct:claude:claude:1"), commands, agentName: "Claude Code" })).toContain("doesn’t offer /missing");
   });
 
   const saved = (harnessId: string, over: Partial<SessionRef> = {}) => ({ id: "thread", harnessId, harnessState: "closed", directSession: { sessionId: "native", harnessId }, ...over }) as SessionRef;
@@ -62,7 +62,7 @@ describe("an agent's own commands", () => {
       expect(compactCommandFor({ session: saved(id), agentId: id, live: false })).toBe("compact");
       expect(agentCommandRefusal({ name: "compact", session: saved(id), agentName: id })).toBeUndefined();
       // Only that one: the others are not known until the agent reports them.
-      expect(agentCommandRefusal({ name: "review", session: saved(id), agentName: id })).toContain("doesn't offer /review until it is running");
+      expect(agentCommandRefusal({ name: "review", session: saved(id), agentName: id })).toContain("doesn’t offer /review until it is running");
     }
     expect(compactCommandFor({ session: saved("grok"), agentId: "grok", live: false })).toBeUndefined();
     // Another agent picked for the next message has none of that session.

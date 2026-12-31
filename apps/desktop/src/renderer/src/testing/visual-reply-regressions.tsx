@@ -24,7 +24,7 @@ export async function runVisualReplyRegressions(host: HTMLElement) {
     assert(!container.querySelector(".md-chart"), "An unfinished chart was drawn");
     show(fence("chart", JSON.stringify({ ...bars, series: [{ name: "Passed", values: [1] }] })));
     await until(() => container.querySelector(".md-media-note"));
-    assert(container.querySelector(".md-media-note")!.textContent!.includes("Passed has 1 values for 3 x values."), "A chart that is wrong does not say why");
+    assert(container.querySelector(".md-media-note")!.textContent!.includes("Passed has 1 value for 3 on the x axis."), "A chart that is wrong does not say why");
     assert(container.querySelector(".msg-code")!.textContent!.includes("Tests by day"), "A chart that is wrong lost its source");
 
     show(fence("chart", JSON.stringify(bars)));
@@ -32,7 +32,7 @@ export async function runVisualReplyRegressions(host: HTMLElement) {
     const plot = container.querySelector<HTMLElement>(".md-chart-plot")!;
     assert(plot.scrollWidth <= plot.clientWidth, "A chart is wider than the reply");
     const series = Array.from(container.querySelectorAll(".md-chart-bar"), (bar) => bar.getAttribute("data-series"));
-    assert(series.join() === "1,2,1,2,2", `Bars lost track of their series: ${series.join()}`);
+    assert(series.join() === "good,bad,good,bad,bad", `What failed must not look like what passed: ${series.join()}`);
     const box = plot.getBoundingClientRect();
     plot.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: box.left + box.width / 2, clientY: box.top + 60 }));
     await until(() => container.querySelector(".md-chart-tip"));
@@ -48,6 +48,23 @@ export async function runVisualReplyRegressions(host: HTMLElement) {
     container.querySelector<HTMLButtonElement>(".md-chart .md-media-button")!.click();
     await until(() => container.querySelector(".md-chart-table"));
     assert(container.querySelectorAll(".md-chart-table tbody tr").length === 3, "The table left out a row");
+
+    const chosen: string[] = [];
+    const options = "# Local file (recommended)\nNo account.\n+ Nothing to set up\n# Sync service\n- Needs a server";
+    const offer = (text: string) => root.render(<div className="msg-body"><MarkdownBody content={text} onChoose={(name) => chosen.push(name)} /></div>);
+    offer(`\`\`\`options\n${options.slice(0, 60)}`);
+    await until(() => container.querySelectorAll(".md-option").length === 1);
+    assert(!container.querySelector(".md-option button"), "An option could be chosen before the agent finished offering them");
+    offer(fence("options", options));
+    await until(() => container.querySelectorAll(".md-option button").length === 2);
+    const [first, second] = Array.from(container.querySelectorAll(".md-option"), (option) => option.getBoundingClientRect()) as [DOMRect, DOMRect];
+    assert(first.top === second.top && first.height === second.height, "Options are not side by side");
+    container.querySelector<HTMLButtonElement>('[aria-label="Choose Sync service"]')!.click();
+    assert(chosen.join() === "Sync service", `Choosing an option answered ${chosen.join()}`);
+    show(fence("options", options));
+    await until(() => container.querySelector(".md-option") && !container.querySelector(".md-option button"));
+    show(fence("options", "verbose = true"));
+    await until(() => container.querySelector(".msg-code")?.textContent?.includes("verbose = true"));
 
     show(fence('html preview height=9999 title="Sign in"', '<a href="https://example.test">Out</a><script>parent.postMessage("ran", "*")</script>'));
     await until(() => container.querySelector(".md-mockup-frame"));

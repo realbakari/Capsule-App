@@ -69,8 +69,8 @@ export function PermissionRulesCard() {
     <FoldedSection title="Permission rules" summary={diagnostics?.safeMode ? "Off in safe mode" : total === 0 ? "None" : `${total} ${total === 1 ? "rule" : "rules"}`}>
       <div className="card permission-rules">
         <p className="muted">
-          Rules answer an agent's permission requests before they reach you, for every agent Capsule drives. Deny wins over ask, and ask over allow.
-          Each answer is noted in the turn's work log.
+          Rules answer an agent’s permission requests before they reach you, for every agent Capsule drives. Deny wins over ask, and ask over allow.
+          Each answer is noted in the turn’s work log.
         </p>
         {LISTS.map(({ list: name, label, hint }) => {
           const rules = permissions?.[name] ?? [];

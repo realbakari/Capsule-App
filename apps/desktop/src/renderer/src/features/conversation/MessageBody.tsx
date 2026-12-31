@@ -19,7 +19,7 @@ import { splitPathAndPosition, toWorkspaceRelative } from "../../lib/paths";
  * reach the system browser. A paired device has no browser panel, so there a
  * link opens in a new tab of that device's browser.
  */
-export function MessageBody({ content, githubBaseUrl, threadImages = false, asTyped, streaming }: { content: string; githubBaseUrl?: string; threadImages?: boolean; /** The person's own message. */ asTyped?: boolean; /** The agent is still writing it. */ streaming?: boolean }) {
+export function MessageBody({ content, githubBaseUrl, threadImages = false, asTyped, streaming, onChoose }: { content: string; githubBaseUrl?: string; threadImages?: boolean; /** The person's own message. */ asTyped?: boolean; /** The agent is still writing it. */ streaming?: boolean; /** Answer with one of the options in it. */ onChoose?: (name: string) => void }) {
   const { api, projectId, project, session, openFile, setBrowserUrl, setInspectorOpen, setInspectorTab, setNotice, setTerminalOpen } = useWorkspace();
   const root = session?.workingDirectory ?? project?.workingDirectory;
   const loadImage = useMemo<LoadImage | undefined>(() => threadImages && projectId && root ? async (path) => {
@@ -72,6 +72,7 @@ export function MessageBody({ content, githubBaseUrl, threadImages = false, asTy
       onOpenLink={openLink}
       onLinkMenu={onLinkMenu}
       onFileMenu={onFileMenu}
+      onChoose={onChoose}
       onTypeCommand={api.isDesktop === true ? typeCommand : undefined}
     />
     {menu && <ActionMenu items={menu.items} point={menu.point} onClose={() => setMenu(undefined)}

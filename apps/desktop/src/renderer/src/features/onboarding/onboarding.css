@@ -188,8 +188,8 @@ select.first-run-start-in { justify-self: start; min-width: 0; max-width: 100%; 
 
 /* The sidebar's setup checklist: a compact card where the empty state was. */
 .setup-checklist {
-  margin: 0.5rem var(--sidebar-content-inset, 0.75rem) 0.75rem;
-  padding: 0.55rem 0.4rem 0.45rem;
+  margin: 0.5rem 0 0.75rem;
+  padding: 0.55rem 0.375rem 0.45rem;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--text) 3%, transparent);

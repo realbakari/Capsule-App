@@ -217,6 +217,11 @@ export function commitLabel(commit: ReviewCommit): string {
 const TEST_FOLDER = /^(?:__(?:tests|mocks|snapshots|screenshots|image_snapshots)__|tests?|testing|specs?|e2e(?:-tests)?|integration[_-]tests?|.+\.(?:spec|test)\.[^.]+-snapshots)$/;
 const TEST_NAME = /(?:^(?:setupTests|testFixtures|(?:jest|vitest)\.setup)\.[^.]+$|[._-](?:test|spec|e2e)s?\.[^.]+$|^test_.+\.py$|_test\.(?:go|py|rb|exs?)$|_spec\.rb$|(?:Tests?|Spec)\.(?:java|kt|swift|cs|scala)$)/;
 
+const LOCK_NAME = /(?:^|\/)(?:[^/]*[-.]lock(?:\.(?:json|ya?ml|hcl))?|bun\.lockb|npm-shrinkwrap\.json|gradle\.lockfile|go\.sum|Package\.resolved)$/i;
+
+/** Whether a package manager wrote this file, so that nobody reads it line by line. */
+export const isLockFile = (path: string): boolean => LOCK_NAME.test(path);
+
 /** Whether a path looks like a test, a fixture folder of tests, or a test helper, by common conventions. */
 export function isTestPath(path: string): boolean {
   const parts = path.split("/");

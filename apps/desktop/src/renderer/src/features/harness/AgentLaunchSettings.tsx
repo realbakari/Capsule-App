@@ -84,7 +84,7 @@ function LaunchOptions({ harness, override, editable, save }: {
     <p className="faint harness-launch-note">
       {harness.runtimeRoute === "direct"
         ? `Used each time Capsule starts ${harness.name}. Conversations already open keep how they started.`
-        : `${harness.name} runs through the Gateway now, which starts it from the Gateway host's own setup, so these are not used. They apply when Capsule runs it on this computer.`}
+        : `${harness.name} runs through the Gateway now, which starts it from the Gateway host’s own setup, so these are not used. They apply when Capsule runs it on this computer.`}
     </p>
     <SettingRow label="Binary path" hint={`Run this program instead of the ${command} found on PATH.`} stacked>
       <input

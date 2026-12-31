@@ -266,7 +266,7 @@ export function SettingsView() {
                   onRestore={() =>
                     setConfirm({
                       title: `Restore ${SETTINGS_SECTION_LABELS[tab]} defaults?`,
-                      detail: `${resetSummary(tab, modifiedKeys(config))} Your user settings file no longer sets anything here.${projectConfig ? " Values this project's files set still apply in it." : ""} Other sections, and any saved tokens, are left alone.`,
+                      detail: `${resetSummary(tab, modifiedKeys(config))} Your user settings file no longer sets anything here.${projectConfig ? " Values this project’s files set still apply in it." : ""} Other sections, and any saved tokens, are left alone.`,
                       confirmLabel: "Restore defaults",
                       danger: true,
                       onConfirm: () => { setConfirm(undefined); void attempt(restoreDefaults); },
@@ -362,7 +362,6 @@ export function SettingsView() {
                 <div className="card">
                   <p className="muted">
                     Optional. Connect an OpenClaw Gateway for its agents, plugins and messaging channels.
-                    Agents on this computer do not need one.
                   </p>
                   <SettingRow label="Gateway URL" setting="gatewayUrl" hint="The address the Gateway listens on.">
                     <input

@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { cloneAddress } from "../../lib/clone-url";
+import { matchesSearch } from "../../lib/menu-search";
 import { useModalFocus } from "../../lib/modal-focus";
 import { FolderIcon, FolderPlusIcon, GitBranchIcon, GlobeIcon, SearchIcon } from "./icons";
 
@@ -47,14 +48,9 @@ export function AddProjectPicker({
   useModalFocus(dialog, true, onClose, "input");
 
   const matches = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return SOURCES;
     const address = cloneAddress(query);
     if (address) return [{ ...SOURCES.find((source) => source.id === "git-url")!, label: `Clone ${address}`, detail: "Choose where to put it next" }];
-    return SOURCES.filter(
-      (source) =>
-        source.label.toLowerCase().includes(needle) || source.detail.toLowerCase().includes(needle),
-    );
+    return SOURCES.filter((source) => matchesSearch(source.label, query) || matchesSearch(source.detail, query));
   }, [query]);
   const pick = (id: ProjectSourceId) => onPick(id, cloneAddress(query));
   const active = Math.min(index, Math.max(0, matches.length - 1));

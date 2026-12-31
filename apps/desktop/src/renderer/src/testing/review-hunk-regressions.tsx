@@ -110,6 +110,19 @@ export async function runReviewHunkRegressions(host: HTMLElement, base: Record<s
     viewOption("Ignore whitespace")!.click();
     await until(() => !ignoreWhitespaceFor("review-whitespace", false) && document.querySelector(".hunk-action"));
 
+    const styled = "diff --git a/page.css b/page.css\n--- a/page.css\n+++ b/page.css\n@@ -1,1 +1,2 @@\n .page {\n+  transition: all 1s;\n";
+    const designed = (builtInGuides: boolean) => ({ ...workspace, settings: { ...(base.settings as object), builtInGuides }, api: { ...api, gitScopedDiff: async () => ({ patch: styled }) } });
+    window.testWorkspace = designed(true);
+    root.render(<ReviewDiff key="design" projectId="review-fixture" sessionId="review-thread" thread="review-design" selection={{ kind: "uncommitted" }} ignoreWhitespace={false} onShowAll={() => {}} />);
+    await until(() => document.querySelector(".design-notes summary")?.textContent === "1 design note");
+    document.querySelector<HTMLButtonElement>(".design-notes .chip")!.click();
+    await until(() => !document.querySelector(".design-notes") && document.querySelector(".review-notes-tray"));
+    assert(document.querySelector(".review-diff-files")!.textContent!.includes("This animates every property"), "A design note did not go to its line");
+    window.testWorkspace = designed(false);
+    root.render(<ReviewDiff key="undesigned" projectId="review-fixture" sessionId="review-thread" thread="review-undesigned" selection={{ kind: "uncommitted" }} ignoreWhitespace={false} onShowAll={() => {}} />);
+    await until(() => heads().length === 1);
+    assert(!document.querySelector(".design-notes"), "Design notes show with the setting off");
+
     window.testWorkspace = { ...workspace, api: { ...api, gitScopedDiff: async () => ({ patch: PATCHES.uncommitted, base: "main" }) } };
     root.render(<ReviewDiff key="branch" projectId="review-fixture" sessionId="review-thread" thread="review-thread" selection={{ kind: "branch" }} ignoreWhitespace={false} onShowAll={() => {}} />);
     await until(() => document.querySelector(".review-diff")?.textContent?.includes("Since this branch left main."));
@@ -161,7 +174,8 @@ export async function runReviewHunkRegressions(host: HTMLElement, base: Record<s
       api: { ...api, openInApp: async (...args: unknown[]) => { opens.push(args); },
         gitScopedDiff: async (_project: string, scope: keyof typeof PATCHES) => ({ patch: (scope === "uncommitted" ? PATCHES.uncommitted + testHead + binary : PATCHES[scope]),
           omitted: scope === "uncommitted" ? [{ path: "big.log", reason: "too-large", bytes: 2 * 1024 * 1024 }, ...Array.from({ length: 22 }, (_, index) => ({ path: `gen/${index}.ts`, reason: "limit" }))] : undefined }) } };
-    root.render(<ReviewDiff key="large" projectId="review-fixture" sessionId="review-thread" thread="review-large" selection={{ kind: "uncommitted" }} ignoreWhitespace={false} onShowAll={() => {}} onShowFile={(file) => shownFiles.push(file)} />);
+    const drawLarge = () => root.render(<ReviewDiff key="large" projectId="review-fixture" sessionId="review-thread" thread="review-large" selection={{ kind: "uncommitted" }} ignoreWhitespace={false} onShowAll={() => {}} onShowFile={(file) => shownFiles.push(file)} />);
+    drawLarge();
     await until(() => document.querySelector(".review-omitted"));
     const omittedBox = document.querySelector<HTMLElement>(".review-omitted")!;
     assert(omittedBox.querySelector(".review-omitted-head")?.textContent === "23 files not shown", "The omitted files are not counted");
@@ -180,6 +194,19 @@ export async function runReviewHunkRegressions(host: HTMLElement, base: Record<s
     await until(() => copied[0] === "app.ts");
     const headRow = document.querySelector<HTMLElement>(".review-diff .file-diff-head-row")!;
     assert(getComputedStyle(headRow.querySelector(".file-diff-head-actions")!).opacity === "0", "Header actions show before the header is pointed at");
+    // In a project that is a folder of its repository, Git names the file from further up.
+    const pencil = () => document.querySelector<HTMLButtonElement>('[aria-label="Edit app.ts in Files"]');
+    const edits: string[] = [];
+    const shown = window.testWorkspace;
+    const inFolder = (prefix?: string) => { window.testWorkspace = { ...shown, git: { files: [], prefix }, openFile: (file: string) => { edits.push(file); } }; drawLarge(); };
+    inFolder();
+    await until(pencil);
+    pencil()!.click();
+    assert(/^\/fixture\/repo\/app\.ts:\d+$/.test(edits[0] ?? ""), `The pencil opens ${edits[0]}, not this folder's own file`);
+    inFolder("packages/app/");
+    await until(() => !pencil());
+    inFolder();
+    await until(pencil);
     const openApp = document.querySelector<HTMLButtonElement>('[aria-label="Open app.ts in editor"]')!;
     openApp.click();
     await until(() => opens.length === 2);
@@ -291,21 +318,21 @@ export async function runReviewHunkRegressions(host: HTMLElement, base: Record<s
     assert(draft === "Review comments:\n- app.ts:23 — unchanged", `A note on an unchanged line reads as removed: ${JSON.stringify(draft)}`);
     window.testWorkspace = workspace;
 
-    // A historical diff can span several pages even with a clean working tree.
+    // A historical diff can be long even with a clean working tree.
     const changes = Array.from({ length: 12 }, (_, i) => head.replaceAll("app.ts", `src/module-${i}/app.ts`) + stagedHunk).join("");
     window.testWorkspace = { ...workspace, api: { ...api, isDesktop: false, turnDiff: async () => ({ patch: changes }) } };
     root.render(<ReviewDiff key="finder" projectId="review-fixture" sessionId="review-thread" thread="review-finder"
       selection={{ kind: "turn", runId: "saved" }} ignoreWhitespace={false} onShowAll={() => {}} />);
     const toggleFinder = () => host.querySelector<HTMLButtonElement>('.review-diff-bar [aria-label="Jump to file"]');
     await until(() => host.querySelector('[data-review-file="src/module-0/app.ts"]') && toggleFinder());
-    const foldAll = () => host.querySelector<HTMLButtonElement>('.review-diff-bar [aria-label$=" page"]')!;
-    assert(foldAll().getAttribute("aria-label") === "Collapse page", "The fold control is unnamed or ignores paging");
+    const foldAll = () => host.querySelector<HTMLButtonElement>('.review-diff-bar [aria-label$=" all"]')!;
+    assert(foldAll().getAttribute("aria-label") === "Collapse all", "The fold control is unnamed");
     foldAll().click();
-    await until(() => !host.querySelector(".file-diff-body") && foldAll().getAttribute("aria-label") === "Expand page");
+    await until(() => !host.querySelector(".file-diff-body") && foldAll().getAttribute("aria-label") === "Expand all");
     toggleFinder()!.click();
     const finderField = () => host.querySelector<HTMLInputElement>(".review-finder input");
     await until(() => finderField() && document.activeElement === finderField());
-    assert(host.querySelectorAll(".review-finder-item").length === 12, "File search did not cover every diff page");
+    assert(host.querySelectorAll(".review-finder-item").length === 12, "File search did not cover files further down");
     const edited = host.querySelector<HTMLElement>(".review-finder-item")!;
     assert(edited.title === "src/module-0/app.ts" && !edited.textContent?.includes("→"), `An edited file reads as renamed: ${edited.title}`);
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(finderField(), "APP module-11");
@@ -368,6 +395,16 @@ export async function runReviewHunkRegressions(host: HTMLElement, base: Record<s
     showWords("words-changed");
     await until(() => host.querySelector(".file-diff-head"));
     assert(host.querySelector(".file-diff-body") && !host.querySelector<HTMLInputElement>('[aria-label="Viewed app.ts"]')!.checked, "A file that changed after it was viewed stayed folded");
+    // A lock file is not what anyone came to read, unless it is all there is.
+    const locked = worded.replaceAll("app.ts", "pnpm-lock.yaml");
+    for (const [key, patch] of [["lock-beside", `${locked}\n${worded.replace("rate;", "otherRate;")}`], ["lock-alone", locked]] as const) {
+      root.render(null);
+      await until(() => !host.querySelector(".review-diff"));
+      window.testWorkspace = { ...workspace, api: { ...api, gitScopedDiff: async () => ({ patch }) } };
+      showWords(key);
+      await until(() => host.querySelector(".file-diff-body"));
+      assert(host.querySelectorAll(".file-diff-body").length === 1 && Boolean(host.querySelector('[data-review-file="pnpm-lock.yaml"] .file-diff-body')) === (key === "lock-alone"), `Review folds the wrong files: ${key}`);
+    }
     window.testWorkspace = workspace;
 
     // Each scope is a palette command that selects it and opens Review.

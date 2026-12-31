@@ -109,8 +109,8 @@ export function StatusLineSettings() {
       <h3>Status line</h3>
       <p className="muted">A line under the composer for what you want to see at a glance. Pick items, or run your own command and show what it prints.</p>
       {failure && <p className="commands-card-error" role="alert">{failure}</p>}
-      {fromProject && <p className="muted">This project's settings file{projectSource ? <> (<code>{projectSource.path.split("/").slice(-2).join("/")}</code>)</> : null} sets the status line here. Change it there, or open another project to change your own.</p>}
-      {!fromProject && fromPlugin && <p className="muted">A plugin sets this status line. Changing it here replaces the plugin's with your own.</p>}
+      {fromProject && <p className="muted">This project’s settings file{projectSource ? <> (<code>{projectSource.path.split("/").slice(-2).join("/")}</code>)</> : null} sets the status line here. Change it there, or open another project to change your own.</p>}
+      {!fromProject && fromPlugin && <p className="muted">A plugin sets this status line. Changing it here replaces the plugin’s with your own.</p>}
       <ul className="status-line-items" aria-label="Status line items">
         {order.map((item) => {
           const on = items.includes(item);
@@ -135,11 +135,11 @@ export function StatusLineSettings() {
           : preview.length ? <div className="status-line" data-mode="items"><span className="status-line-row">{preview.map((part) => <span key={part.item} className="status-line-part" data-tone={part.tone}>{part.text}</span>)}</span></div>
           : <span className="faint">Pick an item to see it here.</span>}
       </div>
-      {current?.command && <p className="muted">{fromPlugin ? "The plugin's" : "Your"} command replaces the items while it is set. The preview shows its output for the open thread.</p>}
+      {current?.command && <p className="muted">{fromPlugin ? "The plugin’s" : "Your"} command replaces the items while it is set. The preview shows its output for the open thread.</p>}
       <h4 className="commands-card-subhead">Your own command</h4>
       <p className="muted">
         Runs on this computer with the conversation as JSON on stdin, at most once a second, and prints up to two lines. Colours are kept.
-        Only your own settings file can set it; a project's file cannot.
+        Only your own settings file can set it; a project’s file cannot.
       </p>
       <div className="status-line-command">
         <input type="text" spellCheck={false} aria-label="Status line command" placeholder="~/.capsule/statusline.sh" value={command} disabled={!editable}

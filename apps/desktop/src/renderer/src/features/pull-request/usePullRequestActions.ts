@@ -48,7 +48,7 @@ export function usePullRequestActions({ detail, host, confirm, onDone, onNotice 
       ready: detail.isDraft ? ask("ready", { title: `Mark #${number} ready for review?`, detail: "It stops being a draft, and GitHub may ask reviewers to look at it.", confirmLabel: "Mark ready" }) : undefined,
       close: ask("close", { title: `Close #${number} without merging?`, detail: "Its branch and commits stay on GitHub. You can reopen it there.", confirmLabel: "Close pull request", danger: true }),
       rerun: detail.checkRuns.some(({ state }) => state === "failure" || state === "cancelled")
-        ? ask("rerun", { title: `Run the failed checks of #${number} again?`, detail: "GitHub Actions starts only the jobs that failed on this commit. This uses the repository's Actions minutes.", confirmLabel: "Run again" }) : undefined,
+        ? ask("rerun", { title: `Run the failed checks of #${number} again?`, detail: "GitHub Actions starts only the jobs that failed on this commit. This uses the repository’s Actions minutes.", confirmLabel: "Run again" }) : undefined,
     } satisfies Partial<Record<PullRequestAction["kind"], (() => void) | undefined>>,
   };
 }

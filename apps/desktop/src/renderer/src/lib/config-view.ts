@@ -31,8 +31,8 @@ const FILE_LABELS: Record<FileScope, string> = {
 /** The "Save to" choices, in the order the control shows them. */
 export const SAVE_TARGETS: ReadonlyArray<{ scope: WritableScope; label: string; detail: string }> = [
   { scope: "user", label: "You", detail: "Your user settings file, for every project." },
-  { scope: "project", label: "This project", detail: "The project's .capsule/settings.json, shared with everyone who commits it." },
-  { scope: "local", label: "This project, only me", detail: "The project's .capsule/settings.local.json, never committed." },
+  { scope: "project", label: "This project", detail: "The project’s .capsule/settings.json, shared with everyone who commits it." },
+  { scope: "local", label: "This project, only me", detail: "The project’s .capsule/settings.local.json, never committed." },
 ];
 
 /** A file that set a value, as a provenance chip names and opens it. */

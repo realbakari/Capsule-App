@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { fenceUntrusted, FENCE_LABELS, resolvedContext, type GithubIssue, type ResolvedContext } from "@capsule/shared";
 import { CircleDotIcon } from "../shell/icons";
 import type { SuggestItem } from "./ComposerMenu";
+import { matchesSearch } from "../../lib/menu-search";
 
 interface IssueApi { isDesktop?: boolean; listGithubIssues: (projectId: string) => Promise<{ items?: GithubIssue[]; error?: string }> }
 
@@ -10,9 +11,8 @@ const cache = new Map<string, { at: number; items: GithubIssue[] }>();
 
 /** Issues matching what follows `#`: a number from its start, or words of the title. */
 export function matchIssues(issues: readonly GithubIssue[], query: string): GithubIssue[] {
-  const needle = query.toLowerCase();
-  const matches = issues.filter((issue) => /^\d+$/.test(needle) ? String(issue.number).startsWith(needle) : issue.title.toLowerCase().includes(needle));
-  return matches.sort((a, b) => Number(String(b.number) === needle) - Number(String(a.number) === needle)).slice(0, 8);
+  const matches = issues.filter((issue) => /^\d+$/.test(query) ? String(issue.number).startsWith(query) : matchesSearch(issue.title, query));
+  return matches.sort((a, b) => Number(String(b.number) === query) - Number(String(a.number) === query)).slice(0, 8);
 }
 
 export function issueContext(issue: GithubIssue): ResolvedContext {

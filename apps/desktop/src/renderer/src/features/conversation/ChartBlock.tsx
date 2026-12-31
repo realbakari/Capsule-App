@@ -8,6 +8,10 @@ import "./chart.css";
 
 type Spot = { index: number; series?: number; keyboard?: boolean };
 
+/* A series named for an outcome takes that outcome's color, so what failed is never drawn green. */
+const OUTCOMES = [[/^(pass(ed|es|ing)?|succe(eded|ss))$/i, "good"], [/^(fail(ed|s|ures?|ing)?|errors?)$/i, "bad"], [/^(skipped|pending|cancell?ed)$/i, "idle"]] as const;
+const hue = (spec: ChartSpec, series: number) => OUTCOMES.find(([name]) => name.test(spec.series[series]?.name ?? ""))?.[1] ?? series + 1;
+
 /** The text size the plot is laid out for, and the room it has. Both follow the window and the reader's text size. */
 function usePlotSize() {
   const ref = useRef<HTMLDivElement>(null);
@@ -35,7 +39,7 @@ function Readout({ spec, spot }: { spec: ChartSpec; spot: Spot }) {
     {shown.map((entry) => {
       const value = entry.values[spot.index];
       return <span className="md-chart-tip-row" key={entry.series}>
-        {spec.series.length > 1 && <i className="md-chart-key" data-series={entry.series + 1} aria-hidden />}
+        {spec.series.length > 1 && <i className="md-chart-key" data-series={hue(spec, entry.series)} aria-hidden />}
         <strong>{value === null || value === undefined ? "No value" : chartNumber(value, spec.y.unit)}</strong>
         {spec.series.length > 1 && <span>{entry.name}</span>}
       </span>;
@@ -96,7 +100,7 @@ function Plot({ spec }: { spec: ChartSpec }) {
   {(spec.series.length > 1 || above) && <div className="md-chart-legend">
     {above && <span className="md-chart-axis">{above}</span>}
     {spec.series.length > 1 && <ul aria-label="Series">{spec.series.map((entry, index) => <li key={index}>
-      <i className="md-chart-key" data-shape={spec.type === "bar" || spec.type === "area" ? "block" : spec.type === "scatter" ? "dot" : undefined} data-series={index + 1} aria-hidden />{entry.name}
+      <i className="md-chart-key" data-shape={spec.type === "bar" || spec.type === "area" ? "block" : spec.type === "scatter" ? "dot" : undefined} data-series={hue(spec, index)} aria-hidden />{entry.name}
     </li>)}</ul>}
   </div>}
   <div className="md-chart-plot" ref={ref} tabIndex={0} role="group" aria-label={chartDescription(spec)} aria-describedby={hint}
@@ -109,11 +113,11 @@ function Plot({ spec }: { spec: ChartSpec }) {
       {layout.grid.map((line) => <line key={line.at} className="md-chart-grid" data-zero={line.zero || undefined}
         {...(sideways ? { x1: line.at, x2: line.at, y1: plot.top, y2: plot.bottom } : { x1: plot.left, x2: plot.right, y1: line.at, y2: line.at })} />)}
       {spot && spec.type !== "bar" && spec.type !== "scatter" && <line className="md-chart-cross" x1={center} x2={center} y1={plot.top} y2={plot.bottom} />}
-      {layout.areas.map((path, series) => path && <path key={`area-${series}`} className="md-chart-area" data-series={series + 1} d={path} />)}
-      {layout.bars.map((bar) => <path key={`${bar.series}-${bar.index}`} className="md-chart-bar" data-series={bar.series + 1} d={bar.path} />)}
-      {layout.lines.map((path, series) => path && <path key={`line-${series}`} className="md-chart-line" data-series={series + 1} d={path} />)}
-      {layout.dots.map((dot) => <circle key={`dot-${dot.series}-${dot.index}`} className="md-chart-dot" data-series={dot.series + 1} cx={dot.x} cy={dot.y} r={4} />)}
-      {marks.map((mark) => <circle key={`mark-${mark.series}`} className="md-chart-dot" data-series={mark.series + 1} cx={mark.x} cy={mark.y} r={5} />)}
+      {layout.areas.map((path, series) => path && <path key={`area-${series}`} className="md-chart-area" data-series={hue(spec, series)} d={path} />)}
+      {layout.bars.map((bar) => <path key={`${bar.series}-${bar.index}`} className="md-chart-bar" data-series={hue(spec, bar.series)} d={bar.path} />)}
+      {layout.lines.map((path, series) => path && <path key={`line-${series}`} className="md-chart-line" data-series={hue(spec, series)} d={path} />)}
+      {layout.dots.map((dot) => <circle key={`dot-${dot.series}-${dot.index}`} className="md-chart-dot" data-series={hue(spec, dot.series)} cx={dot.x} cy={dot.y} r={4} />)}
+      {marks.map((mark) => <circle key={`mark-${mark.series}`} className="md-chart-dot" data-series={hue(spec, mark.series)} cx={mark.x} cy={mark.y} r={5} />)}
       {[...layout.valueLabels, ...layout.xLabels].map((label, index) => <text key={index} className="md-chart-label" x={label.x} y={label.y} textAnchor={label.anchor}>{label.text}</text>)}
       {layout.tipLabels.map((label, index) => <text key={index} className="md-chart-value" x={label.x} y={label.y} textAnchor={label.anchor}>{label.text}</text>)}
     </svg>

@@ -78,12 +78,11 @@ export async function runScreenshotRegressions(host: HTMLElement) {
     let stale!: (value: UpdateCheck) => void;
     let initial = true;
     let installs = 0;
-    let confirm!: () => Promise<void>;
     window.testWorkspace = { api: {
       on: (_name: string, handler: typeof event) => { event = handler; return () => {}; },
       updateStatus: async () => { if (initial) { initial = false; return new Promise<UpdateCheck>((resolve) => { stale = resolve; }); } return status; },
       installUpdate: async () => { installs++; status = { ...status, state: "installing" }; return true; },
-    }, setConfirm: (value: { onConfirm: () => Promise<void> }) => { confirm = value.onConfirm; } };
+    } };
     root.render(<AboutCard />);
     await until(() => stale);
     event({ command: "update-status" });
@@ -92,8 +91,6 @@ export async function runScreenshotRegressions(host: HTMLElement) {
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert(host.textContent?.includes("Version 0.6.0") && host.textContent.includes("Restart & install"), "Old initial state replaced a downloaded update");
     click("Restart & install");
-    assert(installs === 0 && confirm, "Restart bypassed save-work confirmation");
-    await confirm();
     await until(() => host.textContent?.includes("Preparing restart"));
     assert(Number(installs) === 1, "About failed to use the in-app installer");
     root.unmount(); root = createRoot(host);

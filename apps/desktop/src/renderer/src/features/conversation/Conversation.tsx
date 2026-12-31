@@ -21,7 +21,7 @@ import type { FindMatch } from "./thread-find";
 import { PromptJump } from "./PromptJump";
 import { hasToolDetails, ToolBody, toolRowKey } from "./InlineActivity";
 import { TurnMinimap } from "./TurnMinimap";
-import { asDraft, goalCommand, ownWords, quotePart, readQuotes, readWake, conversationTooLong, detectUsageLimit, formatResetTime, tasksFromRunEvents } from "@capsule/shared";
+import { asDraft, goalCommand, ownWords, quotePart, readFindings, readQuotes, readWake, conversationTooLong, detectUsageLimit, formatResetTime, tasksFromRunEvents } from "@capsule/shared";
 import { useWorkspace } from "../../lib/workspace";
 import { BackgroundWork } from "./BackgroundWork";
 import { useScopedState } from "../../lib/scoped-state";
@@ -48,6 +48,7 @@ import { ShelfNote } from "../triage/ShelfNote";
 import { copyText } from "../share/copy-text";
 import { ThreadAnnouncer } from "./ThreadAnnouncer";
 import { TurnOutcome } from "./TurnOutcome";
+import { TurnReviewLine } from "../review/TurnReviewLine";
 import { TurnVerification } from "./TurnVerification";
 import { LongPrompt } from "./LongPrompt";
 import { CompactionDivider, isCompactionTurn } from "./CompactionDivider";
@@ -60,6 +61,7 @@ import { FirstPrompts } from "../onboarding/FirstPrompts";
 import { needsSignIn } from "./sign-in-failure";
 import { TurnFilesCard } from "./TurnFilesCard";
 import { LiveReply } from "./LiveReply";
+import { AgentPage } from "./AgentPage";
 import { MessageBody } from "./MessageBody";
 import { replyProgress, useWriting } from "../../lib/reply-progress";
 import { MessageAttachments } from "./MessageAttachments";
@@ -92,6 +94,7 @@ const MessageRow = memo(function MessageRow({
   onRewind,
   onTurnAction,
   onQuote,
+  onChoose,
   onNotice,
   loadText,
 }: {
@@ -108,6 +111,8 @@ const MessageRow = memo(function MessageRow({
   onTurnAction?: (message: ChatMessage, action: TurnAction) => void;
   /** Put the whole reply in the message as a quote. Absent where nothing can be sent. */
   onQuote?: (content: string) => void;
+  /** Answer with one of the options the reply offers. Absent where nothing can be sent. */
+  onChoose?: (name: string) => void;
   onNotice: (text: string) => void;
   /** Reads all of a message this conversation holds only the start of. */
   loadText: (messageId: string) => Promise<string>;
@@ -131,8 +136,8 @@ const MessageRow = memo(function MessageRow({
   // Only on mount; after that the person's click loads it.
   useEffect(() => { if (wantWhole && cut) showAll(); }, []);
   const reading = useReading(message.id);
-  /* Teammates wrote this turn, so it must not read as the person's own words. */
-  const board = message.role === "user" ? readWake(shown) : undefined;
+  /* Teammates or a reviewer wrote this turn, so it must not read as the person's own words. */
+  const board = message.role === "user" ? readWake(shown) ?? readFindings(shown) : undefined;
   const typed = message.role === "user" && !board ? readQuotes(shown) : undefined;
   const command = typed && goalCommand(typed.text);
   const goal = command?.type === "set" || command?.type === "resume" ? command : undefined;
@@ -154,14 +159,14 @@ const MessageRow = memo(function MessageRow({
           ? <div className="goal-prompt"><span className="goal-prompt-label"><GoalIcon size={13} aria-hidden />{goal.type === "set" ? "Goal" : "Resumed the goal"}</span>{goal.type === "set" ? <MessageBody content={goal.objective} threadImages asTyped /> : null}</div>
           : board ? <div className="goal-prompt"><span className="goal-prompt-label"><UsersIcon size={13} aria-hidden />From {board.from}</span><MessageBody content={board.text} threadImages /></div>
           : <MessageBody content={typed!.text} threadImages asTyped />}</LongPrompt>
-        : <MessageBody content={shown} threadImages /> : null}
+        : <MessageBody content={shown} threadImages onChoose={onChoose} /> : null}
       {cut ? <p className="faint">This message is long, so only the start is shown. <button type="button" className="chip" disabled={loading} onClick={showAll}>{loading ? "Loading…" : "Show all"}</button></p> : null}
       <MessageAttachments message={message} onOpen={onOpenAttachment} />
       {/* Visual alignment carries authorship; the heading exposes it to
           assistive navigation. The time and actions follow the message, so
           the content leads and the chrome reads as a caption. */}
       <div className="who">
-        {message.kind === "steer" && <span className="tag">Steer</span>}
+        {message.kind === "steer" && <span className="tag">Joined the running turn</span>}
         {!aside && <time className="when" dateTime={message.createdAt} title={formatFullStamp(message.createdAt)}>{formatStamp(message.createdAt)}</time>}
         <span className="msg-actions">
           {!aside && <CopyButton text={shown} load={cut ? () => loadText(message.id) : undefined} />}
@@ -185,9 +190,9 @@ const STOP_UNANSWERED_MS = 8_000;
 
 /* What Force stop can do, by who owns the agent's process. */
 const FORCE_STOP = {
-  direct: { label: "Force stop", detail: "Force stop ends the agent's process." },
-  gateway: { label: "Force stop", detail: "Force stop closes the agent's session on the Gateway." },
-  none: { label: "Stop waiting", detail: "The Gateway runs this agent, so Capsule can't end it from here." },
+  direct: { label: "Force stop", detail: "Force stop ends the agent’s process." },
+  gateway: { label: "Force stop", detail: "Force stop closes the agent’s session on the Gateway." },
+  none: { label: "Stop waiting", detail: "The Gateway runs this agent, so Capsule can’t end it from here." },
 } as const;
 
 /** One live line at the end of the work: what is happening now, and for how long. The composer owns context usage. */
@@ -602,6 +607,7 @@ export function Conversation() {
     return group ? <BranchSwitcher key={`branches-${runId}`} group={group} onOpen={setSessionId} /> : null;
   };
   const quoteReply = useCallback((content: string) => addToMessage(setDraft, quotePart(content)), [setDraft]);
+  const chooseOption = useCallback((name: string) => addToMessage(setDraft, `Go with “${name}”.`), [setDraft]);
   const loadText = useCallback(async (messageId: string) => {
     const text = await api.messageText(messageId);
     if (text === undefined) throw new Error("That message is no longer here.");
@@ -832,12 +838,13 @@ export function Conversation() {
                     {(message, aside) => <MessageRow message={message} aside={aside}
                       isNew={!seenMessages.current.ids.has(message.id) && replyProgress.get(message.sessionId)?.finishedBy !== message.id}
                       onOpenAttachment={openAttachment} onContinue={continueInNewConversation}
-                      onQuote={readOnlyViewer ? undefined : quoteReply} onNotice={setNotice} loadText={loadText}
+                      onQuote={readOnlyViewer ? undefined : quoteReply} onChoose={readOnlyViewer ? undefined : chooseOption} onNotice={setNotice} loadText={loadText}
                       /* Rewinding or forking needs a settled conversation on this computer. */
                       onRewind={activeRun || archived || api.isDesktop === false ? undefined : rewindFrom}
                       onTurnAction={canBranch && !activeRun ? turnAction : undefined} />}
                   </TurnTranscript>
                     {turn.id === activeTurnId && !hasNewerMessages && <LiveReply sessionId={session?.id} runId={activeRun?.id} shown={messageOffsets} />}
+                    {session && api.isDesktop !== false && !hasNewerMessages && turn === turns.at(-1) && <AgentPage key={session.id} sessionId={session.id} working={Boolean(activeRun)} />}
                     {turn.id === activeTurnId && <>{livePlan}{turnStatus}</>}
                     {(turnOutcomes.get(turn.id) ?? []).map((run) => {
                       const answered = turn.messages.some((message) => message.role === "assistant");
@@ -849,9 +856,10 @@ export function Conversation() {
                       {stoppedEarly(run) && <p className="muted turn-missing-reply" role="status">{stoppedEarly(run)}{resend(run, "Retry")}</p>}
                       {run.status === "cancelled" && !run.error?.startsWith("Interrupted") && !answered && !worked && run.id !== activeRun?.id && <p className="muted turn-missing-reply" role="status">You stopped this turn.</p>}
                       {/* Interrupted by Capsule quitting is not the same as a Stop you pressed: say so, and offer to send it again. */}
-                      {run.status === "cancelled" && run.error?.startsWith("Interrupted") && <p className="muted turn-missing-reply" role="status">Interrupted when Capsule quit.{resend(run, "Send again")}</p>}
+                      {run.status === "cancelled" && run.error?.startsWith("Interrupted") && <p className="muted turn-missing-reply" role="status">Capsule quit before it finished.{resend(run, "Send again")}</p>}
                       {run.pictures?.length ? <TurnPictures runId={run.id} pictures={run.pictures} made /> : null}
                       <TurnOutcome run={run} cwd={terminalCwd} onRestore={canBranch ? () => openRestore(run, "files") : undefined} />
+                      {run.review ? <TurnReviewLine review={run.review} /> : null}
                       {/* The log of a normal turn sits inside its "Worked for" fold. It
                           stays its own row only where the turn went wrong or left no
                           answer, which is when someone needs it. */}

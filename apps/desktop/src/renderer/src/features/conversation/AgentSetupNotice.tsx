@@ -36,8 +36,7 @@ export function AgentSetupNotice({ notice, harness, canAct }: { notice: Notice; 
   const status = check === "unchanged"
     ? notice.kind === "sign-in" ? "Still signed out." : notice.kind === "install" ? "Still not found." : "Still unreadable."
     : typeof check === "object" ? check.error : undefined;
-  return <div className="agent-setup" role="status" data-kind={notice.kind}>
-    <span className="agent-setup-mark" aria-hidden />
+  return <div className="composer-note agent-setup" role="status" data-tone={notice.kind === "config" ? "error" : "warn"}>
     <p className="agent-setup-text">
       <strong>{notice.title}</strong>
       {notice.command
@@ -45,7 +44,7 @@ export function AgentSetupNotice({ notice, harness, canAct }: { notice: Notice; 
         : notice.detail ? <span title={notice.detail}>{notice.detail}</span> : null}
       {status ? <span className={typeof check === "object" ? "agent-setup-error" : "agent-setup-status"}>{status}</span> : null}
     </p>
-    {canAct ? <div className="agent-setup-actions">
+    {canAct ? <div className="composer-note-actions agent-setup-actions">
       {installable ? <AgentStoreControls harnessId={harness.id} name={harness.name} inline /> : null}
       {notice.kind === "sign-in" ? <button type="button" className="chip" onClick={() => setSigningIn(true)}>Sign in</button> : null}
       <button type="button" className="ghost" disabled={check === "checking"} onClick={() => void checkAgain()}>

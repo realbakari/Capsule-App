@@ -19,7 +19,7 @@ export function QueuedPrompts() {
   const [all, setAll] = useState(false);
   if (queue.length === 0) {
     // Auto-resume can stop with nothing queued; say so rather than going quiet.
-    return followUpsBlocked ? <p className="queued-prompts-blocked" role="status">{followUpsBlocked}</p> : null;
+    return followUpsBlocked ? <p className="composer-note" role="status">{followUpsBlocked}</p> : null;
   }
   const harness = harnesses.find((item) => item.id === (session?.harnessId ?? agentId));
   // A paired device without conversation control can only read; one with it can tidy the queue but not steer.
@@ -29,11 +29,11 @@ export function QueuedPrompts() {
   const sendNow = Boolean(followUpsHeld) && !activeRun;
   return (
     <div className="queued-prompts" role="region" aria-label={queue.length === 1 ? "1 queued follow-up" : `${queue.length} queued follow-ups`}>
-      {followUpsHeld && <p className="queued-prompts-held" role="status">
+      {followUpsHeld && <div className="composer-note" role="status">
         <span>{followUpsHeld} Queued messages wait for you.</span>
         {!readOnly && !activeRun && <button type="button" className="ghost" onClick={() => releaseQueued()}>Resume queue</button>}
-      </p>}
-      {followUpsBlocked && <p className="queued-prompts-blocked" role="status">On hold: {followUpsBlocked}</p>}
+      </div>}
+      {followUpsBlocked && <p className="composer-note" role="status">On hold: {followUpsBlocked}</p>}
       <ol className="queued-prompts-list">
         {queue.slice(0, all || queue.length <= QUEUE_SHOWN + 1 ? undefined : QUEUE_SHOWN).map((item, index) => (
           <li key={item.id} className="queued-prompt" aria-current={queuedEdit?.id === item.id ? "true" : undefined}>

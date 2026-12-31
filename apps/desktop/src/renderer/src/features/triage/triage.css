@@ -48,7 +48,7 @@
   border-radius: var(--radius-full);
   background: var(--accent);
 }
-.thread-row.unread .thread-title .truncate { font-weight: var(--weight-semibold); color: var(--text); }
+.thread-row.unread .thread-title .truncate { color: var(--text); }
 .thread-wake { color: var(--text-muted); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sidebar-shelf-toggle {
   display: flex;

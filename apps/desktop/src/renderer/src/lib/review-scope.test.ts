@@ -5,6 +5,7 @@ import {
   chooseReview,
   fileIsStaged,
   ignoreWhitespaceFor,
+  isLockFile,
   isTestPath,
   parseScopeValue,
   promptExcerpt,
@@ -93,6 +94,11 @@ describe("review targets", () => {
     expect(reviewSelection("branch", "t", [], false, "other")).toEqual({ kind: "branch", base: undefined });
     setReviewBase("p-base", undefined);
     expect(reviewSelection("branch", "t", [], false, "p-base")).toEqual({ kind: "branch", base: undefined });
+  });
+
+  it("knows a lock file by its name", () => {
+    for (const path of ["package-lock.json", "web/pnpm-lock.yaml", "yarn.lock", "bun.lockb", "Cargo.lock", ".terraform.lock.hcl", "go.sum", "App.xcworkspace/xcshareddata/swiftpm/Package.resolved"]) expect(isLockFile(path), path).toBe(true);
+    for (const path of ["src/lock.ts", "src/file-lock.ts", "docs/locks.md", "package.json", "src/block.json"]) expect(isLockFile(path), path).toBe(false);
   });
 
   it("tells test files from source by common conventions", () => {

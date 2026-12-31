@@ -408,7 +408,7 @@ export async function runFollowupRegressions(host: HTMLElement, base: Record<str
     await until(card);
     assert(!host.querySelector(".turn-status, .run-summary-header"), "A waiting request repeated its status or exposed an empty log");
     assert(card()!.closest(".conversation") && !card()!.closest(".composer-dock"), "The request is not part of the conversation");
-    assert(card()!.querySelector(".conversation-approval-target")?.textContent === "pnpm test↵rm -rf /", "Approval target lost the command separator");
+    assert(Array.from(card()!.querySelectorAll(".conversation-approval-target > .request-row"), (row) => row.textContent).join("|") === "pnpm test|rm -rf /", "Two commands of a request read as one");
     assert(host.querySelectorAll('[aria-label="Approval required"]').length === 2, "A waiting request is hidden");
     // A card ignores input for a moment after it appears.
     await new Promise((resolve) => setTimeout(resolve, 700));

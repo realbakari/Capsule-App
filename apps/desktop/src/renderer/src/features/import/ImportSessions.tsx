@@ -33,7 +33,7 @@ export function ImportSessionsProvider({ children }: { children: ReactNode }) {
   const { api } = useWorkspace();
   const [open, setOpen] = useState<string>();
   const [listings, setListings] = useState<Record<string, ImportListing | { error: string } | undefined>>({});
-  const disabledReason = api.isDesktop === false ? "Importing reads this computer's agent history. Use the desktop app." : undefined;
+  const disabledReason = api.isDesktop === false ? "Importing reads this computer’s agent history. Use the desktop app." : undefined;
 
   const load = useCallback((projectId: string) => {
     void api.listImportableSessions(projectId).then(

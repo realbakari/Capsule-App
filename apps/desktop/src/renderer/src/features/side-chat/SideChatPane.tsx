@@ -3,12 +3,14 @@ import { quotePart, readQuotes, splitQuotes, type ChatMessage, type Run } from "
 import { shouldFollowLatest } from "../../lib/composer-rest";
 import { formatStamp, formatFullStamp } from "../../lib/display-prefs";
 import { harnessDisplayName } from "../../lib/harness";
+import { dictationUnavailableReason, isDictating } from "../../lib/dictation";
 import { sideChatsFor, workingRun } from "../../lib/side-chats";
 import { requestsFor } from "../../lib/thread-waiting";
 import { turnTranscript, type TranscriptRow } from "../../lib/turn-timeline";
 import { useWorkspace } from "../../lib/workspace";
 import { ApprovalCards } from "../conversation/ApprovalCards";
 import { CopyButton } from "../conversation/CopyButton";
+import { DictationButton, DictationNote, DictationRow, useDictation } from "../conversation/Dictation";
 import { MessageBody } from "../conversation/MessageBody";
 import { addToMessage } from "../conversation/QuoteSelection";
 import { Quotes, useQuoteRemoval } from "../conversation/Quotes";
@@ -64,9 +66,11 @@ export function SideChatPane() {
     element.style.height = `${element.scrollHeight + 1}px`;
   }, [state.draft]);
   const quoteRemoval = useQuoteRemoval(state.draft, (draft) => { if (parentId) store.write(parentId, draft); }, parentId);
+  const { quotes, head, text } = splitQuotes(state.draft);
+  const dictation = useDictation({ api, context: () => ({ projectId: session?.projectId, words: [] }), draft: text, field, scope: parentId ?? "",
+    setDraft: (value) => { if (parentId) store.write(parentId, splitQuotes(store.get(parentId).draft).head + value); } });
   if (!parentId) return null;
 
-  const { quotes, head, text } = splitQuotes(state.draft);
   const busy = Boolean(active) || state.asking !== undefined;
   const ask = () => {
     if (busy || !state.draft.trim()) return;
@@ -111,7 +115,8 @@ export function SideChatPane() {
     </div>
     {!readOnly && <form className="side-chat-ask" onSubmit={(event) => { event.preventDefault(); ask(); }}>
       <Quotes quotes={quotes} onChange={(left) => { quoteRemoval.remove(left); field.current?.focus(); }} />
-      <textarea ref={field} className="side-chat-field" rows={1} value={text} aria-label="Ask beside this conversation" placeholder={asked ? "Ask a follow-up" : "Ask a quick question"}
+      {(dictation.state.phase === "error" || dictation.state.phase === "discarded") && <DictationNote state={dictation.state} api={api} onPutBack={dictation.putBack} onDismiss={dictation.dismiss} />}
+      <textarea ref={field} className="side-chat-field" rows={1} value={text} data-dictates="" readOnly={dictation.active} aria-label="Ask beside this conversation" placeholder={asked ? "Ask a follow-up" : "Ask a quick question"}
         onChange={(event) => store.write(parentId, head + event.target.value)}
         onKeyDown={(event) => {
           if (quoteRemoval.onKey(event)) return;
@@ -120,9 +125,11 @@ export function SideChatPane() {
           event.preventDefault();
           ask();
         }} />
+      {isDictating(dictation.state) ? <DictationRow state={dictation.state} level={dictation.level} onCancel={dictation.cancel} onFinish={dictation.finish} />
+        : <DictationButton unavailable={dictationUnavailableReason(api)} onStart={dictation.toggle} />}
       {active
         ? <button type="button" className="send-btn stop" title="Stop answering" aria-label="Stop answering" onClick={() => void store.stop(parentId)}><StopIcon size={12} /></button>
-        : <button type="submit" className="send-btn" title="Ask" aria-label="Ask" disabled={busy || !state.draft.trim()}><ArrowUpIcon size={14} /></button>}
+        : !dictation.active && <button type="submit" className="send-btn" title="Ask" aria-label="Ask" disabled={busy || !state.draft.trim()}><ArrowUpIcon size={14} /></button>}
     </form>}
     {!readOnly && state.side && turns.length > 0 && <div className="side-chat-foot">
       <span>Not saved unless you keep it.</span>

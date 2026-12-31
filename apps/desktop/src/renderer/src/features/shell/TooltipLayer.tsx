@@ -118,23 +118,28 @@ export function TooltipLayer() {
       if (from && to && from.contains(to)) return;
       hide();
     };
+    /* Focus that comes back from a menu or dialog was not a search for this control, and what it is called may be about to change. */
+    let closed = false;
     const onFocus = (event: FocusEvent) => {
       const element = target(event);
-      if (element && element.matches(":focus-visible")) show(element, true);
+      if (element && !closed && element.matches(":focus-visible")) show(element, true);
     };
     /* Only a scroll that moves the control under the tip; a transcript following a reply does not. */
     const onScroll = (event: Event) => {
       const element = owner.current ?? pending.current;
       if (!element || !(event.target instanceof Node) || event.target.contains(element)) hide();
     };
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") hide(); };
+    const onKey = (event: KeyboardEvent) => {
+      closed = ["Enter", " ", "Escape"].includes(event.key);
+      if (event.key === "Escape") hide();
+    };
 
     document.addEventListener("pointerover", onOver);
     document.addEventListener("pointerout", onOut);
     document.addEventListener("pointerdown", hide, true);
     document.addEventListener("focusin", onFocus);
     document.addEventListener("focusout", hide);
-    document.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey, true);
     window.addEventListener("scroll", onScroll, true);
     window.addEventListener("blur", hide);
     return () => {
@@ -144,7 +149,7 @@ export function TooltipLayer() {
       document.removeEventListener("pointerdown", hide, true);
       document.removeEventListener("focusin", onFocus);
       document.removeEventListener("focusout", hide);
-      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKey, true);
       window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("blur", hide);
     };

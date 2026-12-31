@@ -28,8 +28,8 @@ export function PlanModeCard({ settings, harnesses, onPatch, editable }: {
         <Switch label="Start in Plan mode" checked={settings.startInPlanMode} onChange={(value) => onPatch({ startInPlanMode: value })} />
       </SettingRow>
       <SettingRow label="Plan and Act models" setting="modeModels" stacked
-        hint="Switching mode also switches to the model saved for it. Save one with Plan or Act on a model's row in the composer's model picker.">
-        {saved.length === 0 ? <p className="faint plan-mode-models-empty">No models saved for a mode. Each mode keeps the conversation's current model.</p> : (
+        hint="Switching mode also switches to the model saved for it. Save one with Plan or Act on a model’s row in the composer’s model picker.">
+        {saved.length === 0 ? <p className="faint plan-mode-models-empty">No models saved for a mode. Each mode keeps the conversation’s current model.</p> : (
           <ul className="plan-mode-models" aria-label="Models saved per mode">
             {saved.map(([harnessId, models]) => (["plan", "act"] as const).filter((mode) => models[mode]).map((mode) => (
               <li key={`${harnessId}:${mode}`}>

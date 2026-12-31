@@ -296,7 +296,7 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
 
     render("agent:codex:acp:picker"); await settle();
     trigger().click(); await settle();
-    assert(picker()?.querySelector(".agent-model-reasoning-note")?.textContent === "Effort isn't adjustable on the Gateway route.", "Gateway route hides why there is no effort");
+    assert(picker()?.querySelector(".agent-model-reasoning-note")?.textContent === "Effort isn’t adjustable on the Gateway route.", "Gateway route hides why there is no effort");
     assert(host.querySelector('.composer-context [data-setting="Permissions"]'), "Gateway route lost Permissions");
     key(picker()!, { key: "Escape" }); await settle();
 
@@ -348,6 +348,9 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
       window.testWorkspace = { ...window.testWorkspace, contextUsage: { used: 95_000, limit: 100_000, fraction: 0.95 }, attachments: [{ path: "/fixture/example.txt", name: "example.txt", size: 12 }] };
       root.render(<div style={{ paddingTop: 400 }}><Composer key={`card-${width}`} /></div>); await settle();
       assert(host.querySelector(".composer-preflight") && host.querySelector(".composer-attachments"), `${width}: nothing is above the context ring`);
+      const boxed = Array.from(host.querySelectorAll<HTMLElement>(".composer-glass :is(.composer-note, .composer-attachment:not(.composer-attachment--image), .queued-prompt)"))
+        .find((line) => { const style = getComputedStyle(line); return style.backgroundColor !== "rgba(0, 0, 0, 0)" || style.borderTopWidth !== "0px"; });
+      assert(!boxed, `${width}: the message box holds a box of its own: ${boxed?.className}`);
       host.querySelector<HTMLButtonElement>(".context-meter-ring")!.click(); await settle();
       const card = host.querySelector<HTMLElement>(".context-card")!, box = card.getBoundingClientRect();
       const under: string[] = [];

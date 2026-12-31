@@ -98,7 +98,7 @@ function FirstRun({ onClose }: { onClose: () => void }) {
     : !target
     ? "Choose a folder to start."
     : start
-      ? `Starts with ${start.name}.${signInWanted(start) ? " Sign in above if you haven't yet." : ""}`
+      ? `Starts with ${start.name}.${signInWanted(start) ? " Sign in above if you haven’t yet." : ""}`
       : "No agent is ready yet. The conversation shows how to finish setting one up.";
 
   return createPortal(
@@ -334,7 +334,7 @@ function SuggestedProjects({ onProgress, onAdded, onProblems }: AddingProjects) 
           <input type="checkbox" checked={chosen.has(item.path)} onChange={() => toggle(item.path)} />
           <span className="first-run-agent-copy">
             <b>{item.name}</b>
-            <small className="mono" title={item.path}>{formatProjectRoot(item.path, { home: api.homeDir })} · {item.sessions} {item.sessions === 1 ? "conversation" : "conversations"} in 30 days</small>
+            <small className="mono" title={item.path}>{item.sessions} {item.sessions === 1 ? "conversation" : "conversations"} in 30 days · {formatProjectRoot(item.path, { home: api.homeDir })}</small>
           </span>
         </label>
       </li>)}

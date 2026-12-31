@@ -50,3 +50,11 @@ it.each([
 ])("holds back a line that could still become something else: %j", (text, shown) => {
   expect(streamingBlocks(text).join("\n")).toBe(shown);
 });
+
+/** The words between the marks of each bold part. */
+const strong = (text: string) => parseMarkdown(text).tokens.flatMap(({ children }) => (children ?? []).flatMap((token, at, all) => token.type === "strong_open" ? [all[at + 1]!.content] : []));
+
+it("reads bold beside Chinese and Japanese, which put no space around it", () => {
+  for (const [text, bold] of [["请运行**“测试”**后提交", "“测试”"], ["これは**重要（必須）**です", "重要（必須）"], ["plain **word** here", "word"]] as const) expect(strong(text)).toEqual([bold]);
+  expect(strong("2 ** 3 ** 4")).toEqual([]);
+});

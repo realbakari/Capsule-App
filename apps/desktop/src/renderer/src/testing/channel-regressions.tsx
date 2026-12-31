@@ -79,6 +79,7 @@ function fixture(more: { empty?: boolean; none?: boolean; /** How many requests 
     deleteChannel: async (id: string) => { calls.push(`delete:${id}`); list = list.filter((item) => item.channel.id !== id); },
     turnDiff: async (runId: string) => ({ patch: "", files: changed[runId] ?? [], available: Boolean(changed[runId]) }),
     listRunEventPage: async (runId: string) => { const title = runId === "now-claude" ? "Edit src/settings/Alerts.tsx" : "pnpm test alerts"; return { hasMore: false, events: [{ id: runId, runId, type: "tool.started", timestamp: minutes(0), message: title, data: { streamKind: "tool", toolCallId: runId, title, status: "running" } }] as RunEvent[] }; },
+    approvalReach: async () => undefined,
     resolveApproval: async (id: string, decision: string) => { calls.push(`${decision}:${id}`); },
   };
   const session = (id: string, projectId: string, harnessId: string) => ({ id, title: `#tide-alerts · ${harnessId}`, projectId, harnessId, agentId: harnessId, createdAt: minutes(2_000), updatedAt: minutes(1) }) as Session;

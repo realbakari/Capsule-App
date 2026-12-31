@@ -1,3 +1,5 @@
+import { failureText } from "@capsule/shared";
+
 /*
  * Errors reach the renderer wrapped by the layers they crossed. Electron adds
  * the channel it was invoked on, the Gateway adds an ACP code, and OpenClaw
@@ -42,7 +44,7 @@ export function formatUserError(input: unknown): string {
     if (text === before) break;
   }
 
-  text = text.replace(OPERATOR_HINT, "").replace(/\s+/gu, " ").trim();
+  text = failureText(text.replace(OPERATOR_HINT, "")).replace(/\s+/gu, " ").trim();
   if (text) return text;
   return code ? readableCode(code) : raw.trim() || "Something went wrong.";
 }

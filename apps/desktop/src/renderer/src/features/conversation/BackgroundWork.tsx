@@ -6,7 +6,7 @@ import { useWorkspace } from "../../lib/workspace";
 export function BackgroundWork({ readOnly }: { readOnly: boolean }) {
   const { session, activeRun, harnessStatuses, cancelHarness } = useWorkspace();
   const [stopping, setStopping] = useState(false);
-  const tasks = session ? harnessStatuses?.[session.id]?.parsed?.background ?? [] : [];
+  const tasks = session ? harnessStatuses?.[session.id]?.parsed?.background?.map((task) => task.name) ?? [] : [];
   const label = backgroundLabel(tasks);
   if (!session || !label || activeRun?.sessionId === session.id) return null;
   return (

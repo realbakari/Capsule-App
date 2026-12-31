@@ -29,21 +29,3 @@
 .dictation-clock.is-ending { color: var(--red); font-weight: var(--weight-medium); }
 .dictation-phase, .dictation-clock { flex: none; white-space: nowrap; }
 .composer-field[readonly] { caret-color: transparent; }
-
-.dictation-note {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.25rem 0.5rem;
-  margin: 0 0 0.35rem;
-  padding: 0.3rem 0.35rem 0.3rem 0.6rem;
-  border-radius: var(--control-radius);
-  background: var(--bg-hover);
-  color: var(--text);
-  font-size: var(--text-xs);
-  line-height: 1.4;
-}
-.dictation-note.is-error { background: color-mix(in srgb, var(--red) 10%, transparent); }
-.dictation-note > span { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
-.dictation-note .ghost { padding: 0.15rem 0.45rem; font-size: var(--text-xs); }
-.dictation-dismiss { width: 1.5rem; height: 1.5rem; }

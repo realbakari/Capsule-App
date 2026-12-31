@@ -33,7 +33,7 @@ function spawnBlockReason(connected: boolean, projectId?: string, folder?: strin
 /** Readiness in words, naming the default only for the project on screen. */
 function readinessHere(harness: HarnessStatus, isProjectDefault?: boolean): string {
   const label = harnessReadinessLabel(harness.readiness);
-  return isProjectDefault && label === "Ready" ? "Ready · this project's default" : label;
+  return isProjectDefault && label === "Ready" ? "Ready · this project’s default" : label;
 }
 
 /** The list says what is true of each agent; the banner above it already says the Gateway is not connected. */
@@ -267,40 +267,6 @@ function HarnessDetail({
           {readinessHere(harness, dedicated)}
         </span>
       </div>
-      <AgentStoreControls harnessId={harness.id} name={harness.name} />
-
-      <div className="setting harness-dedication">
-        <div className="setting-copy">
-          <div>Use for this project</div>
-          <p>New conversations here start with this agent.</p>
-        </div>
-        <div className="setting-control">
-          <Switch
-            checked={dedicated}
-            disabled={Boolean(dedicateBlocked)}
-            title={dedicateBlocked}
-            onChange={onDedicatedChange}
-            label={`Use ${harness.name} for this project`}
-          />
-        </div>
-      </div>
-      <AgentLaunchSettings harness={harness} />
-
-      {doctor && (
-        <div className="harness-doctor">
-          {doctor.checks.map((check) => (
-            <div className="check" key={check.id}>
-              <span className={check.ok ? "ok" : "bad"}>{check.ok ? "●" : "○"}</span>
-              <div>
-                <div className="label">{check.label}</div>
-                <div className="detail">{check.detail}</div>
-              </div>
-            </div>
-          ))}
-          {doctor.gatewayOutput && <pre className="mono">{doctor.gatewayOutput}</pre>}
-        </div>
-      )}
-
       <div className="actions harness-primary-actions">
         <button className="chip" onClick={onDoctor}>
           Check this agent
@@ -327,7 +293,38 @@ function HarnessDetail({
         )}
         {installed && blockReason && <span className="faint">{blockReason}</span>}
       </div>
+      {doctor && (
+        <div className="harness-doctor">
+          {doctor.checks.map((check) => (
+            <div className="check" key={check.id}>
+              <span className={check.ok ? "ok" : "bad"}>{check.ok ? "●" : "○"}</span>
+              <div>
+                <div className="label">{check.label}</div>
+                <div className="detail">{check.detail}</div>
+              </div>
+            </div>
+          ))}
+          {doctor.gatewayOutput && <pre className="mono">{doctor.gatewayOutput}</pre>}
+        </div>
+      )}
 
+      <AgentStoreControls harnessId={harness.id} name={harness.name} />
+
+      <div className="setting harness-dedication">
+        <div className="setting-copy">
+          <div>Use for this project</div>
+          <p>New conversations here start with this agent.</p>
+        </div>
+        <div className="setting-control">
+          <Switch
+            checked={dedicated}
+            disabled={Boolean(dedicateBlocked)}
+            title={dedicateBlocked}
+            onChange={onDedicatedChange}
+            label={`Use ${harness.name} for this project`}
+          />
+        </div>
+      </div>
       {live.length > 0 && (
         <div className="harness-live-sessions">
           <div className="nav-label">Open sessions</div>
@@ -345,6 +342,7 @@ function HarnessDetail({
         </div>
       )}
 
+      <AgentLaunchSettings harness={harness} />
       {/* Protocol detail is for diagnosing a session, not for choosing an agent. */}
       <details className="advanced harness-advanced">
         <summary>Advanced</summary>

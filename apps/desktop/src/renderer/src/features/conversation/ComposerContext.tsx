@@ -20,6 +20,7 @@ import {
   type Session,
 } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
+import { matchesSearch } from "../../lib/menu-search";
 import { useWorkspace } from "../../lib/workspace";
 import { AlertTriangleIcon, BookmarkIcon, DiffIcon, GlobeIcon, MessageSquareIcon, TerminalIcon, XIcon, MousePointerClickIcon } from "../shell/icons";
 import { ComposerMenu, type SuggestItem } from "./ComposerMenu";
@@ -102,7 +103,7 @@ export function useContextResolver() {
       const label = scope === "branch" ? `Branch${diff.base ? ` vs ${diff.base}` : ""}` : "Uncommitted";
       return resolvedContext("diff", label, diffToMarkdown({ scope, patch: diff.patch, ...(diff.base ? { base: diff.base } : {}) }));
     }),
-    attachDiagnostics: () => track("diagnostics", "Running the project's check…", async () => {
+    attachDiagnostics: () => track("diagnostics", "Running the project’s check…", async () => {
       const result = await api.runDiagnostics(requireProject(), session?.id);
       if (result.status === "none") {
         return { error: "No check command found.", action: { label: "Project actions", run: () => setView("project") } };
@@ -193,7 +194,7 @@ export function ContextPicker({ kind, resolver, onClose }: { kind: ContextPicker
       return [
         { id: "branch", label: "Branch changes", detail: "Everything since this branch left the default branch", run: () => void resolver.attachDiff("branch") },
         { id: "uncommitted", label: "Uncommitted changes", detail: "Staged and unstaged changes against the last commit", run: () => void resolver.attachDiff("uncommitted") },
-      ].filter((item) => item.label.toLowerCase().includes(query.trim().toLowerCase()));
+      ].filter((item) => matchesSearch(item.label, query));
     }
     if (kind === "url") {
       const address = query.trim();

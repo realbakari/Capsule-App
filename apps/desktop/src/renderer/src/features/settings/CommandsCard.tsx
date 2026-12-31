@@ -44,7 +44,7 @@ export function CommandsCard() {
       <SettingRow label="Your commands" hint={list?.commands.length === 0 ? <>None yet. A file named <code>review.md</code> that says “Review pull request #$ARGUMENTS” runs with <code>/review 123</code>.</> : "For every project."}>
         <button type="button" className="ghost" disabled={!desktop} onClick={() => openFolder("user")}>Open folder</button>
       </SettingRow>
-      {project?.workingDirectory && <SettingRow label={`${project.name}'s commands`} hint="Kept with the project, for everyone who works on it.">
+      {project?.workingDirectory && <SettingRow label={`${project.name}’s commands`} hint="Kept with the project, for everyone who works on it.">
         <button type="button" className="ghost" disabled={!desktop} onClick={() => openFolder("project")}>Open folder</button>
       </SettingRow>}
       {(commands?.error || failure) && <p className="commands-card-error" role="alert">{failure ?? commands?.error}</p>}
@@ -80,7 +80,7 @@ export function CommandsCard() {
           </ul>
         </details>
       )}
-      <h4 className="commands-card-subhead">Other tools' folders</h4>
+      <h4 className="commands-card-subhead">Other tools’ folders</h4>
       {FOREIGN_SOURCES.map((source) => (
         <SettingRow key={source.id} label={source.label} hint={`Read as Markdown only: ${source.hint}`}>
           <Switch label={source.label} checked={list?.sources[source.id] === true} disabled={!desktop} title={desktop ? undefined : "Change this on the desktop."} onChange={(on) => setSource(source.id, on)} />

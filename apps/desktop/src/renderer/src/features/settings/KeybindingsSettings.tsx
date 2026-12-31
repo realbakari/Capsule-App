@@ -26,6 +26,7 @@ import {
   sequenceSymbols,
 } from "../../lib/keybindings";
 import { formatUserError } from "../../lib/errors";
+import { matchesSearch } from "../../lib/menu-search";
 import { useWorkspace } from "../../lib/workspace";
 import "./keybindings.css";
 
@@ -163,7 +164,7 @@ export function KeybindingsSettings() {
     const sequences = row.fixed ? [row.fixed] : row.bindings.map((binding) => binding.sequence);
     if (keySearch?.length) return sequences.some((sequence) => sequenceStartsWith(sequence, keySearch));
     return !text
-      || [row.label, row.action, row.description ?? ""].some((field) => field.toLowerCase().includes(text))
+      || [row.label, row.action, row.description ?? ""].some((field) => matchesSearch(field, text))
       || sequences.some((sequence) => [sequenceLabel(sequence, mac), formatChordSequence(sequence)].some((keys) => keys.toLowerCase().includes(text)));
   });
   const groups = [...KEY_COMMAND_GROUPS, CUSTOM_GROUP]

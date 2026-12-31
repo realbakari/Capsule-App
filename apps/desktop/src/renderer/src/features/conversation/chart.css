@@ -12,6 +12,9 @@
 .md-chart [data-series="4"] { --series: var(--chart-4); }
 .md-chart [data-series="5"] { --series: var(--chart-5); }
 .md-chart [data-series="6"] { --series: var(--chart-6); }
+.md-chart [data-series="good"] { --series: var(--green); }
+.md-chart [data-series="bad"] { --series: var(--red); }
+.md-chart [data-series="idle"] { --series: var(--text-faint); }
 
 .md-chart-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
 .md-chart-head figcaption { display: grid; gap: 0.1rem; min-width: 0; padding-top: 0.1rem; line-height: 1.4; }

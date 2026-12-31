@@ -20,8 +20,10 @@ const sessions = [
   thread("f", "Upgrade the toolchain"),
   thread("e", "Ship the release", { pendingStart: draft(["f"]) }),
   thread("g", "Old work", { doneAt: at }),
+  thread("q", "Pick a format"),
+  thread("w", "Run the migration"),
 ];
-const runs = [run("c", "running"), run("d", "completed", { hasResult: true }), run("f", "failed", { error: "spawn ENOENT" }), run("g", "completed")];
+const runs = [run("c", "running"), run("d", "completed", { hasResult: true }), run("f", "failed", { error: "spawn ENOENT" }), run("g", "completed"), run("q", "approval_required"), run("w", "approval_required")];
 
 export async function runBoardRegressions(host: HTMLElement, base: Record<string, unknown>) {
   const previous = window.testWorkspace;
@@ -39,6 +41,8 @@ export async function runBoardRegressions(host: HTMLElement, base: Record<string
   const views: string[] = [];
   const workspace = {
     ...base, api, projects: [{ id: "board-project", name: "Board project", workspaceId: "w", defaultSkillIds: [], defaultMode: "code", createdAt: at, updatedAt: at }],
+    approvals: [{ id: "ask", runId: "run-q", sessionId: "q", status: "pending", createdAt: at, details: { questions: [{ question: "Which format?" }] } },
+      { id: "allow", runId: "run-w", sessionId: "w", status: "pending", createdAt: at }],
     projectId: "board-project", sessions, projectRuns: runs, harnesses: [],
     setProjectId: (_project: string, sessionId?: string) => { views.push(`open:${sessionId}`); }, setView: (view: string) => views.push(view),
   };
@@ -57,6 +61,8 @@ export async function runBoardRegressions(host: HTMLElement, base: Record<string
     const blocked = host.querySelector<HTMLElement>('[data-card="e"]')!;
     assert(blocked.textContent?.includes("Blocked by Upgrade the toolchain (failed)"), "A blocked card does not say what blocks it");
     assert(Array.from(blocked.querySelectorAll("button")).some((node) => node.textContent?.includes("Start anyway")), "A blocked card offers no way past it");
+    const alert = (id: string) => host.querySelector(`[data-card="${id}"] .board-card-alert`)?.textContent;
+    assert(alert("q") === "Which format?" && alert("w") === "Waiting for your approval", `A waiting card says the wrong thing: ${alert("q")}, ${alert("w")}`);
     assert(host.querySelector('[data-card="b"]')?.textContent?.includes("After Write the parser"), "A queued card does not say what it waits for");
     assert(host.querySelector('[data-card="a"]')?.textContent?.includes("Prompt for nothing") && !host.querySelector('[data-card="a"]')?.textContent?.includes("more"), "A draft does not preview its prompt's first line");
     await until(() => host.querySelector('[data-card="d"]')?.textContent?.includes("Latest from run-d"));

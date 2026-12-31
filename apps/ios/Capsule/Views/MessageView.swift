@@ -59,7 +59,7 @@ struct MessageView: View {
                         AttachmentStrip(messageID: message.id, attachments: attachments)
                     }
                     if message.kind == "steer" {
-                        Label("Steered the running turn", systemImage: "arrow.turn.down.right")
+                        Label("Joined the running turn", systemImage: "arrow.turn.down.right")
                             .font(.caption)
                             .foregroundStyle(Color.textTertiary)
                     }

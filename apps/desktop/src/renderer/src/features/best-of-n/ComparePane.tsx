@@ -183,14 +183,14 @@ function CandidateCard({ comparison, candidate }: { comparison: GroupComparison;
       </dl>
       {phase === "failed" ? <p className="compare-reply error" role="note"><AlertTriangleIcon size={12} />{candidate.run?.error ?? candidate.startError ?? "This candidate failed."}</p>
         : candidate.reply ? <p className="compare-reply"><span className="compare-reply-text">{candidate.reply}</span></p>
-        : <p className="compare-reply faint">{phase === "needs-you" ? "Waiting for your approval in its thread." : phase === "done" || phase === "stopped" ? "No reply was received." : "Waiting for a reply…"}</p>}
+        : <p className="compare-reply faint">{phase === "needs-you" ? "Waiting for you in its conversation." : phase === "done" || phase === "stopped" ? "No reply was received." : "Waiting for a reply…"}</p>}
       <footer className="compare-card-actions">
         <button type="button" className="ghost" onClick={open}><MessageSquareIcon size={13} />Open conversation</button>
-        <button type="button" className="ghost" disabled={candidate.worktree !== "present"} title={candidate.worktree !== "present" ? "Restore this thread to see its diff." : "Review this candidate's branch"} onClick={viewDiff}><DiffIcon size={13} />View diff</button>
+        <button type="button" className="ghost" disabled={candidate.worktree !== "present"} title={candidate.worktree !== "present" ? "Restore this thread to see its diff." : "Review this candidate’s branch"} onClick={viewDiff}><DiffIcon size={13} />View diff</button>
         {writable && candidate.archived ? (
           <button type="button" className="chip compare-primary" disabled={busy === "restore"} onClick={() => void restore()}><UndoIcon size={12} />{busy === "restore" ? "Restoring…" : "Restore"}</button>
         ) : writable && !kept ? (
-          <button type="button" className="send compare-primary" disabled={Boolean(blocker) || Boolean(busy)} title={blocker ?? "Apply this candidate's changes to the project folder"}
+          <button type="button" className="send compare-primary" disabled={Boolean(blocker) || Boolean(busy)} title={blocker ?? "Apply this candidate’s changes to the project folder"}
             aria-describedby={blocker ? `keep-reason-${candidate.sessionId}` : undefined}
             onClick={() => { setBusy("keep"); void keep(group, candidate.sessionId).finally(() => setBusy(undefined)); }}>
             <GitMergeIcon size={12} />{busy === "keep" ? "Applying…" : "Keep this one"}
@@ -256,7 +256,7 @@ function SameFile({ comparison }: { comparison: GroupComparison }) {
           const name = candidateName(harnesses, comparison.candidates, candidate);
           const entry = loaded?.[candidate.sessionId];
           return (
-            <section key={candidate.sessionId} className="compare-file-column" aria-label={`${name}'s ${chosen}`}>
+            <section key={candidate.sessionId} className="compare-file-column" aria-label={`${name}’s ${chosen}`}>
               <h4><AgentGlyph id={candidate.harnessId} name={name} size={13} />{name}{candidate.model ? <small>{candidate.model}</small> : null}</h4>
               {!loaded ? <span className="skeleton skeleton-line medium" aria-label="Loading" />
                 : typeof entry === "string" ? <p className="faint" role="alert">{entry}</p>

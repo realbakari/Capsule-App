@@ -182,10 +182,12 @@ export function useDictation({ api, context, draft, setDraft, field, scope }: {
   }, [finish, start]);
 
   useEffect(() => {
-    const onToggle = () => toggle();
+    // The shortcut goes to the message, unless a field with dictation of its own is being typed in.
+    const beside = (element: Element | null) => element?.hasAttribute("data-dictates") ? element : undefined;
+    const onToggle = () => { if (beside(document.activeElement) === beside(field.current)) toggle(); };
     window.addEventListener(TOGGLE_DICTATION_EVENT, onToggle);
     return () => window.removeEventListener(TOGGLE_DICTATION_EVENT, onToggle);
-  }, [toggle]);
+  }, [field, toggle]);
 
   const active = isDictating(state);
   useEffect(() => {
@@ -264,7 +266,7 @@ export function DictationNote({ state, api, onPutBack, onDismiss }: {
   const failed = state.phase === "error";
   const settings = failed ? state.settings : undefined;
   const open = settings && `Open ${SETTINGS_PANE[settings]} settings`;
-  return <div className={`dictation-note${failed ? " is-error" : ""}`} role={failed ? "alert" : "status"}>
+  return <div className="composer-note dictation-note" data-tone={failed ? "error" : undefined} role={failed ? "alert" : "status"}>
     <span>{failed ? state.message : "Dictation discarded."}</span>
     {!failed && <button type="button" className="ghost" onClick={onPutBack}>Put back</button>}
     {settings && api.openDictationSettings && <button type="button" className="ghost" title={open}

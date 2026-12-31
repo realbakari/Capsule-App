@@ -10,6 +10,7 @@
 .subagent-turn > header > :not(:first-child) { flex: none; }
 .subagent-turn > ul { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .subagent-row { display: flex; gap: 0.625rem; min-width: 0; padding: 0.5rem; border-radius: var(--radius-md); }
+.subagent-row:has(> .chip) { align-items: center; }
 /* As tall as the title's line, so the mark sits on it whatever follows below. */
 .subagent-mark { display: grid; flex: none; place-items: center; width: 1rem; height: 1.25rem; color: var(--text-muted); }
 .subagent-mark i { width: 0.5rem; height: 0.5rem; border: 1.5px solid var(--text-faint); border-radius: var(--radius-full); }

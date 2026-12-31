@@ -24,7 +24,7 @@ export function ConfirmDialog() {
         </div>
         <div className="actions">
           <button className="ghost" data-cancel onClick={cancel}>
-            Cancel
+            {confirm.cancelLabel ?? "Cancel"}
           </button>
           {confirm.secondary && (
             <button className="chip" onClick={() => confirm.secondary?.onConfirm()}>

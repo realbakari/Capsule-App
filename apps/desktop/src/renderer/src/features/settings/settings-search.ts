@@ -81,7 +81,7 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
   { title: "Menu bar", section: "general", heading: "System", key: "showMenuBarExtra", keywords: ["tray", "status bar", "extra"] },
   { title: "Voice", section: "general", keywords: ["dictation", "dictate", "microphone", "speech", "speech recognition", "talk", "language"] },
   { title: "Resume after usage limits", section: "general", heading: "Conversations", key: "autoResumeOnLimit", keywords: ["usage limit", "rate limit", "reset", "resume", "quota", "auto-resume"] },
-  { title: "Agents use their own browser page", section: "general", heading: "System", key: "agentBrowserPage", keywords: ["browser", "web", "page", "background", "allow", "permission", "preview"] },
+  { title: "Agents open any website", section: "general", heading: "System", key: "agentBrowserPage", keywords: ["browser", "web", "page", "background", "allow", "permission", "preview"] },
   { title: "Agent simulator access", section: "general", heading: "System", key: "agentSimulatorAccess", keywords: ["ios", "simulator", "device", "xcode", "touch", "attach"] },
   { title: "Process monitor", section: "diagnostics", keywords: ["cpu", "memory", "processes", "pid", "slow"] },
   { title: "Permission rules", section: "agents", keywords: ["allow", "deny", "ask", "approval", "always allow"] },
@@ -129,6 +129,7 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
   { title: "Start in Plan mode", section: "agents", heading: "Plan mode", key: "startInPlanMode", keywords: ["plan", "act", "read only", "new conversation"] },
   { title: "Plan and Act models", section: "agents", heading: "Plan mode", key: "modeModels", keywords: ["plan", "act", "model", "mode"] },
   { title: "Charts and mockups", section: "agents", heading: "Replies", key: "visualReplies", keywords: ["chart", "graph", "diagram", "mockup", "visual", "picture"] },
+  { title: "Built-in guides", section: "agents", heading: "Replies", key: "builtInGuides", keywords: ["design guidance", "skills", "security", "tests", "interface", "ui", "design notes", "taste", "generic"] },
   { title: "Thinking", section: "agents", heading: "Replies", key: "reasoningSummary", keywords: ["reasoning", "reasoning summary", "chain of thought"] },
   { title: "Installed agents", section: "agents", key: "agentOverrides", keywords: ["harness", "providers", "doctor", "ready", "agent launch options", "binary path", "launch arguments", "args", "environment", "env", "config dir", "second account", "hide agent", "turn off", "disable", "enable"] },
 
@@ -160,7 +161,7 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
 
   { title: "skills.sh token", section: "skills", heading: "Skill catalog", keywords: ["catalog", "install counts"] },
   { title: "Commands", section: "skills", keywords: ["slash", "custom commands", "prompt", "template", "commands folder"] },
-  { title: "Other tools' folders", section: "skills", keywords: ["commands", "prompts", "import"] },
+  { title: "Other tools’ folders", section: "skills", keywords: ["commands", "prompts", "import"] },
 
   { title: "Shortcuts", section: "shortcuts", keywords: ["keys", "bindings", "keyboard", "keybindings.json", "chord", "vim", "emacs"] },
   { title: "Themes", section: "appearance", separateKey: "theme", keywords: ["theme", "colours", "colors"] },

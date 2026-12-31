@@ -93,7 +93,7 @@ export const SURFACES: Surface[] = [
   {
     tool: "compare", key: "c",
     label: "Compare",
-    detail: "One prompt's results from several agents, side by side.",
+    detail: "One prompt’s results from several agents, side by side.",
     icon: CompareIcon,
     blockedBy: ({ groupId }) => (groupId ? undefined : "Open a conversation from a comparison."),
   },

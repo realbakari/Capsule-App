@@ -91,7 +91,7 @@ export function AgentStoreControls({ harnessId, name, inline = false, onInstalle
         {act && row.update ? <button type="button" className="chip" onClick={() => void store.install(harnessId)}>Update to v{row.update}</button> : null}
         {act && !inline ? <button type="button" className="ghost" onClick={() => setConfirm({
           title: `Remove ${name}?`,
-          detail: `Capsule deletes the copy of ${name} it installed. Conversations that use it can't start until it is installed again.`,
+          detail: `Capsule deletes the copy of ${name} it installed. Conversations that use it can’t start until it is installed again.`,
           danger: true,
           confirmLabel: "Remove",
           onConfirm: () => { setConfirm(undefined); void store.uninstall(harnessId); },

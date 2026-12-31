@@ -45,6 +45,7 @@ export const FIXED_SHORTCUTS: ReadonlyArray<{ label: string; keys: string | { ma
   { label: "Previous region", keys: "shift+f6" },
   { label: "Open the terminal", keys: "ctrl+`" },
   { label: "Add terminal selection to the message", keys: { mac: "cmd+l", other: "ctrl+shift+l" } },
+  { label: "Edit the address, in the Browser", keys: "cmd+l" },
   { label: "Undo the latest archive, settle or snooze", keys: "cmd+z" },
   { label: "Skills", keys: "cmd+shift+s" },
   { label: "Agents", keys: "cmd+shift+r" },

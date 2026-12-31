@@ -27,6 +27,8 @@ interface MarkdownActions {
   loadImage?: LoadImage;
   /** Types a one-line shell fence into a new terminal; absent where there is no terminal. */
   onTypeCommand?: (command: string) => void;
+  /** Answers with one of the options an agent offered; absent where nothing can be sent. */
+  onChoose?: (name: string) => void;
   /** The person's own words: every tag shows as it was typed. */
   asTyped?: boolean;
   /** Inline code is never a file link: in a document it can start from any folder. */
@@ -101,7 +103,7 @@ function parsedContent(text: string, actions: MarkdownActions, inline = false, a
 /** Convert presentation HTML only. Markdown links and code never pass through it. */
 function presentationHtml(raw: string, actions: MarkdownActions, inline: boolean): ReactNode {
   return splitFences(raw).map((segment, index) => {
-    if (segment.kind === "code") return <FencedCode key={index} code={segment.text} language={segment.language} info={segment.info} closed={segment.closed !== false} onTypeCommand={actions.onTypeCommand} />;
+    if (segment.kind === "code") return <FencedCode key={index} code={segment.text} language={segment.language} info={segment.info} closed={segment.closed !== false} onTypeCommand={actions.onTypeCommand} onChoose={actions.onChoose} />;
     const text = normalizeGitHubMarkdown(segment.text, actions.githubBaseUrl ?? "");
     return text ? <Fragment key={index}>{parsedContent(text, actions, inline, false)}</Fragment> : null;
   });
@@ -197,7 +199,7 @@ function renderNode(node: MarkdownNode, { taskText, ...actions }: MarkdownAction
     case "softbreak": return "\n";
     case "hardbreak": return <br />;
     case "code_inline": return <InlineCode value={token.content} onOpen={actions.plainCode ? undefined : actions.onOpenFile} onMenu={actions.onFileMenu} />;
-    case "fence": return <FencedCode code={token.content} language={token.info.trim().split(/\s+/)[0]} info={token.info} closed={fenceClosed(token.meta)} onTypeCommand={actions.onTypeCommand} />;
+    case "fence": return <FencedCode code={token.content} language={token.info.trim().split(/\s+/)[0]} info={token.info} closed={fenceClosed(token.meta)} onTypeCommand={actions.onTypeCommand} onChoose={actions.onChoose} />;
     case "code_block": return <FencedCode code={token.content} closed />;
     case "math_inline": return <MathTex tex={token.content} display={token.markup === "$$"} />;
     case "math_block": return <MathTex tex={token.content} display />;
@@ -291,7 +293,7 @@ export function MarkdownBody({ streaming, ...props }: BodyProps & { /** The text
 }
 
 function FinishedBody({ content, ...actions }: BodyProps) {
-  const { githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, onFileMenu, renderText, loadImage, onTypeCommand, asTyped, plainCode } = actions;
-  const body = useMemo(() => markdownSections(content, { githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, onFileMenu, renderText, loadImage, onTypeCommand, asTyped, plainCode }), [content, githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, onFileMenu, renderText, loadImage, onTypeCommand, asTyped, plainCode]);
+  const { githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, onFileMenu, renderText, loadImage, onTypeCommand, onChoose, asTyped, plainCode } = actions;
+  const body = useMemo(() => markdownSections(content, { githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, onFileMenu, renderText, loadImage, onTypeCommand, onChoose, asTyped, plainCode }), [content, githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, onFileMenu, renderText, loadImage, onTypeCommand, onChoose, asTyped, plainCode]);
   return <div className="body">{body}</div>;
 }

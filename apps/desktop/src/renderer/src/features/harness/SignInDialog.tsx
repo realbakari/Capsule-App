@@ -175,7 +175,7 @@ export function SignInDialog({ harness, onClose }: { harness: HarnessStatus; onC
   const methods = options?.methods ?? [];
   const subtitle = phase.at === "signed-in"
     ? `${harness.name} is ready for a turn.`
-    : phase.at === "review" ? `This command opens ${harness.name}'s own sign-in. Nothing runs until you press Sign in.`
+    : phase.at === "review" ? `This command opens ${harness.name}’s own sign-in. Nothing runs until you press Sign in.`
       : phase.at === "starting" || phase.at === "running" ? "This runs in a terminal inside Capsule."
       : `${harness.account ? `${harness.account}. ` : ""}${harness.name} keeps the sign-in itself, and Capsule never sees it.`;
 
@@ -188,7 +188,7 @@ export function SignInDialog({ harness, onClose }: { harness: HarnessStatus; onC
           {phase.note ? <p className="sign-in-status" data-tone="success"><CheckIcon size={14} aria-hidden />{phase.note}</p> : null}
           {options?.error ? <p className="sign-in-status" role={methods.length ? "status" : "alert"} title={options.error}>{methods.length
             ? `${harness.name} did not list its own sign-in methods, so only its command-line login is offered.`
-            : `Capsule couldn't read how ${harness.name} signs in: ${label(options.error, 160)}`}</p> : null}
+            : `Capsule couldn’t read how ${harness.name} signs in: ${label(options.error, 160)}`}</p> : null}
           {methods.length ? <ul className="sign-in-methods">
             {methods.map((method) => {
               const name = label(method.name, 80) || "Sign in";
@@ -223,7 +223,7 @@ export function SignInDialog({ harness, onClose }: { harness: HarnessStatus; onC
             : phase.exit ? null : <p className="sign-in-status">Type in the terminal if the command asks for anything.</p>}
         </>;
       case "signed-in":
-        return <p className="sign-in-status" data-tone="success" role="status"><CheckIcon size={14} aria-hidden />{phase.checked ? "Signed in." : "Capsule can't check this sign-in. Your first message will show whether it worked."}</p>;
+        return <p className="sign-in-status" data-tone="success" role="status"><CheckIcon size={14} aria-hidden />{phase.checked ? "Signed in." : "Capsule can’t check this sign-in. Your first message will show whether it worked."}</p>;
       case "failed":
         return <p className="sign-in-status" data-tone="error" role="alert" title={phase.error}>{label(phase.error, 240)}</p>;
     }

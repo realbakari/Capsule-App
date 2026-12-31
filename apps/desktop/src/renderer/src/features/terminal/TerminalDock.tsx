@@ -223,7 +223,7 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
     openingPanes.current++;
     try {
       const pane = await createPane();
-      if (!alive.current) { void api.terminalStop(pane.id); pane.terminal.dispose(); return; }
+      if (!alive.current) { void api.terminalStop(pane.id).catch(() => undefined); pane.terminal.dispose(); return; }
       setError(undefined);
       admitPane(pane, tab);
       return pane;
@@ -233,7 +233,7 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
 
   const disposePane = useCallback(
     (pane: Pane) => {
-      void api.terminalStop(pane.id);
+      void api.terminalStop(pane.id).catch(() => undefined);
       pane.terminal.dispose();
       hosts.current.delete(pane.id);
       readyPanes.current.delete(pane.id);
@@ -724,7 +724,7 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
               onFocus={(event) => event.target.select()}
               onBlur={(event) => { setRenaming(undefined); rename(pane.id, event.target.value.trim()); }}
               onKeyDown={(event) => {
-                if (event.key !== "Enter" && event.key !== "Escape") return;
+                if ((event.key !== "Enter" && event.key !== "Escape") || event.nativeEvent.isComposing || event.keyCode === 229) return;
                 event.preventDefault();
                 if (event.key === "Escape") event.currentTarget.value = pane.label;
                 pane.terminal.focus();
@@ -791,7 +791,7 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
             type="button"
             className="terminal-add-to-chat"
             style={{ left: chip.x, top: chip.y }}
-            title="Add the selection to this conversation's message"
+            title="Add the selection to this conversation’s message"
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => addToChat(chip.paneId)}
           >

@@ -13,7 +13,7 @@ function describe(update: PendingUpdate, name: string) {
   return {
     name,
     value: `${update.from ? `v${update.from}` : "Older version"} → v${update.to}`,
-    command: how.kind === "store" ? "Capsule's installer" : how.oneClick ? how.command : `Run yourself: ${how.command}`,
+    command: how.kind === "store" ? "Capsule’s installer" : how.oneClick ? how.command : `Run yourself: ${how.command}`,
   };
 }
 

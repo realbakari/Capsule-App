@@ -11,9 +11,9 @@ export const FOLDER_MISSING = "This project’s folder can’t be found. It may 
  */
 export function agentReadinessReason(harness: HarnessStatus): string | undefined {
   switch (harness.readiness) {
-    case "missing_cli": return `${harness.name} isn't installed.`;
-    case "needs_login": return harness.loginState === "config_invalid" ? `${harness.name}'s settings could not be read.` : `${harness.name} isn't signed in.`;
-    case "missing_acpx": return `${harness.name} can't start.`;
+    case "missing_cli": return `${harness.name} isn’t installed.`;
+    case "needs_login": return harness.loginState === "config_invalid" ? `${harness.name}’s settings could not be read.` : `${harness.name} isn’t signed in.`;
+    case "missing_acpx": return `${harness.name} can’t start.`;
     default: return undefined;
   }
 }
@@ -62,12 +62,12 @@ export function agentSetupNotice(harness: HarnessStatus | undefined, reason: str
   if (!harness || !reason || reason !== agentReadinessReason(harness)) return undefined;
   if (harness.readiness === "needs_login") {
     if (harness.loginState === "config_invalid") {
-      return { kind: "config", title: `${harness.name}'s settings could not be read`, detail: "Fix its config file, then check again." };
+      return { kind: "config", title: `${harness.name}’s settings could not be read`, detail: "Fix its config file, then check again." };
     }
-    return { kind: "sign-in", title: `${harness.name} isn't signed in`, command: quotedCommand(harness.loginHint) };
+    return { kind: "sign-in", title: `${harness.name} isn’t signed in`, command: quotedCommand(harness.loginHint) };
   }
   if (harness.readiness === "missing_cli") {
-    return { kind: "install", title: `${harness.name} isn't installed`, detail: harness.detail.replace(/`/g, "") };
+    return { kind: "install", title: `${harness.name} isn’t installed`, detail: harness.detail.replace(/`/g, "") };
   }
   return undefined;
 }

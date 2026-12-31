@@ -6,6 +6,7 @@ import { NoteSuggestion, ProjectMemory } from "../features/memory/ProjectMemory"
 import { LongPrompt } from "../features/conversation/LongPrompt";
 import { PlanHandoff } from "../features/conversation/PlanHandoff";
 import { SecondOpinionRow } from "../features/review/SecondOpinionRow";
+import { TurnReviewLine } from "../features/review/TurnReviewLine";
 import { TeamPane } from "../features/teams/TeamPane";
 import { TeamsProvider } from "../features/teams/Teams";
 import { assert, fill, until } from "./control-harness";
@@ -49,6 +50,7 @@ export async function runTeamRegressions(host: HTMLElement, base: Record<string,
       return view;
     },
     startSecondOpinion: async (input: { sessionId: string; harnessId: string }) => { calls.push(`ask:${input.sessionId}:${input.harnessId}`); return sessions[2]; },
+    updateProject: async (id: string, patch: { checkedBy?: string | null }) => { calls.push(`check:${id}:${patch.checkedBy}`); return {}; },
     returnSecondOpinion: async (id: string) => { calls.push(`return:${id}`); return sessions[0]; },
     listThreadGroups: async () => [],
   };
@@ -127,11 +129,30 @@ export async function runTeamRegressions(host: HTMLElement, base: Record<string,
     // One was already asked for, so the row leads to it and offers another.
     await until(() => button("Reviewed by Codex") && button("Ask again"));
     button("Ask again")!.click();
-    await until(() => document.querySelectorAll('[role="menuitem"]').length === 2);
-    const choices = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+    const rows = () => Array.from(document.querySelectorAll<HTMLElement>('[role^="menuitem"]'));
+    await until(() => rows().length === 3);
+    rows()[2]!.click();
+    // The same list then asks who reads every turn, and "No one" is what stands until someone is chosen.
+    await until(() => rows().at(-1)?.textContent?.includes("No one"));
+    assert(rows().at(-1)!.getAttribute("aria-checked") === "true", "The choice that stands is not marked");
+    rows()[0]!.click();
+    await until(() => calls.includes("check:p:codex"));
+    button("Ask again")!.click();
+    await until(() => rows().length === 3 && rows()[2]!.textContent!.includes("Check every turn"));
+    const choices = rows();
     assert(choices[0]!.textContent?.includes("Codex") && choices[1]!.textContent?.includes("Wrote these changes"), "The agent that wrote the change is not offered last");
     choices[0]!.click();
     await until(() => calls.includes("ask:a:codex"));
+
+    // The turn itself says what the checking agent made of it, and leads to what that agent wrote.
+    root.render(<TurnReviewLine review={{ by: "codex", state: "open", sessionId: "r" }} />);
+    await until(() => host.textContent?.includes("Codex still finds something to fix after three tries"));
+    button("Read what is left")!.click();
+    assert(calls.includes("open:r"), "A turn's review does not open");
+    window.testWorkspace = { ...workspace, session: sessions[2], runs: [{ ...run("a"), review: { by: "codex", state: "returned", sessionId: "r" } }, run("r", "plan")] } as never;
+    root.render(<PlanHandoff key="sent" />);
+    await until(() => host.textContent?.includes("Sent to Claude Code"));
+    assert(!button("Send findings"), "Findings that were sent are offered again");
 
     window.testWorkspace = { ...workspace, session: sessions[2] } as never;
     root.render(<PlanHandoff key="review" />);

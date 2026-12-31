@@ -227,14 +227,15 @@ export function ActionMenu({
         onPointerDown={(event) => event.stopPropagation()}
       >
         {items.map((item) => {
-          const Icon = item.icon ? ACTION_ICONS[item.icon] : undefined;
+          const Icon = item.checked ? CheckIcon : item.icon ? ACTION_ICONS[item.icon] : undefined;
           const highlighted = item.id === activeId;
           return (
             <div key={item.id}>
               {item.separatorBefore ? <div className="action-menu-sep" role="separator" /> : null}
               <button
                 type="button"
-                role="menuitem"
+                role={item.checked === undefined ? "menuitem" : "menuitemradio"}
+                aria-checked={item.checked}
                 id={`${menuId}-${item.id}`}
                 className={item.destructive ? "danger" : undefined}
                 data-highlighted={highlighted ? "true" : undefined}
@@ -249,7 +250,7 @@ export function ActionMenu({
                   <span className="action-menu-icon">
                     <Icon size={14} />
                   </span>
-                ) : items.some((entry) => entry.icon) ? (
+                ) : items.some((entry) => entry.icon || entry.checked) ? (
                   <span className="action-menu-icon" />
                 ) : null}
                 {item.detail || item.code ? (

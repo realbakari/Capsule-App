@@ -31,7 +31,11 @@ export async function runWebAccessRegressions(host: HTMLElement) {
     remotePair: async (access: string) => { pairings.push(access); return "http://127.0.0.1:5000/#pair=test"; },
     remoteRevoke: async (id: string) => { revokedDevices.push(id); status = { ...status, devices: status.devices.filter((device) => device.id !== id) }; return true; },
     analyticsStatus: async () => ({ enabled: false, pending: 0 }),
-    getDiagnostics: async () => ({ capsuleVersion: "9.9.9", electronVersion: "43.0.0", gatewayStatus: "disconnected", databaseStatus: "connected", connectionLogs: ["Engine started.", "Removed 2 checkpoints for a deleted conversation."] }),
+    getDiagnostics: async () => ({ capsuleVersion: "9.9.9", electronVersion: "43.0.0", gatewayStatus: "disconnected", databaseStatus: "connected", log: [
+      { at: "2026-12-30T08:00:00.000Z", level: "info", area: "app", text: "Capsule 9.9.9 started" },
+      { at: "2026-12-31T08:00:00.000Z", level: "error", area: "turn", text: "Codex failed after 3s", detail: "Usage limit reached.", sessionId: "s1" },
+      ...[1, 2, 3].map((second) => ({ at: `2026-12-31T08:00:0${second}.000Z`, level: "info", area: "git", text: "Removed 2 checkpoints" })),
+    ] }),
   };
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { copied = value; } } });
   const field = (label: string) => host.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
@@ -261,7 +265,15 @@ export async function runWebAccessRegressions(host: HTMLElement) {
     assert(host.querySelector<HTMLInputElement>("input")?.disabled && host.textContent?.includes("host computer"), "Browser could change host consent");
     root.render(<Troubleshooting />); await settle();
     const troubleshooting = await until(() => host.querySelector(".troubleshooting")?.textContent?.includes("Capsule 9.9.9") ? host.querySelector(".troubleshooting") : null, "Troubleshooting never showed the version");
-    assert(troubleshooting.textContent?.includes("Not connected. It is optional") && troubleshooting.textContent.includes("Recent log · 2 lines"), "Troubleshooting did not show the Gateway state in words or the log");
+    assert(troubleshooting.textContent?.includes("Not connected. It is optional"), "Troubleshooting did not show the Gateway state in words");
+    const log = host.querySelector<HTMLElement>(".activity-log")!, lines = () => Array.from(log.querySelectorAll("li p:first-child")).map((line) => line.textContent);
+    assert(lines().join() === "Removed 2 checkpoints 3 times,Error: Codex failed after 3s,Capsule 9.9.9 started", `The log is not newest first with repeats counted: ${lines().join()}`);
+    assert(log.querySelectorAll("h4").length === 2 && log.querySelector(".activity-log-detail")?.textContent === "Usage limit reached.", "The log has no days, or hides why something failed");
+    Array.from(log.querySelectorAll("button")).find((button) => button.textContent === "1 problem")!.click(); await settle();
+    assert(lines().join() === "Error: Codex failed after 3s", "Problems are not shown alone");
+    Array.from(log.querySelectorAll("button")).find((button) => button.textContent === "1 problem")!.click(); await settle();
+    await type(log.querySelector("input")!, "checkpoints");
+    assert(lines().join() === "Removed 2 checkpoints 3 times", "The log cannot be searched");
     Array.from(troubleshooting.querySelectorAll("button")).find((button) => button.textContent === "Copy diagnostics")!.click();
     await until(() => troubleshooting.textContent?.includes("Copied"), "Copy diagnostics did not confirm");
     assert(copied.includes("\"capsuleVersion\": \"9.9.9\"") && copied.includes("Removed 2 checkpoints") && copied.includes("rendererPerformance"), "Copied diagnostics missed the version, log or timings");

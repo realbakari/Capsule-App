@@ -91,7 +91,7 @@ import { GATEWAY_CONNECTION_REQUIRED } from "../lib/harness-preflight";
 import { WorkspaceProvider } from "../lib/workspace.js";
 import { useRealWorkspace } from "./real-workspace";
 import { appearanceCssVars, modelFavoriteKey, DEFAULT_DARK_PALETTE, DEFAULT_LIGHT_PALETTE, DEFAULT_CAPSULE_SETTINGS, PRESET_HARNESSES, type Session, type Run, type RunEvent, type ChatMessage, type DiffFile } from "@capsule/shared";
-import type { Skill, Agent, HarnessStatus } from "@capsule/shared";
+import type { LocalServer, Skill, Agent, HarnessStatus } from "@capsule/shared";
 
 declare global {
   interface Window {
@@ -139,9 +139,9 @@ function fill(selector: string, value: string) {
   element.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-function BrowserFixture({ onOpenExternal }: { onOpenExternal: (url: string) => void }) {
+function BrowserFixture({ onOpenExternal, localServers = [] }: { onOpenExternal: (url: string) => void; localServers?: LocalServer[] }) {
   const [address, setAddress] = useState("https://example.test/first");
-  return <ToastProvider><EmbeddedBrowser address={address} onAddressChange={setAddress} localServers={[]} serversLoading={false} onOpenExternal={onOpenExternal} /><Toasts /></ToastProvider>;
+  return <ToastProvider><EmbeddedBrowser address={address} onAddressChange={setAddress} localServers={localServers} serversLoading={false} onOpenExternal={onOpenExternal} /><Toasts /></ToastProvider>;
 }
 
 let actualWorkspace: ReturnType<typeof useRealWorkspace>;
@@ -591,6 +591,32 @@ window.runRendererRegressions = async (part) => {
   document.querySelector<HTMLButtonElement>('button[aria-label="New tab"]')!.click();
   assert(document.activeElement?.getAttribute("aria-label") === "Browser address", "A new tab does not put the cursor in its address");
   await until(() => !document.querySelector("webview"));
+  (document.activeElement as HTMLElement).blur();
+  document.querySelector('.preview-chrome-row')!.dispatchEvent(new KeyboardEvent("keydown", { key: "l", metaKey: true, bubbles: true, cancelable: true }));
+  assert(document.activeElement?.getAttribute("aria-label") === "Browser address", "⌘L does not go to the browser's address");
+  // The project's own server can be started from here, and leaves once it runs.
+  const beforeServers = window.testWorkspace;
+  const launched: Array<{ id: string; openPreview?: boolean }> = [];
+  const servers = [{ id: "web", name: "Web app", command: "npm run dev", previewUrl: "http://localhost:5173", openPreview: false }, { id: "test", name: "Test", command: "npm test" }];
+  const homeWith = (localServers: LocalServer[], extra: Record<string, unknown> = {}) => {
+    window.testWorkspace = { ...beforeServers, project: { ...beforeServers.project as object, actions: servers }, runProjectAction: (action: typeof launched[number]) => launched.push(action), ...extra };
+    root.render(<BrowserFixture localServers={localServers} onOpenExternal={(url) => external.push(url)} />);
+  };
+  const cards = () => Array.from(document.querySelectorAll<HTMLButtonElement>(".local-server-card"), (card) => card.getAttribute("aria-label")).filter(Boolean).join();
+  homeWith([]);
+  await until(() => cards() === "Start Web app");
+  document.querySelector<HTMLButtonElement>('[aria-label="Start Web app"]')!.click();
+  assert(launched.length === 1 && launched[0]!.id === "web" && launched[0]!.openPreview === true, `Starting a server here did not open its page: ${JSON.stringify(launched)}`);
+  homeWith([], { settings: { ...beforeServers.settings as object, sandbox: "strict" } });
+  await until(() => document.querySelector<HTMLButtonElement>('[aria-label="Start Web app"]')?.disabled);
+  homeWith([{ port: 5173, command: "node", pid: 1, url: "http://127.0.0.1:5173" } as LocalServer]);
+  await until(() => cards() === "");
+  homeWith([]);
+  await until(() => cards() === "Start Web app");
+  homeWith([], { api: { ...beforeServers.api as object, isDesktop: false } });
+  await until(() => cards() === "");
+  window.testWorkspace = beforeServers;
+  root.render(<BrowserFixture onOpenExternal={(url) => external.push(url)} />);
   fill('.preview-address-input', "https://example.test/first");
   await until(() => document.querySelector<HTMLInputElement>('.preview-address-input')?.value === "https://example.test/first");
   document.querySelector('.preview-address-input')!.closest('form')!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
@@ -647,11 +673,13 @@ window.runRendererRegressions = async (part) => {
   root.unmount(); root = createRoot(host);
   const manyFiles = Array.from({ length: 100 }, (_, index) => ({ ...largeFile, path: `large-${index}.ts` }));
   root.render(<PagedFileDiffs files={manyFiles} split={false} />);
-  await until(() => document.querySelectorAll(".file-diff-head").length === 10);
+  const heads = () => document.querySelectorAll(".file-diff-head").length;
+  await until(() => heads() >= 10); await new Promise((resolve) => setTimeout(resolve, 200));
   assert(!document.querySelector(".file-diff-body"), "Large files expanded without being requested");
-  fill('[aria-label="Files page"]', "10");
-  await until(() => document.body.textContent?.includes("large-99.ts"));
-  assert(document.querySelectorAll(".file-diff-head").length === 10, "File navigation mounted every file");
+  const first = heads();
+  assert(first < 100 && document.querySelector(".diff-more-files")?.textContent === `Show more (${100 - first} left)`, `A long diff mounted ${first} files at once, or does not say how many are left`);
+  // Its end brings more as it comes near, until every file is there.
+  await until(() => { document.querySelector(".diff-more-files")?.scrollIntoView(); return heads() === 100 && !document.querySelector(".diff-more-files"); });
   root.unmount(); root = createRoot(host);
   const searchApi = window.capsule;
   const samePath: DiffFile[] = [
@@ -866,6 +894,8 @@ window.runRendererRegressions = async (part) => {
     await until(() => document.activeElement?.matches(".terminal-tab-name"));
     const field = document.activeElement as HTMLInputElement;
     field.value = name;
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true }));
+    assert(document.activeElement === field, "Return in an input method named the terminal");
     field.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
     await until(() => !document.querySelector(".terminal-tab-name"));
     return shownTabs()[1]!.textContent;
@@ -1622,6 +1652,19 @@ window.runRendererRegressions = async (part) => {
   await until(() => document.querySelector('[aria-label="Delegated task"]')?.textContent?.includes("Last reported"));
   window.testWorkspace = { ...window.testWorkspace, session: { id: "other" } }; root.render(<ThreadAgents />);
   await until(() => !document.querySelector('[aria-label="Delegated task"]'));
+  // Each thing left running has a Stop of its own. A paired viewer only reads them.
+  const ended: string[] = [];
+  const left = (isDesktop: boolean) => {
+    window.testWorkspace = { ...window.testWorkspace, api: { ...window.capsule, isDesktop, stopBackgroundTask: async (_id: string, task: string) => { ended.push(task); } },
+      harnessStatuses: { other: { parsed: { background: [{ id: "a", name: "Watch the build" }, { id: "b", name: "Serve the docs" }] } } } };
+    root.render(null); root.render(<ThreadAgents key={String(isDesktop)} />);
+  };
+  left(true);
+  (await until(() => document.querySelector<HTMLButtonElement>('[aria-label="Stop Serve the docs"]'))).click();
+  await until(() => ended.length);
+  assert(ended.join() === "b" && document.querySelectorAll('[aria-label="Still running"] .chip').length === 2, "Stopping one background task stopped another");
+  left(false);
+  await until(() => document.querySelectorAll('[aria-label="Still running"] li').length === 2 && !document.querySelector('[aria-label="Still running"] .chip'));
   root.unmount(); window.capsule = nativeApi;
   root = createRoot(host);
   const layoutStyles = document.querySelector<HTMLStyleElement>("#composer-test-styles")!;

@@ -20,6 +20,19 @@ function fileAddressLength(text: string, from: number): number {
   }
 }
 
+/*
+ * Chinese and Japanese put no space around bold words, and the rule that tells
+ * an opening ** from a closing one counts on spaces. Next to such a letter, any
+ * side that touches a character will do.
+ */
+const { prototype: inline } = parser.inline.State;
+const scanDelims = inline.scanDelims;
+inline.scanDelims = function scan(start, canSplitWord) {
+  const found = scanDelims.call(this, start, canSplitWord), before = this.src[start - 1] ?? " ", after = this.src[start + found.length] ?? " ";
+  if (this.src[start] !== "*" || !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(before + after)) return found;
+  return { ...found, can_open: found.can_open || /\S/.test(after), can_close: found.can_close || /\S/.test(before) };
+};
+
 for (const selected of [parser, plainParser]) {
   selected.use(markdownMath);
   selected.use(alignNumbers);

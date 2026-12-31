@@ -26,7 +26,7 @@ export function PanelLauncher({ surfaces, state, lastFile, onOpen }: {
   const list = useRef<HTMLDivElement>(null);
   const tasks = activeRun ? delegatedTasks(activeRun, events) : [];
   const own = new Set(tasks.flatMap((task) => [task.title, task.role]));
-  const background = session ? (harnessStatuses?.[session.id]?.parsed?.background ?? []).filter((title) => !own.has(title)) : [];
+  const background = session ? (harnessStatuses?.[session.id]?.parsed?.background ?? []).filter((task) => !own.has(task.name)) : [];
   const facts: SurfaceFacts = {
     git, gitError, browserUrl, lastFile, simulatorAttached: state.simulatorAttached,
     side: { working: Boolean(workingRun(side)), questions: side.messages.filter((message) => message.role === "user").length },

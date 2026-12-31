@@ -11,9 +11,9 @@ export interface WorktreeBaseOption {
 /** What the default means for this repository, in a sentence. */
 export function defaultBaseDetail(bases: WorktreeBases): string {
   if (!bases.remote) {
-    return `No remote: new worktrees start from this folder's current commit${bases.currentBranch ? ` on ${bases.currentBranch}` : ""}.`;
+    return `No remote: new worktrees start from this folder’s current commit${bases.currentBranch ? ` on ${bases.currentBranch}` : ""}.`;
   }
-  if (bases.defaultRef === "HEAD") return `${bases.remote} has no default branch here, so new worktrees start from this folder's current commit.`;
+  if (bases.defaultRef === "HEAD") return `${bases.remote} has no default branch here, so new worktrees start from this folder’s current commit.`;
   return `The default is ${bases.defaultRef}, the remote default branch. A remote branch is fetched before the worktree is made.`;
 }
 

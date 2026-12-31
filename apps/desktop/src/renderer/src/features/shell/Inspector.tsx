@@ -634,7 +634,7 @@ export function Inspector() {
     // An absolute path names its own folder; one outside them all is not a file Capsule may read.
     const owner = owningRoot(requestedFile.path, folderRoots);
     if (owner === null) {
-      setNotice(`${splitPathAndPosition(requestedFile.path).path} is outside this conversation's folders, so it can't be previewed here.`);
+      setNotice(`${splitPathAndPosition(requestedFile.path).path} is outside this conversation’s folders, so it can’t be previewed here.`);
       clearRequestedFile();
       return;
     }

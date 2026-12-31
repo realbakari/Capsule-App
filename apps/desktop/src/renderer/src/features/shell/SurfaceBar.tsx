@@ -181,7 +181,7 @@ function ChangesLead({ onReview }: { onReview: () => void }) {
         <p className="details-lead-title">{git.available ? "This folder does not use Git yet" : "Git is not installed"}</p>
         {git.available && api.isDesktop !== false
           ? <button type="button" className="details-lead-start" onClick={() => void initializeGit()}>Start Git in this folder</button>
-          : <p className="details-lead-note">Without it, Capsule can't show or undo what a turn changed.</p>}
+          : <p className="details-lead-note">Without it, Capsule can’t show or undo what a turn changed.</p>}
       </section>
     );
   }
@@ -253,7 +253,7 @@ function BranchRow({ startOpen = false }: { startOpen?: boolean }) {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key !== "Enter") return;
+              if (event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === 229) return;
               event.preventDefault();
               // The name as typed wins over a longer branch that contains it.
               const exact = namedBy([...local, ...remote], query);

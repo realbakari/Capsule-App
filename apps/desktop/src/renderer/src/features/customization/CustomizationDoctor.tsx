@@ -152,7 +152,7 @@ export function CustomizationDoctor() {
             </div>
           ) : (
             <div className="doctor-trust is-pending">
-              <span>This project's files ask for {trust.pending.length === 1 ? "one thing" : `${trust.pending.length} things`} you have not allowed. Nothing on the list applies until you trust the folder.</span>
+              <span>This project’s files ask for {trust.pending.length === 1 ? "one thing" : `${trust.pending.length} things`} you have not allowed. Nothing on the list applies until you trust the folder.</span>
               <TrustItems items={trust.pending} />
               {canWrite && <button type="button" className="chip" onClick={() => run(() => api.configTrust(projectId, true))}>Trust this project</button>}
             </div>

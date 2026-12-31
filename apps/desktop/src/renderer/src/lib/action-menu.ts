@@ -39,6 +39,8 @@ export interface ActionMenuItem extends PopupMenuItem {
   shortcut?: string;
   /** Why a disabled item is disabled. */
   title?: string;
+  /** One of a set of which one is chosen, and whether it is this one. */
+  checked?: boolean;
   /** A second line under the label: what the choice covers, or why it is off. */
   detail?: string;
   /** The exact text the choice would save, shown as code. */

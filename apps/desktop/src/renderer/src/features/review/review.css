@@ -320,3 +320,7 @@
   .review-view-option { min-height: 2.75rem; }
   .review-finder-item, .review-finder-bar button, .review-finder-bar input { min-height: 2.75rem; }
 }
+
+/* What a designer would send back, folded away until someone asks. */
+.design-notes ul { display: grid; gap: 0.5rem; margin: 0.25rem 0 0.625rem; padding: 0; list-style: none; }
+.design-notes li { display: grid; gap: 0.1rem; justify-items: start; font-size: var(--text-xs); line-height: 1.45; color: var(--text-muted); text-wrap: pretty; }

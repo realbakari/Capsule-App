@@ -10,7 +10,7 @@ export function GatewayBanner({ inset }: { inset?: boolean }) {
   // is an answer, not the absence of one.
   if (connected || !ready) return null;
   return (
-    <div className={`banner compact gateway-recovery ${inset ? "inline" : ""}`} role="status">
+    <div className={`gateway-recovery ${inset ? "composer-note" : "banner compact"}`} data-tone="warn" role="status">
       <span title={status?.gatewayHost ? `${status.gatewayHost}:${status.gatewayPort}` : undefined}>
         {status?.state === "connecting" ? "Connecting to the Gateway…" : "Not connected to the Gateway."}
         {error && <span className="gateway-recovery-error">{error}</span>}

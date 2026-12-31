@@ -221,7 +221,7 @@ export function AgentModelPicker(props: {
           </div> : null}
         </section>
         {!choosingHarness && !noModels && <section className="agent-model-reasoning" aria-label="Reasoning">
-          <header><span>Reasoning</span>{modelName ? <span className="agent-model-reasoning-model">{modelName}</span> : null}</header>
+          <header><span>Reasoning</span>{modelName ? <span className="agent-model-reasoning-model">{modelName.replace(/ \(default\)$/iu, "")}</span> : null}</header>
           <div className="agent-model-reasoning-body">{props.reasoning}</div>
         </section>}
       </div>

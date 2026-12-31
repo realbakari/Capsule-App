@@ -140,13 +140,13 @@ export async function runFeatureReviewRegressions(host: HTMLElement) {
     await settle();
     fill(form.querySelectorAll<HTMLSelectElement>("select")[1]!, "FR");
     fill(form.querySelector<HTMLInputElement>("input[type=time]")!, "17:30");
-    form.querySelector<HTMLInputElement>("input[type=checkbox]")!.click();
+    form.querySelectorAll<HTMLInputElement>("input[type=checkbox]").forEach((box) => box.click());
     await settle();
     assert(form.textContent?.includes("Every Friday at 17:30") && form.textContent?.includes("First run"), `The form does not read the schedule back: ${form.querySelector(".automation-form-preview")?.textContent}`);
     button(form, "Create")!.click();
     await until(() => !container.querySelector(".automation-form"), "Create did not close the form");
     const created = JSON.parse(calls.find((call) => call.startsWith("create:"))!.slice(7)) as AutomationCreateInput;
-    assert(created.scope === "local" && created.projectId === "p" && created.draft.schedule === "RRULE:FREQ=WEEKLY;BYDAY=FR;BYHOUR=17;BYMINUTE=30" && created.draft.workspace === "worktree" && created.draft.prompt === "/flaky-tests",
+    assert(created.scope === "local" && created.projectId === "p" && created.draft.schedule === "RRULE:FREQ=WEEKLY;BYDAY=FR;BYHOUR=17;BYMINUTE=30" && created.draft.workspace === "worktree" && created.draft.continues && created.draft.prompt === "/flaky-tests",
       `New automation wrote ${JSON.stringify(created)}`);
 
     calls.length = 0;

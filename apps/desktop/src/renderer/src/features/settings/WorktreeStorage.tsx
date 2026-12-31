@@ -23,7 +23,7 @@ export function WorktreeStorage({ settings, chooseFolder, save, editable }: {
     } finally { setBusy(false); }
   }
   const hint = <>
-    New worktrees go to {settings.worktreesDirectory ? <code title={settings.worktreesDirectory}>{formatProjectRoot(settings.worktreesDirectory, { home: window.capsule?.homeDir })}</code> : "Capsule's own folder"}. Conversations you already have stay where they are.
+    New worktrees go to {settings.worktreesDirectory ? <code title={settings.worktreesDirectory}>{formatProjectRoot(settings.worktreesDirectory, { home: window.capsule?.homeDir })}</code> : "Capsule’s own folder"}. Conversations you already have stay where they are.
     {!editable && " Change this in Capsule on the host computer."}
   </>;
   return <div className="card">

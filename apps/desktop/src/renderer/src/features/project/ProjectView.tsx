@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { ProjectAction, WorkspaceMode } from "@capsule/shared";
+import { harnessCanStart, type HarnessId, type ProjectAction, type WorkspaceMode } from "@capsule/shared";
 import { ProjectInstructions } from "./ProjectInstructions";
 import { ProjectMemory } from "../memory/ProjectMemory";
 import { isSharedAction, PROJECT_FILE_NAME } from "@capsule/shared";
@@ -180,7 +180,7 @@ export function ProjectView() {
             hint={
               project.defaultWorkspaceMode
                 ? "Overrides the app default for this project."
-                : `Following ${fromProjectFile(config?.project?.provenance.defaultWorkspaceMode) ? "this project's settings file" : "the app default"} (${projectSettings?.defaultWorkspaceMode === "worktree" ? "isolated worktree" : "the project folder"}).`
+                : `Following ${fromProjectFile(config?.project?.provenance.defaultWorkspaceMode) ? "this project’s settings file" : "the app default"} (${projectSettings?.defaultWorkspaceMode === "worktree" ? "isolated worktree" : "the project folder"}).`
             }
           >
             <select
@@ -198,13 +198,20 @@ export function ProjectView() {
               <option value="worktree">An isolated worktree</option>
             </select>
           </SettingRow>
+          <SettingRow label="Check every turn" hint="After a turn that changes files, this agent reads the changes. What it finds goes back to be fixed, up to three times. It uses its own plan or account.">
+            <select className="field-select" aria-label="Agent that checks every turn" value={project.checkedBy ?? ""}
+              onChange={(event) => void patch({ checkedBy: (event.target.value || null) as HarnessId | null })}>
+              <option value="">No one</option>
+              {harnesses.filter((agent) => agent.id === project.checkedBy || harnessCanStart(agent)).map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+            </select>
+          </SettingRow>
           {project.workingDirectory ? (
             <SettingRow
               label="Worktree base"
               hint={
                 project.defaultWorktreeBaseRef
                   ? `New worktree conversations start from ${project.defaultWorktreeBaseRef}. Each one can still pick another before its first message.`
-                  : "New worktree conversations start from the remote default branch, or this folder's current commit when there is no remote."
+                  : "New worktree conversations start from the remote default branch, or this folder’s current commit when there is no remote."
               }
             >
               <WorktreeBasePicker

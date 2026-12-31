@@ -72,9 +72,9 @@ export function agentCommandRefusal({ name, session, commands, agentName }: { na
   const live = Boolean(session?.harnessState && session.harnessState !== "closed");
   if (!live && session?.directSession) {
     return name === compactCommandFor({ session, agentId: session.directSession.harnessId, live }) ? undefined
-      : `${agentName} doesn't offer /${name} until it is running. Send a message first.`;
+      : `${agentName} doesn’t offer /${name} until it is running. Send a message first.`;
   }
-  if (!session?.openclawSessionKey?.startsWith("direct:")) return `${agentName} runs through the Gateway here, which doesn't share the agent's commands with Capsule, so /${name} can't run from this menu.`;
-  if (!commands?.some((command) => command.name === name)) return `${agentName} doesn't offer /${name}. Type / to see the commands it does.`;
+  if (!session?.openclawSessionKey?.startsWith("direct:")) return `${agentName} runs through the Gateway here, which doesn’t share the agent’s commands with Capsule, so /${name} can’t run from this menu.`;
+  if (!commands?.some((command) => command.name === name)) return `${agentName} doesn’t offer /${name}. Type / to see the commands it does.`;
   return undefined;
 }

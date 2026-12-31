@@ -98,7 +98,7 @@ const REVIEW_SCOPE_LABEL: Record<DiffScope, string> = {
   uncommitted: "Review uncommitted changes",
   staged: "Review staged changes",
   unstaged: "Review unstaged changes",
-  turn: "Review this turn's changes",
+  turn: "Review this turn’s changes",
   branch: "Review branch changes",
   commit: "Review the latest commit",
 };
@@ -323,7 +323,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
       { id: "fork-last-turn", label: "Fork conversation from last turn", group: "Actions", icon: icon(GitBranchIcon),
         disabledReason: desktopOnly ?? (!session ? "Open a conversation first." : !lastTurn ? "This conversation has no finished turn to fork from." : undefined),
         run: () => { if (lastTurn) void branching.fork(lastTurn.id, "same"); } },
-      { id: "import-sessions", label: "Import sessions from Claude Code or Codex…", detail: "Sessions those agents ran in this project's folder", group: "Actions", icon: icon(HistoryIcon),
+      { id: "import-sessions", label: "Import sessions from Claude Code or Codex…", detail: "Sessions those agents ran in this project’s folder", group: "Actions", icon: icon(HistoryIcon),
         disabledReason: importSessions.disabledReason ?? (!project ? "Open a project first." : !project.workingDirectory ? "Attach a folder first. Sessions are matched to the folder they ran in." : undefined),
         run: () => { if (project) importSessions.openImport(project.id); } },
       { id: "redo-restore", label: "Redo last restore", group: "Actions", icon: icon(RedoIcon),

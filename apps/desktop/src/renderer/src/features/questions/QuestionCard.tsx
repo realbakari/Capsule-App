@@ -293,7 +293,7 @@ export function QuestionCard({ approval, sessionId, asker }: { approval: Approva
       </div>}
       {error && <p className="question-error" role="alert">{error}</p>}
       <div className="question-actions">
-        <button type="button" className="ghost question-decline" disabled={readOnly || busy} onClick={decline} title="The agent continues with its own judgement">Don't answer</button>
+        <button type="button" className="ghost question-decline" disabled={readOnly || busy} onClick={decline} title="The agent continues with its own judgement">Don’t answer</button>
         {index > 0 && <button type="button" className="ghost" disabled={busy} onClick={() => { setError(undefined); setIndex(index - 1); }}>Back</button>}
         <button type="submit" className="send" disabled={readOnly || busy || preparing > 0}>{busy ? "Sending…" : preparing ? "Attaching…" : last ? "Send answer" : "Next"}</button>
       </div>

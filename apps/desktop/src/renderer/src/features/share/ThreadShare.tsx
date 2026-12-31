@@ -140,7 +140,7 @@ function ExportDialog({ sessionId, onClose, onDone }: { sessionId: string; onClo
           <legend className="sr-only">Include</legend>
           <label className="share-option">
             <input type="checkbox" checked={options.includeToolActivity === true} onChange={(event) => change({ includeToolActivity: event.target.checked })} />
-            <span><b>Tool activity</b><small>Each turn's tool calls, folded under a summary line.</small></span>
+            <span><b>Tool activity</b><small>Each turn’s tool calls, folded under a summary line.</small></span>
           </label>
           <label className="share-option">
             <input type="checkbox" checked={options.includeChangedFiles === true} onChange={(event) => change({ includeChangedFiles: event.target.checked })} />

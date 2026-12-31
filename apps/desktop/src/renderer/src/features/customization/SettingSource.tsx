@@ -82,7 +82,7 @@ export function SaveToControl({ value, onChange, projectName }: { value: Writabl
         ))}
       </div>
       <span className="save-to-detail">
-        {value === "user" ? selected.detail : `${projectName ?? "This project"}: ${selected.detail.replace(/^The project's /, "")}`}
+        {value === "user" ? selected.detail : `${projectName ?? "This project"}: ${selected.detail.replace(/^The project’s /, "")}`}
       </span>
     </div>
   );

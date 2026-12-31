@@ -157,6 +157,22 @@ export async function runUiPolishRegressions(host: HTMLElement) {
     assert(fresh === 1, "New conversation did not start");
     await until(() => !document.querySelector(".context-card"));
 
+    // Open, the card says what fills the context. An agent that cannot say adds nothing.
+    let known = true;
+    const breakdown = async () => known ? { parts: [{ name: "Messages", tokens: 9000 }, { name: "Memory files", tokens: 1200 }], files: [{ path: "/Users/test/.claude/CLAUDE.md", tokens: 1200 }] } : undefined;
+    root.render(<div style={{ position: "relative", marginTop: 300, marginLeft: 300 }}><ContextWindowMeter used={20000} limit={200000} fraction={0.1} onBreakdown={breakdown} /></div>);
+    const ringButton = document.querySelector<HTMLButtonElement>(".context-meter-ring")!;
+    await until(() => ringButton.title.includes("10.0%"));
+    ringButton.click();
+    await until(() => document.querySelector(".context-card-parts"));
+    assert(document.querySelector(".context-card-parts")!.textContent === "Messages9kMemory files1k" && document.querySelector(".context-card-files summary")!.textContent === "1 instruction file loaded",
+      `The context card says ${document.querySelector(".context-card")!.textContent}`);
+    known = false; ringButton.click();
+    await until(() => !document.querySelector(".context-card"));
+    ringButton.click();
+    await until(() => document.querySelector(".context-card") && !document.querySelector(".context-card-parts"));
+    ringButton.click();
+
     document.documentElement.style.fontSize = "16px";
     root.render(<GitPullRequestDetail summary={pullRequest} loading={false} onRefresh={() => {}}
       onLoadCommitDiff={async () => ""} onBack={() => {}} onOpenBrowser={() => {}} onOpenUrl={() => {}} />);

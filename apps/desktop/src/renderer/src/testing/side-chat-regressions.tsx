@@ -5,6 +5,7 @@ import { Composer } from "../features/conversation/Composer";
 import { SideChatPane } from "../features/side-chat/SideChatPane";
 import { SideChatWatch } from "../features/side-chat/use-side-chat";
 import { Toasts } from "../features/toasts/Toasts";
+import { TOGGLE_DICTATION_EVENT } from "../lib/dictation";
 import { sideChatsFor } from "../lib/side-chats";
 import { ToastProvider } from "../lib/toasts";
 import { assert, fill, settle, until } from "./control-harness";
@@ -26,7 +27,8 @@ export async function runSideChatRegressions(host: HTMLElement, base: Record<str
   let started: Session | undefined;
   const run = (id: string, status: Run["status"]) => ({ id, sessionId: side.id, status, prompt: "", createdAt: "2026-12-24T10:00:00Z", updatedAt: new Date().toISOString() }) as unknown as Run;
   const api = {
-    ...base.api as object, isDesktop: true,
+    ...base.api as object, isDesktop: true, platform: "darwin",
+    startDictation: () => new Promise(() => {}), cancelDictation: async () => {}, finishDictation: async () => {},
     on: (channel: string, listener: (payload: unknown) => void) => {
       const set = listeners.get(channel) ?? new Set(); set.add(listener); listeners.set(channel, set);
       return () => { set.delete(listener); };
@@ -80,6 +82,27 @@ export async function runSideChatRegressions(host: HTMLElement, base: Record<str
     // A second question waits its turn rather than being sent into the first.
     fill(field(), "and then?"); await settle(); press(field(), "Enter"); await settle();
     assert(sent.length === 1 && field().value === "and then?", "a follow-up was sent, or lost, while the first was being answered");
+
+    // Spoken words go to the field being typed in, and the main message is left alone.
+    const speak = () => window.dispatchEvent(new CustomEvent(TOGGLE_DICTATION_EVENT));
+    field().focus(); field().setSelectionRange(9, 9);
+    speak();
+    await until(() => field().readOnly && !!container.querySelector(".side-chat .dictation-row"), "dictation in the side chat");
+    assert(!composer().readOnly && !control("Dictate") && control("Stop answering"), "the shortcut also dictated into the main message, or hid Stop");
+    emit("dictation", { phase: "listening", limitMs: 120_000 });
+    emit("dictation", { phase: "partial", text: "is it safe" });
+    await until(() => field().value === "and then? is it safe" && draftOf === "", "spoken words in the side chat");
+    const styles = document.getElementById("composer-test-styles") as HTMLStyleElement, media = styles.media;
+    styles.media = "all";
+    const voice = container.querySelector(".side-chat .dictation-row")!.getBoundingClientRect(), words = field().getBoundingClientRect(), box = container.querySelector(".side-chat-ask")!.getBoundingClientRect();
+    assert(voice.top >= words.bottom - 1 && voice.right <= box.right && voice.bottom <= box.bottom, "the voice covers the words or leaves the box");
+    styles.media = media;
+    press(field(), "Escape");
+    await until(() => field().value === "and then?" && !field().readOnly, "Escape put the side question back");
+    composer().focus(); speak();
+    await until(() => composer().readOnly && !field().readOnly, "the shortcut in the main message");
+    press(composer(), "Escape");
+    await until(() => !composer().readOnly, "Escape ended it");
 
     // The panel shows something else: the answer is announced, and opening it clears the note.
     await render({ inspectorTab: "changes" });

@@ -655,7 +655,7 @@ export function GitPullRequestDetail({
             </div>
           </div>
 
-          {selectedCommit ? <p className="faint">Viewing this commit's changes. Choose All commits to comment on lines.</p> : null}
+          {selectedCommit ? <p className="faint">Viewing this commit’s changes. Choose All commits to comment on lines.</p> : null}
           {commitLoading ? <p className="faint" role="status">Loading commit diff…</p> : null}
           {commitError ? <div className="notice" role="alert">{commitError} <button className="chip" type="button" onClick={() => void selectCommit(selectedCommit)}>Retry diff</button></div> : null}
 

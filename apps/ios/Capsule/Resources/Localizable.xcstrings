@@ -978,6 +978,9 @@
     "It replaces %@, which was paired at the same address." : {
 
     },
+    "Joined the running turn" : {
+
+    },
     "Keep attached" : {
 
     },
@@ -1756,9 +1759,6 @@
 
     },
     "Start one here, or in Capsule on your computer." : {
-
-    },
-    "Steered the running turn" : {
 
     },
     "Stop the running turn" : {

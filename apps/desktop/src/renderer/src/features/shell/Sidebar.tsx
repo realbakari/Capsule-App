@@ -76,9 +76,9 @@ import { CloneRepositoryDialog } from "./CloneRepositoryDialog";
 import { FirstRunHost } from "../onboarding/FirstRun";
 import { AgentUpdatesPill } from "../harness/AgentUpdatesPill";
 import { SetupChecklist } from "../onboarding/SetupChecklist";
-import { VisibleText } from "../harness/ApprovalDetails";
+import { RowText, VisibleText } from "../harness/ApprovalDetails";
 import { failureReason, requestsFor, waitingRequest } from "../../lib/thread-waiting";
-import { requestPlace, requestRisks, summarizeRequest } from "../../lib/request-summary";
+import { requestLead, requestPlace, requestRisks, summarizeRequest } from "../../lib/request-summary";
 import { SidebarToggle } from "./SidebarControl";
 import { ProjectFilterSummary, SidebarProjectFilter } from "./SidebarProjectFilter";
 import { RelativeTime } from "./RelativeTime";
@@ -868,6 +868,7 @@ export function Sidebar() {
     const place = wants && requestPlace(session, projects.find((item) => item.id === session.projectId), api.homeDir);
     const summary = wants && !wants.question ? summarizeRequest(wants.request, place) : undefined;
     const risks = wants && !wants.question ? requestRisks(wants.request, place) : [];
+    const lead = summary && requestLead(summary);
     const projectMark = <ProjectMark name={projectNames.get(session.projectId) ?? ""} image={projectIcons.get(session.projectId)} />;
     const pullRequest = session.workspaceMode === "worktree" ? pullRequestBadge(session.pullRequest)?.title : undefined;
     /* The marks at the row's end give way to its actions on hover, so what they stand for is said here. */
@@ -893,7 +894,7 @@ export function Sidebar() {
        and a pinned row with news shows its Unpin button on hover or focus. */
     const slot = (
         <span className="row-slot">
-          {unread && !quiet && !waiting ? <span className="thread-unread-dot" aria-hidden /> : null}
+          {unread && !waiting ? <span className="thread-unread-dot" aria-hidden /> : null}
           {session.pinned ? readOnlyPeer ? unread ? null : <PinIcon size={12} /> : (
             <button type="button" className="thread-pin" aria-label="Unpin conversation" title="Unpin conversation"
               onClick={(event) => { event.stopPropagation(); void pinSession(session.id, false); }}>
@@ -921,8 +922,6 @@ export function Sidebar() {
             <span className="thread-status failed"><AlertTriangleIcon size={12} />Failed</span>
           ) : wakes ? (
             <span className="thread-wake">{formatWakeTime(wakes, new Date(), settings?.timeFormat, true)}</span>
-          ) : quiet && unread ? (
-            <span className="thread-status done"><CheckIcon size={12} />Done</span>
           ) : (
             <span className="thread-time">{unsent ? <PencilIcon size={12} /> : null}<RelativeTime at={activity} /></span>
           )}
@@ -1015,15 +1014,16 @@ export function Sidebar() {
           {risks.length > 0 && <span className="thread-ask-risk"><AlertTriangleIcon size={12} />{risks.join(" · ")}</span>}
           <span className={`thread-ask-text${wants?.question ? " question" : ""}`}>
             {wants?.question ? <VisibleText text={wants.question} />
-              : summary ? <>{summary.verb} {summary.code || summary.body ? <code dir="ltr"><VisibleText text={(summary.code ?? summary.body)!} /></code> : summary.noun}</>
+              : summary ? <>{summary.verb} {lead?.code ? <code dir="ltr"><RowText text={lead.code} /></code> : summary.noun}</>
               : asking ? "Asked you a question" : "Needs your approval"}
           </span>
+          {lead && lead.more > 0 && <span className="thread-ask-rest">and {lead.more} more {lead.more === 1 ? "line" : "lines"}</span>}
           <span className="thread-ask-foot">{projectMark}<span className="thread-project">{projectNames.get(session.projectId)}</span>
             {wants && wants.more > 0 && <span className="thread-ask-more">{wants.more} more</span>}{agentMark}</span>
         </> : quiet ? <>
           <span className="thread-quiet-mark">{projectMark}</span>
           <span className="thread-title">{titleLine}</span>
-          <span className="thread-meta"><ThreadPullRequestMark session={session} />{session.pinned && slot}{agentMark}{state}{jump}</span>
+          <span className="thread-meta"><ThreadPullRequestMark session={session} />{(session.pinned || unread) && slot}{agentMark}{state}{jump}</span>
         </> : <>
           {slot}
           <span className="thread-title">

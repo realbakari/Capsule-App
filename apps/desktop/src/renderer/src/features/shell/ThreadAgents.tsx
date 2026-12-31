@@ -135,7 +135,7 @@ export function ThreadAgents() {
 }
 
 function Subagents() {
-  const { session, projectId, runs, activeRun, events, eventLoad, loadSession, messages, showMessage, setNotice, harnessStatuses } = useWorkspace();
+  const { session, projectId, runs, activeRun, events, eventLoad, loadSession, messages, showMessage, setNotice, harnessStatuses, api } = useWorkspace();
   const turns = useMemo(() => [...new Map([activeRun, ...runs].flatMap((run) => run && run.sessionId === session?.id && run.projectId === projectId ? [[run.id, run] as const] : [])).values()],
     [activeRun, runs, session?.id, projectId]);
   const [reach, setReach] = useState(TURNS_AT_ONCE);
@@ -143,13 +143,14 @@ function Subagents() {
   const [latest, ...older] = turns;
   const earlier = older.slice(0, reach);
   const working = session ? harnessStatuses?.[session.id]?.parsed?.background ?? [] : [];
-  const past = useEarlierTurns(earlier, attempt, working.join("\n"));
+  const [stopping, setStopping] = useState<readonly string[]>([]);
+  const past = useEarlierTurns(earlier, attempt, working.map((task) => task.id).join("\n"));
   const latestTasks = useMemo(() => latest ? delegatedTasks(latest, events) : [], [latest, events]);
   const load = latest && eventLoad?.runId === latest.id ? eventLoad : undefined;
 
-  /* What the agent says is still going, whichever turn began it. This turn's own tasks have their rows. */
+  /* What the agent says is still going, whichever turn began it. While a turn runs its own tasks have their rows, and Stop ends them with it. */
   const own = new Set(latestTasks.flatMap((task) => [task.title, task.role]));
-  const background = working.filter((title) => !own.has(title));
+  const background = latest && live(latest) ? working.filter((task) => !own.has(task.name)) : working;
 
   const groups = [
     ...(latest && latestTasks.length ? [{ run: latest, tasks: latestTasks, active: live(latest), partial: events.some((event) => event.runId === latest.id && Boolean(event.data?.earlierEvents)) }] : []),
@@ -159,6 +160,13 @@ function Subagents() {
   const failure = load?.state === "error" ? load.detail ?? "" : earlier.map((run) => past.get(run.id)?.error).find((error) => error !== undefined);
   const more = !reading && older.length > reach;
   const empty = !groups.length && !background.length && failure === undefined;
+
+  async function stop(id: string) {
+    setStopping((ids) => [...ids, id]);
+    try { await api.stopBackgroundTask(session!.id, id); }
+    catch (error) { setNotice(formatUserError(error)); }
+    finally { setStopping((ids) => ids.filter((item) => item !== id)); }
+  }
 
   function retry() {
     setAttempt((value) => value + 1);
@@ -173,7 +181,9 @@ function Subagents() {
       </p>}
       {background.length > 0 && <section className="subagent-turn" aria-label="Still running">
         <header><span>Still running after the reply</span></header>
-        <ul>{background.map((title, index) => <li key={index} className="subagent-row"><Mark look="working" /><div className="subagent-text"><div className="subagent-line"><strong title={title}>{oneLine(title)}</strong></div></div></li>)}</ul>
+        <ul>{background.map(({ id, name }) => <li key={id} className="subagent-row"><Mark look="working" /><div className="subagent-text"><div className="subagent-line"><strong title={name}>{oneLine(name)}</strong></div></div>
+          {api.isDesktop !== false && <button type="button" className="chip" disabled={stopping.includes(id)} aria-label={`Stop ${oneLine(name)}`} onClick={() => void stop(id)}>{stopping.includes(id) ? "Stopping…" : "Stop"}</button>}
+        </li>)}</ul>
       </section>}
       {groups.map(({ run, ...group }) => {
         const prompt = messages.find((message) => message.runId === run.id && message.role === "user");

@@ -29,7 +29,7 @@ export function ProfilesCard() {
       <h3>Profiles</h3>
       <p className="muted">
         A profile starts a conversation with an agent, a model, an effort, a permission and standing instructions in one pick.
-        Choose one from the composer's agent menu or the command palette, or bind a key to <code>profile:name</code>.
+        Choose one from the composer’s agent menu or the command palette, or bind a key to <code>profile:name</code>.
       </p>
       <div className="commands-card-actions">
         <button type="button" className="ghost" disabled={!desktop} onClick={() => create("user")}>New profile</button>
@@ -92,14 +92,14 @@ export function ResponseStyleCard() {
   return (
     <div className="card">
       <h3>Response style</h3>
-      <p className="muted">Sent once, before your first message in a conversation, with any agent. It is advice the agent reads, not a mode Capsule can enforce. A profile's own style wins.</p>
+      <p className="muted">Sent once, before your first message in a conversation, with any agent. It is advice the agent reads, not a mode Capsule can enforce. A profile’s own style wins.</p>
       <SettingRow label="Style" hint={styles?.styles.find((style) => style.id === styles.selected)?.description}>
         <select className="field-select" aria-label="Response style" disabled={!desktop || !styles} value={styles?.selected ?? "standard"}
           onChange={(event) => run(() => api.configSetValue({ key: "style", value: event.target.value, scope: "user" }))}>
           {styles?.styles.map((style) => <option key={style.id} value={style.id}>{style.name}{style.source === "builtin" ? "" : style.source === "project" ? " (project)" : " (yours)"}</option>)}
         </select>
       </SettingRow>
-      <SettingRow label="Personal instructions" hint={personalProblem?.message ?? "A Markdown file sent with every conversation's first turn. A relative path is in your settings folder."}>
+      <SettingRow label="Personal instructions" hint={personalProblem?.message ?? "A Markdown file sent with every conversation’s first turn. A relative path is in your settings folder."}>
         <PathField key={personal ?? ""} value={personal ?? ""} disabled={!desktop}
           onSave={(value) => run(() => api.configSetValue({ key: "personalInstructions", value: value || undefined, scope: "user" }))} />
       </SettingRow>

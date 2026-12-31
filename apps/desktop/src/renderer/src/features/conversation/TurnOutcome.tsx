@@ -70,7 +70,7 @@ export function TurnOutcome({ run, cwd, onRestore }: { run: Run; cwd?: string; o
         onRestore={run.checkpointRef ? onRestore : undefined}
       />}
       {showDiff && (outcome.saved || outcome.patch) && (
-        <section ref={diffSection} tabIndex={-1} className="turn-saved-diff" aria-label="This turn's saved changes">
+        <section ref={diffSection} tabIndex={-1} className="turn-saved-diff" aria-label="This turn’s saved changes">
           <div className="turn-saved-diff-heading">
             <span>{selectedPath ? "This file’s saved changes" : "This turn’s changes"}</span>
             {selectedPath && <button type="button" className="ghost" onClick={() => { pressed.current = true; setSelectedPath(undefined); }}>All changed files</button>}

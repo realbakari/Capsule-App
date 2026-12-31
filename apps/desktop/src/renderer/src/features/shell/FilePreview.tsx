@@ -277,10 +277,10 @@ export function FilePreviewView({
         <button type="button" className="ghost file-action" title="Mention in composer" aria-label="Mention" onClick={onMention}>
           <span aria-hidden="true">@</span><span>Mention</span>
         </button>
-        <button type="button" className="ghost file-action" title="Open with default app" aria-label="Open" onClick={onOpen}>
+        {/* Its list has the default app too, so one control opens the file. */}
+        {openIn ?? <button type="button" className="ghost file-action" title="Open with default app" aria-label="Open" onClick={onOpen}>
           <ExternalLinkIcon size={16} /><span>Open</span>
-        </button>
-        {openIn}
+        </button>}
         {whole && /\.html?$/i.test(doc.path) ? (
           <button type="button" className="ghost" title="Preview this page in an isolated frame" onClick={() => setWebPage(doc.path)}>Preview page</button>
         ) : null}

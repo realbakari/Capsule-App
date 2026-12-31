@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { issueBranchName, issuePrompt, type GithubIssue } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
+import { matchesSearch } from "../../lib/menu-search";
 import { useWorkspace } from "../../lib/workspace";
 import { GitBranchIcon } from "../shell/icons";
 import { SearchDialog, type SearchDialogItem } from "../shell/SearchDialog";
@@ -32,10 +33,9 @@ export function IssuePicker({ projectId, onClose }: { projectId: string; onClose
   }, [createTask, onClose, projectId]);
 
   const items = useMemo<SearchDialogItem[]>(() => {
-    const needle = query.trim().toLowerCase().replace(/^#/, "");
+    const needle = query.trim().replace(/^#/, "");
     return (listing?.items ?? [])
-      .filter((issue) => !needle || String(issue.number).startsWith(needle) || issue.title.toLowerCase().includes(needle)
-        || issue.labels.some((label) => label.toLowerCase().includes(needle)))
+      .filter((issue) => String(issue.number).startsWith(needle) || [issue.title, ...issue.labels].some((text) => matchesSearch(text, needle)))
       .slice(0, 100)
       .map((issue) => ({
         id: `issue-${issue.number}`,

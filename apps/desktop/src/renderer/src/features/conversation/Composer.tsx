@@ -317,8 +317,6 @@ export function Composer({
   const cachedStatus = liveHarnessSessionId ? harnessStatuses[liveHarnessSessionId] : undefined;
   const harnessStatus = cachedStatus?.session.openclawSessionKey === session?.openclawSessionKey ? cachedStatus : undefined;
   const compactCommand = compactCommandFor({ session, agentId, live: agentConnected, commands: harnessLive ? harnessStatus?.parsed?.availableCommands : undefined });
-  const lastMovedAt = messages.length ? Date.parse(messages[messages.length - 1]!.createdAt) : Number.NaN;
-  const idleMinutes = Number.isNaN(lastMovedAt) ? undefined : (Date.now() - lastMovedAt) / 60_000;
   /*
    * One read per thread and session key. A status that comes back under
    * another key never matches, and re-reading on every render looped.
@@ -959,9 +957,9 @@ export function Composer({
   const recentAgents = useMemo(() => [...new Set([...workspace.sessions ?? []].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1)).flatMap((item) => item.harnessId ?? []))], [workspace.sessions]);
   /* The Reasoning column says why it is empty rather than vanishing. */
   const effortRows = effortOption ? settingRows(effortOption, "Reasoning effort")
-    : <p className="agent-model-reasoning-note">{capabilities.route === "openclaw" ? "Effort isn't adjustable on the Gateway route."
+    : <p className="agent-model-reasoning-note">{capabilities.route === "openclaw" ? "Effort isn’t adjustable on the Gateway route."
       : directRoute && !harnessLive && discovery.loading ? "Loading effort levels…"
-      : directRoute ? "This agent reports no effort levels." : "Effort isn't adjustable here."}</p>;
+      : directRoute ? "This agent reports no effort levels." : "Effort isn’t adjustable here."}</p>;
   const reasoning = speedOption ? <>{effortRows}<div className="agent-model-speed"><p>Speed</p>{settingRows(speedOption, "Speed")}{speedOption.description && <small>{speedOption.description}</small>}</div></> : effortRows;
 
   /* Send stays Send while a turn runs; an empty draft is what turns it into Stop. */
@@ -1024,7 +1022,7 @@ export function Composer({
       if (contextWait) { workspace.setNotice(contextWait); return; }
       if (primary.kind === "steer") { if (!waitForFiles("queue")) void workspace.sendFollowUp("queue"); return; }
       if (!canSteerDraft) {
-        workspace.setNotice(attachments.length || skillId ? "Files and skills can't go into a running turn, so this one waits in the queue." : `${harnessDisplayName(harnesses, session?.harnessId, "This agent")} can't take messages mid-turn here.`);
+        workspace.setNotice(attachments.length || skillId ? "Files and skills can’t go into a running turn, so this one waits in the queue." : `${harnessDisplayName(harnesses, session?.harnessId, "This agent")} can’t take messages mid-turn here.`);
         return;
       }
       void workspace.sendFollowUp("steer");
@@ -1034,9 +1032,9 @@ export function Composer({
       if (!first) { workspace.setNotice("Nothing is queued."); return; }
       if (readOnlyViewer) { workspace.setNotice("This device can only read."); return; }
       if (!running) { workspace.releaseQueued(first.id); return; }
-      if (first.attachments.length || first.skillId) { workspace.setNotice("Files and skills can't go into a running turn, so the first queued message waits for this turn to end."); return; }
+      if (first.attachments.length || first.skillId) { workspace.setNotice("Files and skills can’t go into a running turn, so the first queued message waits for this turn to end."); return; }
       if (!takesSteers) {
-        workspace.setNotice(`${harnessDisplayName(harnesses, session?.harnessId, "This agent")} can't take messages mid-turn here.`);
+        workspace.setNotice(`${harnessDisplayName(harnesses, session?.harnessId, "This agent")} can’t take messages mid-turn here.`);
         return;
       }
       void workspace.steerQueued(first.id);
@@ -1225,8 +1223,58 @@ export function Composer({
           onPick={(item) => void applyItem(item)}
           empty={menuOpen ? searchKind === "file" ? fileState : searchKind === "skill" ? "No installed skills match." : searchKind === "issue" ? undefined : "No matching commands." : undefined}
         />}
-        {/* What goes out first sits above what is being typed. */}
-        <QueuedPrompts />
+        {/* What there is to say, on the box's own surface: lines above the message, which stays where it is. */}
+        <div className="composer-notes">
+        {setupNotice && selectedHarness && !runOn.active ? (
+            <AgentSetupNotice notice={setupNotice} harness={selectedHarness} canAct={!readOnlyViewer && api.isDesktop !== false} />
+          ) : sendBlockReason && !runOn.active && !(gatewayUnavailable && sendBlockReason === GATEWAY_CONNECTION_REQUIRED) && (
+            <div className={`composer-note composer-preflight${readOnlyViewer ? " read-only" : ""}`} role="status">
+              <span title={sendBlockReason}>{sendBlockReason}</span>
+              <div className="composer-note-actions">
+              {/* A read-only viewer can do neither; the reason is the whole message. */}
+              {readOnlyViewer ? null : session?.paused ? (
+                <button className="ghost" type="button" onClick={() => void threadActions.resume(session.id)}>
+                  Resume
+                </button>
+              ) : folderProblem ? (
+                /* No folder: the fix is a folder, not a doctor. */
+                <button className="ghost" type="button" onClick={() => void pickProjectDirectory()}>
+                  {sendBlockReason === FOLDER_MISSING ? "Find folder" : "Attach folder"}
+                </button>
+              ) : selectedHarness ? (
+                <button className="ghost" type="button" onClick={() => void doctorHarness(selectedHarness.id)}>
+                  Check agent
+                </button>
+              ) : null}
+              {readOnlyViewer || session?.paused || folderProblem ? null : <button className="ghost" type="button" onClick={openAgents}>
+                Open Agents
+              </button>}
+              </div>
+            </div>
+          )}
+          {(refusedAsTooLong || contextLevel === "critical") && !running && !resting && !readOnlyViewer && !newThread && <ContextFullNotice fraction={contextUsage?.fraction}
+            refused={Boolean(refusedAsTooLong)} scope={refusedAsTooLong ?? session?.id ?? ""} onHandoff={session && !handoff.disabledReason ? () => handoff.openHandoff(session.id) : undefined}
+            onCompact={compactCommand && api.isDesktop !== false ? () => void runAgentCommand(compactCommand) : undefined} onFresh={() => void createTask()} />}
+          <SecretNotice draft={message} onReplace={(next) => {
+            const text = replaceMessage(next);
+            setPendingSelection({ scope: JSON.stringify([projectId, session?.id, text]), position: text.length });
+          }} />
+          {(dictation.state.phase === "error" || dictation.state.phase === "discarded") && <DictationNote state={dictation.state} api={api} onPutBack={dictation.putBack} onDismiss={dictation.dismiss} />}
+          {queuedEdit && <div className="composer-note composer-queued-edit" role="status">
+            <span>Editing queued message</span>
+            <button type="button" className="ghost" onClick={() => { workspace.cancelQueuedEdit(); textareaRef.current?.focus(); }}>Cancel</button>
+          </div>}
+          {bang && (
+            <div className="composer-note composer-bang-hint" role="status">
+              <TerminalIcon size={12} />
+              {api.isDesktop === true
+                ? <span>{sendOnEnter ? "Enter" : keysText("cmd+enter")} runs <code>{bang}</code> in {folder ?? "the project folder"}. The output is attached; nothing is sent yet.</span>
+                : <span>Commands after ! run only in the desktop app.</span>}
+            </div>
+          )}
+          {/* What goes out first sits next to what is being typed. */}
+          <QueuedPrompts />
+        </div>
         {skillId && <div className="composer-context-chips">
           <span className="composer-skill-chip" title={skills.find((item) => item.id === skillId)?.description}>
             <span>Skill · {skills.find((item) => item.id === skillId)?.name ?? "Unavailable skill"}</span>
@@ -1234,7 +1282,6 @@ export function Composer({
           </span>
           <button type="button" className="ghost" onClick={() => openPicker("skill")}>Change</button>
         </div>}
-        {(dictation.state.phase === "error" || dictation.state.phase === "discarded") && <DictationNote state={dictation.state} api={api} onPutBack={dictation.putBack} onDismiss={dictation.dismiss} />}
         <Quotes quotes={quotes} onChange={(left) => { quoteRemoval.remove(left); textareaRef.current?.focus(); }} />
         <div className="composer-prompt">
         <textarea
@@ -1410,21 +1457,6 @@ export function Composer({
         {nextStep.text && <button type="button" className="composer-suggestion" title="Use this suggestion · Esc dismisses it" aria-label={`Use suggestion: ${nextStep.text}`}
           onClick={takeSuggestion}><kbd>Tab</kbd></button>}
         </div>
-        <SecretNotice draft={message} onReplace={(next) => {
-          const text = replaceMessage(next);
-          setPendingSelection({ scope: JSON.stringify([projectId, session?.id, text]), position: text.length });
-        }} />
-        {(refusedAsTooLong || contextLevel === "critical") && !running && !resting && !readOnlyViewer && !newThread && <ContextFullNotice fraction={contextUsage?.fraction}
-          refused={Boolean(refusedAsTooLong)} scope={refusedAsTooLong ?? session?.id ?? ""} onHandoff={session && !handoff.disabledReason ? () => handoff.openHandoff(session.id) : undefined}
-          onCompact={compactCommand && api.isDesktop !== false ? () => void runAgentCommand(compactCommand) : undefined} onFresh={() => void createTask()} />}
-        {bang && (
-          <div className="composer-bang-hint" role="status">
-            <TerminalIcon size={12} />
-            {api.isDesktop === true
-              ? <span>{sendOnEnter ? "Enter" : keysText("cmd+enter")} runs <code>{bang}</code> in {folder ?? "the project folder"}. The output is attached; nothing is sent yet.</span>
-              : <span>Commands after ! run only in the desktop app.</span>}
-          </div>
-        )}
         {(attachments.length > 0 || resolver.pending.length > 0) && (
           <div className="composer-attachments" aria-label="Attached files">
             {attachments.map((attachment) => attachment.context ? (
@@ -1471,35 +1503,6 @@ export function Composer({
         />}
         <TemporaryThreadBanner />
         {gatewayUnavailable && <GatewayBanner inset />}
-        {setupNotice && selectedHarness && !runOn.active ? (
-          <AgentSetupNotice notice={setupNotice} harness={selectedHarness} canAct={!readOnlyViewer && api.isDesktop !== false} />
-        ) : sendBlockReason && !runOn.active && !(gatewayUnavailable && sendBlockReason === GATEWAY_CONNECTION_REQUIRED) && (
-          <div className={`composer-preflight${readOnlyViewer ? " read-only" : ""}`} role="status">
-            <span title={sendBlockReason}>{sendBlockReason}</span>
-            {/* A read-only viewer can do neither; the reason is the whole message. */}
-            {readOnlyViewer ? null : session?.paused ? (
-              <button className="ghost" type="button" onClick={() => void threadActions.resume(session.id)}>
-                Resume
-              </button>
-            ) : folderProblem ? (
-              /* No folder: the fix is a folder, not a doctor. */
-              <button className="ghost" type="button" onClick={() => void pickProjectDirectory()}>
-                {sendBlockReason === FOLDER_MISSING ? "Find folder" : "Attach folder"}
-              </button>
-            ) : selectedHarness ? (
-              <button className="ghost" type="button" onClick={() => void doctorHarness(selectedHarness.id)}>
-                Check agent
-              </button>
-            ) : null}
-            {readOnlyViewer || session?.paused || folderProblem ? null : <button className="ghost" type="button" onClick={openAgents}>
-              Open Agents
-            </button>}
-          </div>
-        )}
-        {queuedEdit && <div className="composer-queued-edit" role="status">
-          <span>Editing queued message</span>
-          <button type="button" className="ghost" onClick={() => { workspace.cancelQueuedEdit(); textareaRef.current?.focus(); }}>Cancel</button>
-        </div>}
         <div className="composer-row">
           {isDictating(dictation.state) && <DictationRow state={dictation.state} level={dictation.level} onCancel={dictation.cancel} onFinish={dictation.finish} />}
           {/* Attach on the left, with a turn setting beside it only while it differs from the usual. */}
@@ -1550,11 +1553,12 @@ export function Composer({
                 limit={contextUsage.limit}
                 fraction={contextUsage.fraction}
                 tone={contextLevel}
+                key={session?.id}
+                onBreakdown={session && api.contextBreakdown ? () => api.contextBreakdown(session.id) : undefined}
                 onCompact={compactCommand && !readOnlyViewer ? () => void runAgentCommand(compactCommand) : undefined}
                 onFresh={() => void createTask()}
                 onHandoff={session && !handoff.disabledReason ? () => handoff.openHandoff(session.id) : undefined}
                 compactUnavailable={readOnlyViewer ? "This device can only read." : compactCommand ? undefined : harnessLive ? "This agent does not offer a compact command." : "Start an agent conversation first."}
-                idleMinutes={idleMinutes}
               />
             )}
             {viewing ? null : queuedEdit ? (

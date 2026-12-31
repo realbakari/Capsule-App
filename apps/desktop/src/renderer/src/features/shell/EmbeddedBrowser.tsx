@@ -31,6 +31,7 @@ import {
   MinusIcon,
   MoreVerticalIcon,
   MousePointerClickIcon,
+  PlayIcon,
   PlusIcon,
   XIcon,
   RefreshIcon,
@@ -161,11 +162,15 @@ export function EmbeddedBrowser({
   onRetryServers?: () => void;
   onOpenExternal: (url: string) => void;
 }) {
-  const { api, session, agentId, harnesses, harnessStatuses, view: workspaceView, inspectorOpen, setConfirm, attachContext, attachFiles, attachClipboardImage } = useWorkspace();
+  const { api, project, settings, runProjectAction, session, agentId, harnesses, harnessStatuses, view: workspaceView, inspectorOpen, setConfirm, attachContext, attachFiles, attachClipboardImage } = useWorkspace();
   const desktopBrowser = navigator.userAgent.includes("Electron/");
   /* Inspect and device sizes change the page or the draft: the desktop only, never a paired viewer. */
   const canInspect = api.isDesktop === true && desktopBrowser;
   const browserCapability = harnessCapabilities({ harness: harnesses?.find((item) => item.id === agentId), session, status: session ? harnessStatuses?.[session.id] : undefined }).browser;
+  /* The project's own servers that are not running yet. A paired viewer has no terminal to start them in. */
+  const portOf = (url: string) => hostOf(url).split(":")[1];
+  const startable = api.isDesktop === false ? [] : (project?.actions ?? []).filter(({ previewUrl }) =>
+    previewUrl && !localServers.some((server) => portOf(server.url) === portOf(previewUrl)));
   const initialUrl = normalizedBrowserUrl(address);
   const [agentControl, setAgentControl] = useState(false);
   const [controlBusy, setControlBusy] = useState(false);
@@ -191,6 +196,7 @@ export function EmbeddedBrowser({
   /* What is being typed over the page's address. A page that finishes loading meanwhile does not take it away. */
   const [typed, setTyped] = useState<string>();
   const addressField = useRef<HTMLInputElement>(null);
+  const editAddress = () => { addressField.current?.focus(); addressField.current?.select(); };
   useEffect(() => { if (document.activeElement !== addressField.current) setTyped(undefined); }, [address, activeTab]);
   const front = useRef(activeTab);
   front.current = activeTab;
@@ -248,6 +254,7 @@ export function EmbeddedBrowser({
       const message = payload as { command?: string; webContentsId?: number; url?: string; background?: boolean; name?: string; device?: string; appearance?: string };
       if (message.webContentsId === undefined || message.webContentsId !== mountedView?.getWebContentsId?.()) return;
       if (message.command === "browser-find") open();
+      if (message.command === "browser-address") editAddress();
       if (message.command === "browser-open-tab" && message.url) openLinkRef.current(message.url, message.background === true);
       if (message.command === "browser-view") {
         const size = browserDevice(message.device), theme = browserAppearance(message.appearance);
@@ -951,7 +958,9 @@ export function EmbeddedBrowser({
   );
 
   return (
-    <div className="panel-browser-pane">
+    <div className="panel-browser-pane" onKeyDown={(event) => {
+      if (event.key.toLowerCase() === "l" && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey) { event.preventDefault(); editAddress(); }
+    }}>
       {headSlot ? createPortal(head, headSlot) : head}
       <div className="panel-browser-nav preview-chrome-row">
         <div className="preview-nav-cluster">
@@ -1062,7 +1071,7 @@ export function EmbeddedBrowser({
                       <span className="local-server-copy">
                         <b title={recent.title}>{recent.title}</b>
                         <small>
-                          {hostOf(recent.url)} · {recentAge(recent.lastUsedAt)}
+                          {recent.title === hostOf(recent.url) ? "" : `${hostOf(recent.url)} · `}{recentAge(recent.lastUsedAt)}
                         </small>
                       </span>
                     </button>
@@ -1076,10 +1085,7 @@ export function EmbeddedBrowser({
           ) : null}
           <section className="browser-home-section">
             <div className="row">
-              <div>
-                <h4>Local servers</h4>
-                <p className="faint">Select a live app to open it in this browser tab.</p>
-              </div>
+              <h4>Local servers</h4>
               {serversLoading ? <span className="faint local-server-status" role="status">Checking…</span>
                 : onRetryServers && !serversError ? <button type="button" className="icon-btn" aria-label="Check local servers again" title="Check again" onClick={onRetryServers}><RefreshIcon size={12} /></button> : null}
             </div>
@@ -1088,7 +1094,8 @@ export function EmbeddedBrowser({
               {onRetryServers && <button type="button" className="chip" disabled={serversLoading} onClick={onRetryServers}>Retry</button>}
             </div> : null}
             {localServers.length === 0 && !serversLoading && !serversError ? (
-              <p className="faint">No local servers are running. Start your app’s dev server and it appears here, or type an address above.</p>
+              <p className="faint">{startable.length ? "No local servers are running. Start one here, or type an address above."
+                : "No local servers are running. Start your app’s dev server and it appears here, or type an address above."}</p>
             ) : null}
             <div className="local-server-grid">
               {localServers.map((server) => (
@@ -1102,6 +1109,17 @@ export function EmbeddedBrowser({
                   <span className="local-server-copy">
                     <b title={server.title || server.command}>{server.title || server.command || `Port ${server.port}`}</b>
                     <small>{hostOf(server.url)}</small>
+                  </span>
+                </button>
+              ))}
+              {startable.map((action) => (
+                <button type="button" className="local-server-card" key={action.id} aria-label={`Start ${action.name}`}
+                  disabled={settings?.sandbox === "strict"} title={settings?.sandbox === "strict" ? "Strict sandbox blocks terminal commands." : action.command}
+                  onClick={() => runProjectAction({ ...action, openPreview: true })}>
+                  <span className="local-server-icon" aria-hidden><PlayIcon size={14} /></span>
+                  <span className="local-server-copy">
+                    <b>{action.name}</b>
+                    <small>{hostOf(action.previewUrl!)}</small>
                   </span>
                 </button>
               ))}

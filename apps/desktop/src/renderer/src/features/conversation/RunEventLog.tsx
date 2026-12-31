@@ -58,7 +58,7 @@ export function RunEventLog({ runId }: { runId: string }) {
     <summary>What the agent reported</summary>
     {open && <>
       {loading && <p role="status">Loading events…</p>}
-      {error && <p role="alert">Couldn't load this turn's log. {error} <button onClick={() => setRetry((value) => value + 1)}>Retry</button></p>}
+      {error && <p role="alert">Couldn’t load this turn’s log. {error} <button onClick={() => setRetry((value) => value + 1)}>Retry</button></p>}
       <div className="event-log">{groupEvents(visible).map((events) =>
         <EventGroup key={events[0]!.id} events={events} />)}</div>
       {page && !visible.length && <p className="faint">{page.events.length ? "All events on this page are hidden by your reasoning settings." : "No recorded events."}</p>}

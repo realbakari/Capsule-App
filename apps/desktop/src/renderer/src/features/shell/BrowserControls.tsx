@@ -31,7 +31,7 @@ export function BrowserControls({ allowed, disabled, detail, active, backgroundA
     return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
   }, [open]);
   return <details ref={ref} className="browser-controls" data-allowed={allowed} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary className="browser-controls-trigger" aria-label={`Agent control ${allowed ? "on" : "off"}`} title={allowed ? "Agent control on: this thread's agent can use this page" : "Agent control off: allow this thread's agent to use this page"}>
+    <summary className="browser-controls-trigger" aria-label={`Agent control ${allowed ? "on" : "off"}`} title={allowed ? "Agent control on: this thread’s agent can use this page" : "Agent control off: allow this thread’s agent to use this page"}>
       <ShieldIcon size={14} /><span>Agent control {allowed ? "on" : "off"}</span>
     </summary>
     <div className="browser-controls-popover">

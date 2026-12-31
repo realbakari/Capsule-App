@@ -471,7 +471,7 @@ function PaletteEditor({
           <p className="muted">{theme ? `The colours below customize ${theme.theme.name}. Contrast and the sidebar apply to every theme.` : hint}</p>
           {theme && theme.changes > 0 && (
             <button type="button" className="ghost palette-reset" onClick={() => void theme.reset().catch((reason: unknown) => setError(formatUserError(reason)))}>
-              Use {theme.theme.name}'s own colours
+              Use {theme.theme.name}’s own colours
             </button>
           )}
           {error && <p className="theme-message is-error" role="alert">{error}</p>}

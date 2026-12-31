@@ -23,7 +23,7 @@ export function WriteButton({ writer, what, disabledReason, disabled, labelled =
   if (!writer.name) return null;
   const label = writer.busy ? "Stop writing" : `Write ${what} with ${writer.name}`;
   return <button type="button" className={`git-write${labelled ? " labelled" : ""}`} aria-label={label}
-    title={writer.busy ? label : disabledReason ?? `${label}. It reads these changes and uses what you've typed as notes.`}
+    title={writer.busy ? label : disabledReason ?? `${label}. It reads these changes and uses what you’ve typed as notes.`}
     disabled={!writer.busy && (disabled || Boolean(disabledReason))} onClick={writer.busy ? writer.stop : writer.write}>
     {writer.busy ? <StopIcon size={13} /> : <SparkIcon size={14} />}
     {labelled ? <span>{writer.busy ? "Stop" : `Write with ${writer.name}`}</span> : null}

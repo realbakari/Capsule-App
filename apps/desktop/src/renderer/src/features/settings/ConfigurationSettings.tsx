@@ -144,11 +144,14 @@ export function RepliesCard({ settings, onPatch }: SectionProps) {
   return (
     <div className="card">
       <h3>Replies</h3>
-      <SettingRow label="Thinking" setting="reasoningSummary" hint="How the agent's thinking shows while a turn runs.">
+      <SettingRow label="Thinking" setting="reasoningSummary" hint="How the agent’s thinking shows while a turn runs.">
         <Choice label="Thinking" value={settings.reasoningSummary} options={REASONING_OPTIONS} onChange={(reasoningSummary) => onPatch({ reasoningSummary })} />
       </SettingRow>
       <SettingRow label="Charts and mockups" setting="visualReplies" hint="Tell agents, at the start of a conversation, that a reply can show a chart, a diagram or a mockup. Off leaves agents to answer in text.">
         <Switch checked={settings.visualReplies} label="Charts and mockups" onChange={(visualReplies) => onPatch({ visualReplies })} />
+      </SettingRow>
+      <SettingRow label="Built-in guides" setting="builtInGuides" hint="Agents read Capsule’s own guide for the work at hand: design, tests, security, data and more. Review also marks changed lines where an interface looks careless.">
+        <Switch checked={settings.builtInGuides} label="Built-in guides" onChange={(builtInGuides) => onPatch({ builtInGuides })} />
       </SettingRow>
     </div>
   );
@@ -318,7 +321,7 @@ export function ConversationsCard({ settings, onPatch }: SectionProps) {
   return (
     <div className="card">
       <h3>Conversations</h3>
-      <SettingRow label="Resume after usage limits" setting="autoResumeOnLimit" hint="When a provider's usage limit stops a turn and says when it resets, send the prompt again then. Off asks each time.">
+      <SettingRow label="Resume after usage limits" setting="autoResumeOnLimit" hint="When a provider’s usage limit stops a turn and says when it resets, send the prompt again then. Off asks each time.">
         <Switch checked={settings.autoResumeOnLimit} label="Resume after usage limits" onChange={(autoResumeOnLimit) => onPatch({ autoResumeOnLimit })} />
       </SettingRow>
       <SettingRow label="Continue after a restart" setting="continueAfterRestart" hint="If Capsule quits during a turn, queue its prompt again when Capsule reopens. Turns on a Gateway are left alone, since the Gateway may still be running them.">
@@ -361,7 +364,7 @@ export function DesktopCard({ settings, onPatch }: SectionProps) {
         <Switch checked={settings.launchAtLogin} label="Launch at login" onChange={(launchAtLogin) => onPatch({ launchAtLogin })} />
       </SettingRow>
       {api.isDesktop && isMac() ? <QuickTaskRow /> : null}
-      <SettingRow label="Menu bar" setting="showMenuBarExtra" hint="Show Capsule in the menu bar, with what needs you, who is working and each agent's limits.">
+      <SettingRow label="Menu bar" setting="showMenuBarExtra" hint="Show Capsule in the menu bar, with what needs you, who is working and each agent’s limits.">
         <Switch checked={settings.showMenuBarExtra} label="Menu bar" onChange={(showMenuBarExtra) => onPatch({ showMenuBarExtra })} />
       </SettingRow>
       <SettingRow label="Keep computer awake" setting="keepAwakeWhileRunning" hint="Stop the computer from sleeping while an agent works, and for a minute after. The display can still turn off.">
@@ -370,11 +373,11 @@ export function DesktopCard({ settings, onPatch }: SectionProps) {
       <SettingRow label="Download updates automatically" setting="autoDownloadUpdates" hint="Capsule restarts to install only when you ask, after running work finishes.">
         <Switch checked={settings.autoDownloadUpdates} label="Download updates automatically" onChange={(autoDownloadUpdates) => onPatch({ autoDownloadUpdates })} />
       </SettingRow>
-      <SettingRow label="Agents use their own browser page" setting="agentBrowserPage" hint="An agent on this computer can open web pages without asking you first. Its page is separate and has none of your sign-ins. The page in your Browser panel still needs your permission.">
-        <Switch checked={settings.agentBrowserPage} label="Agents use their own browser page" onChange={(agentBrowserPage) => onPatch({ agentBrowserPage })} />
+      <SettingRow label="Agents open any website" setting="agentBrowserPage" hint="Off, an agent can open only pages this computer serves, such as the site it is building. On, it can open any website without asking. Either way it uses a page of its own that you can watch in the reply, with none of your sign-ins.">
+        <Switch checked={settings.agentBrowserPage} label="Agents open any website" onChange={(agentBrowserPage) => onPatch({ agentBrowserPage })} />
       </SettingRow>
       <AdvancedRows>
-        <SettingRow label="Agent simulator access" setting="agentSimulatorAccess" hint="Let an agent on this computer see and drive the iOS Simulator attached in a conversation's Simulator panel.">
+        <SettingRow label="Agent simulator access" setting="agentSimulatorAccess" hint="Let an agent on this computer see and drive the iOS Simulator attached in a conversation’s Simulator panel.">
           <Switch checked={settings.agentSimulatorAccess} label="Agent simulator access" onChange={(agentSimulatorAccess) => onPatch({ agentSimulatorAccess })} />
         </SettingRow>
       </AdvancedRows>
@@ -391,7 +394,7 @@ export function GatewayApiKeysRow() {
     <SettingRow
       label="API keys"
       stacked
-      hint="Agents on a Gateway read keys from the Gateway's environment, not from Capsule. Their own sign-in works without one. A Gateway installed as a service does not read your shell, so set keys where it starts."
+      hint="Agents on a Gateway read keys from the Gateway’s environment, not from Capsule. Their own sign-in works without one. A Gateway installed as a service does not read your shell, so set keys where it starts."
     >
       <pre className="mono settings-snippet">OPENAI_API_KEY=… ANTHROPIC_API_KEY=… openclaw gateway run</pre>
     </SettingRow>
@@ -455,7 +458,7 @@ export function GitCard({ settings, onPatch }: SectionProps) {
         <SettingRow label="Diff files" setting="diffFileState" hint="Whether each changed file starts open or folded.">
           <Choice label="Diff files" value={settings.diffFileState} options={[{ id: "expanded", label: "Open" }, { id: "collapsed", label: "Folded" }]} onChange={(diffFileState) => onPatch({ diffFileState })} />
         </SettingRow>
-        <SettingRow label="Ignore whitespace" setting="diffIgnoreWhitespace" hint="Review starts with whitespace-only changes hidden. Review's View menu can switch it per conversation.">
+        <SettingRow label="Ignore whitespace" setting="diffIgnoreWhitespace" hint="Review starts with whitespace-only changes hidden. Review’s View menu can switch it per conversation.">
           <Switch checked={settings.diffIgnoreWhitespace} label="Ignore whitespace in Review" onChange={(diffIgnoreWhitespace) => onPatch({ diffIgnoreWhitespace })} />
         </SettingRow>
       </div>
@@ -469,13 +472,13 @@ export function GitCard({ settings, onPatch }: SectionProps) {
           <Choice label="Pull request merge method" value={settings.prMergeMethod} options={MERGE_OPTIONS} onChange={(prMergeMethod) => onPatch({ prMergeMethod })} />
         </SettingRow>
         <AdvancedRows summary={automations.length ? `On: ${automations.join(", ")}` : undefined}>
-          <SettingRow label="Watch and fix pull requests" setting="prWatchAndFix" hint="When checks fail, ask the agent to fix them and push.">
+          <SettingRow label="Watch and fix pull requests" setting="prWatchAndFix" hint="When checks fail on a pull request you opened, ask the agent to fix them and push.">
             <Switch checked={settings.prWatchAndFix} label="Watch and fix pull requests" onChange={(prWatchAndFix) => onPatch({ prWatchAndFix })} />
           </SettingRow>
           <SettingRow label="Send check fixes to" setting="prReviewDelivery" hint="Where the prompt to fix failing checks goes.">
             <Choice label="Send check fixes to" value={settings.prReviewDelivery} options={REVIEW_OPTIONS} onChange={(prReviewDelivery) => onPatch({ prReviewDelivery })} />
           </SettingRow>
-          <SettingRow label="Auto-merge when ready" setting="prAutoMerge" hint="Merge the pull request once its checks pass. Capsule must be running.">
+          <SettingRow label="Auto-merge when ready" setting="prAutoMerge" hint="Merge a pull request you opened once its checks pass. Capsule must be running.">
             <Switch checked={settings.prAutoMerge} label="Auto-merge when ready" onChange={(prAutoMerge) => onPatch({ prAutoMerge })} />
           </SettingRow>
           <SettingRow label="Settle merged conversations" setting="autoSettleMerged" hint="When a watched pull request merges, settle the conversation that opened it. A new message brings it back.">

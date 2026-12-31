@@ -197,11 +197,11 @@ export function ProjectActionDialog({
         ) : null}
         <div className="setting">
           <div className="setting-copy">
-            <div>Use as the project's check</div>
+            <div>Use as the project’s check</div>
             <p>Review and each turn offer to run it, and @diagnostics attaches what fails.</p>
           </div>
           <div className="setting-control">
-            <Switch checked={check} onChange={setCheck} label="Use as the project's check" />
+            <Switch checked={check} onChange={setCheck} label="Use as the project’s check" />
           </div>
         </div>
         {check ? (

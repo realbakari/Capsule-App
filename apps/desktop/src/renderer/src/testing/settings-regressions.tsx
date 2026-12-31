@@ -590,11 +590,36 @@ export async function runSettingsRegressions(host: HTMLElement) {
     assert(removed.join() === "docs", "Confirming did not remove the server");
   });
 
+  await check("a server that asks for a sign-in offers one, waits for the browser, and can be called off or signed out", async (scope, render) => {
+    let finish!: () => void;
+    const calls: string[] = [];
+    const server = { name: "tracker", transport: "http", detail: "https://mcp.example.com/mcp", source: { scope: "user" }, enabled: true, status: { state: "offered" } };
+    const api = {
+      mcpTest: async () => { calls.push("test"); return calls.includes("done") ? { ok: true, tools: ["search"], durationMs: 1 } : { ok: false, error: "It needs you to sign in.", signIn: true, durationMs: 1 }; },
+      mcpSignIn: () => { calls.push("in"); return new Promise<void>((resolve) => { finish = resolve; }); },
+      mcpSignOut: async () => { calls.push("out"); },
+    };
+    await render(<McpServersSettings />, { config: { mcpServers: [server] } }, api);
+    assert(!button(scope, "Sign in"), "A sign-in is offered before the server asks for one");
+    button(scope, "Test")!.click();
+    await until(() => button(scope, "Sign in"), "A server that asks for a sign-in does not offer one");
+    button(scope, "Sign in")!.click(); await settle();
+    assert(scope.textContent!.includes("Finish signing in in your browser") && !button(scope, "Sign in"), "Nothing says the browser is waiting");
+    button(scope, "Cancel")!.click(); await settle();
+    assert(calls.includes("out"), "Waiting for the browser cannot be called off");
+    calls.push("done"); finish();
+    await until(() => scope.textContent!.includes("1 tool"), "The server is not tested once signed in");
+    await render(<McpServersSettings />, { config: { mcpServers: [{ ...server, signedIn: true }] } }, api);
+    assert(scope.textContent!.includes("Signed in"), "A signed-in server does not say so");
+    button(scope, "Sign out")!.click(); await settle();
+    assert(calls.filter((call) => call === "out").length === 2, "Sign out does nothing");
+  });
+
   await check("old tool output is cleared only after asking, for the age that was chosen", async (scope, render) => {
     const cleared: number[] = [];
     let confirm: { detail?: string; onConfirm: () => void } | undefined;
     await render(<Troubleshooting />, { setConfirm: (next: typeof confirm) => { confirm = next; } },
-      { isDesktop: true, getDiagnostics: async () => ({ connectionLogs: [] }), storageUse: async () => ({ database: 5_000_000, reclaimable: 0, attachments: 0 }),
+      { isDesktop: true, getDiagnostics: async () => ({ log: [] }), storageUse: async () => ({ database: 5_000_000, reclaimable: 0, attachments: 0 }),
         clearToolOutput: async (days: number) => { cleared.push(days); return { steps: 12 }; } });
     await until(() => button(scope, "Clear…"), "Storage has no way to clear old tool output");
     const age = scope.querySelector<HTMLSelectElement>('[aria-label="Conversations not used for"]')!;

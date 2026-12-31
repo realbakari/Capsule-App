@@ -48,7 +48,7 @@ export function TrustNotice() {
       <div className="trust-notice-row">
         <ShieldIcon size={14} />
         <span className="trust-notice-copy">
-          This project's settings ask for {pending.length === 1 ? "one thing" : `${pending.length} things`} you have not allowed. Nothing on the list applies until you trust the folder
+          This project’s settings ask for {pending.length === 1 ? "one thing" : `${pending.length} things`} you have not allowed. Nothing on the list applies until you trust the folder
           {desktop ? "." : " on the host computer."}
         </span>
         <span className="trust-notice-actions">

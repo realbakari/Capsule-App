@@ -160,7 +160,7 @@ function resolvePrompt(branch: string | undefined, conflicts: string[]): string 
     "",
     ...conflicts.map((file) => `- \`${file}\``),
     "",
-    "Resolve each conflict so both sides' intent survives, and ask me where they cannot both stand. Remove every conflict marker and leave the result unstaged for me to review.",
+    "Resolve each conflict so both sides’ intent survives, and ask me where they cannot both stand. Remove every conflict marker and leave the result unstaged for me to review.",
   ].join("\n");
 }
 

@@ -55,7 +55,7 @@ export function PluginsPanel() {
   return (
     <div className="card commands-card plugins-card">
       <p className="muted">A plugin is a folder that brings commands, profiles, themes, skills, hooks and servers together. You see all it adds before it installs, and nothing in it runs until then.</p>
-      <SettingRow label="From this computer" hint={plugins.length || config?.safeMode ? "A plugin's folder, or a zip of it." : "No plugins yet. Choose a plugin's folder, or a zip of it."}>
+      <SettingRow label="From this computer" hint={plugins.length || config?.safeMode ? "A plugin’s folder, or a zip of it." : "No plugins yet. Choose a plugin’s folder, or a zip of it."}>
         <button type="button" className="ghost" disabled={!desktop || Boolean(busy)} title={unavailable} onClick={() => inspect("folder")}>{busy === "folder" ? "Reading…" : "Folder…"}</button>
         <button type="button" className="ghost" disabled={!desktop || Boolean(busy)} title={unavailable} onClick={() => inspect("zip")}>{busy === "zip" ? "Opening…" : "Zip…"}</button>
       </SettingRow>

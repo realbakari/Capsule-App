@@ -4,6 +4,7 @@ import { SearchDialog, type SearchDialogItem } from "../features/shell/SearchDia
 import { Palette } from "../features/shell/Palette";
 import { FilePicker } from "../features/shell/FilePicker";
 import { Sidebar } from "../features/shell/Sidebar";
+import { fileDrafts } from "../lib/file-drafts";
 import { ToastProvider, useToasts, type Toast } from "../lib/toasts";
 import type { UpdateCheck } from "@capsule/shared";
 import { CopyButton } from "../features/conversation/CopyButton";
@@ -210,6 +211,7 @@ export async function runInterfaceRegressions(host: HTMLElement, base: Record<st
     let update: UpdateCheck = { state: "update-available", current: "0.13.0", latest: "0.14.0", canInstall: true };
     let updateEvent: (payload: unknown) => void = () => {};
     let checks = 0, downloads = 0, confirmTitle = "";
+    const installs: unknown[] = [];
     const restoredIds: string[] = [];
     const openedIds: Array<string | undefined> = [];
     let toasts: Toast[] = [];
@@ -222,6 +224,7 @@ export async function runInterfaceRegressions(host: HTMLElement, base: Record<st
           on: (_name: string, handler: typeof updateEvent) => { updateEvent = handler; return () => {}; },
           updateStatus: async () => update,
           checkForUpdates: async () => { checks++; return update; },
+          installUpdate: async (when?: unknown) => { installs.push(when); update = { ...update, waiting: when === undefined ? "your agents finish" : undefined }; },
           downloadUpdate: async () => { downloads++; update = { ...update, state: "ready-to-install" }; return update; },
         } };
       root.render(<ToastProvider><Sidebar /><ToastCapture /></ToastProvider>);
@@ -236,7 +239,22 @@ export async function runInterfaceRegressions(host: HTMLElement, base: Record<st
     assert(downloads === 1, "Available update did not download from the sidebar");
     await until(() => toasts.some((toast) => toast.title === "Capsule 0.14.0 downloaded" && toast.action?.label === "Release notes"));
     updateButton()!.click();
-    assert(confirmTitle === "Install Capsule 0.14.0 and restart?", "Restart did not ask first, naming the version");
+    await until(() => updateButton()?.dataset.updateState === "waiting");
+    assert(installs.length === 1 && !confirmTitle, "One press on Restart was not enough");
+    assert(toasts.some((toast) => toast.title === "Restarting when your agents finish"), "A restart that waits did not say so");
+    updateButton()!.click();
+    await until(() => confirmTitle);
+    assert(installs.length === 1 && confirmTitle === "Capsule restarts when your agents finish", "A second press took the restart back or cut the work short without asking");
+    // A file that could not be saved would be lost, so that is the one thing worth asking.
+    const lost = { projectId: "p", root: "/work/site", path: "notes.md" };
+    fileDrafts.change(lost, "unsaved"); fileDrafts.failed(lost, false);
+    update = { ...update, waiting: undefined };
+    updateEvent({ command: "update-status" });
+    await until(() => updateButton()?.dataset.updateState === "ready");
+    updateButton()!.click();
+    await until(() => confirmTitle === "notes.md is not saved");
+    assert(installs.length === 1, "A restart dropped a file that was not saved");
+    fileDrafts.discard(lost);
 
     update = { state: "unreachable", current: "0.13.0", development: true, detail: "This is a development build." };
     updateEvent({ command: "update-status" });

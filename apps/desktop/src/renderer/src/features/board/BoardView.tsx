@@ -18,6 +18,7 @@ import {
 import { formatUserError } from "../../lib/errors";
 import { moveRadioFocus } from "../../lib/radio-focus";
 import { floatingPlacement } from "../../lib/floating-placement";
+import { requestsFor, waitingRequest } from "../../lib/thread-waiting";
 import { AgentGlyph } from "../shell/AgentGlyph";
 import { CheckIcon, GitBranchIcon, LinkIcon, PlayIcon, PlusIcon, SparkIcon, UndoIcon, XIcon } from "../shell/icons";
 import { NewCardDialog } from "./NewCardDialog";
@@ -33,7 +34,7 @@ const STEP_LIMIT = 40;
  * sidebar lists: nothing here is stored apart from them.
  */
 export function BoardView() {
-  const { api, projects, projectId, sessions, projectRuns, harnesses, setProjectId, setView } = useWorkspace();
+  const { api, approvals, projects, projectId, sessions, projectRuns, harnesses, setProjectId, setView } = useWorkspace();
   const canEdit = api.isDesktop !== false;
   const [scope, setScope] = useState<BoardScope>(() => readBoardScope(() => localStorage.getItem(BOARD_SCOPE_KEY)));
   const [creating, setCreating] = useState(false);
@@ -189,6 +190,7 @@ export function BoardView() {
                     linking={linkFrom === card.session.id}
                     canEdit={canEdit}
                     run={latestRuns.get(card.session.id)}
+                    question={waitingRequest(requestsFor(approvals, projectRuns, card.session.id))?.question}
                     step={steps.get(card.session.id)}
                     stepLoading={loading.has(card.session.id)}
                     project={scoped ? projectNames.get(card.session.projectId) : undefined}
@@ -220,7 +222,7 @@ export function BoardView() {
 }
 
 function Card({
-  card, register, tabStop, onFocus, linking, canEdit, run, step, stepLoading, project, agentName, now, titleOf,
+  card, register, tabStop, onFocus, linking, canEdit, run, question, step, stepLoading, project, agentName, now, titleOf,
   menuOpen, setMenuOpen, candidates, onClick, onKeyDown, act,
 }: {
   card: BoardCard;
@@ -230,6 +232,7 @@ function Card({
   linking: boolean;
   canEdit: boolean;
   run?: Run;
+  question?: string;
   step?: string;
   stepLoading: boolean;
   project?: string;
@@ -277,16 +280,17 @@ function Card({
         {branch && <span className="board-badge" title={`Own worktree on ${branch}`}><GitBranchIcon size={11} /><span>{branch}</span></span>}
         {project && <span className="board-badge quiet"><span>{project}</span></span>}
       </div>}
-      {line ? <p className="board-card-step" title={line}>{line}</p>
+      {/* A failure says what its last step would. */}
+      {state.column === "needs-you" && state.reason === "failed" ? null : line ? <p className="board-card-step" title={line}>{line}</p>
         : !pending && stepLoading ? <p className="board-card-step loading" aria-label="Loading the latest step"><span className="skeleton skeleton-line medium" /></p> : null}
       {state.column === "needs-you" && (
-        <p className="board-card-alert">
-          {state.reason === "approval" ? "Waiting for your approval"
+        <p className="board-card-alert" data-failed={(state.column === "needs-you" && state.reason === "failed") || undefined} title={question}>
+          {state.reason === "approval" ? question ?? "Waiting for your approval"
             : state.reason === "failed" ? `Failed${run?.error ? `: ${run.error.split("\n")[0]}` : ""}`
             : `Blocked by ${state.blockedBy.map((item) => `${item.title} (${item.status === "failed" ? "failed" : "stopped"})`).join(", ")}`}
         </p>
       )}
-      {pending?.error && <p className="board-card-alert">Did not start: {pending.error}</p>}
+      {pending?.error && <p className="board-card-alert" data-failed>Did not start: {pending.error}</p>}
       {session.origin?.kind === "task" && <p className="board-card-origin" title={`Created by an agent in ${titleOf(session.origin.sessionId)}`}><SparkIcon size={11} /><span>Created by {titleOf(session.origin.sessionId)}</span></p>}
       {waitsFor.length > 0 && !(state.column === "needs-you" && state.reason === "blocked") && (
         <p className="board-card-after">
@@ -296,7 +300,7 @@ function Card({
         </p>
       )}
       {canEdit && (
-        <div className="board-card-actions">
+        <div className="board-card-actions" data-aside={!pending || undefined}>
           {pending && (
             <button type="button" className="chip" onClick={() => void act({ type: "start" })}>
               <PlayIcon size={11} /> {state.column === "needs-you" ? "Start anyway" : "Start"}

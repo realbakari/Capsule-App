@@ -3,7 +3,6 @@
 .composer-context-chip {
   position: static;
   max-width: 20rem;
-  padding-left: 0.2rem;
 }
 .composer-context-chip > .composer-context-open {
   display: inline-flex;
@@ -12,14 +11,13 @@
   min-width: 0;
   width: auto;
   height: auto;
-  padding: 0.05rem 0.25rem;
-  border-radius: var(--radius-sm);
+  padding: 0;
+  border-radius: var(--radius-xs);
   color: var(--text-muted);
   font: inherit;
 }
 .composer-context-chip > .composer-context-open:hover,
 .composer-context-chip > .composer-context-open[aria-expanded="true"] {
-  background: var(--bg-active);
   color: var(--text);
 }
 .composer-context-chip > .composer-context-open:focus-visible {
@@ -39,15 +37,9 @@
   white-space: nowrap;
   color: var(--text);
 }
-.composer-context-chip.is-loading,
-.composer-context-chip.is-error {
-  padding-left: 0.45rem;
-}
 .composer-context-chip.is-loading .composer-context-label { color: var(--text-muted); }
 .composer-context-chip.is-error {
   max-width: 28rem;
-  border-color: color-mix(in srgb, var(--red) 40%, var(--border-color));
-  background: color-mix(in srgb, var(--red) 8%, var(--bg-hover));
   color: var(--red);
 }
 .composer-context-chip.is-error .composer-context-label { color: var(--text); white-space: normal; }
@@ -170,21 +162,7 @@
   padding: 0.5rem 0.4rem 0.15rem;
 }
 
-.composer-bang-hint {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  margin: 0 0 0.35rem;
-  padding: 0.3rem 0.5rem;
-  border-radius: var(--radius-md);
-  background: var(--bg-hover);
-  color: var(--text-muted);
-  font-size: var(--text-2xs);
-}
-.composer-bang-hint code {
-  font-family: var(--mono);
-  color: var(--text);
-}
+.composer-bang-hint code { font-family: var(--mono); color: var(--text); }
 
 /* Settings › General › Saved prompts. */
 .saved-prompt-copy { display: flex; min-width: 0; flex: 1; gap: 0.6rem; align-items: baseline; }

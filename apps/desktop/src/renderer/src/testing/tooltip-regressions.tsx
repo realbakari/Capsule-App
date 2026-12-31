@@ -35,6 +35,10 @@ export async function runTooltipRegressions(host: HTMLElement) {
     assert(bare.getAttribute("aria-label") === "Close", "A control named only by its title lost its name while the tip showed");
     bare.blur(); await settle();
     assert(!bare.hasAttribute("aria-label") && bare.title === "Close", "The borrowed name stayed after the tip went");
+    // A menu closed from the keyboard hands focus back. A tip then covers what was opened, under the name it had before.
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await focus("reason");
+    assert(!document.querySelector('[role="tooltip"]'), "Focus coming back from a menu opened a tip");
   } finally {
     root.unmount();
   }

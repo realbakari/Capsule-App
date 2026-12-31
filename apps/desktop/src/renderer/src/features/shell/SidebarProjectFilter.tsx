@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Project } from "@capsule/shared";
 import { picksWithEnter } from "../../lib/held-keys";
+import { matchesSearch } from "../../lib/menu-search";
 import { CheckIcon, ChevronDownIcon, FolderIcon, InboxIcon, SearchIcon, XIcon } from "./icons";
 import "./sidebar-project-filter.css";
 
@@ -16,7 +17,7 @@ export function SidebarProjectFilter({ projects, selected, onChange, onClose }: 
   const [query, setQuery] = useState("");
   const panel = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
-  const matches = projects.filter((project) => project.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const matches = projects.filter((project) => matchesSearch(project.name, query));
   useLayoutEffect(() => { search.current?.focus(); }, []);
 
   function toggle(id: string) {

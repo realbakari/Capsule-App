@@ -261,7 +261,7 @@ export async function runOnboardingRegressions(host: HTMLElement) {
     const opened = await until(() => document.querySelector<HTMLElement>(".sign-in-dialog .sign-in-command") && document.querySelector<HTMLElement>(".sign-in-dialog"), "Installing an agent did not go on to its sign-in, straight to the only command there is");
     assert(bridge.calls.starts.length === starts, "A sign-in command ran without Sign in being pressed");
     button(opened, "I'm signed in")!.click();
-    await until(() => opened.textContent?.includes("Capsule can't check this sign-in"), "Capsule claimed a sign-in it cannot check");
+    await until(() => opened.textContent?.includes("Capsule can’t check this sign-in"), "Capsule claimed a sign-in it cannot check");
     button(opened, "Done")!.click(); await settle();
     const row = document.querySelector<HTMLElement>(".first-run-agent")!;
     assert(button(row, "Sign in") && !row.textContent?.includes("Ready"), "An agent that never says whether it is signed in was called Ready");

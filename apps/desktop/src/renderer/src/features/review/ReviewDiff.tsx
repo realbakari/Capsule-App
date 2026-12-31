@@ -13,6 +13,7 @@ import {
   type HunkAction,
   type OmittedDiffFile,
   type ReviewFileDiffs,
+  designNotes,
   diffPlace,
   inDiff as diffShows,
 } from "@capsule/shared";
@@ -20,17 +21,18 @@ import { displayPrefs } from "../../lib/display-prefs";
 import { useKeptState } from "../../lib/kept-state";
 import { formatUserError } from "../../lib/errors";
 import { clearReviewComments, clearReviewDrafts, reviewCommentsBlock, sameLine, startReviewDraft, useReviewComments, useReviewDrafts } from "../../lib/review-comments";
-import { hidesTests, isTestPath, rememberHideTests, rememberIgnoreWhitespace, useReviewChoices, type ReviewSelection } from "../../lib/review-scope";
+import { hidesTests, isLockFile, isTestPath, rememberHideTests, rememberIgnoreWhitespace, useReviewChoices, type ReviewSelection } from "../../lib/review-scope";
 import { findSummary } from "../../lib/browser-find";
 import { findOffsets, findRanges, paintMatches, usePaneFind } from "../../lib/pane-find";
 import { useToasts } from "../../lib/toasts";
 import { useWorkspace } from "../../lib/workspace";
-import { DIFF_PAGE_FILES, DiffPager } from "../shell/DiffPager";
+import { DIFF_PAGE_FILES, MoreFiles } from "../shell/DiffPager";
 import { FileDiff } from "../shell/FileDiff";
 import { FindBar } from "../shell/FindBar";
 import { fileRowAbsolutePath } from "../shell/file-row-actions";
-import { ChevronsDownUpIcon, ChevronsUpDownIcon, CopyIcon, ExternalLinkIcon, RefreshIcon, SearchIcon } from "../shell/icons";
+import { ChevronsDownUpIcon, ChevronsUpDownIcon, CopyIcon, ExternalLinkIcon, PencilIcon, RefreshIcon, SearchIcon } from "../shell/icons";
 import { copyText } from "../share/copy-text";
+import { DesignNotes } from "./DesignNotes";
 import { ReviewFileFinder } from "./ReviewFileFinder";
 import { ReviewViewMenu } from "./ReviewViewMenu";
 import { DraftNote, NotesTray, OmittedFiles, SavedNote } from "./ReviewNotes";
@@ -74,10 +76,10 @@ function byPath(text: string): Map<string, DiffFile> {
   return new Map(parseUnifiedDiff(text).map((file) => [file.path, file]));
 }
 
-/** Where the file first changed: the new line, or the one a removal left behind. */
+/** Where the file first changed: the new line, the one a removal left behind, or the last line when the end was removed. */
 function firstChange(file: DiffFile): number | undefined {
   const lines = file.hunks[0]?.lines ?? [];
-  return lines.slice(lines.findIndex((line) => line.kind !== "context")).find((line) => line.newLine)?.newLine;
+  return (lines.slice(lines.findIndex((line) => line.kind !== "context")).find((line) => line.newLine) ?? lines.findLast((line) => line.newLine))?.newLine;
 }
 
 type Api = ReturnType<typeof useWorkspace>["api"];
@@ -126,7 +128,7 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
   /** More buttons for a file's header, such as Stage and Discard. */
   headerTools?: (file: DiffFile) => ReactNode;
 }) {
-  const { api, git, fileRevision, reloadGit, gitApplyHunk, setConfirm, project, session, settings, setDraft, setNotice } = useWorkspace();
+  const { api, openFile, git, fileRevision, reloadGit, gitApplyHunk, setConfirm, project, session, settings, setDraft, setNotice } = useWorkspace();
   const toasts = useToasts();
   useReviewChoices();
   const hideTests = hidesTests(thread);
@@ -134,8 +136,11 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
   const drafts = useReviewDrafts(thread);
   const folder = session?.workingDirectory ?? project?.workingDirectory;
   const copyPath = (relative: string) => { copyText(relative).catch((error: unknown) => setNotice(formatUserError(error))); };
+  // Git names files from the top of the repository, which can be above the project's folder.
+  const prefix = git?.prefix ?? "";
+  const absolute = (file: string) => folder && file.startsWith(prefix) ? fileRowAbsolutePath({ root: folder, path: file.slice(prefix.length) }) : undefined;
   const openInEditor = folder && api.isDesktop !== false ? (relative: string, line?: number) => {
-    api.openInApp(settings?.openInFavorite ?? OPEN_IN_DEFAULT_APP, projectId, sessionId, fileRowAbsolutePath({ root: folder, path: relative }), line)
+    api.openInApp(settings?.openInFavorite ?? OPEN_IN_DEFAULT_APP, projectId, sessionId, absolute(relative) ?? relative, line)
       .catch((error: unknown) => setNotice(formatUserError(error)));
   } : undefined;
   const readWhole = async (relative: string) => {
@@ -162,10 +167,11 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
   const [reload, setReload] = useState(0);
   const [progress, setProgress] = useState<Record<string, HunkProgress>>({});
   const [folds, changeFolds] = useKeptState(`review-folds:${key}`, NO_FOLDS);
-  const [page, changePage] = useKeptState(`review-page:${key}`, 0);
+  const [reach, changeReach] = useKeptState(`review-shown:${key}`, DIFF_PAGE_FILES);
+  const reachFile = (index: number) => changeReach((current) => Math.max(current, index + 1));
   const [finder, setFinder] = useState<string>();
   const finderButton = useRef<HTMLButtonElement>(null);
-  /** A file to bring into view: its place on the page being shown. */
+  /** A file to bring into view: its place in the list. */
   const [reveal, setReveal] = useState<{ at: number }>();
   const root = useRef<HTMLDivElement>(null);
   const refocus = useRef<{ path: string; index: number } | undefined>(undefined);
@@ -201,6 +207,7 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
   // While a read is under way nothing is known to have left the diff.
   const inDiff = (note: DiffPlace) => !files || diffShows(files, note);
   const totals = useMemo(() => (files ?? []).reduce((sum, file) => ({ additions: sum.additions + file.additions, deletions: sum.deletions + file.deletions }), { additions: 0, deletions: 0 }), [files]);
+  const design = useMemo(() => settings?.builtInGuides ? designNotes(files ?? []) : [], [files, settings?.builtInGuides]);
   const blockKeys = useMemo(() => diffBlockKeys(files ?? []), [files]);
 
   useLayoutEffect(() => {
@@ -290,12 +297,10 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
   const tests = everyFile.filter(({ file }) => isTestPath(file.path)).length;
   const visible = hideTests && !path ? everyFile.filter(({ file }) => !isTestPath(file.path)) : everyFile;
   const omitted = current?.value?.omitted ?? [];
-  const currentPage = Math.min(page, Math.max(0, Math.ceil(visible.length / DIFF_PAGE_FILES) - 1));
-  const shown = visible.slice(currentPage * DIFF_PAGE_FILES, (currentPage + 1) * DIFF_PAGE_FILES);
-  // A file's own fold wins; otherwise a viewed file starts folded.
-  const isOpen = (file: DiffFile, block: string) => folds.get(block) ?? !viewed.isViewed(file);
-  const allOpen = shown.every(({ file, key: block }) => isOpen(file, block));
-  const foldLabel = `${allOpen ? "Collapse" : "Expand"} ${visible.length > DIFF_PAGE_FILES ? "page" : "all"}`;
+  // A file's own fold wins; otherwise a viewed file starts folded, and so does a lock file beside others.
+  const isOpen = (file: DiffFile, block: string) => folds.get(block) ?? !(viewed.isViewed(file) || (visible.length > 1 && isLockFile(file.path)));
+  const allOpen = visible.every(({ file, key: block }) => isOpen(file, block));
+  const foldLabel = allOpen ? "Collapse all" : "Expand all";
   const fold = (block: string, open: boolean) => changeFolds((current) => new Map(current).set(block, open));
   /** Viewed folds a file by itself, so one that changes later, and is no longer viewed, opens again. */
   const markViewed = (file: DiffFile, block: string, next: boolean) => {
@@ -306,7 +311,7 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
   const [finding, closeFind] = usePaneFind(root);
   const [query, setQuery] = useState("");
   const [step, setStep] = useState({ at: 0, count: 0 });
-  /** Every line holding the words, folded files and later pages included. */
+  /** Every line holding the words, folded files and those further down included. */
   const linesWith = (text: string) => text.trim() ? visible.flatMap(({ file, key: block }, index) =>
     file.hunks.flatMap((hunk) => hunk.lines.filter((line) => findOffsets(line.text, text).length).map((line) => ({ line, block, index })))) : [];
   const found = finding ? linesWith(query) : [];
@@ -315,7 +320,7 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
     const match = matches[at];
     setStep(({ count }) => ({ at: Math.max(0, at), count: count + 1 }));
     if (!match) return;
-    changePage(() => Math.floor(match.index / DIFF_PAGE_FILES));
+    reachFile(match.index);
     fold(match.block, true);
   }
   useEffect(() => {
@@ -334,15 +339,15 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
     };
     const later = () => { frame ||= requestAnimationFrame(paint); };
     later();
-    // Files open, pages turn and refreshes arrive while find is open.
+    // Files open, more of them load and refreshes arrive while find is open.
     const observer = new MutationObserver(later);
     observer.observe(node, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-found"] });
     return () => { observer.disconnect(); cancelAnimationFrame(frame); clear(); };
   }, [finding, query]);
 
   function jumpToFile(index: number) {
-    setReveal({ at: index % DIFF_PAGE_FILES });
-    changePage(() => Math.floor(index / DIFF_PAGE_FILES));
+    setReveal({ at: index });
+    reachFile(index);
     fold(visible[index]!.key, true);
     setFinder(undefined);
   }
@@ -353,10 +358,12 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
     button?.scrollIntoView({ block: "start" });
   }, [reveal]);
 
+  // With no change and nothing narrowing the view, the bar would hold one lone button.
+  const nothing = Boolean(current?.value) && !files?.length && !omitted.length && !path && !ignoreWhitespace;
   return (
     <div className="panel-diff-section review-diff" ref={root} onKeyDown={onKeyDown}>
-      <div className="review-diff-bar">
-        <h4 className="sr-only">Diff</h4>
+      <h4 className="sr-only">Diff</h4>
+      {!nothing && <div className="review-diff-bar">
         {files?.length ? <>
           <span className="review-diff-stat" aria-label={`${files.length} ${files.length === 1 ? "file" : "files"}, ${totals.additions} added lines, ${totals.deletions} removed lines`}>
             {files.length} {files.length === 1 ? "file" : "files"} <span className="review-diff-add">+{totals.additions}</span> <span className="review-diff-del">−{totals.deletions}</span>
@@ -371,9 +378,9 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
               <SearchIcon size={14} />
             </button>
           ) : null}
-          {shown.length > 0 ? (
+          {visible.length > 0 ? (
             <button type="button" className="icon-btn" aria-label={foldLabel} title={foldLabel}
-              onClick={() => changeFolds((current) => new Map([...current, ...shown.map(({ key: block }) => [block, !allOpen] as const)]))}>
+              onClick={() => changeFolds((current) => new Map([...current, ...visible.map(({ key: block }) => [block, !allOpen] as const)]))}>
               {allOpen ? <ChevronsDownUpIcon size={14} /> : <ChevronsUpDownIcon size={14} />}
             </button>
           ) : null}
@@ -382,7 +389,7 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
             ignoreWhitespace={ignoreWhitespace} onIgnoreWhitespace={(value) => rememberIgnoreWhitespace(thread, value, settings?.diffIgnoreWhitespace ?? false)}
             tests={path ? 0 : tests} hideTests={hideTests} onHideTests={(value) => rememberHideTests(thread, value)} /> : null}
         </span>
-      </div>
+      </div>}
       {finding ? <FindBar label="Find in changes" asked={finding} query={query} summary={findSummary({ activeMatchOrdinal: foundAt + 1, matches: found.length }, query)}
         onQuery={(text) => { setQuery(text); goToMatch(0, linesWith(text)); }}
         onStep={(delta) => goToMatch(found.length ? (foundAt + delta + found.length) % found.length : 0)}
@@ -403,17 +410,19 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
         </div>
       ) : !files?.length ? (
         omitted.length ? <OmittedFiles omitted={omitted} path={path} onShow={onShowFile} onOpen={openInEditor} /> : (
-          <div className="panel-empty" role="status"><p>{current.value?.note ?? (path ? `No ${DIFF_SCOPES.find((item) => item.id === scope)!.label.toLowerCase()} changes in ${path}.` : ignoreWhitespace ? "No changes besides whitespace." : EMPTY[scope])}</p></div>
+          <div className="panel-empty" role="status"><p>{current.value?.note ?? (path ? `No ${DIFF_SCOPES.find((item) => item.id === scope)!.label.toLowerCase()} changes in ${path}.` : ignoreWhitespace ? "No changes besides whitespace." : EMPTY[scope])}</p>
+            {nothing && <button type="button" className="chip" onClick={() => void reloadGit()}>Refresh</button>}</div>
         )
       ) : (
         <div className="review-diff-files">
           {current.value?.note ? <p className="faint review-diff-note">{current.value.note}</p> : null}
-          {visible.length > DIFF_PAGE_FILES ? <DiffPager page={currentPage} pages={Math.ceil(visible.length / DIFF_PAGE_FILES)} label="Files" onChange={(next) => changePage(() => next)} /> : null}
+          <DesignNotes thread={thread} notes={design.filter((note) => !comments.some((comment) => sameLine(comment, note)))} readOnly={readOnly}
+            onShow={(note) => { const at = visible.findIndex(({ file }) => file.path === note.path); if (at >= 0) jumpToFile(at); }} />
           {finder === key && visible.length > 1 ? (
             <ReviewFileFinder files={visible} isViewed={viewed.isViewed} onSelect={jumpToFile}
               onClose={() => { setFinder(undefined); finderButton.current?.focus(); }} />
           ) : null}
-          {shown.map(({ file, key: block }) => {
+          {visible.slice(0, reach).map(({ file, key: block }) => {
             const diffs = diffsFor(file);
             const everything = allHunks(file);
             const fileActions = actsOnHunks ? Object.keys(hunkActions(scope, diffs, everything)) as HunkAction[] : [];
@@ -433,7 +442,8 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
                   headerActions={<>
                     {headerTools?.(file)}
                     <button type="button" className="icon-btn" title="Copy path" aria-label={`Copy path of ${file.path}`} onClick={() => copyPath(file.path)}><CopyIcon size={13} /></button>
-                    {openInEditor && file.status !== "deleted" ? <button type="button" className="icon-btn" title="Open in editor" aria-label={`Open ${file.path} in editor`} onClick={() => openInEditor(file.path, firstChange(file))}><ExternalLinkIcon size={13} /></button> : null}
+                    {openInEditor && file.status !== "deleted" && absolute(file.path) ? <button type="button" className="icon-btn" title="Edit in Files" aria-label={`Edit ${file.path} in Files`} onClick={() => openFile(`${absolute(file.path)}:${firstChange(file) ?? 1}`)}><PencilIcon size={13} /></button> : null}
+                    {openInEditor && file.status !== "deleted" && absolute(file.path) ? <button type="button" className="icon-btn" title="Open in editor" aria-label={`Open ${file.path} in editor`} onClick={() => openInEditor(file.path, firstChange(file))}><ExternalLinkIcon size={13} /></button> : null}
                   </>}
                   onAddComment={readOnly ? undefined : (_path, line, side, extend) => { const target = diffPlace(file, line, side); if (target) startReviewDraft(thread, target, extend); }}
                   lineNote={(line, side) => {
@@ -475,7 +485,8 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
             );
           })}
           {hideTests && !path && tests > 0 ? <p className="faint review-diff-note">{tests} test {tests === 1 ? "file" : "files"} hidden.</p> : null}
-          {omitted.length ? <OmittedFiles omitted={omitted} path={path} onShow={onShowFile} onOpen={openInEditor} /> : null}
+          <MoreFiles shown={reach} total={visible.length} onMore={(next) => changeReach(() => next)} />
+          {omitted.length && reach >= visible.length ? <OmittedFiles omitted={omitted} path={path} onShow={onShowFile} onOpen={openInEditor} /> : null}
         </div>
       )}
     </div>

@@ -16,7 +16,7 @@ export function TemporaryThreadBanner() {
   const actions = useThreadActions();
   if (!session?.temporary) return null;
   return (
-    <div className="temporary-banner" role="status">
+    <div className="composer-note temporary-banner" role="status">
       <span><strong>Temporary conversation.</strong> Not saved, with no checkpoints. It is gone when Capsule quits.</span>
       {actions.writable && <button type="button" className="chip" onClick={() => void actions.keep(session.id)}>Keep this conversation</button>}
     </div>

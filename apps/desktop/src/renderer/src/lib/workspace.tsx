@@ -207,6 +207,7 @@ export interface ConfirmState {
   items?: ReadonlyArray<{ name: string; value: string; command?: string }>;
   danger?: boolean;
   confirmLabel?: string;
+  cancelLabel?: string;
   onConfirm: () => void;
   /** A second way to say yes, for a choice such as "and restore files". */
   secondary?: { label: string; onConfirm: () => void };
@@ -1317,7 +1318,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
           showToast({
             key: `browser-access:${owner}`, tone: "info", timeoutMs: 0,
             title: "The agent wants to use the browser",
-            detail: "Allowing opens this conversation's Browser panel. Access ends when you switch conversations or close the panel. To stop being asked, let agents use their own page in Settings › General.",
+            detail: "Allowing opens this conversation’s Browser panel. Access ends when you switch conversations or close the panel. To stop being asked, turn on Agents open any website in Settings › General.",
             action: { label: "Allow", run: () => { openInspector("browser"); requestBrowserCommand({ type: "allow-agent" }); } },
           });
         }
@@ -1846,7 +1847,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
             steered = true;
             void loadSession(threadId).catch(() => { /* The live stream carries it too. */ });
           } catch {
-            setNotice(`${agent?.name ?? "This agent"} can't take messages mid-turn, so yours is queued and will send when this turn ends.`);
+            setNotice(`${agent?.name ?? "This agent"} can’t take messages mid-turn, so yours is queued and will send when this turn ends.`);
           }
         }
         if (!steered) {
@@ -2892,11 +2893,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       const name = harnessDisplayName(harnesses, harnessId);
       // The full report, with each check's detail, is in the Agents view.
       if (report.ready) {
-        setNotice((current) => current?.startsWith(`${name} still can't start`) ? undefined : current);
+        setNotice((current) => current?.startsWith(`${name} still can’t start`) ? undefined : current);
         showToast({ key: `doctor:${harnessId}`, tone: "success", title: `${name} is ready.` });
       } else {
         const failing = report.checks.find((item: { ok: boolean; label: string }) => !item.ok)?.label;
-        setNotice(`${name} still can't start${failing ? `: ${failing}` : ""}. Open Agents to see the full check.`);
+        setNotice(`${name} still can’t start${failing ? `: ${failing}` : ""}. Open Agents to see the full check.`);
       }
     } catch (error) {
       setNotice(formatUserError(error));
@@ -2984,7 +2985,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       if (UNCONFIRMED_STOP.test(detail) && (api.isDesktop !== false || api.remoteMode === "control")) {
         showToast({
           key: `stop:${runId}`, tone: "error", timeoutMs: 0,
-          title: "The agent hasn't confirmed it stopped.",
+          title: "The agent hasn’t confirmed it stopped.",
           detail: "It may still be working. Force stop ends it.",
           action: { label: "Force stop", run: () => forceStopRun(runId) },
         });
