@@ -23,10 +23,11 @@ export async function runToastRegressions(host: HTMLElement) {
   if (styles) styles.media = "all";
   try {
     assert(document.hasFocus(), "Toast regressions need a focused document");
-    render([{ key: "brief", title: "Copied", timeoutMs: 120 }]);
+    // Long enough that a slow machine leaves the window before the toast's own time is up.
+    render([{ key: "brief", title: "Copied", timeoutMs: 1_500 }]);
     await until(() => live().length === 1, "toast shown");
     window.dispatchEvent(new Event("blur"));
-    await pause(300);
+    await pause(1_700);
     assert(live().some((toast) => toast.textContent?.includes("Copied")), "A toast timed out while the window was in the background");
     window.dispatchEvent(new Event("focus"));
     await until(() => live().length === 0, "toast leaves once the window is back");
