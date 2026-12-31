@@ -468,6 +468,27 @@ export class CapsuleRepositories {
     return [...this.teamMessages("team_id = ? AND seq = ?", teamId, root), ...this.teamMessages("team_id = ? AND thread = ? ORDER BY seq DESC LIMIT ?", teamId, root, limit).reverse()];
   }
 
+  /** The `limit` messages just before `before`, oldest first: of the whole channel, or of the thread that began with `root`. */
+  listTeamMessagesBefore(teamId: string, before: number, limit: number, root?: number): TeamMessage[] {
+    return (root === undefined
+      ? this.teamMessages("team_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?", teamId, before, limit)
+      : this.teamMessages("team_id = ? AND (seq = ? OR thread = ?) AND seq < ? ORDER BY seq DESC LIMIT ?", teamId, root, root, before, limit)).reverse();
+  }
+
+  /** How many messages there are before `before`, in the whole channel or in one thread. */
+  countTeamMessagesBefore(teamId: string, before: number, root?: number): number {
+    return (this.db.sqlite.prepare(`SELECT COUNT(*) AS count FROM team_messages WHERE team_id = ? AND seq < ?${root === undefined ? "" : " AND (seq = ? OR thread = ?)"}`)
+      .get(teamId, before, ...(root === undefined ? [] : [root, root])) as { count: number }).count;
+  }
+
+  /** The oldest `limit` messages by others outside the `given` ranges, whose ends both count, and how many there are in all. */
+  listTeamMessagesNotGiven(teamId: string, reader: string, given: ReadonlyArray<readonly [number, number]>, limit: number): { messages: TeamMessage[]; total: number } {
+    const where = "team_id = ? AND author <> ? AND NOT EXISTS (SELECT 1 FROM json_each(?) AS range WHERE seq BETWEEN range.value ->> 0 AND range.value ->> 1)";
+    const ranges = JSON.stringify(given);
+    const { total } = this.db.sqlite.prepare(`SELECT COUNT(*) AS total FROM team_messages WHERE ${where}`).get(teamId, reader, ranges) as { total: number };
+    return { messages: total ? this.teamMessages(`${where} ORDER BY seq LIMIT ?`, teamId, reader, ranges, limit) : [], total };
+  }
+
   getTeamMessage(teamId: string, seq: number): TeamMessage | undefined {
     return this.teamMessages("team_id = ? AND seq = ?", teamId, seq)[0];
   }
@@ -501,7 +522,7 @@ export class CapsuleRepositories {
       .get(teamId, after) as { unread: number; asked: number };
   }
 
-  private teamMessages(where: string, teamId: string, ...values: number[]): TeamMessage[] {
+  private teamMessages(where: string, teamId: string, ...values: Array<number | string>): TeamMessage[] {
     const rows = this.db.sqlite
       .prepare(`SELECT seq, author, text, mentions, created_at AS createdAt, thread, task, run_id AS runId FROM team_messages WHERE ${where}`)
       .all(teamId, ...values) as Array<{ seq: number; author: string; text: string; mentions: string; createdAt: string; thread: number | null; task: string | null; runId: string | null }>;

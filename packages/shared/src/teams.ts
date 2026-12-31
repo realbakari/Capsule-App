@@ -15,13 +15,15 @@ export interface TeamMember {
   projectId?: string;
   /** What the person wants it to look after, in a few words. */
   role?: string;
-  /** The last message this member has been given or has read. */
+  /** Where its next wake starts looking for messages. In a channel some below it may not have been given: see `given`. */
   readTo: number;
   /** Message numbers that named this member and still wait for an answer or a turn. */
   waiting?: number[];
   /** Message numbers the current or last wake turn was started for. */
   turnTags?: number[];
-  /** Message numbers above `readTo` already fetched (e.g. via a thread read). */
+  /** In a channel, the message numbers it has been given, as ranges with both ends in them. */
+  given?: Array<[number, number]>;
+  /** Kept for saved records written before `given`. */
   seen?: number[];
   /** Kept for saved records written before `waiting` / `turnTags`. */
   wakeFrom?: number;

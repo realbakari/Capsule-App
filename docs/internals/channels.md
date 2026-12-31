@@ -20,9 +20,9 @@ that [teams](./harness.md#teams-project-notes-and-second-opinions) already have.
   that last wrote there, or was last asked there (`channelRecipients`). The composer uses the same function, so
   what it says before sending is what happens.
 - A member has its own session in its own project, with that project's permission profile
-  and an ordinary queue. Waiting tags (`waiting`) are kept apart from the read position
-  (`readTo`): calling `channel_read` advances what the member has seen and shortens any
-  queued wake to a message number and one line, without dropping the waiting tag.
+  and an ordinary queue. Waiting tags (`waiting`) are kept apart from what the member
+  has been given (`given`): `channel_read` shortens a tag it returned to a message number and
+  one line in the queued wake, without dropping it. A tag it did not reach stays whole.
 - A waiting tag is settled only when the member answers in that thread, finishes that task,
   starts a turn for it (`turnTags`), or the person removes the queued wake or presses Stop.
 - Several waiting tags become one wake turn; non-tag context is capped separately so no
@@ -51,6 +51,15 @@ posts the report in the task's thread and marks the task done in one step (allow
 owner or the agent that asked). Each channel wake also ends with one line listing that
 agent's own open task numbers. The server's token decides whose words a message is. A
 channel member cannot use the team board.
+
+`channel_read` returns what the member has not been given: the oldest 30 first, without its
+own posts, with how many are left to read and how many older ones exist. `given` on the
+member holds the numbers it was given, as ranges (`core/given.ts`). `readTo` cannot serve,
+because a wake moves it past messages in other threads that were never sent. A wake is
+recorded once its turn takes it, never while it is queued. `before` pages back through the
+channel or, with `thread`, through a long thread. Both count as given. `channel_tasks`
+returns short rows and does not. A member saved without `given` starts from `readTo`, and the
+count of older messages tells it there is more.
 
 These tools never ask, under any approval preset. The person put the agent there to talk,
 and the tools reach nothing else. File changes and commands are asked about in the

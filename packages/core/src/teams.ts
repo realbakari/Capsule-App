@@ -5,6 +5,7 @@ import {
   type TeamMember, type TeamMemberState, type TeamMessage, type TeamOp, type TeamTask, type TeamView, type ThreadOrigin,
 } from "@capsule/shared";
 import { titleFromPrompt } from "@capsule/sessions";
+import { give, giveUpTo, isGiven } from "./given.js";
 import type { ToolResult } from "./project-memory.js";
 
 /**
@@ -386,17 +387,15 @@ export class Teams {
     if (!found) return;
     const { team, member: me } = found;
     const waiting = this.pendingTags(team, me);
-    // Only channel wakes put (message/task N) on every header; unseen team wakes omit numbers.
+    // A channel's wake numbers every message, so it delivers those and no others. A team's leaves the numbers out.
     const deliveredSeqs = isChannel(team) && content ? wakeMessageSeqs(content) : [];
-    const delivered = new Set(deliveredSeqs);
-    const taken = delivered.size ? waiting.filter((seq) => delivered.has(seq)) : waiting;
-    const kept = delivered.size ? waiting.filter((seq) => !delivered.has(seq)) : [];
-    if (!taken.length && !deliveredSeqs.length) return;
+    const taken = isChannel(team) ? waiting.filter((seq) => deliveredSeqs.includes(seq)) : waiting;
+    const kept = waiting.filter((seq) => !taken.includes(seq));
+    if (!waiting.length && !deliveredSeqs.length) return;
     const readTo = Math.max(me.readTo, ...taken, ...deliveredSeqs, this.wakeContent(team, { ...me, waiting: taken }).at(-1)?.seq ?? 0);
-    const seen = me.seen?.filter((seq) => seq > readTo);
     const turnTags = taken.length ? taken : (me.turnTags?.length ? me.turnTags : deliveredSeqs);
     const saved = this.saveMember(team, me, {
-      readTo, seen: seen?.length ? seen : undefined, waiting: kept.length ? kept : undefined,
+      readTo, ...(isChannel(team) ? { given: give(me, [...taken, ...deliveredSeqs]) } : {}), waiting: kept.length ? kept : undefined,
       turnTags: turnTags.length ? turnTags : undefined, wakeFrom: undefined, turnFrom: undefined,
     });
     if (kept.length && !saved.team.paused && !saved.team.endedAt) this.refreshWake(saved.team, saved.member, true);
@@ -417,8 +416,8 @@ export class Teams {
     const remaining = waiting.filter((seq) => {
       const message = this.messageAt(team.id, seq);
       if (!message) return false;
-      if (isChannel(team)) return thread === undefined || (message.thread ?? message.seq) !== thread || !((upTo !== undefined && seq <= upTo) || isSeen(me, seq));
-      return !isSeen(me, seq);
+      if (isChannel(team)) return thread === undefined || (message.thread ?? message.seq) !== thread || !((upTo !== undefined && seq <= upTo) || isSeen(team, me, seq));
+      return !isSeen(team, me, seq);
     });
     if (remaining.length === waiting.length) return;
     const saved = this.saveMember(team, me, { waiting: remaining.length ? remaining : undefined, wakeFrom: undefined });
@@ -440,21 +439,23 @@ export class Teams {
     return messages.filter((message) => threads.has(message.thread ?? message.seq)).slice(-CHANNEL_WAKE_MESSAGES);
   }
 
-  /** Advance the read position (or record specific seen thread messages) without removing waiting tags; shorten any queued wake. */
-  markRead(team: Team, member: TeamMember, seqs?: readonly number[]): void {
+  /**
+   * Record what a member read, without removing waiting tags, and shorten any queued wake.
+   * `seqs` are messages read out of turn. Otherwise it has now read everything up to `upTo`, or to the end.
+   */
+  markRead(team: Team, member: TeamMember, seqs?: readonly number[], upTo?: number): void {
     const current = this.require(team.id), me = current.members.find((item) => item.sessionId === member.sessionId);
     if (!me) return;
     const waiting = this.pendingTags(current, me);
     if (seqs) {
-      const extra = seqs.filter((seq) => seq > me.readTo);
+      const extra = seqs.filter((seq) => !isGiven(me, seq));
       if (!extra.length) return;
-      const saved = this.saveMember(current, me, { seen: uniqueSorted([...(me.seen ?? []), ...extra]).slice(-200), waiting: waiting.length ? waiting : undefined, wakeFrom: undefined });
+      const saved = this.saveMember(current, me, { given: give(me, extra), waiting: waiting.length ? waiting : undefined, wakeFrom: undefined });
       if (waiting.some((seq) => extra.includes(seq))) this.refreshWake(saved.team, saved.member);
       return;
     }
-    const readTo = Math.max(me.readTo, this.host.messages(current.id).at(-1)?.seq ?? 0);
-    const seen = me.seen?.filter((seq) => seq > readTo);
-    const saved = this.saveMember(current, me, { readTo, seen: seen?.length ? seen : undefined, waiting: waiting.length ? waiting : undefined, wakeFrom: undefined });
+    const end = upTo ?? this.host.messages(current.id).at(-1)?.seq ?? 0;
+    const saved = this.saveMember(current, me, { readTo: Math.max(me.readTo, end), ...(isChannel(current) ? { given: giveUpTo(me, end) } : {}), waiting: waiting.length ? waiting : undefined, wakeFrom: undefined });
     this.refreshWake(saved.team, saved.member);
   }
 
@@ -475,7 +476,7 @@ export class Teams {
   }
 
   private wakeText(team: Team, member: TeamMember, messages: readonly TeamMessage[]): string {
-    const seen = new Set(messages.filter((message) => isSeen(member, message.seq)).map((message) => message.seq));
+    const seen = new Set(messages.filter((message) => isSeen(team, member, message.seq)).map((message) => message.seq));
     if (!isChannel(team)) return wakePrompt(messages, seen);
     const open = (this.host.tasks?.(team.id) ?? []).filter((m) => m.task?.state === "open" && m.task.owner === member.name).map((m) => m.seq).sort((a, b) => a - b);
     return channelWakePrompt(team, messages, seen, open);
@@ -508,7 +509,7 @@ export class Teams {
     const budget = Math.max(0, CHANNEL_WAKE_MESSAGES - tags.length);
     // Never slice away waiting tags; cap only non-tag channel context separately.
     const context = isChannel(team)
-      ? (budget ? unseen.filter((m) => !tagSeqs.has(m.seq) && threads.has(m.thread ?? m.seq) && !isSeen(member, m.seq)).slice(-budget) : [])
+      ? (budget ? unseen.filter((m) => !tagSeqs.has(m.seq) && threads.has(m.thread ?? m.seq) && !isSeen(team, member, m.seq)).slice(-budget) : [])
       : unseen.filter((m) => !tagSeqs.has(m.seq));
     return [...context, ...tags].sort((a, b) => a.seq - b.seq);
   }
@@ -573,8 +574,8 @@ function uniqueSorted(seqs: readonly number[]): number[] {
   return [...new Set(seqs)].sort((a, b) => a - b);
 }
 
-function isSeen(member: TeamMember, seq: number): boolean {
-  return seq <= member.readTo || Boolean(member.seen?.includes(seq));
+function isSeen(team: Team, member: TeamMember, seq: number): boolean {
+  return isChannel(team) ? isGiven(member, seq) : seq <= member.readTo;
 }
 
 function groupByThread(tags: readonly TeamMessage[]): Map<number, TeamMessage[]> {

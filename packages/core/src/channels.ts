@@ -4,6 +4,7 @@ import {
   type Channel, type ChannelCandidate, type ChannelOp, type ChannelPage, type ChannelPost, type ChannelView,
   type CreateChannelInput, type TeamMember, type TeamMessage, type TeamTask,
 } from "@capsule/shared";
+import { givenTo } from "./given.js";
 import type { ToolResult } from "./project-memory.js";
 import type { TeamHost, Teams } from "./teams.js";
 
@@ -15,6 +16,11 @@ import type { TeamHost, Teams } from "./teams.js";
 export interface ChannelHost extends TeamHost {
   posts(id: string, limit: number): ChannelPost[];
   thread(id: string, root: number): TeamMessage[];
+  /** The `limit` messages just before `seq`, oldest first, in the channel or in the thread that began with `root`. */
+  before(id: string, seq: number, limit: number, root?: number): TeamMessage[];
+  countBefore(id: string, seq: number, root?: number): number;
+  /** The oldest `limit` messages by others outside the `given` ranges, and how many there are in all. */
+  notGiven(id: string, reader: string, given: NonNullable<TeamMember["given"]>, limit: number): { messages: TeamMessage[]; total: number };
   tasks(id: string): TeamMessage[];
   saveTask(id: string, seq: number, task: TeamTask): void;
   countUnread(id: string, after: number): { unread: number; asked: number };
@@ -22,7 +28,10 @@ export interface ChannelHost extends TeamHost {
   rename(sessionId: string, title: string): void;
 }
 
-const RECENT = 30;
+/** The most messages one read of the channel returns. */
+const READ_PAGE = 30;
+const TASK_EXCERPT = 200;
+const DOORBELL = "Naming an agent costs a turn, so name only who acts next, and point to messages by number.";
 const titleIn = (channel: string) => `#${channel} · `;
 
 export class Channels {
@@ -116,18 +125,7 @@ export class Channels {
         const states = this.teams.states(channel);
         return { ok: true, detail: `You are @${me.name} in #${channel.name}.`, data: channel.members.map((member) => ({ name: member.name, ...(member.projectId ? { project: this.host.projectName(member.projectId) } : {}), ...(member.role ? { role: member.role } : {}), state: states[member.sessionId] })) };
       }
-      case "channel_read": {
-        if (typeof args.thread === "number") {
-          const messages = this.host.thread(channel.id, this.root(channel, args.thread) ?? args.thread);
-          if (!messages.length) return { ok: false, detail: `There is no message ${args.thread} in this channel.` };
-          this.teams.markRead(channel, me, messages.map((message) => message.seq));
-          return { ok: true, detail: `${messages.length} in this thread.`, data: messages.map(toolMessage) };
-        }
-        const recent = this.host.messages(channel.id, 0, RECENT);
-        const missed = this.teams.unread(channel, me).filter((message) => message.seq < (recent[0]?.seq ?? 0));
-        this.teams.markRead(channel, me);
-        return { ok: true, detail: recent.length ? `The latest ${recent.length}.` : "Nothing has been posted yet.", data: [...missed, ...recent].map(toolMessage) };
-      }
+      case "channel_read": return this.readAs(channel, me, args);
       case "channel_post": {
         const text = typeof args.text === "string" ? args.text.trim() : "";
         if (!text) return { ok: false, detail: "Write the message in text." };
@@ -154,12 +152,49 @@ export class Channels {
         if (thread !== undefined) this.teams.settle(channel.id, sessionId, thread, finishing ? Math.max(replyTo ?? 0, finishing.seq) : replyTo);
         if (finishing) this.teams.refresh(channel.id, finishing.task!.owner ?? me.name);
         const lead = finishing ? `Task ${finishing.seq} is done.` : `Posted as ${message.task ? "task" : "message"} ${message.seq}.`;
-        return { ok: true, detail: `${lead}${mentions.length || !finishing ? ` ${this.teams.outcome(channel.id, mentions, stuck)}` : ""}` };
+        return { ok: true, detail: `${lead}${mentions.length || !finishing ? ` ${this.teams.outcome(channel.id, mentions, stuck)}` : ""}${mentions.some((item) => item !== "you") ? ` ${DOORBELL}` : ""}` };
       }
       case "channel_tasks":
-        return { ok: true, detail: "Open tasks first, then the latest finished.", data: this.host.tasks(channel.id).map(toolMessage) };
+        return { ok: true, detail: "Open tasks first, then the latest finished, each in short. Read a task's number as `thread` for all of it.", data: this.host.tasks(channel.id).map(taskLine) };
       default: return { ok: false, detail: `No such tool: ${name}.` };
     }
+  }
+
+  /** What is new to this agent, or the older messages or the thread it asked for. All it returns counts as given to it. */
+  private readAs(channel: Channel, me: TeamMember, args: Record<string, unknown>): ToolResult {
+    const { thread, before } = args;
+    for (const [name, value] of Object.entries({ thread, before })) {
+      if (value !== undefined && !(Number.isSafeInteger(value) && (value as number) > 0)) return { ok: false, detail: `Pass the number of a message as ${name}.` };
+    }
+    const asked = thread === undefined ? undefined : this.host.message(channel.id, thread as number);
+    if (thread !== undefined && !asked) return { ok: false, detail: `There is no message ${String(thread)} in this channel.` };
+    const root = asked && (asked.thread ?? asked.seq);
+
+    if (before !== undefined) {
+      const page = this.host.before(channel.id, before as number, READ_PAGE, root);
+      this.teams.markRead(channel, me, page.map((message) => message.seq));
+      return { ok: true, detail: `${page.length} before ${String(before)}.${this.older(channel, page[0]?.seq ?? 0, root)}`, data: page.map(toolMessage) };
+    }
+    if (asked && root !== undefined) {
+      const [first, ...replies] = this.host.thread(channel.id, root);
+      const from = replies[0]?.seq ?? 0;
+      // A long thread comes without its earlier replies, but never without the message asked for.
+      const messages = [...(first ? [first] : []), ...(asked.seq > root && asked.seq < from ? [asked] : []), ...replies];
+      this.teams.markRead(channel, me, messages.map((message) => message.seq));
+      const earlier = this.host.countBefore(channel.id, from, root) > 1 ? ` It has earlier replies; pass thread and before: ${from}.` : "";
+      return { ok: true, detail: `${messages.length} in this thread.${earlier}`, data: messages.map(toolMessage) };
+    }
+    const { messages, total } = this.host.notGiven(channel.id, me.name, givenTo(me), READ_PAGE);
+    const left = total - messages.length;
+    this.teams.markRead(channel, me, undefined, left ? messages.at(-1)!.seq : undefined);
+    const news = messages.length ? `${messages.length} new.${left ? ` ${left} more to read: call again.` : ""}` : "Nothing new.";
+    return { ok: true, detail: news + this.older(channel, messages[0]?.seq ?? this.last(channel.id) + 1), data: messages.map(toolMessage) };
+  }
+
+  /** How many messages come before one, and how to get them. */
+  private older(channel: Channel, seq: number, root?: number): string {
+    const count = this.host.countBefore(channel.id, seq, root);
+    return count ? ` ${count} older ${count === 1 ? "message" : "messages"}; pass before: ${seq}${root === undefined ? "" : " with thread"}.` : "";
   }
 
   private say(channel: Channel, op: Extract<ChannelOp, { type: "post" }>): void {
@@ -244,3 +279,9 @@ const newTask = (mentions: readonly string[]): TeamTask => {
 };
 
 const toolMessage = ({ seq, thread, from, text, createdAt, task }: TeamMessage) => ({ number: seq, ...(thread ? { thread } : {}), from: sender(from), text, at: createdAt, ...(task ? { task } : {}) });
+
+/** A task in one short row. The whole of it is in its thread. */
+const taskLine = ({ seq, thread, from, text, task }: TeamMessage) => ({
+  number: seq, ...(thread ? { thread } : {}), from: sender(from), state: task?.state, ...(task?.owner ? { owner: task.owner } : {}),
+  text: messagePreview(text, TASK_EXCERPT), ...(task?.result ? { result: messagePreview(task.result, TASK_EXCERPT) } : {}),
+});

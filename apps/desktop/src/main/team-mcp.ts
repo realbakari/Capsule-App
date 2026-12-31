@@ -56,8 +56,11 @@ export const CHANNEL_TOOLS = [
   {
     name: "channel_read",
     ...READS,
-    description: "Read the channel's latest messages, or one whole thread. Each message has a number.",
-    inputSchema: toolSchema({ thread: { type: "integer", minimum: 1, description: "The number of any message in the thread." } }),
+    description: "Read what is new to you in the channel, oldest first, at most 30 at a time. It says how many are left and how many older ones there are. Each message has a number.",
+    inputSchema: toolSchema({
+      thread: { type: "integer", minimum: 1, description: "Read this message and its whole thread instead. Any message in the thread will do." },
+      before: { type: "integer", minimum: 1, description: "Read the 30 messages before this number instead, also ones you have read. With thread, only that thread's." },
+    }),
   },
   {
     name: "channel_post",
@@ -73,7 +76,7 @@ export const CHANNEL_TOOLS = [
   {
     name: "channel_tasks",
     ...READS,
-    description: "List the channel's tasks: the open ones, then the latest finished with their results.",
+    description: "List the channel's tasks: the open ones, then the latest finished, each in short. Pass a task's number to channel_read as thread for all of it.",
     inputSchema: toolSchema(),
   },
 ] as const;
