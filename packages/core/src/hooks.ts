@@ -292,33 +292,39 @@ export function followUpsFrom(results: readonly HookResult[]): string[] {
     : []);
 }
 
+/** Who sends an agent on by itself: a hook, the project's check, or the agent that reads its changes. */
+type FollowUpSource = "hook" | "check" | "review";
+
 /**
- * Hook follow-ups a thread has queued since its person last wrote. A message
- * that is not one of them resets the count, so a TurnEnd hook cannot keep a
- * thread talking to itself.
+ * Stops Capsule from sending an agent on without end. Each source has three
+ * tries in a row, and only the person's own message starts them again. The
+ * sources share one count, because the message of one is not the person's
+ * word to another.
  */
 export class FollowUpLoopGuard {
-  private readonly threads = new Map<string, { streak: number; pending: string[] }>();
+  private readonly threads = new Map<string, { tries: Partial<Record<FollowUpSource, number>>; pending: string[] }>();
 
-  /** Record a message about to be sent. */
-  sent(threadId: string, content: string): void {
+  /** Record a message about to be sent. An automatic one is not the person's word, even when nothing here queued it. */
+  sent(threadId: string, content: string, automatic?: boolean): void {
     const state = this.threads.get(threadId);
     const index = state?.pending.indexOf(content) ?? -1;
     if (state && index >= 0) state.pending.splice(index, 1);
-    else this.threads.delete(threadId);
+    else if (!automatic) this.threads.delete(threadId);
   }
 
-  /** Whether one more hook follow-up may be queued; counts it when so. */
-  admit(threadId: string, content: string): boolean {
-    const state = this.threads.get(threadId) ?? { streak: 0, pending: [] };
-    if (state.streak >= HOOK_FOLLOW_UP_LIMIT) return false;
-    state.streak++;
+  /** Whether one more message from this source may be queued; counts it when so. */
+  admit(threadId: string, source: FollowUpSource, content: string): boolean {
+    const state = this.threads.get(threadId) ?? { tries: {}, pending: [] };
+    const tries = state.tries[source] ?? 0;
+    if (tries >= HOOK_FOLLOW_UP_LIMIT) return false;
+    state.tries[source] = tries + 1;
     state.pending.push(content);
     this.threads.set(threadId, state);
     return true;
   }
 
-  forget(threadId: string): void {
-    this.threads.delete(threadId);
+  /** This source is satisfied, so its next complaint is a first one. */
+  forget(threadId: string, source: FollowUpSource): void {
+    delete this.threads.get(threadId)?.tries[source];
   }
 }

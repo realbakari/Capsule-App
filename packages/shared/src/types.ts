@@ -193,6 +193,8 @@ export interface Project {
   defaultWorkspaceMode?: WorkspaceMode;
   /** Base for new worktree conversations. Unset means the remote default branch, else HEAD. */
   defaultWorktreeBaseRef?: string;
+  /** The agent that reads each change here and sends back what it finds. Chosen on this computer, never by the repository. */
+  checkedBy?: import("./harness.js").HarnessId;
   /**
    * What capsule.json in this project's folder says, if anything. Read on
    * every list rather than stored: it is a file someone edits with the app
@@ -338,6 +340,8 @@ export interface UpdateProjectInput {
   defaultWorkspaceMode?: WorkspaceMode | null;
   /** null returns new worktrees to the remote default branch. */
   defaultWorktreeBaseRef?: string | null;
+  /** null stops checking each turn. */
+  checkedBy?: import("./harness.js").HarnessId | null;
 }
 
 export interface FileEntry {

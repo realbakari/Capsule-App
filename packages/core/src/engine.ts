@@ -33,7 +33,7 @@ import { ToolPictures } from "./tool-pictures.js";
 import { Goals } from "./goals.js";
 import { messageText, TemporaryThreads } from "./temporary-threads.js";
 import { goalCommand, withResetTime, type ReportedGoal } from "@capsule/shared";
-import { handoffContext, isSideChat, type HandoffInput, type ImportListing, type ImportSessionInput, type SuggestedProject } from "@capsule/shared";
+import { handoffContext, isSideChat, isTurnReview, type HandoffInput, type ImportListing, type ImportSessionInput, type SuggestedProject } from "@capsule/shared";
 import type { CommandResult, DiagnosticsResult, UsageSummary } from "@capsule/shared";
 import { COMPOSER_COMMAND_TIMEOUT_MS, DIAGNOSTICS_TIMEOUT_MS, findCheckCommand, runContextCommand } from "./context-commands.js";
 import { ThreadTriage } from "./thread-triage.js";
@@ -71,7 +71,7 @@ import { isTurnMode, modeModelFor, planPrompt, type TurnMode } from "@capsule/sh
 import { cliLoginArgv, type AgentSignInMethod, type AgentSignInOptions } from "@capsule/shared";
 import { findCommandCall, prepareCommand, readInvocation, runCommandShell, summarizeCommand, type CommandCall, type CommandShellContext } from "./commands.js";
 import { FollowUpLoopGuard, followUpsFrom, HookRunner, hookSource, PromptBlockedError, promptVerdict, type HookPayload } from "./hooks.js";
-import { AfterTurnCheck } from "./after-turn-check.js";
+import { AfterTurnCheck, type FinishedTurnHost } from "./after-turn-check.js";
 import { decideRequest, rulingFor, type PermissionAnswer, type RequestContext } from "./request-policy.js";
 import { expandMcpUrl, mcpServerViews, offeredMcpServers, type McpContext } from "./mcp-servers.js";
 import { probeMcpServer } from "./mcp-probe.js";
@@ -723,7 +723,16 @@ export class CapsuleEngine {
     mayAllow: (source) => this.config.mayApprove(source),
     env: (source) => this.pluginManager.environment(source),
   });
-  private readonly hookFollowUps = new FollowUpLoopGuard();
+  private readonly followUpGuard = new FollowUpLoopGuard();
+  /** Finished turns nobody has looked over yet, by folder and conversation, because another agent was still working there. */
+  private readonly unchecked = new Map<string, Map<string, Run>>();
+  private readonly finishedTurns: FinishedTurnHost = {
+    snapshot: async (run) => { if (run.workingDirectory) await this.checkpointPending.get(run.workingDirectory); },
+    changedFiles: async (run) => (await this.turnDiff(run.id)).files.length > 0,
+    busy: (run) => this.stopped || this.repos.listActiveRuns().some((item) => item.workingDirectory === run.workingDirectory && !this.onlyReads(item)),
+    followUp: (sessionId, content) => { this.followUps.apply(sessionId, { type: "add", prompt: { content, attachments: [], automatic: true } }); },
+    log: (message) => this.log(message),
+  };
   private readonly afterTurnCheck = new AfterTurnCheck({
     session: (id) => this.repos.getSession(id),
     project: (id) => { const project = this.repos.getProject(id); return project && this.withProjectIcon(project); },
@@ -733,8 +742,8 @@ export class CapsuleEngine {
     verify: (runId, actionId) => this.verifyRun(runId, actionId),
     followUp: (sessionId, content) => { this.followUps.apply(sessionId, { type: "add", prompt: { content, attachments: [], automatic: true } }); },
     record: (runId, message, data) => { this.appendEvent(runId, "check.follow-up", message, data); },
-    log: (message) => this.log(message),
-  });
+    ...this.finishedTurns,
+  }, this.followUpGuard);
   /* Automations on their schedules, and the status line command: automations.ts and status-line.ts. */
   private readonly automations = new AutomationScheduler({
     entries: () => this.automationEntries(),
@@ -955,10 +964,11 @@ export class CapsuleEngine {
       isBusy: (id) => this.sessionBusy(id),
       baseOf: (session) => session.workspaceMode === "worktree" ? session.worktreeBaseRef ?? "the branch it started from" : undefined,
       send: (sessionId, content) => this.sendMessage({ sessionId, content }),
-      followUp: (sessionId, content) => { this.followUps.apply(sessionId, { type: "add", prompt: { content, attachments: [], automatic: true } }); },
+      announce: (runId) => { const run = this.repos.getRun(runId); if (run && !this.stopped) this.events.emit("run", run); },
+      ...this.finishedTurns,
       deleteSession: async (id) => { await this.deleteSession(id); },
       emit: () => emitState("sessions-updated"),
-    });
+    }, this.followUpGuard);
     this.toolPictures = new ToolPictures(path.join(options.userDataDir, "tool-pictures"), (message) => this.log(message));
     this.backgroundWork = new BackgroundWork({
       repos: this.repos,
@@ -1062,7 +1072,10 @@ export class CapsuleEngine {
       if (this.stopped || !ENDED_RUN_STATUSES.has(run.status) || this.unsavedEnds.has(run.id)) return;
       this.followUps.runEnded(run);
       this.runTurnEndHooks(run);
-      void this.afterTurnCheck.runEnded(run);
+      // What an automatic review found is said under the turn it read, so its own conversation asks for nothing.
+      if (this.secondOpinion.reviewerEnded(run)) {
+        if (this.repos.getSession(run.sessionId)) this.triage.apply(run.sessionId, { kind: "settle" });
+      } else void this.lookOver(run);
       this.automations.runEnded(run.id, run.status, run.error);
       this.teams.runEnded(run);
     });
@@ -2169,6 +2182,10 @@ export class CapsuleEngine {
       const ref = patch.defaultWorktreeBaseRef === null ? undefined : parseGitRefName(patch.defaultWorktreeBaseRef);
       if (patch.defaultWorktreeBaseRef !== null && !ref) throw new Error("Choose a valid branch name for new worktrees.");
       project.defaultWorktreeBaseRef = ref;
+    }
+    if (patch.checkedBy !== undefined) {
+      if (patch.checkedBy !== null && !isHarnessId(patch.checkedBy)) throw new Error("Choose an agent to check this project’s turns.");
+      project.checkedBy = patch.checkedBy ?? undefined;
     }
     project.updatedAt = nowIso();
     this.repos.updateProject(project);
@@ -3717,8 +3734,7 @@ export class CapsuleEngine {
       harnessId: this.resolveHarnessId(session, project, input.agentId, input.mode ?? session.mode),
     });
     // Before anything is recorded: a blocked prompt, perhaps one holding a secret, never enters the thread.
-    this.hookFollowUps.sent(session.id, input.content);
-    this.afterTurnCheck.sent(session.id, input.content);
+    this.followUpGuard.sent(session.id, input.content, input.automatic);
     const hookContext = await this.submitPromptHooks(session, project, input.content);
     /*
      * A Capsule command is expanded here, so every way a message arrives
@@ -4426,7 +4442,7 @@ export class CapsuleEngine {
       const result = await checkRun({
         run: latest, contract: { ...contract, required }, action, signal: controller.signal, started: persist,
         assertIdle: () => {
-          const active = this.repos.listActiveRuns().some((r) => r.workingDirectory === latest.workingDirectory && ["running", "waiting", "approval_required"].includes(r.status));
+          const active = this.repos.listActiveRuns().some((r) => r.workingDirectory === latest.workingDirectory && !this.onlyReads(r) && ["running", "waiting", "approval_required"].includes(r.status));
           if (active) throw new Error("An agent is working in this folder. Wait before checking it.");
         },
       });
@@ -5762,6 +5778,38 @@ export class CapsuleEngine {
       : record(answer);
   }
 
+  /** Checks finished work once its folder is quiet: one check and one reader for everything the agents left there. */
+  private async lookOver(run: Run): Promise<void> {
+    // Its run is announced again whenever a check or a review of it is saved.
+    if (!this.onceForHooks(`finished:${run.id}`)) return;
+    const folder = run.workingDirectory ?? "", waiting = this.unchecked.get(folder) ?? new Map<string, Run>();
+    waiting.delete(run.sessionId);
+    if (run.status === "completed") waiting.set(run.sessionId, run);
+    this.unchecked.set(folder, waiting);
+    if (this.finishedTurns.busy(run)) return;
+    this.unchecked.delete(folder);
+    // Every turn that ran here saw the same files change, so one that is known to have edited hears about them first.
+    const edited = (turn: Run) => this.repos.listRunEvents(turn.id).some(({ type, data }) => type === "tool" && ["edit", "delete", "move"].includes(String(data?.kind)));
+    const turns = [...waiting.values()].reverse().filter((turn) => this.repos.getSession(turn.sessionId)).map((turn) => ({ turn, edited: Number(waiting.size > 1 && edited(turn)) }))
+      .sort((a, b) => b.edited - a.edited).map(({ turn }) => turn);
+    let stands: boolean | undefined;
+    for (const turn of turns) if ((stands = await this.afterTurnCheck.runEnded(turn)) !== undefined) break;
+    if (stands) { for (const turn of turns) if (await this.secondOpinion.turnStands(turn)) break; }
+    // An agent is putting it right, or has started again. Whoever ends next there brings the others along.
+    else if (stands === false) this.unchecked.set(folder, new Map([...waiting, ...this.unchecked.get(folder) ?? []]));
+  }
+
+  /** What the person's deny and ask rules say about a step an agent is about to take, which it may never have asked about. */
+  private standingRule(sessionId: string, subject: PermissionSubject): { decision: "deny" | "ask"; reason: string } | undefined {
+    const session = this.requireSession(sessionId), project = this.requireProject(session.projectId);
+    const ruling = rulingFor([subject], this.config.extended(project.workingDirectory), this.requestContext(session, project, "direct"));
+    if (ruling.decision !== "deny" && ruling.decision !== "ask") return undefined;
+    const reason = describeDecision(ruling, homedir());
+    const run = ruling.decision === "deny" ? this.repos.listActiveRuns().find((item) => item.sessionId === sessionId) : undefined;
+    if (run) this.appendEvent(run.id, "approval.auto", reason, { decision: "deny", request: subject.title, kind: subject.kind });
+    return { decision: ruling.decision, reason };
+  }
+
   /** ToolCall hooks, once a tool has finished, never holding up the turn. */
   private observeToolCall(session: Session, run: Run, tool: { title: string; status?: string; kind?: string; toolCallId?: string; details?: { input?: string } }): void {
     if (tool.status !== "completed" && tool.status !== "failed") return;
@@ -5799,7 +5847,7 @@ export class CapsuleEngine {
     }, { root }).then((results) => {
       for (const text of followUpsFrom(results)) {
         if (!this.repos.getSession(session.id)) return;
-        if (!this.hookFollowUps.admit(session.id, text)) {
+        if (!this.followUpGuard.admit(session.id, "hook", text)) {
           this.appendEvent(run.id, "hook.follow-up", "A TurnEnd hook's follow-up was not queued: hooks have queued 3 in a row without a message from you.", { queued: false });
           return;
         }
@@ -6328,7 +6376,8 @@ export class CapsuleEngine {
    * and removable like any other, never a hidden resume.
    */
   private continueInterruptedTurns(): void {
-    const turns = this.interruptedTurns;
+    // A turn's review is not continued: startup already said on that turn that it did not finish.
+    const turns = this.interruptedTurns.filter(({ run }) => !isTurnReview(run.prompt));
     this.interruptedTurns = [];
     if (turns.length === 0) return;
     const continued = new Set<string>();
@@ -6966,6 +7015,11 @@ export class CapsuleEngine {
     return run.workingDirectory ?? session?.workingDirectory ?? project?.workingDirectory;
   }
 
+  /** A review in Plan reads the folder and leaves it as it was, so it stands in nobody's way. */
+  private onlyReads(run: Run): boolean {
+    return run.turnMode === "plan" && this.repos.getSession(run.sessionId)?.origin?.kind === "review";
+  }
+
   /** Why the folder cannot be rewritten for a thread right now, or undefined. */
   private folderRestoreRefusal(sessionId: string, cwd: string, since: string): string | undefined {
     const runs = this.repos.listRuns();
@@ -6982,7 +7036,9 @@ export class CapsuleEngine {
     const sessions = new Map(this.repos.listSessions().map((item) => [item.id, item]));
     const overtaken = runs.find((item) =>
       item.sessionId !== sessionId &&
-      item.checkpointRef &&
+      !this.onlyReads(item) &&
+      // A temporary conversation works in the project folder too, and saves no snapshots.
+      (item.checkpointRef || this.temporary.has(item.sessionId) && !isSideChat(sessions.get(item.sessionId))) &&
       item.workingDirectory &&
       foldersOverlap(item.workingDirectory, cwd) &&
       (item.completedAt ?? item.updatedAt) > since &&

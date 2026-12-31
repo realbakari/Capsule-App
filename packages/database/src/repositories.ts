@@ -52,6 +52,7 @@ function projectParameters(project: Project) {
     defaultAgentId: project.defaultAgentId ?? null,
     defaultWorkspaceMode: project.defaultWorkspaceMode ?? null,
     defaultWorktreeBaseRef: project.defaultWorktreeBaseRef ?? null,
+    checkedBy: project.checkedBy ?? null,
     defaultSkillIds: JSON.stringify(project.defaultSkillIds),
   };
 }
@@ -239,7 +240,7 @@ export class CapsuleRepositories {
           default_skill_ids, default_mode, default_workspace_mode, default_worktree_base_ref, created_at, updated_at
         ) VALUES (
           @id, @workspaceId, @name, @description, @workingDirectory, @extraFolders, @actions, @iconPath, @defaultAgentId,
-          @defaultSkillIds, @defaultMode, @defaultWorkspaceMode, @defaultWorktreeBaseRef, @createdAt, @updatedAt
+          @defaultSkillIds, @defaultMode, @defaultWorkspaceMode, @defaultWorktreeBaseRef, @checkedBy, @createdAt, @updatedAt
         )`,
       )
       .run(projectParameters(project));
@@ -253,7 +254,7 @@ export class CapsuleRepositories {
                 default_agent_id AS defaultAgentId,
                 default_skill_ids AS defaultSkillIds, default_mode AS defaultMode,
                 default_workspace_mode AS defaultWorkspaceMode,
-                default_worktree_base_ref AS defaultWorktreeBaseRef,
+                default_worktree_base_ref AS defaultWorktreeBaseRef, checked_by AS checkedBy,
                 created_at AS createdAt, updated_at AS updatedAt
          FROM projects ORDER BY sort_order IS NOT NULL, sort_order, created_at DESC, rowid DESC`,
       )
@@ -277,6 +278,7 @@ export class CapsuleRepositories {
         defaultAgentId: row.defaultAgentId || undefined,
         defaultWorkspaceMode: row.defaultWorkspaceMode || undefined,
         defaultWorktreeBaseRef: row.defaultWorktreeBaseRef || undefined,
+        checkedBy: row.checkedBy || undefined,
         defaultSkillIds: parseJson<string[]>(row.defaultSkillIds, []),
       };
     });
@@ -294,7 +296,7 @@ export class CapsuleRepositories {
          default_agent_id = @defaultAgentId,
          default_skill_ids = @defaultSkillIds, default_mode = @defaultMode,
          default_workspace_mode = @defaultWorkspaceMode,
-         default_worktree_base_ref = @defaultWorktreeBaseRef,
+         default_worktree_base_ref = @defaultWorktreeBaseRef, checked_by = @checkedBy,
          updated_at = @updatedAt WHERE id = @id`,
       )
       .run(projectParameters(project));

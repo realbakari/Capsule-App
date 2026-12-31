@@ -113,15 +113,31 @@ it("runs only the groups whose matcher takes the tool, and none when hooks are o
   expect(matcherAccepts("(", ["x"])).toBe(false);
 });
 
+it("does not let a hook and a failing check start each other's count again", () => {
+  const guard = new FollowUpLoopGuard();
+  let turns = 0;
+  for (const source of Array.from({ length: 20 }, (_, index) => index % 2 ? "hook" as const : "check" as const)) {
+    if (!guard.admit("t", source, source)) continue;
+    guard.sent("t", source);
+    turns++;
+  }
+  expect(turns).toBe(2 * HOOK_FOLLOW_UP_LIMIT);
+  // A resumed turn or a teammate's message is not the person's word.
+  guard.sent("t", "check", true);
+  expect(guard.admit("t", "check", "check")).toBe(false);
+  guard.sent("t", "The person's own words");
+  expect(guard.admit("t", "check", "check")).toBe(true);
+});
+
 it("caps hook follow-ups in a row until the person writes", () => {
   const guard = new FollowUpLoopGuard();
   for (let index = 0; index < HOOK_FOLLOW_UP_LIMIT; index++) {
-    expect(guard.admit("t", "next")).toBe(true);
+    expect(guard.admit("t", "hook", "next")).toBe(true);
     guard.sent("t", "next");
   }
-  expect(guard.admit("t", "next")).toBe(false);
+  expect(guard.admit("t", "hook", "next")).toBe(false);
   guard.sent("t", "A message from the person");
-  expect(guard.admit("t", "next")).toBe(true);
+  expect(guard.admit("t", "hook", "next")).toBe(true);
 });
 
 it("reads the short decision form, keeps an ask's reason, and can hold a file's allow back to ask", async () => {

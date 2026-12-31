@@ -18,10 +18,14 @@ describe("an agent's own review", () => {
 
   it("is off while a rule or a hook has to see each request", () => {
     const list = (more: object) => config({ permissions: { allow: [], ask: [], deny: [], ...more } });
+    const codex = (held: OwnReviewTarget["config"], current: string) => change({ config: held, harnessId: "codex", options: permissions(current, "supervised", "auto", "full-access") });
     for (const held of [list({ deny: [rule("execute(git push *)")] }), list({ ask: [rule("edit(.env)")] }), config({ hooks: { PermissionRequest: [{}] } })]) {
       expect(needsEveryRequest(held)).toBe(true);
-      expect(change({ config: held })).toBeUndefined();
-      expect(change({ config: held, options: claude("auto") })).toBe("default");
+      expect(codex(held, "supervised")).toBeUndefined();
+      expect(codex(held, "auto")).toBe("supervised");
+      // Claude holds each step against the rules before it judges it, so only a hook takes the judging away.
+      expect(change({ config: held })).toBe(held.hooks.PermissionRequest ? undefined : "auto");
+      expect(change({ config: held, options: claude("auto") })).toBe(held.hooks.PermissionRequest ? "default" : undefined);
     }
     for (const free of [list({ allow: [rule("execute(ls *)")] }), config({ hooks: { TurnEnd: [{}] } }), config({ hooks: { PermissionRequest: [{}] }, disableAllHooks: true })]) expect(needsEveryRequest(free)).toBe(false);
   });

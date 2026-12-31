@@ -145,6 +145,12 @@
 .verification-error { color: var(--red); overflow-wrap: anywhere; }
 .turn-missing-reply { display: flex; align-items: baseline; gap: 0.75rem; font-size: var(--text-ui); line-height: 1.5; margin: 0.25rem 0 0.75rem; }
 .turn-missing-reply > button { flex: none; }
+.turn-review { display: flex; align-items: baseline; gap: 0.75rem; margin: 0.5rem 0 0.75rem; color: var(--text-muted); font-size: var(--text-ui); line-height: 1.5; }
+.turn-review[data-state="open"] { color: var(--text); }
+.turn-review > span { min-width: 0; overflow-wrap: anywhere; }
+.turn-review > button { flex: none; }
+/* A button that reads as a link in a line of text. */
+.link-button { padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: start; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .verification-action { display: grid; gap: 0.5rem; }
 .verification-body pre { max-height: 18rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-ui); }
 

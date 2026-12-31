@@ -14,11 +14,16 @@ function reviewState(reviewer: string, working: boolean, turns: readonly Run[]):
   return turns.length ? `The review by ${reviewer} did not finish` : `Review by ${reviewer}`;
 }
 
+/** The menu's rows about every turn, beside the agents that can be asked once. */
+const EVERY = "every-turn";
+const NEVER = "never";
+
 /** Another maker's agent reads the changes before they are committed. Its own conversation, so its answer can be questioned. */
 export function SecondOpinionRow() {
-  const { api, session, sessions, runs, harnesses, status, refresh, setProjectId, setView, setNotice } = useWorkspace();
+  const { api, session, sessions, runs, harnesses, status, project, refresh, setProjectId, setView, setNotice } = useWorkspace();
   const [anchor, setAnchor] = useState<MenuAnchor>();
   const [starting, setStarting] = useState(false);
+  const [every, setEvery] = useState(false);
   if (!session || api.isDesktop === false || session.origin?.kind === "review" || !latestFinished(runs ?? [], session.id)) return null;
   const review = sessions.filter((item) => item.origin?.kind === "review" && item.origin.sessionId === session.id && item.state !== "archived")
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
@@ -41,14 +46,31 @@ export function SecondOpinionRow() {
       setNotice(`Could not start the review: ${formatUserError(error)}`);
     } finally { setStarting(false); }
   }
+  async function checkEvery(checkedBy: HarnessId | null) {
+    try {
+      await api.updateProject(session!.projectId, { checkedBy });
+      await refresh();
+    } catch (error) {
+      setNotice(`Could not save who checks each turn: ${formatUserError(error)}`);
+    }
+  }
+  const checker = project?.checkedBy;
+  const agents = choices.map((agent) => ({ id: agent.id as string, label: agent.name, ...(agent.id === session.harnessId ? { detail: "Wrote these changes" } : {}) }));
+  const items = every
+    ? [...agents.map((agent) => ({ ...agent, checked: agent.id === checker })), { id: NEVER, label: "No one", checked: !checker, separatorBefore: true }]
+    : [...agents, { id: EVERY, label: "Check every turn…", detail: checker ? `${harnessDisplayName(harnesses, checker, "An agent")} does now` : "Findings go back up to three times", separatorBefore: true }];
   return (
     <div className="second-opinion">
       {review ? <button type="button" className="second-opinion-open" onClick={() => open(review.id)}>{reviewState(reviewer, working(review.id), runs.filter((run) => run.sessionId === review.id))}</button> : null}
       <button type="button" className="chip" aria-haspopup="menu" aria-expanded={Boolean(anchor)} disabled={busy || starting} title={busy ? "Wait for this turn to finish." : "Another agent reads these changes before you commit them."}
         onClick={(event) => setAnchor(anchor ? undefined : copyAnchor(event.currentTarget.getBoundingClientRect()))}>{starting ? "Starting…" : review ? "Ask again" : "Second opinion"}</button>
-      {anchor ? <ActionMenu items={choices.map((agent) => ({ id: agent.id, label: agent.name, ...(agent.id === session.harnessId ? { detail: "Wrote these changes" } : {}) }))}
-        point={{ x: anchor.left, y: anchor.bottom }} anchor={anchor} onClose={() => setAnchor(undefined)}
-        onSelect={(id) => { setAnchor(undefined); void ask(id as HarnessId); }} /> : null}
+      {anchor ? <ActionMenu key={String(every)} items={items}
+        point={{ x: anchor.left, y: anchor.bottom }} anchor={anchor} onClose={() => { setAnchor(undefined); setEvery(false); }}
+        onSelect={(id) => {
+          if (id === EVERY) { setEvery(true); return; }
+          setAnchor(undefined); setEvery(false);
+          void (every ? checkEvery(id === NEVER ? null : id as HarnessId) : ask(id as HarnessId));
+        }} /> : null}
     </div>
   );
 }

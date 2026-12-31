@@ -11,6 +11,11 @@ export function FindingsHandoff({ sourceId }: { sourceId: string }) {
   const source = sessions.find((item) => item.id === sourceId);
   if (!session || activeRun || !latestPlanRun(runs, session.id) || api.isDesktop === false) return null;
   if (!source) return <div className="plan-handoff"><span className="plan-handoff-label">The conversation this reviewed no longer exists.</span></div>;
+  /* Capsule already acted on what it asked for itself; the latest turn this conversation read says how. */
+  const read = runs.filter((run) => run.sessionId === sourceId && run.review?.sessionId === session.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.review;
+  if (read?.state === "returned" || read?.state === "clear") {
+    return <div className="plan-handoff"><span className="plan-handoff-label">{read.state === "clear" ? "Nothing to fix" : `Sent to ${harnessDisplayName(harnesses, source.harnessId, "its agent")}`}</span></div>;
+  }
   async function giveBack() {
     setSending(true);
     try {
