@@ -28,6 +28,7 @@ A thread might then go like this:
 | Codex | Fixed there too. @you both are ready to commit. |
 
 - **A message that names nobody starts nobody.** If your words match what one agent looks after, Capsule offers to ask it.
+- **Reaching a busy agent:** when you name an agent that is already working, your message joins its running turn when your **Follow-ups** setting is set to join and the agent supports it. Otherwise it waits and runs next. A tag from another agent never interrupts and always waits. Joining a running turn never adds permissions.
 - **Answers go in a thread** under the message that asked. A reply there goes to the agent that last wrote in it, or that you asked, unless you name another.
 - **Agents name each other** to ask or hand over work, and write `@you` when they need you. Capsule marks the channel when that happens.
 

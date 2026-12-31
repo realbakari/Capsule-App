@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { checkRun } from "./run-verification.js";
 import { checkedLine } from "./git-text.js";
 import { FolderActivity, folderKey, foldersOverlap } from "./folder-activity.js";
-import { directAttachmentProblem, isAgentCommand, trimMessage, mcpDelivery, notesForAgent, ownToolKind, ownToolQuestion, isChannel, readableToolName, readWake, type ChannelOp, type ChannelPage, type ChannelView, type CreateChannelInput, type TeamMessage, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type ToolStatus, type VerificationResult, type LogNote, withoutApostrophes } from "@capsule/shared";
+import { directAttachmentProblem, isAgentCommand, trimMessage, mcpDelivery, notesForAgent, ownToolKind, ownToolQuestion, isChannel, readableToolName, readWake, wakeMessageSeqs, type ChannelOp, type ChannelPage, type ChannelView, type CreateChannelInput, type TeamMessage, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type ToolStatus, type VerificationResult, type LogNote, withoutApostrophes } from "@capsule/shared";
 import { ACTIVE_RUN_STATUSES, commandLoss, type CommandReach, describeDecision, ENDED_RUN_STATUSES, requestedTool, relaysOthers, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
 import { cleanReply, failureText, localTimings, TextBudget, OUTPUT_LIMIT_ERROR, foldText, searchSessionTitles, searchTerms } from "@capsule/shared";
 import type { FollowUpOp, FollowUps } from "@capsule/shared";
@@ -638,6 +638,8 @@ export class CapsuleEngine {
   private userApprovedTools = new Set<string>();
   /** Why a thread's saved agent session could not be resumed, for its next turn to say so. */
   private readonly resumeFallbacks = new Map<string, string>();
+  /** Steers reported unread by each live direct session, so reading them later is distinguished from acceptance. */
+  private readonly pendingUnread = new Map<string, string[]>();
   /** What the next turn says about settings the agent did not take back. */
   private settingNotices = new Map<string, string>();
   /** Turns whose agent last said it is waiting on its provider. */
@@ -1963,7 +1965,7 @@ export class CapsuleEngine {
     return { session: saved, command: "/acp cancel", detail: "Cancelled in-flight turn." };
   }
 
-  async steerHarness(sessionId: string, instruction: string): Promise<HarnessControlResult> {
+  async steerHarness(sessionId: string, instruction: string, runId?: string): Promise<HarnessControlResult> {
     this.assertWorkAllowed();
     const session = this.requireHarnessSession(sessionId);
     const text = trimMessage(instruction);
@@ -1980,6 +1982,7 @@ export class CapsuleEngine {
       role: "user",
       content: text,
       kind: "steer",
+      ...(runId ? { runId } : {}),
       createdAt: nowIso(),
     };
     this.repos.insertMessage(userMessage);
@@ -2267,6 +2270,8 @@ export class CapsuleEngine {
     this.projectIcons.clear();
     for (const session of this.repos.listSessions(id)) {
       this.followUps.forget(session.id);
+      this.repos.deleteSetting(PENDING_STEERS + session.id);
+      this.repos.deleteSetting(SETTLED_STEERS + session.id);
       await this.dropSessionCheckpoints(session, project);
       await this.dropApplyRecords(session, project);
       await this.cleanupSessionWorktree(session, project);
@@ -2894,8 +2899,9 @@ export class CapsuleEngine {
     return this.channels.create(input);
   }
 
-  updateChannel(id: string, op: ChannelOp): Promise<ChannelView> {
-    return this.channels.apply(id, op);
+  async updateChannel(id: string, op: ChannelOp): Promise<ChannelView> {
+    const view = await this.channels.apply(id, op);
+    return (await this.teams.flushSteers()) ? this.channels.list().find((item) => item.channel.id === id) ?? view : view;
   }
 
   readChannel(id: string, limit?: number): ChannelPage {
@@ -2940,6 +2946,11 @@ export class CapsuleEngine {
 
   private boardHost(): import("./channels.js").ChannelHost {
     const waiting = (sessionId: string) => this.followUps.get(sessionId).queue.find((item) => readWake(item.content));
+    const canSteer = (sessionId: string) => {
+      if (this.usingMock || this.settings.followUpBehavior !== "steer") return false;
+      const session = this.repos.getSession(sessionId);
+      return Boolean(session?.harnessId && session.openclawSessionKey && isDirectSessionKey(session.openclawSessionKey) && this.speakingRun(sessionId) && this.direct.canSteer(session.openclawSessionKey));
+    };
     return {
       list: () => this.repos.listTeams(),
       save: (team) => this.repos.saveTeam(team),
@@ -3003,6 +3014,37 @@ export class CapsuleEngine {
         if (item) this.followUps.apply(sessionId, { type: "remove", id: item.id });
       },
       wakeWaiting: (sessionId) => Boolean(waiting(sessionId)),
+      canSteer,
+      steerWake: async (sessionId, content) => {
+        const run = this.speakingRun(sessionId);
+        if (!run || !canSteer(sessionId)) return undefined;
+        // Persist before awaiting transport so a crash mid-delivery reconciles once on restart.
+        const entry = { id: createId("steer"), runId: run.id, content };
+        this.savePendingSteers(sessionId, [...this.readPendingSteers(sessionId), entry]);
+        try {
+          await this.steerHarness(sessionId, content, run.id);
+          return { runId: run.id, read: !this.pendingUnread.get(sessionId)?.includes(content) };
+        } catch {
+          return undefined;
+        } finally {
+          if (!this.stopped) this.savePendingSteers(sessionId, this.readPendingSteers(sessionId).filter((item) => item.id !== entry.id));
+        }
+      },
+      steeredWakes: (sessionId, runId) => this.repos.listMessages(sessionId)
+        .filter((message) => message.kind === "steer" && message.runId === runId && readWake(message.content))
+        .map((message) => message.content),
+      activeSteerSeqs: (sessionId) => {
+        const runId = this.speakingRun(sessionId)?.id;
+        const texts = [
+          ...this.readPendingSteers(sessionId).map((item) => item.content),
+          ...(runId ? this.repos.listMessages(sessionId).filter((m) => m.kind === "steer" && m.runId === runId && readWake(m.content)).map((m) => m.content) : []),
+        ];
+        return texts.flatMap(wakeMessageSeqs);
+      },
+      settledSteers: (sessionId) => this.readSettledSteers(sessionId),
+      saveSettledSteers: (sessionId, seqs) => this.saveSettledSteers(sessionId, seqs),
+      holdWake: (sessionId, reason) => { this.followUps.hold(sessionId, reason); },
+      run: (runId) => this.repos.getRun(runId),
       personWroteAt: (sessionId) => this.repos.listMessages(sessionId).filter((message) => message.role === "user" && !readWake(message.content)).at(-1)?.createdAt,
       stopped: () => this.stopped,
       emit: (said) => this.events.emit("state", { command: "teams-updated", ...(said ? { said } : {}) }),
@@ -5646,37 +5688,112 @@ export class CapsuleEngine {
 
   /** Sent into a turn that was stopped before the agent read them: back to the queue, and out of the conversation they never reached. */
   private returnUnread(sessionId: string, texts: readonly string[]): void {
-    this.followUps.returnUnread(sessionId, texts);
-    this.removeSteers(sessionId, texts);
+    this.returnSteers(sessionId, texts);
   }
 
   /** What the running turn has not read is saved as it changes, because the agent's own copy goes with the agent. */
   private keepUnread(sessionId: string, report: SteerReport): void {
+    const nowUnread = new Set(report.unread);
+    const read = (this.pendingUnread.get(sessionId) ?? []).filter((text) => !nowUnread.has(text));
+    if (report.unread.length) this.pendingUnread.set(sessionId, [...report.unread]);
+    else this.pendingUnread.delete(sessionId);
     const key = UNREAD_STEERS + sessionId;
     if (report.unread.length) this.repos.setSetting(key, keepSteers(report));
     else if (this.repos.getSetting(key) !== undefined) this.repos.deleteSetting(key);
+    if (!read.length) return;
+    const seqs = this.repos.listMessages(sessionId)
+      .filter((m) => m.kind === "steer" && m.runId && read.includes(m.content) && readWake(m.content))
+      .flatMap((m) => wakeMessageSeqs(m.content));
+    if (seqs.length) this.teams.markDelivered(sessionId, seqs);
   }
 
   /** Capsule quit before the agent read these, so they go back in the queue as they do after a stop. */
   private recoverUnread(sessionId: string): void {
     try {
       const texts = unreadSteers(this.repos.getSetting(UNREAD_STEERS + sessionId) ?? "[]");
-      if (!texts.length) return;
-      this.followUps.returnUnread(sessionId, texts, INTERRUPTED_HOLD);
-      this.removeSteers(sessionId, texts);
+      if (texts.length) this.returnSteers(sessionId, texts, INTERRUPTED_HOLD);
     } catch (error) {
       this.log(`Could not queue what the agent had not read; it is still in the conversation: ${String(error)}`);
     }
   }
 
-  private removeSteers(sessionId: string, texts: readonly string[]): void {
-    const sent = this.repos.listMessages(sessionId).filter((message) => message.kind === "steer").reverse();
-    const removed = texts.flatMap((text) => {
-      const at = sent.findIndex((message) => message.content === text);
-      return at < 0 ? [] : [sent.splice(at, 1)[0]!.id];
-    });
+  private returnSteers(sessionId: string, texts: readonly string[], held?: string): void {
+    const pending = this.pendingUnread.get(sessionId);
+    if (pending) {
+      const left = [...pending];
+      for (const text of texts) { const at = left.indexOf(text); if (at >= 0) left.splice(at, 1); }
+      if (left.length) this.pendingUnread.set(sessionId, left);
+      else this.pendingUnread.delete(sessionId);
+    }
+    const sent = this.repos.listMessages(sessionId).filter((m) => m.kind === "steer").reverse();
+    const inFlight = this.readPendingSteers(sessionId);
+    let inFlightChanged = false;
+    const plain: string[] = [], wakes: string[] = [], removed: string[] = [];
+    for (const text of texts) {
+      const at = sent.findIndex((m) => m.content === text);
+      const matched = at >= 0 ? sent.splice(at, 1)[0]! : undefined;
+      if (matched) removed.push(matched.id);
+      const pendingAt = !matched ? inFlight.findIndex((item) => item.content === text) : -1;
+      if (pendingAt >= 0) { inFlight.splice(pendingAt, 1); inFlightChanged = true; }
+      // Only channel steers carry runId (or an in-flight channel-steer record); ordinary steers stay plain follow-ups.
+      if ((matched?.runId || pendingAt >= 0) && readWake(text)) wakes.push(text);
+      else plain.push(text);
+    }
+    if (inFlightChanged) this.savePendingSteers(sessionId, inFlight);
     for (const id of removed) this.repos.deleteMessage(id);
     this.events.emit("state", { command: "messages-removed", sessionId, messageIds: removed });
+    if (plain.length) this.followUps.returnUnread(sessionId, plain, held);
+    if (wakes.length) this.teams.returned(sessionId, wakes, held ?? "Paused after the turn was stopped.");
+  }
+
+  private readPendingSteers(sessionId: string): Array<{ id: string; runId: string; content: string }> {
+    const raw = this.repos.getSetting(PENDING_STEERS + sessionId);
+    if (!raw) return [];
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      return Array.isArray(parsed)
+        ? parsed.filter((item): item is { id: string; runId: string; content: string } =>
+          Boolean(item && typeof item === "object" && typeof (item as { id?: unknown }).id === "string" && typeof (item as { runId?: unknown }).runId === "string" && typeof (item as { content?: unknown }).content === "string"))
+        : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private savePendingSteers(sessionId: string, items: ReadonlyArray<{ id: string; runId: string; content: string }>): void {
+    const key = PENDING_STEERS + sessionId;
+    if (items.length) this.repos.setSetting(key, JSON.stringify(items));
+    else if (this.repos.getSetting(key) !== undefined) this.repos.deleteSetting(key);
+  }
+
+  private readSettledSteers(sessionId: string): number[] {
+    const raw = this.repos.getSetting(SETTLED_STEERS + sessionId);
+    if (!raw) return [];
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((seq): seq is number => typeof seq === "number" && Number.isSafeInteger(seq)) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private saveSettledSteers(sessionId: string, seqs: readonly number[]): void {
+    const key = SETTLED_STEERS + sessionId;
+    if (seqs.length) this.repos.setSetting(key, JSON.stringify(seqs));
+    else if (this.repos.getSetting(key) !== undefined) this.repos.deleteSetting(key);
+  }
+
+  /** Reconcile channel steers that were awaiting the agent transport when Capsule quit. */
+  private recoverPendingSteers(): void {
+    for (const key of this.repos.listSettingKeys(PENDING_STEERS)) {
+      const sessionId = key.slice(PENDING_STEERS.length);
+      const items = this.readPendingSteers(sessionId);
+      this.repos.deleteSetting(key);
+      if (!items.length) continue;
+      const persisted = this.repos.listMessages(sessionId).filter((m) => m.kind === "steer" && m.runId);
+      const missing = items.filter((item) => !persisted.some((m) => m.runId === item.runId && m.content === item.content)).map((item) => item.content);
+      if (missing.length) this.teams.returned(sessionId, missing, INTERRUPTED_HOLD);
+    }
   }
 
   /**
@@ -6464,6 +6581,7 @@ export class CapsuleEngine {
       // The folder as the quit left it is the nearest record of what the turn did.
       if (owner) this.captureTurnCheckpoint(run, owner);
     }
+    this.recoverPendingSteers();
     this.replies.dropPartials();
     for (const key of this.repos.listSettingKeys(UNREAD_STEERS)) this.repos.deleteSetting(key);
     // Neither route can deliver a decision to a request from the previous
@@ -6517,7 +6635,10 @@ export class CapsuleEngine {
         this.log("Could not queue an interrupted turn", { area: "turn", sessionId: item.sessionId, detail: String(error) });
       }
     }
-    for (const { run } of turns) if (!continued.has(run.sessionId)) this.teams.interrupted(run);
+    for (const { run } of turns) {
+      if (!continued.has(run.sessionId)) this.teams.interrupted(run);
+      else if (!readWake(run.prompt)) this.teams.interrupted(run, true);
+    }
   }
 
   /** Whether a turn cut off by the last quit was a command of the agent's own, and one the quit before it had cut off too. */
@@ -7728,6 +7849,8 @@ import { compactRunEvent, type RunEventCursor } from "@capsule/shared";
 
 /** One row per thread, keyed like the other per-thread settings so a temporary thread's stays in memory. */
 const UNREAD_STEERS = "unread-steers:";
+const PENDING_STEERS = "channel-steers-sending:";
+const SETTLED_STEERS = "channel-steers-settled:";
 
 /** A coding agent always runs in code mode; a profile's other mode is applied through the agent's own controls. */
 function profileMode(profile: AgentProfile | undefined): AgentMode | undefined {

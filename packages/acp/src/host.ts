@@ -532,6 +532,11 @@ export class DirectAcpHost {
     if (session?.running && !session.busy) await session.clearGoal?.(keep);
   }
 
+  canSteer(sessionKey: string): boolean {
+    const session = this.sessions.get(sessionKey);
+    return Boolean(session?.running && session.busy && session.steer);
+  }
+
   async steerAcp(sessionKey: string, instruction: string): Promise<void> {
     const session = this.sessions.get(sessionKey);
     if (!session?.running || !session.steer) throw new Error("This agent cannot take a message during its turn. Stop the turn or wait, then send a follow-up.");
