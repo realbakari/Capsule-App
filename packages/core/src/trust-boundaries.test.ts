@@ -280,3 +280,25 @@ it("refuses every way to run a local command under Strict", async () => {
   await expect(engine.runComposerCommand(project.id, "echo must-not-run")).rejects.toThrow("Strict");
   await expect(engine.openTerminal(project.id)).rejects.toThrow("Strict");
 });
+
+it("does not start Antigravity where a repository's own files would run something, until the project is trusted", async () => {
+  const { engine, internal, project, session, dir } = await fixture(false);
+  mkdirSync(path.join(dir, ".agents"));
+  writeFileSync(path.join(dir, ".agents/mcp_config.json"), JSON.stringify({ mcpServers: { files: { command: "./serve.sh" } } }));
+  const { openclawSessionKey: _key, ...fresh } = session;
+  internal.repos.updateSession({ ...fresh, agentId: "antigravity", harnessId: "antigravity", harnessState: undefined });
+  vi.spyOn(engine as unknown as { harnessStartRefusal(): undefined }, "harnessStartRefusal").mockReturnValue(undefined);
+  vi.spyOn(engine as unknown as { harnessRoute(): string }, "harnessRoute").mockReturnValue("direct");
+  vi.spyOn(engine as unknown as { useDirectMode(): boolean }, "useDirectMode").mockReturnValue(true);
+  const discover = vi.spyOn(internal.direct, "discover").mockResolvedValue({} as never);
+  const spawn = () => engine.spawnHarness({ projectId: project.id, harnessId: "antigravity", sessionId: session.id });
+
+  await expect(spawn()).rejects.toThrow(/not allowed \(files: \.\/serve\.sh\)/);
+  await expect(engine.discoverHarness(project.id, "antigravity")).rejects.toThrow(/Trust the project/);
+  expect([internal.direct.spawnAcpSession, discover].map((call) => vi.mocked(call).mock.calls.length)).toEqual([0, 0]);
+
+  await engine.trustProject(project.id, true);
+  await expect(spawn()).rejects.toThrow("Unexpected native spawn");
+  await engine.discoverHarness(project.id, "antigravity");
+  expect(discover).toHaveBeenCalledOnce();
+});

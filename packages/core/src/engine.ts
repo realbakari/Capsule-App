@@ -377,7 +377,7 @@ import {
   type ManagedCommand,
 } from "@capsule/terminal";
 import { verifyContract } from "@capsule/verification";
-import { claudeProjectConfig, ConfigService, createTrustStore, migrateDatabaseSettings, SAFE_MODE_WRITE_ERROR } from "@capsule/config";
+import { antigravityHeld, claudeProjectConfig, ConfigService, createTrustStore, migrateDatabaseSettings, SAFE_MODE_WRITE_ERROR } from "@capsule/config";
 import { commitWithSecrets, type SecretChange } from "./settings-secrets.js";
 import { LongCommandWatch } from "./long-commands.js";
 import { approvalPreset, conversationFolderRoots, directApprovalDecision, isSecretPath, OWN_REVIEW, stricterPermission } from "@capsule/shared";
@@ -1421,6 +1421,8 @@ export class CapsuleEngine {
     if (!isHarnessId(harnessId) || !(prior?.openclawSessionKey ? isDirectSessionKey(prior.openclawSessionKey) : this.useDirectMode(harnessId)) || this.usingMock) throw new Error("Model discovery is available for local harnesses. Gateway models are reported by the conversation's agent.");
     if (model !== undefined && (!model.trim() || model.length > 4096)) throw new Error("Invalid model identifier.");
     const cwd = thread?.workingDirectory ?? project.workingDirectory ?? ensureProjectlessFolder(this.projectlessRoot());
+    const refusal = this.programsRefusal(harnessId, cwd, project);
+    if (refusal) throw new Error(refusal);
     const legacyAcp = Boolean(prior?.openclawSessionKey?.startsWith("direct:acp:"));
     const key = JSON.stringify([cwd, harnessId, model, legacyAcp]);
     const cached = this.modelDiscovery.get(key);
@@ -1668,6 +1670,18 @@ export class CapsuleEngine {
     return undefined;
   }
 
+  /** Why an agent that cannot leave a repository's own files out may not start in it. The trust notice lists the programs. */
+  private programsRefusal(harnessId: HarnessId, cwd: string | undefined, project: Project): string | undefined {
+    if (harnessId !== "antigravity" || !cwd || !project.workingDirectory || isInboxProject(project)) return undefined;
+    const trusted = this.trustsSharedActions(project);
+    const [first, ...others] = antigravityHeld({ cwd, project: project.workingDirectory, trusted });
+    if (!first) return undefined;
+    const named = `${first.detail}${others.length ? `, and ${others.length} more` : ""}`;
+    return trusted
+      ? `This branch’s files would make Antigravity start programs that the project’s own files don’t (${named}). Open this worktree’s folder as a project to look at them and trust it, or use another agent here.`
+      : `This project’s files would make Antigravity start programs you have not allowed (${named}). Trust the project to use Antigravity here, or use another agent.`;
+  }
+
   /** What would stop the next turn in this conversation from starting, before anything is recorded. */
   private turnBlocker(sessionId: string): string | undefined {
     const session = this.repos.getSession(sessionId);
@@ -1678,7 +1692,8 @@ export class CapsuleEngine {
     if (cwd && [...this.verificationPending.values()].some((check) => check.cwd === cwd)) return "A workspace check is running.";
     if (this.usingMock) return undefined;
     if (!session?.harnessId || isLiveHarnessState(session.harnessState)) return undefined;
-    return this.harnessStartRefusal(session, session.harnessId, this.harnessRoute(session, session.harnessId) === "direct");
+    const direct = this.harnessRoute(session, session.harnessId) === "direct";
+    return this.harnessStartRefusal(session, session.harnessId, direct) ?? (direct && project ? this.programsRefusal(session.harnessId, cwd, project) : undefined);
   }
 
   /** An agent cannot hand a task more freedom than it has: the stricter of its thread's permission and the default. */
@@ -1840,6 +1855,8 @@ export class CapsuleEngine {
     }
 
     try {
+      const refusal = direct ? this.programsRefusal(harnessId, cwd, project) : undefined;
+      if (refusal) throw new Error(refusal);
       const resume = session.directSession?.harnessId === harnessId ? session.directSession : undefined;
       const spawnDirect = (from?: NonNullable<Session["directSession"]>) => this.direct.spawnAcpSession({
         threadId: session.id,

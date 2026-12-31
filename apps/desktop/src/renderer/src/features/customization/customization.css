@@ -214,35 +214,32 @@ button.setting-source-chip:hover { border-color: var(--border-strong); color: va
 .doctor-run-output .body > :first-child { margin-top: 0; }
 .doctor-run-output .body > :last-child { margin-bottom: 0; }
 
-.trust-items { display: grid; gap: 0.3rem; width: 100%; margin: 0.35rem 0 0; padding: 0; list-style: none; }
-.trust-items li {
-  display: grid;
-  grid-template-columns: 8.5rem minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 0.6rem;
-  font-size: var(--text-xs);
-}
-.trust-kind { color: var(--text-muted); }
-.trust-detail { min-width: 0; overflow-wrap: anywhere; }
-.trust-file { color: var(--text-faint); font-size: var(--text-2xs); white-space: nowrap; }
+.trust-items { display: grid; gap: 0.375rem; width: 100%; margin: 0.35rem 0 0; padding: 0; list-style: none; }
+.trust-items li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 1rem; }
+.trust-items .trust-detail { min-width: 0; font-size: var(--text-xs); overflow-wrap: anywhere; }
+.trust-from { color: var(--text-muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
 
+/* A question, so it looks like the other cards that wait for an answer. */
 .trust-notice {
-  margin: 0.65rem auto;
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.65rem auto 1.25rem;
   max-width: var(--chat-max);
   width: calc(100% - 2.5rem);
-  padding: 0.45rem 0.65rem;
+  padding: 0.875rem 1rem;
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--text) 3%, transparent);
-  color: var(--text-muted);
-  font-size: var(--text-xs);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
 }
-.trust-notice-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem 0.6rem; }
-.trust-notice-row > svg { flex-shrink: 0; color: var(--text-faint); }
-.trust-notice-copy { flex: 1 1 16rem; min-width: 0; }
-.trust-notice-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-left: auto; }
-.trust-notice .trust-items { padding-top: 0.4rem; border-top: 1px solid var(--border-color); }
-.trust-notice-error { margin: 0.35rem 0 0; color: var(--red); }
+.trust-notice-copy { display: grid; gap: 0.125rem; }
+.trust-notice-copy strong { font-size: var(--text-base); font-weight: var(--weight-medium); }
+.trust-notice p { margin: 0; color: var(--text-muted); font-size: var(--text-sm); text-wrap: pretty; }
+.trust-notice .trust-items { max-height: 12rem; margin: 0; overflow: auto; }
+.trust-notice-foot, .trust-notice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.trust-notice-actions { margin-inline-start: auto; }
+.trust-notice .ghost { border-color: transparent; }
+.trust-notice-foot > .ghost { margin-inline-start: -0.5rem; }
+.trust-notice .trust-notice-error { flex: 1 1 12rem; color: var(--red); }
 
 .customization-banner {
   display: flex;
@@ -262,7 +259,6 @@ button.setting-source-chip:hover { border-color: var(--border-strong); color: va
 @media (max-width: 640px) {
   .doctor-row { grid-template-columns: minmax(0, 1fr) auto; }
   .doctor-row .doctor-path { grid-column: 1 / -1; grid-row: 2; }
-  .trust-items li { grid-template-columns: minmax(0, 1fr); gap: 0.1rem; }
 }
 
 .settings-nav-count {

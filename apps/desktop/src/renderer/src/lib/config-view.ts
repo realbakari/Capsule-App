@@ -147,6 +147,7 @@ export const PENDING_KIND_LABELS: Record<PendingTrustItem["kind"], string> = {
   "status-line": "Status line command",
   environment: "Environment",
   "claude-setting": "Claude setting",
+  "antigravity-setting": "Antigravity setting",
   git: "Git setting",
 };
 

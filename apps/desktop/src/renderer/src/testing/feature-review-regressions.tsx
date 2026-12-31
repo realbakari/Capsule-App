@@ -222,7 +222,7 @@ export async function runFeatureReviewRegressions(host: HTMLElement) {
     root.render(<TrustNotice key="git" />);
     await settle();
     assert(container.querySelector(".trust-notice")?.textContent?.includes("core.editor: tool"), "The trust note offers a yes to a Git program it does not name");
-    assert(!button(container, "Hide list"), "The names can be folded away while the button allows them");
+    assert(!container.querySelector(".trust-notice")?.textContent?.includes("Show all"), "Some of what the button allows is folded away");
     button(container, "Trust this project")!.click();
     await until(() => calls.includes("trust:p:seen"), "The trust note did not allow what it showed");
     window.testWorkspace = base as never;

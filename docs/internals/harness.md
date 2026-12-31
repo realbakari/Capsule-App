@@ -328,6 +328,13 @@ Facts learned the hard way:
   random ending for each start. `DirectAcpSession` takes the ending off for rules
   and for people. A request for one of those servers
   without it is `unread`.
+- **Antigravity runs what a repository names.** `.agents` (and `.agent`,
+  `_agents`, `_agent`), from the working folder up to the repository's root, can
+  hold servers, hooks, plugins and sidecars. Started with `agy acp` it does not
+  ask about them, and no flag leaves them out. `antigravity-project.ts` lists
+  them for the trust notice, and `programsRefusal` keeps it from starting or
+  being asked for its models while one waits. The file names come from the
+  documentation inside `agy` 1.6.6.
 - **Cline reports more than it does.** It says it takes pictures and drops them,
   stores a mode changed after the first message without applying it, and starts in
   Act after a resume. Its own auto-approve switch would skip Capsule's rules. The

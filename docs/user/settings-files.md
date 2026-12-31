@@ -59,11 +59,20 @@ it in Claude Code's own terminal, which asks for itself. In a worktree whose bra
 files, Claude uses the project's own. This covers the Claude that Capsule starts on
 this computer. Claude through the Gateway reads the repository's files as usual.
 
+Antigravity also starts programs that a repository names: hooks, MCP servers and
+scripts in `.agents`, and those of plugins inside it. It has no way to leave them
+out, so Antigravity does not start in the project until you trust it. In a
+worktree whose branch adds or changes such a program, it does not start either. To
+use it there, open the worktree's folder as a project, look at the list and trust
+it. Rules and skills never wait. This covers the Antigravity that Capsule starts
+on this computer. Capsule does not see what Antigravity itself writes in `.agents`
+of a project you trust, and it can start that the next time.
+
 A repository has Git settings of its own, and some of them start a program: a hook, a filter, a file watcher or a sign-in helper, for example. Even reading the status of a folder can start one. When a project's own Git settings name a program, Capsule does not run Git there until you trust the project. Review, branches and restore points wait, and so does the list of files to mention. Your yes covers the programs in the list you saw. When one is added or changed, or the script or hook it starts is edited, Capsule asks again about that one. A repository inside the project, such as a submodule, is asked about too. Git settings you made for your whole computer need no question, and that includes Git LFS.
 
 An agent on this computer waits too. When it asks to run Git there, the question comes to you with the name of the program, even if a rule or hook would allow it. Claude Code is asked about each Git command, including those it would run without asking. This includes **Full**, and your answer counts for that one command. Trust the project to stop the questions. Capsule cannot stop what it is not shown: Codex runs some Git commands inside its own sandbox without telling Capsule, other agents may do the same, and a script or test can run Git by itself.
 
-A note above the conversation says that something is waiting. **Show list** names each item and its file. Choose **Trust this project** only after you read the list. You can revoke trust in **Settings → Diagnostics** or the command palette. Capsule remembers trust per folder on this computer.
+A card above the conversation asks when something is waiting. It names each item and its file, and **Show all** opens a long list. Choose **Trust this project** only after you read the list. You can revoke trust in **Settings → Diagnostics** or the command palette. Capsule remembers trust per folder on this computer.
 
 ## In the Settings screen
 

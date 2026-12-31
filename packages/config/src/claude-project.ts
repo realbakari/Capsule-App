@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { INDEX_READ, indexReadEnvironment } from "@capsule/filesystem";
 import type { PendingTrustItem } from "@capsule/shared";
+import { filesBelow, list, record, strings, within, type Found } from "./agent-files.js";
 import { readJsonc } from "./jsonc.js";
 
 /*
@@ -18,25 +19,8 @@ const POWERS = /\b(?:hooks|allowed-?tools|mcpServers|permissionMode)\b|\\/iu;
 const RUNS = /!`|^\s*`{3,}!/mu;
 /** A folder of skills can hold a whole plugin, whose own files name what it runs. */
 const PLUGIN = /(?:^|[\\/])(?:plugin|hooks|\.mcp|\.lsp)\.json$/iu;
+const WANTED = new RegExp(`\\.md$|${PLUGIN.source}`, "iu");
 const DOCUMENTS = ["commands", "skills", "agents"];
-const MOST_FILES = 5_000;
-
-/** One thing a file asks for, with all of it to compare. That can hold a key, so only `item` is ever shown. */
-type Found = { item: PendingTrustItem; whole: string };
-
-const record = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
-const strings = (value: unknown) => list(value).filter((item): item is string => typeof item === "string");
-
-/** The folder and those above it, up to the top of its repository. Claude looks for a project's files in all of them. */
-function within(folder: string): string[] {
-  const folders: string[] = [];
-  for (let at = path.resolve(folder); ; at = path.dirname(at)) {
-    folders.push(at);
-    if (existsSync(path.join(at, ".git"))) return folders;
-    if (at === path.dirname(at)) return folders.slice(0, 1);
-  }
-}
 
 /** Folders of skills further down, which Claude takes in once it opens a file near them. Git's own list is used, since it is short and quick to read. */
 function skillsBelow(folder: string): string[] {
@@ -63,24 +47,10 @@ function settingItems(file: string, value: unknown): Found[] {
   ];
 }
 
-/** The Markdown and plugin files below a folder, through links too, or nothing when there are too many to look through. */
-function documents(folder: string): string[] | undefined {
-  const files: string[] = [];
-  let left = MOST_FILES;
-  const look = (at: string): boolean => readdirSync(path.join(folder, at), { withFileTypes: true }).every((entry) => {
-    const name = path.join(at, entry.name);
-    if (--left < 0) return false;
-    if (entry.isDirectory() || (entry.isSymbolicLink() && statSync(path.join(folder, name), { throwIfNoEntry: false })?.isDirectory())) return look(name);
-    if (/\.md$/iu.test(name) || PLUGIN.test(name)) files.push(name);
-    return true;
-  });
-  return look("") ? files.sort() : undefined;
-}
-
 function documentItems(folder: string): Found[] {
   const item = (name: string, whole: string): Found => ({ item: { kind: "claude-setting", detail: path.join(path.basename(folder), name), path: path.join(folder, name), agent: "claude" }, whole: JSON.stringify([name, whole]) });
   try {
-    const names = documents(folder);
+    const names = filesBelow(folder, WANTED);
     // Compared by where it is, so a branch's copy never counts as the same.
     if (!names) return [item("", folder)];
     return names.flatMap((name) => {

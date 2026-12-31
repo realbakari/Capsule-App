@@ -3,28 +3,31 @@ import type { PendingTrustItem } from "@capsule/shared";
 import { PENDING_KIND_LABELS, pendingTrust, shortConfigPath, shownPrograms } from "../../lib/config-view";
 import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
-import { ShieldIcon } from "../shell/icons";
 
 /* "Not now" holds for this run of Capsule, per project and agent. */
 const notNow = new Set<string>();
 
-/** What an untrusted project's settings files would run or loosen. */
-export function TrustItems({ items }: { items: readonly PendingTrustItem[] }) {
+/** What an untrusted project's settings files would run or loosen: the thing itself, then what kind it is and the file in the project that asks. */
+export function TrustItems({ items, root }: { items: readonly PendingTrustItem[]; root: string }) {
   return (
     <ul className="trust-items">
       {items.map((item, index) => (
         <li key={`${item.kind}:${item.detail}:${index}`}>
-          <span className="trust-kind">{PENDING_KIND_LABELS[item.kind]}</span>
           <code className="trust-detail">{item.detail}</code>
-          <span className="trust-file" title={item.path}>{shortConfigPath(item.path, window.capsule?.homeDir)}</span>
+          <span className="trust-from" title={item.path}>
+            {PENDING_KIND_LABELS[item.kind]} · {item.path.startsWith(`${root}/`) ? item.path.slice(root.length + 1) : shortConfigPath(item.path, window.capsule?.homeDir)}
+          </span>
         </li>
       ))}
     </ul>
   );
 }
 
+/** What a project may ask for before the list is folded. */
+const SHOWN = 4;
+
 /**
- * A quiet note above an open thread when the project's settings files hold
+ * The question above an open thread when the project's settings files hold
  * things that run code or loosen permissions and the folder is not trusted yet.
  * It lists exactly what waits; nothing on it applies until someone says yes.
  */
@@ -39,49 +42,46 @@ export function TrustNotice() {
   // Only an agent Capsule itself starts is held back from its own files. Trust covers the whole list either way.
   const key = sessions.find((session) => session.id === sessionId)?.openclawSessionKey;
   const concerns = pending.some((item) => !item.agent || (item.agent === agentId && (!key || key.startsWith("direct:"))));
+  const waits = agentId === "antigravity" && pending.some((item) => item.agent === "antigravity");
   const asked = `${project?.projectId}:${agentId}`;
   if (!sessionId || !project || !concerns || notNow.has(asked)) return null;
   const desktop = api.isDesktop === true;
   // A yes to a Git program is for the ones named here, so their names cannot be folded away.
-  const named = shownPrograms(pending).length > 0;
+  const folded = !expanded && pending.length > SHOWN && !shownPrograms(pending).length;
 
   return (
-    <div className="trust-notice" role="status">
-      <div className="trust-notice-row">
-        <ShieldIcon size={14} />
-        <span className="trust-notice-copy">
-          This project’s settings ask for {pending.length === 1 ? "one thing" : `${pending.length} things`} you have not allowed. Nothing on the list applies until you trust the folder
-          {desktop ? "." : " on the host computer."}
-        </span>
+    <section className="trust-notice" aria-label="Project trust">
+      <div className="trust-notice-copy" role="status">
+        <strong>{desktop ? "Trust this project?" : "This project is not trusted yet"}</strong>
+        <p>
+          {waits ? "Antigravity would run these without asking, so it waits for your answer." : "Its files ask for this. Nothing here applies until you say yes."}
+          {desktop ? "" : " Answer on the host computer."}
+        </p>
+      </div>
+      <TrustItems items={folded ? pending.slice(0, SHOWN - 1) : pending} root={project.root} />
+      <div className="trust-notice-foot">
+        {folded && <button type="button" className="ghost" onClick={() => setExpanded(true)}>Show all {pending.length}</button>}
+        {error && <p className="trust-notice-error" role="alert">{error}</p>}
         <span className="trust-notice-actions">
-        {!named && (
-          <button type="button" className="ghost" aria-expanded={expanded} onClick={() => setExpanded((open) => !open)}>
-            {expanded ? "Hide list" : "Show list"}
-          </button>
-        )}
-        {desktop && (
-          <button
-            type="button"
-            className="chip"
-            disabled={busy}
-            onClick={() => {
-              setBusy(true);
-              setError(undefined);
-              void api.configTrust(project.projectId, true, shownPrograms(pending))
-                .catch((caught: unknown) => setError(formatUserError(caught)))
-                .finally(() => setBusy(false));
-            }}
-          >
-            Trust this project
-          </button>
-        )}
-        <button type="button" className="ghost" onClick={() => { notNow.add(asked); dismissed((value) => value + 1); }}>
-          Not now
-        </button>
+          <button type="button" className="ghost" onClick={() => { notNow.add(asked); dismissed((value) => value + 1); }}>Not now</button>
+          {desktop && (
+            <button
+              type="button"
+              className="send"
+              disabled={busy}
+              onClick={() => {
+                setBusy(true);
+                setError(undefined);
+                void api.configTrust(project.projectId, true, shownPrograms(pending))
+                  .catch((caught: unknown) => setError(formatUserError(caught)))
+                  .finally(() => setBusy(false));
+              }}
+            >
+              Trust this project
+            </button>
+          )}
         </span>
       </div>
-      {(named || expanded) && <TrustItems items={pending} />}
-      {error && <p className="trust-notice-error">{error}</p>}
-    </div>
+    </section>
   );
 }
