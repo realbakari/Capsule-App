@@ -144,6 +144,22 @@ export async function runTeamRegressions(host: HTMLElement, base: Record<string,
     choices[0]!.click();
     await until(() => calls.includes("ask:a:codex"));
 
+    // Work that was here before the first message can be read too, and nobody is said to have written it.
+    window.testWorkspace = { ...workspace, session: thread("n", "claude"), runs: [], git: { isRepo: true, files: [] } } as never;
+    root.render(<SecondOpinionRow key="clean" />);
+    await until(() => !host.querySelector(".second-opinion"));
+    window.testWorkspace = { ...workspace, session: undefined, runs: [], git: { isRepo: true, files: [{ path: "a.ts" }] },
+      api: { ...api, createSession: async (input: { title: string }) => { calls.push(`create:${input.title}`); return thread("fresh", "claude"); } } } as never;
+    root.render(<SecondOpinionRow key="before" />);
+    await until(() => button("Second opinion"));
+    button("Second opinion")!.click();
+    await until(() => rows().length === 3);
+    assert(!rows().some((row) => row.textContent?.includes("Wrote these changes")), "An agent is said to have written changes from before the conversation");
+    rows()[0]!.click();
+    await until(() => calls.some((call) => call.startsWith("ask:fresh:")));
+    assert(calls.includes("create:New conversation"), "The findings have no conversation to go back to");
+    window.testWorkspace = workspace as never;
+
     // The turn itself says what the checking agent made of it, and leads to what that agent wrote.
     root.render(<TurnReviewLine review={{ by: "codex", state: "open", sessionId: "r" }} />);
     await until(() => host.textContent?.includes("Codex still finds something to fix after three tries"));

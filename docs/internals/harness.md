@@ -905,7 +905,9 @@ conversation does. Its prompt holds what the person asked and the scope of the c
 leaves out the author's explanation, so the review is of the change. Plan mode is
 there to stop it changing files, so its prompt leaves out the instruction to write
 a plan: with it, Codex planned the review and stopped. Its last reply goes back as
-a follow-up. It is temporary when the conversation it reads is.
+a follow-up. It is temporary when the conversation it reads is. Changes from before
+the first message can be read too. The prompt then does not say who wrote them, and
+a conversation is made if there is none, so that the findings can go back to it.
 
 **Every turn checked** (`Project.checkedBy`). `turnStands` starts a review once the
 after-turn check has nothing against the turn, and `reviewerEnded` acts on it. The

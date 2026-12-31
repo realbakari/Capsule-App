@@ -192,6 +192,18 @@ describe("a second opinion", { timeout: 60_000 }, () => {
     expect(next.repos.getSession(review.id)).toBeUndefined();
   });
 
+  it("reads work that was there before the first message, and does not say who wrote it", async () => {
+    const { engine, project } = await open();
+    const source = await engine.createSession({ projectId: project.id, agentId: "codex", title: "New conversation" });
+    const review = await engine.startSecondOpinion({ sessionId: source.id, harnessId: "claude" });
+    expect(review).toMatchObject({ title: "Review: uncommitted changes", workingDirectory: source.workingDirectory });
+    expect(engine.listRuns(review.id)[0]!.prompt).not.toContain("Another agent wrote them");
+    await quiet(engine, [review.id]);
+    engine.returnSecondOpinion(review.id);
+    await vi.waitFor(() => expect(engine.listRuns(source.id)[0]?.prompt).toContain("reviewed your changes"), { timeout: 15_000 });
+    await quiet(engine, [source.id]);
+  });
+
   it("reviews in a read-only conversation of its own and hands the findings back", async () => {
     const { engine, project } = await open();
     const source = await engine.createSession({ projectId: project.id, agentId: "codex", permissionProfile: "approve-all" });

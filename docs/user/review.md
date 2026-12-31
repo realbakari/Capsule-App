@@ -58,7 +58,8 @@ list before you commit.
 ## Get a second opinion
 
 After a turn finishes, choose **Second opinion** at the foot of Review and pick
-an agent. It reads the changes in a conversation of its own. It is told what you
+an agent. You can also ask before your first message, when the folder already has
+changes, such as ones you made yourself. The agent reads the changes in a conversation of its own. It is told what you
 asked for, but not how the first agent explained its work. It works in Plan and
 can look at files and history without asking. A review of a temporary conversation
 is temporary too.

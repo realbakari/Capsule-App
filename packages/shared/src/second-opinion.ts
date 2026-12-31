@@ -64,7 +64,7 @@ export function secondOpinionAgain(input: { request?: string; reply?: string }):
 export function secondOpinionPrompt(input: { request?: string; base?: string; verdict?: boolean }): string {
   const request = input.request?.trim();
   return [
-    `Review the changes in this folder${input.base ? `: everything since this branch left ${input.base}, and anything not committed` : " that are not committed. If there are none, review the last commit"}. Another agent wrote them.`,
+    `Review the changes in this folder${input.base ? `: everything since this branch left ${input.base}, and anything not committed` : " that are not committed. If there are none, review the last commit"}.${request ? " Another agent wrote them." : ""}`,
     ...(request ? [`What was asked for:\n\n${quoted(request)}`] : []),
     "Read the changed files and the code around them. Look for bugs, missed cases, security problems, and anything asked for that is missing.",
     "If the change is to something people see, judge that as its designer would: what leads the screen, spacing, wording, the empty, loading and failed states, keyboard focus, dark mode, and anything that looks as if nobody decided it. Say what to do instead. Leave out other matters of taste.",

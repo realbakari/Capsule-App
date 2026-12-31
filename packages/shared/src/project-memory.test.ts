@@ -53,7 +53,9 @@ describe("a second opinion", () => {
     expect(prompt).toContain("since this branch left main");
     expect(prompt).toContain("> Add a\n> greeting");
     expect(prompt).toContain("Do not change any files");
+    expect(prompt).toContain("Another agent wrote them");
     expect(secondOpinionPrompt({})).toContain("not committed");
+    expect(secondOpinionPrompt({})).not.toContain("Another agent");
     expect(secondOpinionReturn("Codex", " One bug. ")).toMatch(/^Codex reviewed[\s\S]*One bug\.$/);
   });
 

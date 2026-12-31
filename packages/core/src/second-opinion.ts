@@ -147,7 +147,7 @@ export class SecondOpinion {
     const project = this.host.requireProject(source.projectId);
     const review = createSessionRecord(project, {
       projectId: project.id,
-      title: `Review: ${source.title}`,
+      title: this.host.repos.listMessages(source.id).length ? `Review: ${source.title}` : "Review: uncommitted changes",
       mode: source.mode,
       workingDirectory: source.workingDirectory,
       workspaceMode: source.workspaceMode,
