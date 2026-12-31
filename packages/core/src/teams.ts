@@ -1,5 +1,5 @@
 import {
-  channelBrief, channelNews, channelWakePrompt, createId, isChannel, memberName, readMentions, readWake, sender, teamBrief, wakePrompt,
+  channelBrief, channelNews, channelWakePrompt, createId, isChannel, memberName, readMentions, readWake, sender, teamBrief, wakeMessageSeqs, wakePrompt,
   TEAM_BOARD_PAGE, TEAM_MAX, TEAM_MESSAGE_LIMIT, TEAM_WAKE_LIMIT,
   type ChannelNews, type HarnessId, type Project, type Run, type Session, type StartTeamInput, type Team, type TeamCandidate,
   type TeamMember, type TeamMemberState, type TeamMessage, type TeamOp, type TeamTask, type TeamView, type ThreadOrigin,
@@ -19,6 +19,7 @@ export interface TeamHost {
   append(message: Omit<TeamMessage, "seq">): TeamMessage;
   messages(teamId: string, after?: number, limit?: number): TeamMessage[];
   message(teamId: string, seq: number): TeamMessage | undefined;
+  tasks?(teamId: string): TeamMessage[];
   assertWorkAllowed(): void;
   requireProject(id: string): Project;
   projectName(id: string): string | undefined;
@@ -52,6 +53,9 @@ export interface TeamHost {
 export type Stuck = { name: string; why: string };
 /** Where a message goes in a channel: a thread it answers in, and the work it asks for. */
 export interface MessagePlace { thread?: number; task?: TeamTask; /** The turn it is written in. */ runId?: string }
+/** Fields of a run needed to match its wake tags and answers. */
+type WakeRun = Pick<Run, "id" | "sessionId" | "prompt" | "createdAt">;
+
 const REPORT_EXCERPT = 800;
 const CHANNEL_WAKE_MESSAGES = 40;
 const NO_TEAM: ToolResult = { ok: false, detail: "This conversation is not on a team." };
@@ -142,7 +146,9 @@ export class Teams {
 
   /** Free to go on, without the work the person stopped. */
   cleared(team: Team): Team {
-    const members = team.stopped ? team.members.map((member) => ({ ...member, wakeFrom: undefined })) : team.members;
+    const members = team.stopped
+      ? team.members.map((member) => ({ ...member, waiting: undefined, turnTags: undefined, wakeFrom: undefined, turnFrom: undefined }))
+      : team.members;
     return { ...team, members, wakes: 0, paused: undefined, stopped: undefined };
   }
 
@@ -167,8 +173,6 @@ export class Teams {
     if (name === "read_messages") {
       const unread = this.unread(team, me);
       this.markRead(team, me);
-      // What it just read would only be sent to it again.
-      this.host.dropWake(sessionId);
       return unread.length
         ? { ok: true, detail: `${unread.length} new ${unread.length === 1 ? "message" : "messages"}.`, data: unread.map(({ from, text, createdAt }) => ({ from: sender(from), text, at: createdAt })) }
         : { ok: true, detail: "Nothing new on the board." };
@@ -179,6 +183,7 @@ export class Teams {
       if (text.length > TEAM_MESSAGE_LIMIT) return { ok: false, detail: `Keep a message under ${TEAM_MESSAGE_LIMIT} characters. Put long results in a file and name it.` };
       const mentions = readMentions(text, team.members, me.name);
       const { stuck } = this.post(team.id, me.name, text, mentions);
+      this.settle(team.id, sessionId);
       return { ok: true, detail: `Posted. ${this.outcome(team.id, mentions, stuck)}` };
     }
     return { ok: false, detail: `No such tool: ${name}.` };
@@ -196,13 +201,14 @@ export class Teams {
 
   /** A member's turn is over. One that said nothing on the board is reported to the lead, so work is never lost in silence. */
   runEnded(run: Run): void {
-    const team = this.of(run.sessionId);
-    const me = team?.members.find((member) => member.sessionId === run.sessionId);
-    if (!team || !me || this.ended.has(run.id)) return;
+    const found = this.memberOf(run.sessionId);
+    if (!found || this.ended.has(run.id)) return;
     this.ended.add(run.id);
     if (this.ended.size > 1_000) this.ended.delete(this.ended.values().next().value!);
-    if (run.status === "cancelled" && team.stopped && readWake(run.prompt)) {
-      this.save({ ...team, members: team.members.map((member) => member === me ? { ...member, wakeFrom: me.turnFrom } : member) });
+    let { team, member: me } = found;
+    if ((run.status === "cancelled" && team.stopped) || run.status === "failed" || run.status === "blocked") {
+      const restored = this.restoreUnanswered(team, me, run, run.status !== "cancelled");
+      if (restored) ({ team, member: me } = restored);
     }
     const lead = team.members[0]!;
     if (isChannel(team)) this.answerInThread(team, me, run);
@@ -221,32 +227,75 @@ export class Teams {
     this.host.emit();
   }
 
-  /** A channel's turn answers where it was asked, and reaches the agent that asked. A turn the person started in the conversation itself stays there. */
+  /** A channel's turn answers each unanswered thread it was asked in, and reaches the agent that asked. */
   private answerInThread(team: Team, me: TeamMember, run: Run): void {
-    const asked = readWake(run.prompt) && this.host.messages(team.id).filter((message) => message.seq <= (me.wakeFrom ?? me.readTo) && message.mentions.includes(me.name)).at(-1);
-    if (!asked) return;
-    const place = { thread: asked.thread ?? asked.seq };
-    // An answer Capsule posted names whom it is for without saying so in its text. Answering that one too would never end.
-    const waiting = asked.from !== "capsule" && readMentions(asked.text, team.members, asked.from).includes(me.name) ? team.members.filter((member) => member.name === asked.from).map((member) => member.name) : [];
-    if (run.status === "completed") {
-      if (this.host.messages(team.id, asked.seq).some((message) => message.from === me.name && message.createdAt >= run.createdAt)) return;
-      const reply = (this.host.replyOf(run) ?? "").trim();
-      this.post(team.id, me.name, reply ? excerpt(reply, TEAM_MESSAGE_LIMIT - 1) : "I finished, with nothing to report.", waiting, { ...place, runId: run.id });
-    } else if (run.status !== "cancelled") {
-      this.post(team.id, "capsule", `@${me.name} stopped before finishing${run.error ? `: ${excerpt(run.error)}` : "."}`, waiting, place);
-    } else this.note(team.id, `@${me.name} was stopped before finishing.`, place.thread);
+    const unanswered = [...groupByThread(this.unansweredTags(team, me, run)).entries()];
+    if (!unanswered.length) return;
+    const reply = run.status === "completed" ? (this.host.replyOf(run) ?? "").trim() : "";
+    for (const [root, group] of unanswered) {
+      const place = { thread: root };
+      // An answer Capsule posted names whom it is for without saying so in its text. Answering that one too would never end.
+      const waiting = [...new Set(group.flatMap((tag) =>
+        tag.from !== "capsule" && readMentions(tag.text, team.members, tag.from).includes(me.name)
+          ? team.members.filter((member) => member.name === tag.from).map((member) => member.name) : [],
+      ))];
+      if (run.status === "completed") {
+        if (unanswered.length > 1) this.post(team.id, "capsule", `@${me.name} finished without answering this thread.`, waiting, place);
+        else this.post(team.id, me.name, reply ? excerpt(reply, TEAM_MESSAGE_LIMIT - 1) : "I finished, with nothing to report.", waiting, { ...place, runId: run.id });
+      } else if (run.status !== "cancelled") {
+        this.post(team.id, "capsule", `@${me.name} stopped before finishing${run.error ? `: ${excerpt(run.error)}` : "."}`, waiting, place);
+      } else this.note(team.id, `@${me.name} was stopped before finishing.`, place.thread);
+    }
   }
 
-  /**
-   * Capsule quit during this member's turn and it is not being sent again. The
-   * lead is told, but nothing starts by itself on opening: the team waits.
-   */
-  interrupted(run: Pick<Run, "sessionId">): void {
-    const team = this.of(run.sessionId);
-    const me = team?.members.find((member) => member.sessionId === run.sessionId);
-    const lead = team?.members[0];
-    if (team && me && isChannel(team)) return this.note(team.id, `@${me.name} was interrupted when Capsule quit, before finishing.`);
-    if (!team || !me || !lead || me === lead) return;
+  /** Wake tags from `run` that were not already answered during `run`. */
+  private unansweredTags(team: Team, me: TeamMember, run: WakeRun): TeamMessage[] {
+    if (!readWake(run.prompt)) return [];
+    const promptSeqs = isChannel(team) ? wakeMessageSeqs(run.prompt) : [];
+    const seqs = promptSeqs.length ? promptSeqs : (me.turnTags ?? []);
+    const tags = seqs.length ? this.messagesAt(team.id, seqs).filter((m) => m.from !== me.name && m.mentions.includes(me.name))
+      : me.turnFrom !== undefined ? this.host.messages(team.id, me.turnFrom).filter((m) => m.from !== me.name && m.mentions.includes(me.name))
+      : this.host.messages(team.id).filter((m) => m.seq <= (me.wakeFrom ?? me.readTo) && m.mentions.includes(me.name)).slice(-1);
+    if (!tags.length) return [];
+    if (!isChannel(team)) {
+      const spoke = this.host.messages(team.id, tags[0]!.seq).some((m) => m.from === me.name && m.mentions.length > 0 && m.createdAt >= run.createdAt);
+      return spoke ? [] : tags;
+    }
+    const answered = new Set<number>();
+    for (const [root, group] of groupByThread(tags)) {
+      if (this.host.messages(team.id, group.at(-1)!.seq).some((m) => m.from === me.name && (m.thread ?? m.seq) === root && (m.runId ? m.runId === run.id : m.createdAt >= run.createdAt))) answered.add(root);
+    }
+    return tags.filter((tag) => !answered.has(tag.thread ?? tag.seq));
+  }
+
+  /** Rebuilt wake prompt for unanswered tags of an interrupted wake turn, or undefined if settled, paused, or ended. */
+  restartWake(run: WakeRun): string | undefined {
+    const found = this.memberOf(run.sessionId);
+    if (!found || found.team.endedAt || found.team.paused) return undefined;
+    const tags = this.unansweredTags(found.team, found.member, run);
+    if (!tags.length) return undefined;
+    const { team, member } = this.saveMember(found.team, found.member, { turnTags: tags.map((tag) => tag.seq) });
+    return this.wakeText(team, member, tags);
+  }
+
+  /** Capsule quit during this member's turn and it is not being sent again. Unanswered wake tags stay in `waiting` for Continue. */
+  interrupted(run: WakeRun): void {
+    const found = this.memberOf(run.sessionId);
+    if (!found) return;
+    let { team, member: me } = found;
+    if (readWake(run.prompt)) {
+      const restored = this.restoreUnanswered(team, me, run, true);
+      if (!restored) return;
+      ({ team, member: me } = restored);
+      if (isChannel(team)) {
+        for (const root of groupByThread(restored.tags).keys()) this.note(team.id, `@${me.name} was interrupted when Capsule quit, before finishing.`, root);
+        return;
+      }
+    } else if (isChannel(team)) {
+      return this.note(team.id, `@${me.name} was interrupted when Capsule quit, before finishing.`);
+    }
+    const lead = team.members[0];
+    if (!lead || me.sessionId === lead.sessionId) return;
     this.save({ ...team, paused: team.paused ?? "Capsule quit during a turn, so the team waits for the person." });
     this.post(team.id, "capsule", `@${lead.name} @${me.name} was interrupted when Capsule quit, before finishing.`, [lead.name]);
   }
@@ -283,7 +332,7 @@ export class Teams {
 
   post(teamId: string, from: string, text: string, mentions: string[], place: MessagePlace = {}): { message: TeamMessage; stuck: Stuck[] } {
     const message = this.host.append({ teamId, from, text, mentions, createdAt: this.host.now(), ...place });
-    const stuck = this.wake(teamId, mentions.filter((name) => name !== "you"), from === "you");
+    const stuck = this.wake(teamId, mentions.filter((name) => name !== "you"), from === "you", message.seq);
     this.tell(teamId, stuck, place.thread);
     this.host.emit(channelNews(this.host.list().find((team) => team.id === teamId), message));
     return { message, stuck };
@@ -293,57 +342,183 @@ export class Teams {
     if (stuck.length) this.note(teamId, stuck.map(stuckLine).join(" "), thread);
   }
 
-  /** Whoever was named while the team stood still, and has not had a turn for it. */
+  /** Whoever was named while the team stood still, and has not had a turn or answer for it. */
   private missed(team: Team): string[] {
-    return team.members.filter((member) => this.unread(team, member).some((message) => message.mentions.includes(member.name))).map((member) => member.name);
+    return team.members
+      .filter((member) => this.pendingTags(team, member).length > 0 || this.unread(team, member).some((message) => message.mentions.includes(member.name)))
+      .map((member) => member.name);
   }
 
   /** Start a turn for each, and return those whose turn cannot start. */
-  private wake(teamId: string, names: readonly string[], byPerson = false): Stuck[] {
+  private wake(teamId: string, names: readonly string[], byPerson = false, tagSeq?: number): Stuck[] {
     const stuck: Stuck[] = [];
     for (const name of names) {
       const team = this.require(teamId);
       const member = team.members.find((item) => item.name === name);
       if (!member || team.endedAt) continue;
+      const next = uniqueSorted([...this.pendingTags(team, member), ...(tagSeq !== undefined ? [tagSeq] : [])]);
+      const patch = { waiting: next.length ? next : undefined, wakeFrom: undefined };
       const waiting = this.host.wakeWaiting(member.sessionId);
       if (!waiting && !byPerson && (team.paused || team.wakes >= TEAM_WAKE_LIMIT)) {
-        if (!team.paused) this.save({ ...team, paused: `The ${isChannel(team) ? "agents here" : "team"} started ${TEAM_WAKE_LIMIT} turns on ${isChannel(team) ? "their own and now wait" : "its own and now waits"} for the person.` });
+        const paused = team.paused ?? `The ${isChannel(team) ? "agents here" : "team"} started ${TEAM_WAKE_LIMIT} turns on ${isChannel(team) ? "their own and now wait" : "its own and now waits"} for the person.`;
+        this.saveMember({ ...team, paused }, member, patch);
         continue;
       }
-      const messages = this.unread(team, member);
+      const updated = { ...member, ...patch };
+      const messages = this.wakeContent(team, updated);
       if (!messages.length) continue;
       try {
-        if (!this.host.queueWake(member.sessionId, isChannel(team) ? channelWakePrompt(team, messages) : wakePrompt(messages), byPerson)) stuck.push({ name, why: "its last turn did not finish, so its messages wait until the person writes to it" });
+        if (!this.host.queueWake(member.sessionId, this.wakeText(team, updated, messages), byPerson)) stuck.push({ name, why: "its last turn did not finish, so its messages wait until the person writes to it" });
       } catch (error) {
         this.host.log(`Could not wake ${member.name}: ${String(error)}`);
+        this.saveMember(team, member, patch);
         stuck.push({ name, why: "its conversation cannot take another message yet" });
         continue;
       }
-      this.save({
-        ...team, wakes: team.wakes + (waiting || byPerson ? 0 : 1),
-        members: team.members.map((item) => item === member ? { ...item, readTo: messages.at(-1)!.seq, wakeFrom: member.wakeFrom ?? member.readTo } : item),
-      });
+      this.saveMember({ ...team, wakes: team.wakes + (waiting || byPerson ? 0 : 1) }, member, patch);
     }
     return stuck;
   }
 
   /** The turn that was waiting began, so its messages have been read. Until then the person can still remove it. */
-  received(sessionId: string): void {
-    const team = this.of(sessionId);
-    if (team) this.save({ ...team, members: team.members.map((item) => item.sessionId === sessionId ? { ...item, wakeFrom: undefined, turnFrom: item.wakeFrom } : item) });
+  received(sessionId: string, content?: string): void {
+    const found = this.memberOf(sessionId);
+    if (!found) return;
+    const { team, member: me } = found;
+    const waiting = this.pendingTags(team, me);
+    // Only channel wakes put (message/task N) on every header; unseen team wakes omit numbers.
+    const deliveredSeqs = isChannel(team) && content ? wakeMessageSeqs(content) : [];
+    const delivered = new Set(deliveredSeqs);
+    const taken = delivered.size ? waiting.filter((seq) => delivered.has(seq)) : waiting;
+    const kept = delivered.size ? waiting.filter((seq) => !delivered.has(seq)) : [];
+    if (!taken.length && !deliveredSeqs.length) return;
+    const readTo = Math.max(me.readTo, ...taken, ...deliveredSeqs, this.wakeContent(team, { ...me, waiting: taken }).at(-1)?.seq ?? 0);
+    const seen = me.seen?.filter((seq) => seq > readTo);
+    const turnTags = taken.length ? taken : (me.turnTags?.length ? me.turnTags : deliveredSeqs);
+    const saved = this.saveMember(team, me, {
+      readTo, seen: seen?.length ? seen : undefined, waiting: kept.length ? kept : undefined,
+      turnTags: turnTags.length ? turnTags : undefined, wakeFrom: undefined, turnFrom: undefined,
+    });
+    if (kept.length && !saved.team.paused && !saved.team.endedAt) this.refreshWake(saved.team, saved.member, true);
   }
 
-  /** What this member has not been given. A channel goes on for months, so there it is only the threads that name the member. */
+  /** The person removed the queued wake, settling its waiting tags. */
+  wakeRemoved(sessionId: string): void {
+    const found = this.memberOf(sessionId);
+    if (found && (found.member.waiting?.length || found.member.wakeFrom !== undefined)) this.saveMember(found.team, found.member, { waiting: undefined, wakeFrom: undefined });
+  }
+
+  /** Settle waiting tags this member just answered, and drop or shorten its queued wake. */
+  settle(teamId: string, sessionId: string, thread?: number, upTo?: number): void {
+    const team = this.require(teamId);
+    const me = team.members.find((item) => item.sessionId === sessionId);
+    const waiting = me ? this.pendingTags(team, me) : [];
+    if (!me || !waiting.length) return;
+    const remaining = waiting.filter((seq) => {
+      const message = this.messageAt(team.id, seq);
+      if (!message) return false;
+      if (isChannel(team)) return thread === undefined || (message.thread ?? message.seq) !== thread || !((upTo !== undefined && seq <= upTo) || isSeen(me, seq));
+      return !isSeen(me, seq);
+    });
+    if (remaining.length === waiting.length) return;
+    const saved = this.saveMember(team, me, { waiting: remaining.length ? remaining : undefined, wakeFrom: undefined });
+    if (!remaining.length) this.host.dropWake(sessionId);
+    else this.refreshWake(saved.team, saved.member);
+  }
+
+  /** Refresh a member's queued wake in place (e.g. after a task closes or reopens) without starting new turns. */
+  refresh(teamId: string, name?: string): void {
+    const team = this.require(teamId), member = name ? team.members.find((item) => item.name === name) : undefined;
+    if (member) this.refreshWake(team, member);
+  }
+
+  /** What this member has not seen yet. A channel goes on for months, so there it is only the threads that name the member. */
   unread(team: Team, member: TeamMember): TeamMessage[] {
-    const messages = this.host.messages(team.id, member.wakeFrom ?? member.readTo).filter((message) => message.from !== member.name);
+    const messages = this.host.messages(team.id, member.readTo).filter((message) => message.from !== member.name);
     if (!isChannel(team)) return messages;
     const threads = new Set(messages.filter((message) => message.mentions.includes(member.name)).map((message) => message.thread ?? message.seq));
     return messages.filter((message) => threads.has(message.thread ?? message.seq)).slice(-CHANNEL_WAKE_MESSAGES);
   }
 
-  markRead(team: Team, member: TeamMember): void {
-    const last = this.host.messages(team.id).at(-1)?.seq ?? 0;
-    this.save({ ...team, members: team.members.map((item) => item === member ? { ...item, readTo: last, wakeFrom: undefined } : item) });
+  /** Advance the read position (or record specific seen thread messages) without removing waiting tags; shorten any queued wake. */
+  markRead(team: Team, member: TeamMember, seqs?: readonly number[]): void {
+    const current = this.require(team.id), me = current.members.find((item) => item.sessionId === member.sessionId);
+    if (!me) return;
+    const waiting = this.pendingTags(current, me);
+    if (seqs) {
+      const extra = seqs.filter((seq) => seq > me.readTo);
+      if (!extra.length) return;
+      const saved = this.saveMember(current, me, { seen: uniqueSorted([...(me.seen ?? []), ...extra]).slice(-200), waiting: waiting.length ? waiting : undefined, wakeFrom: undefined });
+      if (waiting.some((seq) => extra.includes(seq))) this.refreshWake(saved.team, saved.member);
+      return;
+    }
+    const readTo = Math.max(me.readTo, this.host.messages(current.id).at(-1)?.seq ?? 0);
+    const seen = me.seen?.filter((seq) => seq > readTo);
+    const saved = this.saveMember(current, me, { readTo, seen: seen?.length ? seen : undefined, waiting: waiting.length ? waiting : undefined, wakeFrom: undefined });
+    this.refreshWake(saved.team, saved.member);
+  }
+
+  private restoreUnanswered(team: Team, me: TeamMember, run: WakeRun, refresh: boolean): { team: Team; member: TeamMember; tags: TeamMessage[] } | undefined {
+    const tags = this.unansweredTags(team, me, run);
+    if (!tags.length) return undefined;
+    const saved = this.saveMember(team, me, { waiting: uniqueSorted([...this.pendingTags(team, me), ...tags.map((tag) => tag.seq)]), wakeFrom: undefined });
+    if (refresh) this.refreshWake(saved.team, saved.member);
+    return { ...saved, tags };
+  }
+
+  private refreshWake(team: Team, member: TeamMember, requeue = false): void {
+    if (!requeue && !this.host.wakeWaiting(member.sessionId)) return;
+    const messages = this.wakeContent(team, member);
+    if (!messages.length) { this.host.dropWake(member.sessionId); return; }
+    try { this.host.queueWake(member.sessionId, this.wakeText(team, member, messages), false); }
+    catch (error) { this.host.log(`Could not refresh wake for ${member.name}: ${String(error)}`); }
+  }
+
+  private wakeText(team: Team, member: TeamMember, messages: readonly TeamMessage[]): string {
+    const seen = new Set(messages.filter((message) => isSeen(member, message.seq)).map((message) => message.seq));
+    if (!isChannel(team)) return wakePrompt(messages, seen);
+    const open = (this.host.tasks?.(team.id) ?? []).filter((m) => m.task?.state === "open" && m.task.owner === member.name).map((m) => m.seq).sort((a, b) => a - b);
+    return channelWakePrompt(team, messages, seen, open);
+  }
+
+  private memberOf(sessionId: string): { team: Team; member: TeamMember } | undefined {
+    const team = this.of(sessionId), member = team?.members.find((item) => item.sessionId === sessionId);
+    return team && member ? { team, member } : undefined;
+  }
+
+  private saveMember(team: Team, member: TeamMember, patch: Partial<TeamMember>): { team: Team; member: TeamMember } {
+    const updated: TeamMember = { ...member, ...patch };
+    const saved: Team = { ...team, members: team.members.map((item) => item.sessionId === member.sessionId ? updated : item) };
+    this.save(saved);
+    return { team: saved, member: updated };
+  }
+
+  /** Pending tags for a member, falling back to `wakeFrom` on records saved before `waiting` existed. */
+  private pendingTags(team: Team, member: TeamMember): number[] {
+    if (member.waiting !== undefined) return member.waiting;
+    if (member.wakeFrom === undefined) return [];
+    return this.host.messages(team.id, member.wakeFrom).filter((message) => message.from !== member.name && message.mentions.includes(member.name)).map((message) => message.seq);
+  }
+
+  /** Messages to place in a member's wake prompt. */
+  private wakeContent(team: Team, member: TeamMember): TeamMessage[] {
+    const tags = this.messagesAt(team.id, this.pendingTags(team, member)).filter((message) => message.from !== member.name);
+    const unseen = this.host.messages(team.id, member.readTo).filter((message) => message.from !== member.name);
+    const tagSeqs = new Set(tags.map((tag) => tag.seq)), threads = new Set(tags.map((tag) => tag.thread ?? tag.seq));
+    const budget = Math.max(0, CHANNEL_WAKE_MESSAGES - tags.length);
+    // Never slice away waiting tags; cap only non-tag channel context separately.
+    const context = isChannel(team)
+      ? (budget ? unseen.filter((m) => !tagSeqs.has(m.seq) && threads.has(m.thread ?? m.seq) && !isSeen(member, m.seq)).slice(-budget) : [])
+      : unseen.filter((m) => !tagSeqs.has(m.seq));
+    return [...context, ...tags].sort((a, b) => a.seq - b.seq);
+  }
+
+  private messagesAt(teamId: string, seqs: readonly number[]): TeamMessage[] {
+    return seqs.map((seq) => this.messageAt(teamId, seq)).filter((message): message is TeamMessage => Boolean(message));
+  }
+
+  private messageAt(teamId: string, seq: number): TeamMessage | undefined {
+    return this.host.message(teamId, seq) ?? this.host.messages(teamId, Math.max(0, seq - 1)).find((message) => message.seq === seq);
   }
 
   private view(team: Team): TeamView {
@@ -392,4 +567,21 @@ function stuckLine({ name, why }: Stuck): string {
 
 function excerpt(text: string, limit = REPORT_EXCERPT): string {
   return text.length > limit ? `${text.slice(0, limit).trimEnd()}…` : text;
+}
+
+function uniqueSorted(seqs: readonly number[]): number[] {
+  return [...new Set(seqs)].sort((a, b) => a - b);
+}
+
+function isSeen(member: TeamMember, seq: number): boolean {
+  return seq <= member.readTo || Boolean(member.seen?.includes(seq));
+}
+
+function groupByThread(tags: readonly TeamMessage[]): Map<number, TeamMessage[]> {
+  const threads = new Map<number, TeamMessage[]>();
+  for (const tag of tags) {
+    const root = tag.thread ?? tag.seq;
+    threads.set(root, [...(threads.get(root) ?? []), tag]);
+  }
+  return threads;
 }

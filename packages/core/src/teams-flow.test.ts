@@ -66,7 +66,7 @@ describe("teams", { timeout: 60_000 }, () => {
     expect(engine.getFollowUps(mate.sessionId).queue[0]?.content).toContain("one more");
   });
 
-  it("puts later messages into the wake already waiting, and drops it once they are read", async () => {
+  it("puts later messages into the wake already waiting, and keeps it compact after they are read", async () => {
     const { engine, project } = await open();
     const { team } = await engine.startTeam({ projectId: project.id, goal: "Go", members: [{ harnessId: "claude" }, { harnessId: "codex" }] });
     const [lead, mate] = team.members as [typeof team.members[0], typeof team.members[0]];
@@ -78,8 +78,11 @@ describe("teams", { timeout: 60_000 }, () => {
     expect(queue[0]!.content).toContain("second");
     const read = await engine.callTeamTool(mate.sessionId, "read_messages", {});
     expect((read.data as unknown[]).length).toBe(2);
-    expect(engine.getFollowUps(mate.sessionId).queue).toHaveLength(0);
+    expect(engine.getFollowUps(mate.sessionId).queue).toHaveLength(1);
+    expect(engine.getFollowUps(mate.sessionId).queue[0]!.content).toContain("already read");
     expect((await engine.callTeamTool(mate.sessionId, "read_messages", {})).detail).toContain("Nothing new");
+    await engine.callTeamTool(mate.sessionId, "post_message", { text: "@claude handled both" });
+    expect(engine.getFollowUps(mate.sessionId).queue).toHaveLength(0);
   });
 
   it("shows a question for the person until they answer, and ends with its lead", async () => {
@@ -94,6 +97,35 @@ describe("teams", { timeout: 60_000 }, () => {
     await quiet(engine, [lead.sessionId]);
     await engine.deleteSession(lead.sessionId);
     expect(engine.listTeams()[0]!.team.endedAt).toBeTruthy();
+  });
+
+  it("keeps a team board tag after read_messages, and settles it only once answered", async () => {
+    const { engine, project } = await open();
+    const { team } = await engine.startTeam({ projectId: project.id, goal: "Go", members: [{ harnessId: "claude" }, { harnessId: "codex" }] });
+    const [lead, mate] = team.members as [typeof team.members[0], typeof team.members[0]];
+    await quiet(engine, [lead.sessionId]);
+    await engine.sendMessage({ sessionId: mate.sessionId, content: "Busy [long]" });
+    await vi.waitFor(() => expect(engine.listRuns(mate.sessionId)[0]?.status).toBe("running"), { timeout: 15_000 });
+    await engine.callTeamTool(lead.sessionId, "post_message", { text: "@codex check tests\nExtra detail line" });
+    const read = await engine.callTeamTool(mate.sessionId, "read_messages", {});
+    expect((read.data as unknown[]).length).toBe(1);
+    expect((await engine.callTeamTool(mate.sessionId, "read_messages", {})).detail).toContain("Nothing new");
+    expect(engine.getFollowUps(mate.sessionId).queue).toHaveLength(1);
+    await vi.waitFor(() => expect(engine.listRuns(mate.sessionId)).toHaveLength(2), { timeout: 20_000 });
+    await quiet(engine, [lead.sessionId, mate.sessionId]);
+    const runs = engine.listRuns(mate.sessionId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    expect(runs[1]!.prompt).toContain("check tests");
+    expect(runs[1]!.prompt).not.toContain("Extra detail line");
+
+    await engine.sendMessage({ sessionId: mate.sessionId, content: "Busy again [long]" });
+    await vi.waitFor(() => expect(engine.listRuns(mate.sessionId).filter((r) => r.status === "running")).toHaveLength(1), { timeout: 15_000 });
+    const before = engine.listRuns(mate.sessionId).length;
+    await engine.callTeamTool(lead.sessionId, "post_message", { text: "@codex quick check" });
+    await engine.callTeamTool(mate.sessionId, "read_messages", {});
+    await engine.callTeamTool(mate.sessionId, "post_message", { text: "@claude checked" });
+    expect(engine.getFollowUps(mate.sessionId).queue).toHaveLength(0);
+    await quiet(engine, [lead.sessionId, mate.sessionId]);
+    expect(engine.listRuns(mate.sessionId)).toHaveLength(before);
   });
 });
 

@@ -119,40 +119,45 @@ export class Channels {
       case "channel_read": {
         if (typeof args.thread === "number") {
           const messages = this.host.thread(channel.id, this.root(channel, args.thread) ?? args.thread);
-          return messages.length ? { ok: true, detail: `${messages.length} in this thread.`, data: messages.map(toolMessage) } : { ok: false, detail: `There is no message ${args.thread} in this channel.` };
+          if (!messages.length) return { ok: false, detail: `There is no message ${args.thread} in this channel.` };
+          this.teams.markRead(channel, me, messages.map((message) => message.seq));
+          return { ok: true, detail: `${messages.length} in this thread.`, data: messages.map(toolMessage) };
         }
         const recent = this.host.messages(channel.id, 0, RECENT);
         const missed = this.teams.unread(channel, me).filter((message) => message.seq < (recent[0]?.seq ?? 0));
         this.teams.markRead(channel, me);
-        // What it just read would only be sent to it again.
-        this.host.dropWake(sessionId);
         return { ok: true, detail: recent.length ? `The latest ${recent.length}.` : "Nothing has been posted yet.", data: [...missed, ...recent].map(toolMessage) };
       }
       case "channel_post": {
         const text = typeof args.text === "string" ? args.text.trim() : "";
         if (!text) return { ok: false, detail: "Write the message in text." };
         if (text.length > TEAM_MESSAGE_LIMIT) return { ok: false, detail: `Keep a message under ${TEAM_MESSAGE_LIMIT} characters. Put long results in a file and name it.` };
-        const thread = typeof args.reply_to === "number" ? this.root(channel, args.reply_to) : undefined;
-        if (args.reply_to !== undefined && !thread) return { ok: false, detail: `There is no message ${String(args.reply_to)} in this channel.` };
-        const mentions = readMentions(text, channel.members, me.name);
+        if (args.task === true && args.finish_task !== undefined) return { ok: false, detail: "Post a new task or finish one, not both." };
+        const finishing = typeof args.finish_task === "number" ? this.host.message(channel.id, args.finish_task) : undefined;
+        if (args.finish_task !== undefined) {
+          if (!finishing?.task) return { ok: false, detail: `There is no task ${String(args.finish_task)} in this channel. channel_tasks lists them.` };
+          if (finishing.task.state !== "open") return { ok: false, detail: `Task ${finishing.seq} is already ${finishing.task.state}.` };
+          if (finishing.task.owner !== me.name && finishing.from !== me.name) {
+            return { ok: false, detail: finishing.task.owner ? `Task ${finishing.seq} is @${finishing.task.owner}'s to finish.` : `Task ${finishing.seq} has no owner; only the person or the agent that asked can finish it.` };
+          }
+        }
+        const replyTo = typeof args.reply_to === "number" ? args.reply_to : undefined;
+        const replyThread = replyTo !== undefined ? this.root(channel, replyTo) : undefined;
+        if (args.reply_to !== undefined && !replyThread) return { ok: false, detail: `There is no message ${String(args.reply_to)} in this channel.` };
+        const taskThread = finishing ? (finishing.thread ?? finishing.seq) : undefined;
+        if (taskThread !== undefined && replyThread !== undefined && replyThread !== taskThread) return { ok: false, detail: `Task ${finishing!.seq} is in thread ${taskThread}.` };
+        const thread = replyThread ?? taskThread;
+        const asker = finishing ? channel.members.filter((member) => member.name === finishing.from && member !== me).map((member) => member.name) : [];
+        const mentions = [...new Set([...readMentions(text, channel.members, me.name), ...asker])];
+        if (finishing) this.host.saveTask(channel.id, finishing.seq, { state: "done", owner: finishing.task!.owner ?? me.name, result: text });
         const { message, stuck } = this.teams.post(channel.id, me.name, text, mentions, { thread, runId: this.host.latestRun(sessionId)?.id, ...(args.task === true ? { task: newTask(mentions) } : {}) });
-        return { ok: true, detail: `Posted as ${message.task ? "task" : "message"} ${message.seq}. ${this.teams.outcome(channel.id, mentions, stuck)}` };
+        if (thread !== undefined) this.teams.settle(channel.id, sessionId, thread, finishing ? Math.max(replyTo ?? 0, finishing.seq) : replyTo);
+        if (finishing) this.teams.refresh(channel.id, finishing.task!.owner ?? me.name);
+        const lead = finishing ? `Task ${finishing.seq} is done.` : `Posted as ${message.task ? "task" : "message"} ${message.seq}.`;
+        return { ok: true, detail: `${lead}${mentions.length || !finishing ? ` ${this.teams.outcome(channel.id, mentions, stuck)}` : ""}` };
       }
       case "channel_tasks":
         return { ok: true, detail: "Open tasks first, then the latest finished.", data: this.host.tasks(channel.id).map(toolMessage) };
-      case "channel_finish_task": {
-        const task = typeof args.task === "number" ? this.host.message(channel.id, args.task) : undefined;
-        const result = typeof args.result === "string" ? args.result.trim() : "";
-        if (!task?.task) return { ok: false, detail: `There is no task ${String(args.task)} in this channel. channel_tasks lists them.` };
-        if (!result || result.length > TEAM_MESSAGE_LIMIT) return { ok: false, detail: `Say what you did and how you checked it in result, in under ${TEAM_MESSAGE_LIMIT} characters.` };
-        if (task.task.state !== "open") return { ok: false, detail: `Task ${task.seq} is already ${task.task.state}.` };
-        if (task.task.owner && task.task.owner !== me.name) return { ok: false, detail: `Task ${task.seq} is @${task.task.owner}'s to finish.` };
-        this.host.saveTask(channel.id, task.seq, { state: "done", owner: me.name, result });
-        // Whoever asked for it hears; the person sees it in the channel.
-        const asker = channel.members.filter((member) => member.name === task.from && member !== me).map((member) => member.name);
-        const { stuck } = this.teams.post(channel.id, me.name, result, asker, { thread: task.thread ?? task.seq, runId: this.host.latestRun(sessionId)?.id });
-        return { ok: true, detail: `Task ${task.seq} is done.${asker.length ? ` ${this.teams.outcome(channel.id, asker, stuck)}` : ""}` };
-      }
       default: return { ok: false, detail: `No such tool: ${name}.` };
     }
   }
@@ -169,7 +174,9 @@ export class Channels {
   private setTask(channel: Channel, seq: number, state: TeamTask["state"]): void {
     const message = this.host.message(channel.id, seq);
     if (!message) throw new Error("That message no longer exists.");
-    this.host.saveTask(channel.id, seq, { ...(message.task ?? newTask(message.mentions)), state });
+    const task = { ...(message.task ?? newTask(message.mentions)), state };
+    this.host.saveTask(channel.id, seq, task);
+    this.teams.refresh(channel.id, task.owner);
     this.host.emit();
   }
 
@@ -212,9 +219,10 @@ export class Channels {
   private answering(channel: Channel, states: ChannelView["states"]): ChannelView["answering"] {
     return Object.fromEntries(channel.members.flatMap((member) => {
       const state = states[member.sessionId];
-      const from = state === "queued" ? member.wakeFrom
-        : (state === "working" || state === "needs-you") && isChannelTurn(this.host.latestRun(member.sessionId)?.prompt) ? member.turnFrom : undefined;
-      const asked = from === undefined ? undefined : this.host.messages(channel.id, from).find((message) => message.mentions.includes(member.name));
+      const working = (state === "working" || state === "needs-you") && isChannelTurn(this.host.latestRun(member.sessionId)?.prompt);
+      const [seq, from] = state === "queued" ? [member.waiting?.[0], member.wakeFrom] : working ? [member.turnTags?.[0], member.turnFrom] : [];
+      const asked = (seq !== undefined ? this.host.message(channel.id, seq) : undefined)
+        ?? (from !== undefined ? this.host.messages(channel.id, from).find((message) => message.mentions.includes(member.name)) : undefined);
       return asked ? [[member.sessionId, asked.thread ?? asked.seq]] : [];
     }));
   }

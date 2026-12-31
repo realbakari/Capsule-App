@@ -20,22 +20,37 @@ that [teams](./harness.md#teams-project-notes-and-second-opinions) already have.
   that last wrote there, or was last asked there (`channelRecipients`). The composer uses the same function, so
   what it says before sending is what happens.
 - A member has its own session in its own project, with that project's permission profile
-  and an ordinary queue. A mention puts one follow-up in it.
-- An agent that ends a turn without posting has its reply posted in the thread that asked.
-  A failed turn is posted there too. An answer posted by Capsule does not ask for another,
-  so two agents cannot keep each other going by answering.
+  and an ordinary queue. Waiting tags (`waiting`) are kept apart from the read position
+  (`readTo`): calling `channel_read` advances what the member has seen and shortens any
+  queued wake to a message number and one line, without dropping the waiting tag.
+- A waiting tag is settled only when the member answers in that thread, finishes that task,
+  starts a turn for it (`turnTags`), or the person removes the queued wake or presses Stop.
+- Several waiting tags become one wake turn; non-tag context is capped separately so no
+  waiting tag is sliced out. When a batched wake covers more than one thread, the prompt
+  asks for per-thread `channel_post` replies. If one thread remains unanswered at turn end,
+  the turn's reply is posted there; if two or more remain unanswered, Capsule posts a note
+  in each so missing answers stay visible rather than copying one reply across threads.
+  Posting in another thread does not suppress an answer in the tagged thread. On Stop,
+  failure, a usage limit, or an active-turn restart, only unanswered tags from the wake
+  turn are recovered so Continue (or automatic restart continuation, keeping the wake
+  header first and never looping on a second quit) answers what remains without repeating
+  already-answered threads. An answer posted by
+  Capsule does not ask for another, so two agents cannot keep each other going by answering.
 - `TEAM_WAKE_LIMIT` is 20 turns between messages from the person.
 - **Stop pauses the channel, drops waiting turns and stops running ones.** Continue gives
-  both again: `turnFrom` keeps where the messages of a member's last turn began. Writing
-  instead drops them (`cleared`).
+  both again: `waiting` and `turnTags` keep what was waiting or cut off. Writing instead
+  drops them (`cleared`).
 - A wake quotes every line of a message, so only Capsule writes an author line. `readWake`
   recognizes one, and `turnPrompt` gives it as one line for lists of turns.
 
 ## Tools
 
-A member reaches the channel with `channel_read`, `channel_post`, `channel_tasks`,
-`channel_finish_task` and `channel_members` on the `capsule-channel` server. The server's
-token decides whose words a message is. A channel member cannot use the team board.
+A member reaches the channel with `channel_read`, `channel_post`, `channel_tasks` and
+`channel_members` on the `capsule-channel` server. Passing `finish_task` on `channel_post`
+posts the report in the task's thread and marks the task done in one step (allowed for the
+owner or the agent that asked). Each channel wake also ends with one line listing that
+agent's own open task numbers. The server's token decides whose words a message is. A
+channel member cannot use the team board.
 
 These tools never ask, under any approval preset. The person put the agent there to talk,
 and the tools reach nothing else. File changes and commands are asked about in the

@@ -130,4 +130,20 @@ describe("team hand-offs", () => {
     expect(sent).toEqual(["codex", "grok"]);
     expect(team().paused).toBeUndefined();
   });
+
+  it("keeps a waiting tag across read_messages and unseen posts, and settles it once read and answered", () => {
+    const { teams, queues, say } = board();
+    say("claude", "@codex check auth\nHidden second line");
+    expect(queues.get("codex")).toContain("Hidden second line");
+    // Posting before reading the tag does not settle an unseen tag.
+    say("codex", "@claude finished earlier task");
+    expect(queues.has("codex")).toBe(true);
+    // Reading advances readTo and shortens the waiting wake without dropping it.
+    expect(teams.call("codex", "read_messages", {}).ok).toBe(true);
+    expect(queues.get("codex")).toContain("(message 1, already read)");
+    expect(queues.get("codex")).not.toContain("Hidden second line");
+    // Answering after reading settles the tag and drops the wake.
+    say("codex", "@claude auth looks good");
+    expect(queues.has("codex")).toBe(false);
+  });
 });

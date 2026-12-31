@@ -1,4 +1,4 @@
-import { goalCommand, type FollowUpPrompt, type MessageAttachment, type Run, type Session } from "@capsule/shared";
+import { goalCommand, readWake, type FollowUpPrompt, type MessageAttachment, type Run, type Session } from "@capsule/shared";
 
 export interface InterruptedTurn {
   run: Pick<Run, "id" | "sessionId" | "prompt" | "createdAt" | "skillId">;
@@ -51,8 +51,8 @@ export function continuationsAfterRestart(
     const own = turn.command ?? /^\/compact(?:\s|$)/u.test(original);
     // It carries no note to tell that it was sent again already, so the turn before it does.
     if (own && turn.again) continue;
-    // A command is only recognised at the start of a message, so there the note follows it.
-    const parts = own ? [original] : original.startsWith("/") ? [original, RESTART_PREAMBLE] : [RESTART_PREAMBLE, original];
+    // A command or wake header is only recognised at the start of a message, so there the note follows it.
+    const parts = own ? [original] : original.startsWith("/") || readWake(original) ? [original, RESTART_PREAMBLE] : [RESTART_PREAMBLE, original];
     out.push({
       sessionId,
       runId: turn.run.id,

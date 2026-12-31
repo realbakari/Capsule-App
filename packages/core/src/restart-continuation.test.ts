@@ -20,10 +20,15 @@ describe("continuing threads after a restart", () => {
 
   it("keeps a command at the start, keeps the skill, and does not continue a continuation", () => {
     const cut = (sessionId: string, prompt: string) => ({ run: { id: sessionId, sessionId, prompt, skillId: "owner/repo/skill", createdAt: "2026-11-14T11:00:00.000Z" }, route: "direct" as const });
-    const sessions = ["a", "b"].map((id) => ({ id, state: "active" as const }));
-    const [command, ...others] = continuationsAfterRestart([cut("a", "/fix the parser"), cut("b", `${RESTART_PREAMBLE}\n\nprompt`)], sessions, () => [], now);
+    const sessions = ["a", "b", "c", "d"].map((id) => ({ id, state: "active" as const }));
+    const wake = "New in the channel #launch:\n\n**The person** (message 2, already read):\n> @claude check billing";
+    const [command, continuedWake, ...others] = continuationsAfterRestart(
+      [cut("a", "/fix the parser"), cut("b", `${RESTART_PREAMBLE}\n\nprompt`), cut("c", wake), cut("d", `${wake}\n\n${RESTART_PREAMBLE}`)],
+      sessions, () => [], now,
+    );
     expect(others).toEqual([]);
     expect(command).toMatchObject({ runId: "a", prompt: { content: `/fix the parser\n\n${RESTART_PREAMBLE}`, skillId: "owner/repo/skill" } });
+    expect(continuedWake).toMatchObject({ runId: "c", prompt: { content: `${wake}\n\n${RESTART_PREAMBLE}` } });
   });
 
   it("sends an agent's own command again as it was, and not a third time", () => {

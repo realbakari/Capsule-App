@@ -1,4 +1,5 @@
 import { isHarnessId, type HarnessId } from "./harness.js";
+import { sanitizeUntrusted } from "./untrusted.js";
 
 /**
  * A team is a few ordinary conversations, each with its own agent, that work
@@ -16,9 +17,14 @@ export interface TeamMember {
   role?: string;
   /** The last message this member has been given or has read. */
   readTo: number;
-  /** Where its unread messages began when the wake now waiting in its queue was written. */
+  /** Message numbers that named this member and still wait for an answer or a turn. */
+  waiting?: number[];
+  /** Message numbers the current or last wake turn was started for. */
+  turnTags?: number[];
+  /** Message numbers above `readTo` already fetched (e.g. via a thread read). */
+  seen?: number[];
+  /** Kept for saved records written before `waiting` / `turnTags`. */
   wakeFrom?: number;
-  /** Where they began for the turn it was last given, so Continue can give it again after Stop. */
   turnFrom?: number;
 }
 
@@ -172,12 +178,21 @@ export const TEAM_WAKE_OPEN = "New on the team board:";
 /** Who wrote a message, as an agent should read it: "you" would be itself. */
 export const sender = (from: string): string => from === "you" ? "The person" : `@${from}`;
 
-/** Every line of a message is quoted, so no message can hold a line that names another author. */
-export function quoteMessage(message: TeamMessage, note = ""): string {
-  return `**${sender(message.from)}**${note}:\n${message.text.split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/u).map((line) => `> ${line}`).join("\n")}`;
+/** How a message begins, on one line and without its Markdown signs. */
+export function messagePreview(value: string, limit: number): string {
+  const line = sanitizeUntrusted(value.slice(0, limit * 4).replace(/```[\w-]*|[*`]+|^#+\s/gm, ""), { singleLine: true });
+  return line.length > limit ? `${line.slice(0, limit - 1).trimEnd()}…` : line;
 }
 
-/** The turn a mention starts: everything on the board this member has not seen. */
-export function wakePrompt(messages: readonly TeamMessage[]): string {
-  return [TEAM_WAKE_OPEN, ...messages.map((message) => quoteMessage(message))].join("\n\n");
+/** Every line of a message is quoted, so no message can hold a line that names another author. When `seen`, sends one line. */
+export function quoteMessage(message: TeamMessage, note = "", seen = false): string {
+  const lines = message.text.split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/u);
+  const body = seen ? `> ${messagePreview(lines.find((line) => line.trim()) ?? message.text, 120)}` : lines.map((line) => `> ${line}`).join("\n");
+  return `**${sender(message.from)}**${note}:\n${body}`;
+}
+
+/** The turn a mention starts: everything on the board this member has not seen, and one line for tags it already read. */
+export function wakePrompt(messages: readonly TeamMessage[], seen?: ReadonlySet<number>): string {
+  return [TEAM_WAKE_OPEN, ...messages.map((message) =>
+    seen?.has(message.seq) ? quoteMessage(message, ` (message ${message.seq}, already read)`, true) : quoteMessage(message))].join("\n\n");
 }
