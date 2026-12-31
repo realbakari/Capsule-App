@@ -1050,8 +1050,9 @@ How channels work, and the rules for drawing them, are in [channels.md](./channe
   no path leaves main.
 - Partial coverage is stated. The cache holds 256 files and 200,000 records, and a
   line may be 8 MiB.
-- **Limits are what an agent last reported.** They are never polled, and readings from
-  different conversations are never merged. The timer only ages the display.
+- **Limits are what an agent last reported**, one row for each agent, and never polled.
+  They stay after the conversation ends. Installed agents that report none are named, so
+  a missing one does not look like a fault. The timer only ages the display.
 
 ## Paired devices
 

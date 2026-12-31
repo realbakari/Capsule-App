@@ -343,8 +343,6 @@ import {
   FENCE_LABELS,
   fenceUntrusted,
   sanitizeUntrusted,
-  MAX_PROVIDER_USAGE_SOURCES,
-  type ProviderUsageSnapshot,
   type ProviderUsageSource,
   samePullRequest,
   toThreadPullRequest,
@@ -7237,7 +7235,7 @@ export class CapsuleEngine {
   }
 
   /** Read cached native observations only; no provider requests or process starts. */
-  providerUsage(): ProviderUsageSnapshot {
+  providerUsage(): ProviderUsageSource[] {
     const sessions = new Map(this.repos.listSessions()
       .filter((session) => session.state === "active")
       .map((session) => [session.openclawSessionKey, session]));
@@ -7249,8 +7247,7 @@ export class CapsuleEngine {
         title: sanitizeUntrusted(session.title.slice(0, 512), { singleLine: true, maxChars: 160 }) || "Untitled conversation",
         report });
     }
-    reports.sort((a, b) => b.report.observedAtMs - a.report.observedAtMs || a.sessionId.localeCompare(b.sessionId));
-    return { reports: reports.slice(0, MAX_PROVIDER_USAGE_SOURCES), truncated: reports.length > MAX_PROVIDER_USAGE_SOURCES };
+    return reports.sort((a, b) => b.report.observedAtMs - a.report.observedAtMs || a.sessionId.localeCompare(b.sessionId));
   }
 
   /** The patch a single turn produced, from the folder it found to the one it left. */

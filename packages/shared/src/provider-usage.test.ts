@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { limitResetsAt, readClaudeSubscriptionUsage, readCodexSubscriptionUsage, readMuseSubscriptionUsage } from "./provider-usage.js";
+import { limitResetsAt, readClaudePlanUsage, readClaudeSubscriptionUsage, readCodexSubscriptionUsage, readMuseSubscriptionUsage } from "./provider-usage.js";
 
 describe("reported subscription usage", () => {
   const valid = { observedAtMs: 1_800_000_000_000, tier: "standard",
@@ -46,6 +46,13 @@ describe("reported subscription usage", () => {
     // One model's weekly share is not the account's.
     expect(readClaudeSubscriptionUsage({ status: "allowed", rateLimitType: "seven_day_opus", utilization: 0.1, resetsAt: 1893900000 }, first, 2)).toBeUndefined();
     expect(readClaudeSubscriptionUsage({ status: "allowed", rateLimitType: "five_hour", resetsAt: 1893900000 }, first, 2)).toBeUndefined();
+  });
+  it("reads both of Claude's allowances when it is asked, and nothing for an account without a plan", () => {
+    const five_hour = { utilization: 41.6, resets_at: "2030-01-01T00:00:00Z" }, seven_day = { utilization: 8, resets_at: "2030-01-05T16:00:00+00:00" };
+    expect(readClaudePlanUsage({ subscription_type: "max", rate_limits_available: true, rate_limits: { five_hour, seven_day, seven_day_opus: { utilization: 99, resets_at: "2030-01-05T16:00:00Z" } } }, 1))
+      .toEqual({ providerId: "claude", observedAtMs: 1, tier: "max", window: { usedPercent: 42, windowDurationMins: 300, resetsAtMs: 1893456000000 }, weekly: { usedPercent: 8, resetsAtMs: 1893859200000 } });
+    expect(readClaudePlanUsage({ rate_limits: { five_hour: { utilization: 0, resets_at: null }, seven_day } }, 1)).toEqual({ providerId: "claude", observedAtMs: 1, weekly: { usedPercent: 8, resetsAtMs: 1893859200000 } });
+    for (const value of [undefined, { rate_limits_available: false, rate_limits: null }, { rate_limits: { five_hour: { utilization: 5, resets_at: "soon" }, seven_day: null } }]) expect(readClaudePlanUsage(value, 1)).toBeUndefined();
   });
   it("says when a full allowance comes back: once every full window has", () => {
     const report = { providerId: "claude" as const, observedAtMs: 1, window: { usedPercent: 100, resetsAtMs: 5_000, windowDurationMins: 300 }, weekly: { usedPercent: 100, resetsAtMs: 9_000 } };

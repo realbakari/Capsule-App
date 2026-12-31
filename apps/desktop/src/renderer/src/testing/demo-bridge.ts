@@ -263,7 +263,7 @@ export function createDemoBridge(): CapsuleApi {
     listMessages: (sessionId: string) => ok(bySession(sessionId)?.messages ?? []),
     listMessagePage: (sessionId: string) => ok({ messages: bySession(sessionId)?.messages ?? [], hasMore: false }),
     listLatestRuns: () => ok(runsFor().map(summarizeRun)),
-    providerUsage: () => ok({ reports: [], truncated: false }),
+    providerUsage: () => ok({ reports: [], latest: [] }),
     listRunPage: (query?: RunHistoryQuery) => ok({ runs: query?.before ? [] : runsFor(query).map(summarizeRun), hasMore: false }),
     listRunEventPage: (runId: string) => ok({ events: byRun(runId)?.events ?? [], hasMore: false }),
     listAgents: () => ok(HARNESSES.map((preset) => ({ id: preset.id, name: preset.name }))),

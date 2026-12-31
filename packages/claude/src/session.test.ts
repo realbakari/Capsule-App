@@ -732,6 +732,16 @@ it("puts what an MCP server asks through Claude to the person, and says when it 
   expect([page.asked, page.heard, page.notices]).toEqual([[], { action: "cancel" }, ["tracker asked you to open a page (example.com). Capsule can't do that yet, so it was declined."]]);
 });
 
+it("asks for the plan's limits once Claude runs, and not again straight after a turn", async () => {
+  const f = setup("plan");
+  try {
+    await f.session.start();
+    await vi.waitFor(() => expect(f.session.reportedSubscriptionUsage).toMatchObject({ tier: "max", window: { usedPercent: 31 }, weekly: { usedPercent: 64 } }));
+    await f.session.prompt("Work");
+    expect(f.wire().split('"get_usage"')).toHaveLength(2);
+  } finally { await f.cleanup(); }
+});
+
 it("reports the account's limits as Claude sends them", async () => {
   const f = setup("limit");
   try {

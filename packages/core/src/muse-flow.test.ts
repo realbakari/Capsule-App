@@ -30,14 +30,14 @@ it("runs Muse through the engine, persists its transcript, and resumes without a
     expect(await engine.listAgents()).not.toEqual(expect.arrayContaining([expect.objectContaining({ runtime: "mock" })]));
     const project = engine.createProject({ name: "Native agent fixture", workingDirectory: directory });
     const first = await engine.spawnHarness({ projectId: project.id, harnessId: "muse" });
-    await vi.waitFor(() => expect(engine.providerUsage().reports).toHaveLength(1));
-    expect(engine.providerUsage().reports[0]).toMatchObject({ sessionId: first.session.id, report: { providerId: "muse", window: { usedPercent: 0 } } });
+    await vi.waitFor(() => expect(engine.providerUsage()).toHaveLength(1));
+    expect(engine.providerUsage()[0]).toMatchObject({ sessionId: first.session.id, report: { providerId: "muse", window: { usedPercent: 0 } } });
     const second = await engine.spawnHarness({ projectId: project.id, harnessId: "muse" });
-    await vi.waitFor(() => expect(engine.providerUsage().reports).toHaveLength(2));
+    await vi.waitFor(() => expect(engine.providerUsage()).toHaveLength(2));
     // The same provider-native ID belongs to different owned connections.
-    expect(new Set(engine.providerUsage().reports.map((source) => source.sessionId)).size).toBe(2);
+    expect(new Set(engine.providerUsage().map((source) => source.sessionId)).size).toBe(2);
     await engine.closeHarness(second.session.id);
-    expect(engine.providerUsage().reports.map((source) => source.sessionId)).toEqual([first.session.id]);
+    expect(engine.providerUsage().map((source) => source.sessionId)).toEqual([first.session.id]);
     expect(first.session.openclawSessionKey).toMatch(/^direct:msp:muse:/);
     expect(first.session.directSession).toMatchObject({ sessionId: "fixture-session", harnessId: "muse", cwd: directory });
     await engine.setHarnessConfig(first.session.id, "reasoning_effort", "max");

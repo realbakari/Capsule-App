@@ -1440,11 +1440,11 @@ window.runRendererRegressions = async (part) => {
         { id: "d", sessionId: "done", status: "completed", hasResult: true, createdAt: timestamp },
       ], settings: DEFAULT_CAPSULE_SETTINGS, harnesses: PRESET_HARNESSES,
       api: { ...(contextBase as Record<string, unknown>).api as object, on: () => () => {}, updateStatus: async () => ({ state: "current" }),
-        providerUsage: async () => ({ reports: [{ sessionId: "done", title: "Fix keyboard navigation", report: {
+        providerUsage: async () => ({ reports: [], latest: [{
           providerId: "muse", tier: "Standard", observedAtMs,
           window: { usedPercent: 42, windowDurationMins: 300, resetsAtMs: observedAtMs + 3_600_000 },
           weekly: { usedPercent: 65, resetsAtMs: observedAtMs + 86_400_000 },
-        } }], truncated: false }),
+        }] }),
       },
     };
     localStorage.setItem("capsule.sidebarGrouping", "project");

@@ -368,7 +368,7 @@ export async function runPanelRegressions(host: HTMLElement, base: Record<string
     root.render(null); await settle(); renderInspector(); await settle();
     assert(document.body.textContent?.includes("app.ts") && reviewWrites().length === 0, "A read-only viewer was offered Stage, Discard, Push or a pull request");
 
-    const limits = { providerUsage: async () => ({ reports: [], truncated: false }), on: () => () => {} };
+    const limits = { providerUsage: async () => ({ reports: [], latest: [] }), on: () => () => {} };
     let unavailable = true;
     window.testWorkspace = { projects: [], api: { ...limits, usageSummary: async () => ({ totals: {}, requests: 0, sessions: 0, byDay: [], byProvider: [], byModel: [], unavailableSources: unavailable ? ["codex"] : [] }) } };
     root.render(<UsageView />); await settle();
@@ -399,12 +399,12 @@ export async function runPanelRegressions(host: HTMLElement, base: Record<string
     if (savedRange === null) localStorage.removeItem("capsule.usageWindowDays"); else localStorage.setItem("capsule.usageWindowDays", savedRange);
 
     root.render(null); await settle();
-    let snapshot: ProviderUsageSnapshot = { reports: [], truncated: false };
+    let snapshot: ProviderUsageSnapshot = { reports: [], latest: [] };
     let failure = false;
     let reads = 0;
     let deferred: Promise<ProviderUsageSnapshot> | undefined;
     const listeners = new Map<string, (payload: unknown) => void>();
-    window.testWorkspace = { ...base, readOnly: true, api: {
+    window.testWorkspace = { ...base, readOnly: true, harnesses: [{ id: "antigravity", name: "Antigravity", readiness: "ready" }], api: {
       isDesktop: false,
       providerUsage: async () => { reads++; if (failure) throw new Error("Snapshot unavailable"); return deferred ?? snapshot; },
       on: (name: string, handler: (payload: unknown) => void) => { listeners.set(name, handler); return () => listeners.delete(name); },
@@ -412,12 +412,12 @@ export async function runPanelRegressions(host: HTMLElement, base: Record<string
     root.render(<ProviderQuota />); await settle(); await settle();
     assert(document.body.textContent?.includes("No limits reported"), "Absent quota looked like zero usage");
     const observedAtMs = Date.now();
-    const source = (sessionId: string, usedPercent: number) => ({ sessionId, title: `Conversation ${sessionId}`, report: {
-      providerId: "muse" as const, tier: "Standard", observedAtMs,
+    const report = (providerId: "muse" | "claude", usedPercent: number) => ({
+      providerId, tier: "Standard", observedAtMs,
       window: { usedPercent, windowDurationMins: 300, resetsAtMs: observedAtMs + 300 * 60_000 },
       weekly: { usedPercent: 125, resetsAtMs: observedAtMs - 60_000 },
-    } });
-    snapshot = { reports: [source("one", 0), source("two", 80)], truncated: false };
+    });
+    snapshot = { reports: [], latest: [report("claude", 0), report("muse", 80)] };
     const invalidate = () => listeners.get("state")?.({ command: "provider-usage" });
     const before = reads;
     for (let index = 0; index < 20; index++) invalidate();
@@ -425,12 +425,11 @@ export async function runPanelRegressions(host: HTMLElement, base: Record<string
     assert(reads === before + 1, "Quota invalidations were not coalesced");
     assert(document.body.textContent?.includes("0% used") && document.body.textContent?.includes("125% used"), "Quota values were clamped or hidden in the read-only viewer");
     assert(document.body.textContent?.includes("Reset time passed"), "Quota reset was presented as a new balance");
-    const sourceSelect = document.querySelector<HTMLSelectElement>('.provider-quota-select select')!;
-    sourceSelect.value = "two"; sourceSelect.dispatchEvent(new Event("change", { bubbles: true })); await settle();
-    assert(document.querySelector('.provider-quota-card')?.getAttribute("aria-label")?.includes("Conversation two"), "Quota selection combined accounts");
+    assert(Array.from(document.querySelectorAll(".provider-quota-card"), (card) => card.getAttribute("aria-label")).join() === "Claude Code limits,Muse Code limits" && document.querySelectorAll(".provider-quota-card :is(.agent-mark, .agent-glyph)").length === 2, "Each agent's limits are not shown with its mark");
+    assert(document.querySelector(".provider-quota-others")?.textContent?.startsWith("Antigravity: this agent doesn’t"), "An agent that reports no limits was not named");
     failure = true; invalidate(); await settle(); await settle();
     assert(document.querySelector('[role="alert"]')?.textContent?.includes("Snapshot unavailable"), "Quota failure was hidden");
-    assert(document.body.textContent?.includes("Last reported · may be out of date"), "Failed refresh discarded the last observation or left it looking fresh");
+    assert(document.body.textContent?.includes("Last reported "), "Failed refresh discarded the last observation or left it looking fresh");
     failure = false;
     root.render(<ProviderQuota refreshNonce={1} />);
     await settle(); await settle();
@@ -439,10 +438,10 @@ export async function runPanelRegressions(host: HTMLElement, base: Record<string
     let resolveRead!: (value: ProviderUsageSnapshot) => void;
     deferred = new Promise((resolve) => { resolveRead = resolve; });
     invalidate(); await settle();
-    snapshot = { reports: [], truncated: false };
+    snapshot = { reports: [], latest: [] };
     invalidate(); // Source closed while an older snapshot was in flight.
     deferred = undefined;
-    resolveRead({ reports: [source("closed", 99)], truncated: false });
+    resolveRead({ reports: [], latest: [report("claude", 99)] });
     await settle(); await settle();
     assert(document.body.textContent?.includes("No limits reported") && !document.querySelector('.provider-quota-card'), "An in-flight snapshot resurrected a closed quota source");
     root.render(null); await settle();

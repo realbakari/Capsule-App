@@ -241,7 +241,7 @@ it("lists Claude's reported limits, and gives a turn that hit one its reset time
   const { engine } = f.state;
   const sent = await engine.sendMessage({ sessionId: f.session.id, content: "Build it", agentId: "claude", mode: "chat" });
   await vi.waitFor(() => expect(engine.getRun(sent.run.id)?.status).toBe("failed"));
-  expect(engine.providerUsage().reports).toEqual([expect.objectContaining({ sessionId: f.session.id, report: expect.objectContaining({ providerId: "claude", weekly: expect.objectContaining({ usedPercent: 100 }) }) })]);
+  expect(engine.providerUsage()).toEqual([expect.objectContaining({ sessionId: f.session.id, report: expect.objectContaining({ providerId: "claude", weekly: expect.objectContaining({ usedPercent: 100 }) }) })]);
   expect(engine.getRun(sent.run.id)?.error).toMatch(/^You've hit your limit\. Resets on .+\.$/u);
 });
 

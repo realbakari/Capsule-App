@@ -492,7 +492,7 @@ export async function runSettingsRegressions(host: HTMLElement) {
   await check("usage never shows one range under another's name", async (scope, render) => {
     localStorage.setItem("capsule.usageWindowDays", "7");
     const usage = (tokens: number) => ({ totals: { input: tokens }, requests: 1, sessions: 1, byDay: [], byProvider: [], byModel: [] });
-    await render(<UsageView />, {}, { providerUsage: async () => ({ reports: [], truncated: false }), usageSummary: async (days: number) => { if (days !== 7) throw new Error("Disk busy"); return usage(7_000_000); } });
+    await render(<UsageView />, {}, { providerUsage: async () => ({ reports: [], latest: [] }), usageSummary: async (days: number) => { if (days !== 7) throw new Error("Disk busy"); return usage(7_000_000); } });
     await until(() => scope.querySelector(".usage-tiles")?.textContent?.includes("7M"), "No figures");
     button(scope, "30 days")!.click();
     await alert(scope, "Disk busy");
@@ -502,17 +502,12 @@ export async function runSettingsRegressions(host: HTMLElement) {
     localStorage.removeItem("capsule.usageWindowDays");
   });
 
-  await check("limits past their reset are not at limit, and the card stays put", async (scope, render) => {
-    const now = Date.now(); let changed: (payload: unknown) => void = () => {};
-    const source = (id: string, used: number, at: number) => ({ sessionId: id, title: id, report: { providerId: "muse", tier: "Pro", observedAtMs: at, window: { usedPercent: used, resetsAtMs: at - 1000, windowDurationMins: 300 }, weekly: { usedPercent: 10, resetsAtMs: now + 86_400_000 } } });
-    let reports = [source("first", 100, now)];
-    await render(<ProviderQuota />, {}, { providerUsage: async () => ({ reports }), on: (event: string, listen: (payload: unknown) => void) => { if (event === "state") changed = listen; return () => {}; } });
+  await check("limits past their reset are not at limit", async (scope, render) => {
+    const now = Date.now();
+    const latest = [{ providerId: "muse", tier: "Pro", observedAtMs: now, window: { usedPercent: 100, resetsAtMs: now - 1000, windowDurationMins: 300 }, weekly: { usedPercent: 10, resetsAtMs: now + 86_400_000 } }];
+    await render(<ProviderQuota />, {}, { providerUsage: async () => ({ reports: [], latest }), on: () => () => {} });
     const windowed = await until(() => scope.querySelector<HTMLElement>(".provider-quota-window"), "No limits");
     assert(windowed.dataset.tone !== "over" && !windowed.textContent?.includes("at limit"), "An expired limit still says at limit");
-    reports = [source("second", 20, now + 1000), ...reports];
-    changed({ command: "provider-usage" });
-    const select = await until(() => scope.querySelector<HTMLSelectElement>(".provider-quota-select select"), "No choice of source");
-    assert(select.value === "first", "A newer report changed the conversation on its own");
   });
 
   await check("the process monitor rests while hidden and is brief", async (scope, render) => {

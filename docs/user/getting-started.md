@@ -22,7 +22,7 @@ The control at the end of that row sets permissions, before and after the first 
 
 - Send a message to steer Claude Code, Codex or OpenCode during the turn. Other agents read it when the turn ends.
 - **Stop** asks the agent to stop. If it has not answered after a few seconds, **Force stop** appears.
-- When the turn ends, its steps fold under **Worked for…**. Open that row to see commands, output and the agent's notes. Long output keeps only its first and last lines.
+- Everything an agent does between two messages is one line, such as **Read 3 files, ran 2 commands**. Open it to see each step, and a step to see its output. When the turn ends, the lines fold under **Worked for…**. Long output keeps only its first and last lines.
 - If a send fails, your draft comes back to the message box.
 - **Keep computer awake** in **Settings → General** stops your computer from sleeping during a turn.
 

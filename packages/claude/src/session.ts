@@ -7,7 +7,7 @@ import { query, type Query, type ModelInfo, type SDKMessage, type SDKResultMessa
 import { endLeftovers, spawnCommand, stopChild } from "@capsule/process";
 import { AgentAuthRequiredError, AgentTimeoutError, MANAGED_MCP, withDeadline, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession, type SteerTranscript } from "@capsule/acp";
 import type { BackgroundTask, ContextBreakdown } from "@capsule/shared";
-import { changeBetween, changeFromHunks, changesAsText, isAgentCommand, drasticCommand, drasticPowerShell, formatResetTime, mcpElicitationRefusal, ownToolLabel, permissionSubject, readableToolName, readDelegationDetails, sanitizeDisplayText, readMcpElicitation, readRequestReason, subagentTitle, type PermissionSubject, type ToolFileChange, readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readClaudeSubscriptionUsage, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ProviderSubscriptionUsage, type ReportedContextUsage, returnedPictures } from "@capsule/shared";
+import { changeBetween, changeFromHunks, changesAsText, isAgentCommand, drasticCommand, drasticPowerShell, formatResetTime, mcpElicitationRefusal, ownToolLabel, permissionSubject, readableToolName, readDelegationDetails, sanitizeDisplayText, readMcpElicitation, readRequestReason, subagentTitle, type PermissionSubject, type ToolFileChange, readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readClaudePlanUsage, readClaudeSubscriptionUsage, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ProviderSubscriptionUsage, type ReportedContextUsage, returnedPictures } from "@capsule/shared";
 import { confirmsGoal, goalProgress, localReply, reportedGoal, savedOutcome, type ClaudeGoal } from "./goal.js";
 import { ClaudePlan } from "./plan.js";
 import { ClaudeInput } from "./input.js";
@@ -132,6 +132,8 @@ export class DirectClaudeSession implements DirectAgentSession {
   /** Everything this session has used, as Claude counts it up. Unknown until it says, for a resumed conversation. */
   private spent?: ReturnType<typeof totalUsage>;
   private subscriptionUsage?: ProviderSubscriptionUsage;
+  /** When Claude was last asked for its limits. */
+  private limitsAskedAt = 0;
   /** Subagents worked since the last count. */
   private helped = false;
   private readonly streamed = new Set<string>();
@@ -253,6 +255,7 @@ export class DirectClaudeSession implements DirectAgentSession {
       if (this.closed) throw new Error(this.stderr || "Claude exited during initialization.");
       this.ready = true;
       this.emitter.emit("configuration");
+      if (!probe) void this.askLimits();
     } catch (error) {
       await this.close();
       if (this.stderr.includes("--thinking-display")) throw new Error("This version of Claude Code is too old for Capsule. Update Claude Code, then send again.");
@@ -499,6 +502,7 @@ export class DirectClaudeSession implements DirectAgentSession {
     turn.settle();
     if (error) turn.reject(error);
     else turn.resolve({ stopReason });
+    void this.askLimits();
   }
   private async read(connection: Query): Promise<void> {
     try {
@@ -924,6 +928,17 @@ export class DirectClaudeSession implements DirectAgentSession {
     const failed = missing("failed"), signIn = missing("needs-auth");
     if (failed) this.emitter.emit("notice", { text: `Claude could not connect to ${failed}, so it works without those tools. Test it in Settings > MCP servers.` });
     if (signIn) this.emitter.emit("notice", { text: `${signIn} needs you to sign in before Claude can use it.` });
+  }
+
+  /** Claude names its limits by itself only when one is near, so it is asked: once it runs and after a turn, a minute apart at least. */
+  private async askLimits(): Promise<void> {
+    if (!this.connection || !this.running || Date.now() - this.limitsAskedAt < 60_000) return;
+    this.limitsAskedAt = Date.now();
+    try {
+      // The SDK may still change this call. Without it, or for an account with no plan, only what Claude reports by itself is shown.
+      const report = readClaudePlanUsage(await this.inTime(this.connection.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })), Date.now());
+      if (report && !this.closed) { this.subscriptionUsage = report; this.emitter.emit("subscription-usage"); }
+    } catch { /* The limits are a courtesy: a turn never waits for them or fails with them. */ }
   }
 
   /** A limit that stops Claude now. One it is only near does not, nor one that paid credits cover, which is said once. */

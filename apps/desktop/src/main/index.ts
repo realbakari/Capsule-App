@@ -2647,7 +2647,10 @@ function registerIpc(): void {
   handleArgs(IPC_CHANNELS.usageSummary, [num], (days: number) =>
     requireEngine().usageSummary(days),
   );
-  handle(IPC_CHANNELS.providerUsage, () => requireEngine().providerUsage());
+  handle(IPC_CHANNELS.providerUsage, () => {
+    const reports = requireEngine().providerUsage();
+    return { reports, latest: reportedLimits(reports) };
+  });
   handle(IPC_CHANNELS.turnDiff, (runId, options) => {
     const value = options as { relative?: unknown; summaryOnly?: unknown; ignoreWhitespace?: unknown; whole?: unknown } | undefined;
     const channel = IPC_CHANNELS.turnDiff;
@@ -2958,9 +2961,9 @@ function trayInput(): TrayMenuInput {
 
 let lastLimits: LastLimits | undefined;
 /** The last report from each agent. Read as reports arrive too, since one goes with its conversation. */
-function reportedLimits() {
+function reportedLimits(reports = engine?.providerUsage() ?? []) {
   lastLimits ??= new LastLimits(path.join(userDataDir(), "usage-limits.json"));
-  return lastLimits.see(engine?.providerUsage() ?? { reports: [], truncated: false });
+  return lastLimits.see(reports);
 }
 
 /** One of the small pages beside the workspace's own. */

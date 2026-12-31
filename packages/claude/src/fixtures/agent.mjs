@@ -152,6 +152,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         categories: [{ name: "Memory files", tokens: 1200, kind: "used" }, { name: "Messages", tokens: 9000, kind: "used" }, { name: "Skills", tokens: 0, kind: "used" },
           { name: "MCP tools", tokens: 4000, kind: "deferred" }, { name: "Free space", tokens: 105800, kind: "free" }], memoryFiles: [{ path: "/work/app/CLAUDE.md", type: "Project", tokens: 1200 }] });
     }
+    else if (type === "get_usage" && scenario === "plan") respond(message, { session: {}, subscription_type: "max", rate_limits_available: true, behaviors: null,
+      rate_limits: { five_hour: { utilization: 31, resets_at: "2030-01-01T00:00:00Z" }, seven_day: { utilization: 64, resets_at: "2030-01-05T16:00:00Z" } } });
     else if (type === "stop_task") { respond(message); left = left.filter((task) => task.task_id !== message.request.task_id); system("background_tasks_changed", { tasks: left }); }
     else failure(message, "Unsupported control");
   } else if (message.type === "user") {

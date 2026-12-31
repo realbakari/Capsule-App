@@ -32,7 +32,7 @@ describe("the menu bar panel", () => {
     const folder = mkdtempSync(path.join(tmpdir(), "capsule-limits-")), file = path.join(folder, "limits.json");
     folders.push(folder);
     const report = (providerId: "claude" | "codex", observedAtMs: number, usedPercent: number): ProviderSubscriptionUsage => ({ providerId, observedAtMs, window: { usedPercent, resetsAtMs: 9_000, windowDurationMins: 300 } });
-    const snapshot = (...reports: ProviderSubscriptionUsage[]) => ({ reports: reports.map((item) => ({ sessionId: "s", title: "T", report: item })), truncated: false });
+    const snapshot = (...reports: ProviderSubscriptionUsage[]) => reports.map((item) => ({ sessionId: "s", title: "T", report: item }));
     const limits = new LastLimits(file);
     // Two conversations of one agent: the newer report is the one that holds.
     expect(limits.see(snapshot(report("codex", 200, 40), report("codex", 100, 30), report("claude", 150, 10)))).toEqual([report("claude", 150, 10), report("codex", 200, 40)]);

@@ -86,7 +86,7 @@ describe("paired commands across disconnects", () => {
     socket.open(); socket.frame({ type: "ready" });
     const request = bridge.providerUsage();
     expect(socket.sent[1]?.channel).toBe("providerUsage");
-    const report = { reports: [], truncated: false };
+    const report = { reports: [], latest: [] };
     socket.frame({ type: "result", id: socket.sent[1]?.id, result: report });
     await expect(request).resolves.toEqual(report);
     const changed = vi.fn();

@@ -6,9 +6,9 @@ Open **Usage** from the chart icon at the foot of the sidebar, or from the comma
 
 **Limits** shows what an agent last reported about its account: how much of each window you have used and when it resets. A bar turns amber at 80% and red at 100%. The tick on it marks even use, so past the tick you are using the allowance faster than it refills.
 
-This is the last report, not a live balance. Capsule labels reports that may be out of date.
+This is the last report, not a live balance. A report more than five minutes old shows when it was made.
 
-Claude Code, Codex and Muse Code report limits while they work on this computer. Other agents do not. If several conversations report limits, choose one. They may use different accounts, so Capsule never adds them up.
+Claude Code, Codex and Muse Code report their plan's limits when a conversation runs on this computer. Each has its own card, which stays after the conversation closes and after you restart Capsule. An account that pays by use, such as one with an API key, has no plan limits to show. Other agents do not tell other apps about their limits, and the page names the ones you have installed.
 
 When a limit stops a turn, the conversation offers **Resume at reset**, **Retry now** and **Continue with another agent**.
 

@@ -280,9 +280,16 @@ after a Stop.
 
 ### Reported limits
 
-`providerUsage` is a read. It returns what agents already reported, for at most
-128 active conversations, and cannot start or ask an agent. Nothing is stored
-and reports are never added into a balance.
+`providerUsage` is a read, and cannot start or ask an agent. `reports` holds what each
+running conversation's agent reported, for its status line. `latest` holds the newest
+from each agent, which `LastLimits` keeps in `usage-limits.json`. Reports are never added
+into a balance.
+
+- Codex and Muse send theirs unasked. Claude sends one only near a limit, so
+  `askLimits` asks the running CLI once it starts and after a turn, at least a minute
+  apart. The SDK marks that call experimental: when it fails, or the account has no
+  plan, only what Claude sends by itself is shown. A turn never waits for it.
+- No ACP agent has a way to report a plan's limits.
 
 ## Gateway lifecycle
 

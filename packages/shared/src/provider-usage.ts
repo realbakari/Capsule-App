@@ -23,12 +23,11 @@ export interface ProviderUsageSource {
 }
 
 export interface ProviderUsageSnapshot {
-  /** Empty means no running source has reported; it never means zero usage. */
+  /** From conversations that run now, newest first. Empty means none has reported; it never means zero usage. */
   reports: ProviderUsageSource[];
-  truncated: boolean;
+  /** The newest from each agent, kept after its conversation ends and after a restart. */
+  latest: ProviderSubscriptionUsage[];
 }
-
-export const MAX_PROVIDER_USAGE_SOURCES = 128;
 
 function validTimestamp(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 8.64e15;
@@ -75,6 +74,15 @@ export function readClaudeSubscriptionUsage(value: unknown, previous: ProviderSu
   const quota = readWindow({ usedPercent: row.status === "rejected" ? Math.max(100, share ?? 0) : share, resetsAtMs: typeof row.resetsAt === "number" ? row.resetsAt * 1000 : undefined });
   if (!quota) return undefined;
   return { ...previous, providerId: "claude", observedAtMs, ...(row.rateLimitType === "seven_day" ? { weekly: quota } : { window: { ...quota, windowDurationMins: 300 } }) };
+}
+
+/** Claude's answer when asked for its plan's use: both allowances at once, as percentages. One with no reset has not begun. */
+export function readClaudePlanUsage(value: unknown, observedAtMs: number): ProviderSubscriptionUsage | undefined {
+  const row = record(value), limits = record(row.rate_limits), tier = readTier(row.subscription_type);
+  const [window, weekly] = [limits.five_hour, limits.seven_day].map(record).map(({ utilization, resets_at }) => readWindow({
+    usedPercent: typeof utilization === "number" ? Math.round(utilization) : undefined, resetsAtMs: typeof resets_at === "string" ? Date.parse(resets_at) : undefined }));
+  if (!window && !weekly) return undefined;
+  return { providerId: "claude", observedAtMs, ...(tier ? { tier } : {}), ...(window ? { window: { ...window, windowDurationMins: 300 } } : {}), ...(weekly ? { weekly } : {}) };
 }
 
 /** A report Capsule wrote to its own file, read back as unchecked as any other. */
