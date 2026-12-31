@@ -387,12 +387,11 @@ export class Teams {
     if (!found) return;
     const { team, member: me } = found;
     const waiting = this.pendingTags(team, me);
-    // Only channel wakes put (message/task N) on every header; unseen team wakes omit numbers.
+    // A channel's wake numbers every message, so it delivers those and no others. A team's leaves the numbers out.
     const deliveredSeqs = isChannel(team) && content ? wakeMessageSeqs(content) : [];
-    const delivered = new Set(deliveredSeqs);
-    const taken = delivered.size ? waiting.filter((seq) => delivered.has(seq)) : waiting;
-    const kept = delivered.size ? waiting.filter((seq) => !delivered.has(seq)) : [];
-    if (!taken.length && !deliveredSeqs.length) return;
+    const taken = isChannel(team) ? waiting.filter((seq) => deliveredSeqs.includes(seq)) : waiting;
+    const kept = waiting.filter((seq) => !taken.includes(seq));
+    if (!waiting.length && !deliveredSeqs.length) return;
     const readTo = Math.max(me.readTo, ...taken, ...deliveredSeqs, this.wakeContent(team, { ...me, waiting: taken }).at(-1)?.seq ?? 0);
     const turnTags = taken.length ? taken : (me.turnTags?.length ? me.turnTags : deliveredSeqs);
     const saved = this.saveMember(team, me, {

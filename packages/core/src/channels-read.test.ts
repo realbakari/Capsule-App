@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { TeamMessage } from "@capsule/shared";
 import type { CapsuleEngine } from "./engine.js";
+import type { Teams } from "./teams.js";
 import { engineIn, repositoryFixture } from "./test-fixture.js";
 
 type Row = { number: number; thread?: number; from: string; text: string };
@@ -180,6 +181,23 @@ describe("reading a channel", { timeout: 60_000 }, () => {
     await engine.updateChannel(channel.id, { type: "continue" });
     await quiet(engine, [claude, codex]);
     expect(engine.listRuns(codex).filter((run) => run.prompt.includes("check the form"))).toHaveLength(1);
+    expect((await read(codex)).numbers).not.toContain(tag);
+    await engine.stop();
+  });
+
+  it("does not take a wake without message numbers for the tags that wait", async () => {
+    const { engine, channel, read, say, posts, member, claude, codex } = await open();
+    await engine.sendMessage({ sessionId: codex, content: "Own work" });
+    await say("@codex check the form");
+    const tag = posts().at(-1)!.seq;
+    // No version sends such a wake. Written here by hand, as if a saved queue held one.
+    const { teams } = engine as unknown as { teams: Teams };
+    teams.received(codex, "New in the channel #launch:\n\n**The person**:\n> older note");
+    expect(member("codex").waiting).toEqual([tag]);
+    expect(member("codex").turnTags).toBeUndefined();
+    await quiet(engine, [claude, codex]);
+    expect(engine.listRuns(codex).filter((run) => run.prompt.includes("check the form"))).toHaveLength(1);
+    expect(engine.readChannelThread(channel.id, tag).filter((message) => message.from === "codex")).toHaveLength(1);
     expect((await read(codex)).numbers).not.toContain(tag);
     await engine.stop();
   });
