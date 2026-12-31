@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
 import { MockAgentRuntime } from "@capsule/openclaw";
@@ -110,11 +111,47 @@ it("trusts and revokes a project folder", async () => {
   const engine = await open();
   await engine.start();
   const created = project(engine, { hooks: { TurnEnd: [{ hooks: [{ type: "command", command: "make notify" }] }] } });
-  expect(engine.getConfigDiagnostics(created.id).trust).toMatchObject({ trusted: false, pending: [{ kind: "hook" }] });
-  expect(engine.trustProject(created.id, true).project?.trusted).toBe(true);
+  expect((await engine.getConfigDiagnostics(created.id)).trust).toMatchObject({ trusted: false, pending: [{ kind: "hook" }] });
+  expect((await engine.trustProject(created.id, true)).project?.trusted).toBe(true);
   expect(engine.config.extended(created.workingDirectory).hooks.TurnEnd).toHaveLength(1);
-  expect(engine.trustProject(created.id, false).project?.trusted).toBe(false);
+  expect((await engine.trustProject(created.id, false)).project?.trusted).toBe(false);
   expect(engine.config.extended(created.workingDirectory).hooks).toEqual({});
+});
+
+it.skipIf(process.platform === "win32")("runs Git in a folder whose own settings start a program only once it is trusted", async () => {
+  const { open, project } = fixture();
+  const engine = await open();
+  await engine.start();
+  const created = project(engine), root = realpathSync(created.workingDirectory!), key = path.join(root, ".git");
+  const configure = (...args: string[]) => execFileSync("git", args, { cwd: root });
+  configure("init", "-q");
+  configure("config", "core.sshCommand", "relay --fast");
+  const state = vi.fn();
+  engine.events.on("state", state);
+  await expect(engine.gitStatus(created.id)).rejects.toThrow("relay --fast");
+  expect(state).toHaveBeenCalledWith({ command: "config-updated" });
+  const list = async () => (await engine.getConfigDiagnostics(created.id)).trust!;
+  const ids = async () => (await list()).pending.flatMap((item) => item.ids ?? []);
+  const waits = { trusted: false, pending: [{ kind: "git", detail: "core.sshcommand: relay --fast", path: path.join(key, "config") }] };
+  expect(await list()).toMatchObject(waits);
+  // A folder trusted without this list, before there was one or from the command palette, still asks.
+  await engine.trustProject(created.id, true);
+  expect(await list()).toMatchObject(waits);
+  // The list changes while the notice is open. The yes is for what it showed.
+  const shown = await ids();
+  configure("config", "core.gitProxy", "other");
+  await engine.trustProject(created.id, true, shown);
+  expect(await list()).toMatchObject({ trusted: false, pending: [{ detail: "core.gitproxy: other" }] });
+  await expect(engine.gitStatus(created.id)).rejects.toThrow("a program: other");
+  await engine.trustProject(created.id, true, await ids());
+  expect(await list()).toMatchObject({ trusted: true, pending: [] });
+  expect((await engine.gitStatus(created.id)).isRepo).toBe(true);
+  // A no covers every answer, also for a program that is not there just now.
+  configure("config", "--unset", "core.gitProxy");
+  await engine.trustProject(created.id, false);
+  configure("config", "core.gitProxy", "other");
+  expect((await list()).pending).toHaveLength(2);
+  await expect(engine.gitStatus(created.id)).rejects.toThrow("2 programs");
 });
 
 it("reads no file in safe mode and refuses to save preferences", async () => {

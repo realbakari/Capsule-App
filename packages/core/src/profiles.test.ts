@@ -215,7 +215,7 @@ it("lets a command loosen a conversation only for the person at this computer, i
   await f.engine.updateBoardCard(child, { type: "start" });
   await vi.waitFor(() => expect(f.engine.listRuns(child)[0]?.completedAt).toBeTruthy(), { timeout: 10_000 });
   expect(permission(child)).toBe("strict");
-  f.engine.trustProject(f.project.id, true);
+  await f.engine.trustProject(f.project.id, true);
   expect(await start("/theirs now")).toBe("approve-all");
 }, 40_000);
 

@@ -147,15 +147,22 @@ export const PENDING_KIND_LABELS: Record<PendingTrustItem["kind"], string> = {
   "status-line": "Status line command",
   environment: "Environment",
   "claude-setting": "Claude setting",
+  git: "Git setting",
 };
 
-/** What the open project wants to run once trusted. Empty when it is trusted or the diagnostics are another project's. */
+/**
+ * What the open project wants to run once trusted. Empty when the diagnostics are another project's.
+ * A trusted project can still wait for a repository inside it, which is trusted by itself.
+ */
 export function pendingTrust(snapshot: ConfigSnapshot | undefined, diagnostics: ConfigDiagnostics | undefined): PendingTrustItem[] {
   const project = snapshot?.project;
   const trust = diagnostics?.trust;
-  if (!project || !trust || project.trusted || trust.root !== project.root) return [];
-  return trust.pending;
+  if (!project || !trust || trust.root !== project.root) return [];
+  return project.trusted ? trust.pending.filter((item) => item.kind === "git") : trust.pending;
 }
+
+/** The Git programs a list showed, to send with the yes to it. */
+export const shownPrograms = (items: readonly PendingTrustItem[]): string[] => items.flatMap((item) => item.ids ?? []);
 
 /** The broken files already announced, by path, with the error each was announced for. */
 export type AnnouncedBreaks = ReadonlyMap<string, string>;

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { assertGitAllowed } from "./git-trust.js";
 import { CAPSULE_IDENTITY, FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, git, inRepository, repositoryRoot, snapshotInRepository } from "./git-process.js";
 import { linksGitWouldFollow, linksOnTheWay } from "./folder-links.js";
 import { ignoredByTree } from "./ignored.js";
@@ -85,6 +86,7 @@ export async function gitCommonDir(cwd: string): Promise<string> {
 export async function captureCheckpoint(cwd: string, ref: string, options: { timeout?: number; skipLarge?: boolean } = {}): Promise<{ ok: boolean; detail: string; revision?: WorkspaceRevision; notRepository?: boolean }> {
   return snapshotInRepository(cwd, async () => {
     try {
+      await assertGitAllowed(cwd);
       const place = existsSync(cwd) ? await snapshotPlace(cwd) : undefined;
       // Nothing to save is not a snapshot that failed.
       if (!place) return { ok: false, detail: "Not a Git repository.", notRepository: true };

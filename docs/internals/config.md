@@ -154,6 +154,33 @@ Until then:
   it (`holdLooserPermissions`), and a project profile's `permission` is held to
   the same value. What was asked for is listed as a pending `permission`.
 
+### Git
+
+`.git/config` and `.git/hooks` can start programs from commands as plain as `git status`.
+`packages/filesystem/src/git-trust.ts` reads them first, and every place that starts Git, or `gh`,
+asks it: `git`, `gitExcerpt`, `gitWaiting`, `runAsync` in `github.ts`, and the direct reads in
+`file-index.ts` and `ignored.ts`. A new one must ask too.
+
+- Only the `local` and `worktree` scopes count. The four hooks Git LFS writes are recognised line
+  by line, because all they do is start the person's own `git lfs`.
+- Each program has a yes of its own, kept in the same store under the Git directory, which linked
+  worktrees share. Its key is a digest of the setting, the value, and the contents of every file the
+  command names. `core.hooksPath` has one more key for each hook in its folder, and
+  its line in the list names the hooks that wait. So a new or changed
+  program asks again, an edited script or hook does too, and removing one asks nothing. A file that only the script itself
+  names is not compared.
+- `trustProject` gets the ids of the programs the person saw and allows only those. An id is good for
+  one run of Capsule, because a key is a digest of text that can hold a password and a paired device
+  can read the list. The notice keeps its list open while a Git program waits,
+  so the names are on screen before the yes. Without ids, as from the command palette, no Git program
+  is allowed.
+- Revoking takes back every program in the folder, whether or not it is still there.
+- Repositories inside another are found in its index and checked the same way.
+- Settings that cannot be read hold Git back. Nothing is remembered, so the next command asks again.
+- The reads that find this out (`rev-parse`, `config --list`, and `ls-files` with
+  `core.fsmonitor=false`) start nothing themselves.
+- A change is noticed by the time and size of the files, so a warm check starts no process.
+
 Some keys are never read from a project file, trusted or not. The registry's
 `scope` covers whole keys such as `commandSources`, `plugins`, `themeOverrides`
 and `personalInstructions`. The last would otherwise let a project send a file

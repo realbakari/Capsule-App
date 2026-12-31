@@ -3,6 +3,8 @@ import { git, gitWaiting, inRepository, repositoryRoot, FOLDER_WRITE_TIMEOUT, WI
 import fs from "node:fs";
 import { lstat, unlink, realpath, readdir } from "node:fs/promises";
 import path from "node:path";
+import { assertGitAllowed } from "./git-trust.js";
+import { isOffloaded, OFFLOADED_DATABASE } from "./offloaded.js";
 import { parseUnifiedDiff, type GitChange, type GitCommitScope, type GitStatus } from "@capsule/shared";
 import { hookFailure, readClientHooks, readTracking } from "./git-sync.js";
 import { operationName, readGitOperation } from "./git-operation.js";
@@ -28,6 +30,8 @@ export async function readGitStatus(workingDirectory?: string): Promise<GitStatu
         branches: [],
       };
     }
+    // A refused read must not look like a folder without a repository, which offers to make one.
+    await assertGitAllowed(workingDirectory);
     const gitDir = path.join(workingDirectory, ".git");
     const inside = await git(workingDirectory, ["rev-parse", "--is-inside-work-tree", "--show-toplevel", "--show-prefix"]);
     const [insideLine, toplevel, prefix] = inside.stdout.split(/\r?\n/).map((line) => line.trim());
@@ -92,11 +96,6 @@ export async function readGitStatus(workingDirectory?: string): Promise<GitStatu
  */
 const DISPLAY_READ = ["-c", "core.checkStat=minimal"];
 
-/** A file the system has offloaded to the cloud: reading it waits on a download that may never come. */
-export function isOffloaded(info: { size: number; blocks: number; isFile(): boolean }, platform = process.platform): boolean {
-  return platform === "darwin" && info.isFile() && info.size > 0 && info.blocks === 0;
-}
-
 /*
  * `git status --porcelain` says which files changed but not by how much.
  * A single `--numstat` covering both staged and unstaged work is one extra
@@ -157,8 +156,6 @@ async function utf16LineStats(workingDirectory: string, names: string[]): Promis
   for (const file of out.ok ? parseUnifiedDiff(await withUtf16Text(workingDirectory, out.stdout)) : []) if (file.converted) stats.set(file.path, { added: file.additions, removed: file.deletions });
   return stats;
 }
-
-export const OFFLOADED_DATABASE = "This repository's Git data is in iCloud and not downloaded to this Mac, so Git cannot read it. In Finder, Control-click the folder and choose Download Now.";
 
 /*
  * Git reads the index, its packs and loose objects; an offloaded one waits on

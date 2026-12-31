@@ -5,6 +5,8 @@ import { clearGhCache, enrichGitStatus, listPullRequests, mergePullRequest, poll
 
 const mocks = vi.hoisted(() => ({ spawn: vi.fn() }));
 vi.mock("node:child_process", async (original) => ({ ...await original<typeof import("node:child_process")>(), spawn: mocks.spawn }));
+// Answers go out in the order programs start, and these folders do not exist. git-trust.test.ts covers the check itself.
+vi.mock("./git-trust.js", () => ({ gitHeld: async () => undefined, assertGitAllowed: async () => undefined }));
 vi.mock("./avatars.js", () => ({ avatarsFor: async () => ({}) }));
 
 const row = { number: 3, url: "https://github.com/example/repo/pull/3", title: "Fix login" };

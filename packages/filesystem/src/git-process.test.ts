@@ -3,6 +3,10 @@ import { RepositoryQueue, git, gitExcerpt, gitOperation, inRepository } from "./
 import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { tmpdir } from "node:os";
+import { setGitTrust } from "./git-trust.js";
+
+// These repositories have hooks or filters of their own, in projects the person trusts. git-trust.test.ts covers the others.
+setGitTrust({ isTrusted: () => true });
 
 it("shares the repository lock with linked worktrees without blocking the event loop", async () => {
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "capsule-queue-")));

@@ -79,7 +79,7 @@ it("leaves an ask rule and an untrusted project's allow rule to the person", asy
   const second = await plain.engine.sendMessage({ sessionId: other.id, content: "[approval] change the router", mode: "chat", agentId: "general" });
   await vi.waitFor(() => expect(plain.engine.listApprovals("pending")).toHaveLength(1), { timeout: 8000 });
   expect(plain.engine.listRunEvents(second.run.id).some((event) => event.type === "approval.auto")).toBe(false);
-  plain.engine.trustProject(plain.project.id, true);
+  await plain.engine.trustProject(plain.project.id, true);
   const third = await plain.engine.sendMessage({ sessionId: (await plain.thread()).id, content: "[approval] change the router", mode: "chat", agentId: "general" });
   await settled(plain.engine, third.run.id);
   expect(plain.engine.getRun(third.run.id)?.status).toBe("completed");
@@ -96,7 +96,7 @@ it("refuses a prompt a PromptSubmit hook blocks, before anything is recorded", a
   expect(f.engine.listMessages(session.id)).toEqual([]);
   expect(f.engine.listRuns(session.id)).toEqual([]);
   expect(JSON.parse(readFileSync(path.join(f.profile, "seen.json"), "utf8"))).toMatchObject({ event: "PromptSubmit", prompt: "token sk-live-123", project_dir: f.root });
-  expect(f.engine.getConfigDiagnostics().runs.at(-1)).toMatchObject({ kind: "hook", exitCode: 2 });
+  expect((await f.engine.getConfigDiagnostics()).runs.at(-1)).toMatchObject({ kind: "hook", exitCode: 2 });
 });
 
 it("sends a hook's added context to the agent, and queues a TurnEnd follow-up once per turn", async () => {
@@ -116,12 +116,12 @@ it("sends a hook's added context to the agent, and queues a TurnEnd follow-up on
   await settled(f.engine, run.id);
   await vi.waitFor(() => expect(f.engine.listRunEvents(run.id).filter((event) => event.type === "hook.follow-up")).toHaveLength(1), { timeout: 8000 });
   expect(JSON.parse(readFileSync(path.join(f.profile, "turn.json"), "utf8"))).toMatchObject({ event: "TurnEnd", run: { status: "completed" } });
-  const turnEnds = () => f.engine.getConfigDiagnostics().runs.filter((record) => record.label === "TurnEnd").length;
-  const before = turnEnds();
+  const turnEnds = async () => (await f.engine.getConfigDiagnostics()).runs.filter((record) => record.label === "TurnEnd").length;
+  const before = await turnEnds();
   f.engine.listRuns(session.id);
   (f.engine as unknown as { events: { emit(name: string, run: Run): void } }).events.emit("run", f.engine.getRun(run.id)!);
   await new Promise((resolve) => setTimeout(resolve, 300));
-  expect(turnEnds()).toBe(before);
+  expect(await turnEnds()).toBe(before);
 });
 
 it("decides a direct agent's request by rule, and by a hook when no rule matches", async () => {
@@ -210,12 +210,12 @@ it("writes an always-allow rule to the file it names, and waits for trust before
   const f = await fixture();
   const rule = "execute(pnpm test *)";
   expect(() => f.engine.editPermissionRule({ op: "add", list: "allow", rule, scope: "local", projectId: f.project.id })).toThrow("Trust this project first");
-  f.engine.trustProject(f.project.id, true);
+  await f.engine.trustProject(f.project.id, true);
   f.engine.editPermissionRule({ op: "add", list: "allow", rule, scope: "local", projectId: f.project.id });
   f.engine.editPermissionRule({ op: "add", list: "deny", rule: "fetch(domain:example.com)", scope: "user" });
   expect(readFileSync(path.join(f.root, ".capsule", "settings.local.json"), "utf8")).toContain(rule);
   expect(readFileSync(path.join(f.configDir, "settings.json"), "utf8")).toContain("fetch(domain:example.com)");
-  const permissions = f.engine.getConfigDiagnostics(f.project.id).permissions;
+  const permissions = (await f.engine.getConfigDiagnostics(f.project.id)).permissions;
   expect(permissions.allow.map((entry) => [entry.value, entry.source.scope])).toEqual([[rule, "local"]]);
   expect(permissions.deny.map((entry) => [entry.value, entry.source.scope])).toEqual([["fetch(domain:example.com)", "user"]]);
 });
@@ -319,7 +319,7 @@ it("starts Claude again with the next message once its project's trust has chang
   const working = vi.spyOn(internal.direct, "working").mockReturnValue(true);
   const closed = vi.spyOn(internal, "closeHarnessSession").mockResolvedValue(undefined);
   vi.spyOn(internal, "spawnHarness").mockResolvedValue({ session });
-  f.engine.trustProject(f.project.id, true);
+  await f.engine.trustProject(f.project.id, true);
   const next = () => internal.ensureHarnessSession(session, "claude", "run");
   await next();
   expect(closed).not.toHaveBeenCalled();

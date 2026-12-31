@@ -6,6 +6,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { GitCommitScope } from "@capsule/shared";
 import { checkoutBranch, COMMIT_TIMEOUT, commitChanges, readGitStatus } from "./git.js";
 import { clearFetchState, commitsSince, fetchRemote, hookFailure, parseTracking, pullCurrentBranch, pushCurrentBranch, REMOTE_TIMEOUT } from "./git-sync.js";
+import { setGitTrust } from "./git-trust.js";
+
+// These repositories have hooks or filters of their own, in projects the person trusts. git-trust.test.ts covers the others.
+setGitTrust({ isTrusted: () => true });
 
 const roots: string[] = [];
 afterEach(() => {

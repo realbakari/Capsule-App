@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { homedir, tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
@@ -180,6 +181,9 @@ import {
   enrichGitStatus,
   listIssues,
   setPullRequestListener,
+  gitRepositories,
+  heldPrograms,
+  setGitTrust,
   FilesystemAdapter,
   initializeRepository,
   lastCommitSubject,
@@ -623,6 +627,7 @@ export class CapsuleEngine {
   private readonly repeatedFailures = new RepeatedFailures();
   /** Conversations whose Claude started before their project was trusted, or stopped being. */
   private readonly trustChanged = new Set<string>();
+  private readonly programNames = randomBytes(32);
   private userApprovedTools = new Set<string>();
   /** Why a thread's saved agent session could not be resumed, for its next turn to say so. */
   private readonly resumeFallbacks = new Map<string, string>();
@@ -1045,6 +1050,10 @@ export class CapsuleEngine {
     setPullRequestListener(() => {
       if (!this.stopped) this.events.emit("state", { command: "git-updated" });
     });
+    setGitTrust({
+      isTrusted: (key) => this.config.isTrusted(key),
+      onHeld: () => { if (!this.stopped) this.events.emit("state", { command: "config-updated" }); },
+    });
     this.bootstrapWorkspace();
     this.loadSettings();
     this.bindInboxToProjectless();
@@ -1192,6 +1201,7 @@ export class CapsuleEngine {
     for (const check of this.verificationPending.values()) check.controller.abort();
     setLoginStateListener(undefined);
     setPullRequestListener(undefined);
+    setGitTrust(undefined);
     this.directUnsub?.();
     this.stopAllPrWatch();
     for (const process of this.actionProcesses.values()) process.stop();
@@ -5181,8 +5191,11 @@ export class CapsuleEngine {
     return this.configFilePath({ kind: "settings", scope: input.scope, ...(input.projectId ? { projectId: input.projectId } : {}) });
   }
 
-  getConfigDiagnostics(projectId?: string): ConfigDiagnostics {
-    return this.config.diagnostics(this.configRoot(projectId));
+  async getConfigDiagnostics(projectId?: string): Promise<ConfigDiagnostics> {
+    const root = this.configRoot(projectId);
+    // When the settings cannot be read, whatever needed Git says so.
+    const held = root ? await heldPrograms(root).catch(() => []) : [];
+    return this.config.diagnostics(root, held.map(({ setting, command, path, keys }) => ({ kind: "git" as const, detail: `${setting}: ${command}`, path, ids: keys.map((key) => this.shownProgram(key)) })));
   }
 
   /** Write or remove one key in one settings file, then publish the result. */
@@ -5197,10 +5210,21 @@ export class CapsuleEngine {
     return this.config.ensureFile(target, this.configRoot("projectId" in target ? target.projectId : undefined));
   }
 
-  trustProject(projectId: string, trusted: boolean): ConfigSnapshot {
+  /** A key is a digest of text that can hold a password. A paired device may read this list, so it gets a name that is good for this run only. */
+  private shownProgram(key: string): string {
+    return createHmac("sha256", this.programNames).update(key).digest("hex");
+  }
+
+  /** `shown` holds the ids that came with the Git programs the person saw. One that came since, or was changed, waits for its own yes. */
+  async trustProject(projectId: string, trusted: boolean, shown: string[] = []): Promise<ConfigSnapshot> {
     const root = this.configRoot(projectId);
     if (!root) throw new Error("This project has no folder to trust.");
+    const held = trusted && shown.length ? await heldPrograms(root) : [];
     this.config.trust(root, trusted);
+    for (const key of held.flatMap(({ keys }) => keys)) if (shown.includes(this.shownProgram(key))) this.config.trust(key, true);
+    // A no takes back every program here, and fails aloud when it cannot say in which repositories they are.
+    if (!trusted) for (const { folder } of await gitRepositories(root)) this.config.trust(folder, false);
+    this.events.emit("state", { command: "git-updated" });
     this.applyConfigChange();
     // Claude reads a project's settings as it starts, so each one running starts again with its next message.
     for (const session of this.repos.listSessions(projectId)) {

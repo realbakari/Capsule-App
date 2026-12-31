@@ -63,15 +63,15 @@ it("runs a project command's shell only once the folder is trusted, and the user
   const untrusted = await f.send("/status");
   expect(untrusted.received?.content).toContain(`Team: ${UNTRUSTED_SHELL}`);
   expect(untrusted.events.find((event) => event.type === "command.expanded")?.message).toMatch(/wait until you trust this project/);
-  expect(f.engine.getConfigDiagnostics(f.project.id).trust?.pending).toContainEqual(expect.objectContaining({ kind: "command-shell", detail: "/status: echo from-team" }));
+  expect((await f.engine.getConfigDiagnostics(f.project.id)).trust?.pending).toContainEqual(expect.objectContaining({ kind: "command-shell", detail: "/status: echo from-team" }));
 
   const mine = await f.send("/mine");
   expect(mine.received?.content).toContain("Mine: from-me\n(exit 3)");
 
-  f.engine.trustProject(f.project.id, true);
+  await f.engine.trustProject(f.project.id, true);
   const trusted = await f.send("/status");
   expect(trusted.received?.content).toContain("Team: from-team");
-  expect(f.engine.getConfigDiagnostics().runs.map((record) => [record.kind, record.command, record.exitCode])).toEqual([
+  expect((await f.engine.getConfigDiagnostics()).runs.map((record) => [record.kind, record.command, record.exitCode])).toEqual([
     ["command-shell", "echo from-me; exit 3", 3],
     ["command-shell", "echo from-team", 0],
   ]);
@@ -101,7 +101,7 @@ it("lists commands for the menu and expands one for review without sending it", 
     problems: [],
     sources: {},
   });
-  f.engine.trustProject(f.project.id, true);
+  await f.engine.trustProject(f.project.id, true);
   expect(f.engine.listCommands(f.project.id).commands[0]?.shell).toBe("runs");
   await expect(f.engine.expandCommand({ projectId: f.project.id, text: "/draft caching" })).resolves.toEqual({ text: "Notes on caching: ok", attachments: [], problems: [] });
   await expect(f.engine.expandCommand({ projectId: f.project.id, text: "/nothing" })).rejects.toThrow("/nothing is not a Capsule command.");

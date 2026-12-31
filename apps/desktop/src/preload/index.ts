@@ -242,8 +242,8 @@ const api = {
   /** Creates the file or folder from a template when missing, opens it, and returns its path. */
   configOpenFile: (target: import("@capsule/shared").ConfigFileTarget): Promise<string> =>
     ipcRenderer.invoke(IPC_CHANNELS.configOpenFile, target),
-  configTrust: (projectId: string, trusted: boolean): Promise<import("@capsule/shared").ConfigSnapshot> =>
-    ipcRenderer.invoke(IPC_CHANNELS.configTrust, projectId, trusted),
+  configTrust: (projectId: string, trusted: boolean, shown?: string[]): Promise<import("@capsule/shared").ConfigSnapshot> =>
+    ipcRenderer.invoke(IPC_CHANNELS.configTrust, projectId, trusted, shown),
   configReload: (projectId?: string): Promise<import("@capsule/shared").ConfigSnapshot> =>
     ipcRenderer.invoke(IPC_CHANNELS.configReload, projectId),
   /** Adds or removes one permission rule in the user or project-local file. */

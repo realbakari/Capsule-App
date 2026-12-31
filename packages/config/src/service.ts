@@ -223,23 +223,28 @@ export class ConfigService {
   }
 
   trust(root: string, trusted: boolean): void {
-    if (trusted) this.trustStore.trust(root);
-    else this.trustStore.revoke(root);
+    if (trusted) return this.trustStore.trust(root);
+    this.trustStore.revoke(root);
+    // Every Git program trusted here goes too, whether or not it is still there. `keyFor` in git-trust.ts makes these keys.
+    for (const { root: key } of this.trustStore.list()) {
+      if (key.startsWith(path.resolve(root) + path.sep) && /^program-[0-9a-f]{64}$/u.test(path.basename(key))) this.trustStore.revoke(key);
+    }
   }
 
-  diagnostics(root?: string): ConfigDiagnostics {
+  /** `git` is what the folder's own Git settings would start, which waits for the same yes. */
+  diagnostics(root?: string, git: PendingTrustItem[] = []): ConfigDiagnostics {
     const userDir = this.paths.userDir;
     const runs = [...this.runLog];
     if (this.safeMode) {
       const skipped = (scope: ConfigSourceReport["scope"], file: string, kind: ConfigSourceReport["kind"] = "settings"): ConfigSourceReport => ({ kind, scope, path: file, state: "skipped" });
       const sources = [skipped("user", this.paths.userSettings), skipped("user", this.paths.keybindings, "keybindings")];
       if (root) sources.push(skipped("project", this.paths.settingsFile("project", root)), skipped("local", this.paths.settingsFile("local", root)));
-      return { safeMode: true, userDir, sources, problems: [], trust: root ? this.trustFor(root, []) : undefined, runs, permissions: { allow: [], ask: [], deny: [] }, hooks: {}, hooksDisabled: false };
+      return { safeMode: true, userDir, sources, problems: [], trust: root ? this.trustFor(root, [...git]) : undefined, runs, permissions: { allow: [], ask: [], deny: [] }, hooks: {}, hooksDisabled: false };
     }
     const resolution = this.resolve(root);
     const sources: ConfigSourceReport[] = [];
     const problems: ConfigProblem[] = [];
-    const pending: PendingTrustItem[] = [];
+    const pending = [...git];
     for (const { source, reading } of resolution.readings) {
       pending.push(...(reading?.pending ?? []));
       problems.push(...(reading?.problems ?? []));
@@ -970,7 +975,7 @@ export class ConfigService {
 
   private trustFor(root: string, pending: PendingTrustItem[]) {
     const entry = this.trustStore.list().find((item) => item.root === path.resolve(root));
-    return { root: path.resolve(root), trusted: Boolean(entry), ...(entry ? { trustedAt: entry.trustedAt } : {}), pending };
+    return { root: path.resolve(root), trusted: Boolean(entry) && !pending.some((item) => item.kind === "git"), ...(entry ? { trustedAt: entry.trustedAt } : {}), pending };
   }
 
   private trackProject(root: string): ProjectSources {

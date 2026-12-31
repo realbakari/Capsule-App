@@ -5,6 +5,10 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { GitRefName } from "@capsule/shared";
 import { createWorktree, rebaseFreshWorktree, removeWorktree, restoreWorktree, setAsideWorktree } from "./worktrees.js";
+import { setGitTrust } from "./git-trust.js";
+
+// These repositories have hooks or filters of their own, in projects the person trusts. git-trust.test.ts covers the others.
+setGitTrust({ isTrusted: () => true });
 
 const roots: string[] = [];
 afterEach(() => {

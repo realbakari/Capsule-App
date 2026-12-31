@@ -4,10 +4,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, it } from "vitest";
 import { parseUnifiedDiff } from "@capsule/shared";
-import { isOffloaded, OFFLOADED_DATABASE, readGitStatus, stageFile } from "./git.js";
+import { readGitStatus, stageFile } from "./git.js";
+import { isOffloaded, OFFLOADED_DATABASE } from "./offloaded.js";
 import { readGitDiff } from "./review-diff.js";
 import { readScopedDiff } from "./git-hunks.js";
 import { parseNumstat, parsePorcelain } from "./git-output.js";
+import { setGitTrust } from "./git-trust.js";
+
+// These repositories have hooks or filters of their own, in projects the person trusts. git-trust.test.ts covers the others.
+setGitTrust({ isTrusted: () => true });
 
 it("polls changed files without refreshing the user's index or disturbing staging", async () => {
   const root = mkdtempSync(path.join(tmpdir(), "capsule-index-read-"));

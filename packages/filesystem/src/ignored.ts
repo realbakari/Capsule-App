@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { appleGit } from "./apple-git.js";
 import { git } from "./git-process.js";
+import { assertGitAllowed, gitHeld } from "./git-trust.js";
 import { FILE_INDEX_TTL_MS, UNINDEXED_DIRECTORIES } from "./file-index.js";
 
 /*
@@ -19,7 +20,7 @@ const TIMEOUT_MS = 5_000;
 const cache = new Map<string, { ignored: ReadonlySet<string>; at: number }>();
 
 async function checkIgnore(root: string, paths: readonly string[]): Promise<Set<string> | undefined> {
-  if (await appleGit.missing()) return undefined;
+  if (await appleGit.missing() || await gitHeld(root)) return undefined;
   return new Promise((resolve) => {
     const child = execFile(
       "git",
@@ -54,6 +55,7 @@ export async function ignoredPaths(root: string, paths: readonly string[], now =
 /** Paths ignored under the rules on disk now, whether or not Git tracks them. Throws when Git cannot say. */
 export async function checkIgnored(root: string, paths: readonly string[], env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
   if (paths.length === 0) return [];
+  await assertGitAllowed(root);
   return new Promise((resolve, reject) => {
     const child = execFile("git", ["check-ignore", "--no-index", "--stdin", "-z"],
       { cwd: root, encoding: "utf8", timeout: 30_000, maxBuffer: 64 * 1024 * 1024, env: { ...env, GIT_OPTIONAL_LOCKS: "0" } },

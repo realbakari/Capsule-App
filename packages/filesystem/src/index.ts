@@ -15,6 +15,7 @@ export { applyHunk, checkHunks, readScopedDiff } from "./git-hunks.js";
 export { readBranchPatch, readGitDiff, readReviewTargets } from "./review-diff.js";
 
 export type { FileEntry };
+export { gitRepositories, heldPrograms, setGitTrust, INDEX_READ, indexReadEnvironment, type GitProgram, type GitRepository } from "./git-trust.js";
 export { changeGitOperation, operationName } from "./git-operation.js";
 export { cancelGit, cancellableGit, inRepository, pastCancelling, repositoryRoot } from "./git-process.js";
 export {

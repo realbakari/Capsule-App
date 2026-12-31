@@ -141,6 +141,16 @@ describe("settings files", () => {
     expect(service.diagnostics(project).trust?.trusted).toBe(false);
   });
 
+  it("takes back the Git programs of a folder, and no project inside it", () => {
+    const { open, project } = fixture();
+    const service = open();
+    const program = path.join(project, ".git", `program-${"0a".repeat(32)}`);
+    const inside = [path.join(project, "program-notes"), path.join(project, "program-1")];
+    for (const root of [project, program, ...inside]) service.trust(root, true);
+    service.trust(project, false);
+    expect([project, program, ...inside].map((root) => service.isTrusted(root))).toEqual([false, false, true, true]);
+  });
+
   it("keeps HTTP hooks and command MCP servers to the user file even in a trusted project", () => {
     const { open, write, projectFile, project } = fixture();
     write(projectFile, JSON.stringify({

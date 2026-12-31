@@ -6,6 +6,10 @@ import { afterEach, expect, it, vi } from "vitest";
 import { checkoutBranch, createBranch } from "./git.js";
 import * as gitProcess from "./git-process.js";
 import { checkoutPullRequestLocally, pullRequestRef } from "./pull-request-checkout.js";
+import { setGitTrust } from "./git-trust.js";
+
+// These repositories have hooks or filters of their own, in projects the person trusts. git-trust.test.ts covers the others.
+setGitTrust({ isTrusted: () => true });
 
 vi.mock("./git-process.js", async (original) => {
   const actual = await original<typeof import("./git-process.js")>();

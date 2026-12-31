@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { PendingTrustItem } from "@capsule/shared";
-import { PENDING_KIND_LABELS, pendingTrust, shortConfigPath } from "../../lib/config-view";
+import { PENDING_KIND_LABELS, pendingTrust, shortConfigPath, shownPrograms } from "../../lib/config-view";
 import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
 import { ShieldIcon } from "../shell/icons";
@@ -42,6 +42,8 @@ export function TrustNotice() {
   const asked = `${project?.projectId}:${agentId}`;
   if (!sessionId || !project || !concerns || notNow.has(asked)) return null;
   const desktop = api.isDesktop === true;
+  // A yes to a Git program is for the ones named here, so their names cannot be folded away.
+  const named = shownPrograms(pending).length > 0;
 
   return (
     <div className="trust-notice" role="status">
@@ -52,9 +54,11 @@ export function TrustNotice() {
           {desktop ? "." : " on the host computer."}
         </span>
         <span className="trust-notice-actions">
-        <button type="button" className="ghost" aria-expanded={expanded} onClick={() => setExpanded((open) => !open)}>
-          {expanded ? "Hide list" : "Show list"}
-        </button>
+        {!named && (
+          <button type="button" className="ghost" aria-expanded={expanded} onClick={() => setExpanded((open) => !open)}>
+            {expanded ? "Hide list" : "Show list"}
+          </button>
+        )}
         {desktop && (
           <button
             type="button"
@@ -63,7 +67,7 @@ export function TrustNotice() {
             onClick={() => {
               setBusy(true);
               setError(undefined);
-              void api.configTrust(project.projectId, true)
+              void api.configTrust(project.projectId, true, shownPrograms(pending))
                 .catch((caught: unknown) => setError(formatUserError(caught)))
                 .finally(() => setBusy(false));
             }}
@@ -76,7 +80,7 @@ export function TrustNotice() {
         </button>
         </span>
       </div>
-      {expanded && <TrustItems items={pending} />}
+      {(named || expanded) && <TrustItems items={pending} />}
       {error && <p className="trust-notice-error">{error}</p>}
     </div>
   );

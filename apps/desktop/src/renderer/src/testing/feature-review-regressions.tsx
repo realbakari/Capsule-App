@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { DEFAULT_CAPSULE_SETTINGS, type ApprovalRequest, type AutomationCreateInput, type AutomationUpdateInput, type AutomationView, type Project, type Session } from "@capsule/shared";
 import { ApprovalCards } from "../features/conversation/ApprovalCards";
 import { AutomationsSettings } from "../features/automations/AutomationsSettings";
+import { TrustNotice } from "../features/customization/TrustNotice";
 import { ImportSessionsProvider, useImportSessions } from "../features/import/ImportSessions";
 import { ShelfNote } from "../features/triage/ShelfNote";
 import { ToastProvider } from "../lib/toasts";
@@ -204,9 +205,9 @@ export async function runFeatureReviewRegressions(host: HTMLElement) {
 
     // One that waits for trust says so in place of the empty state, and can be trusted from here.
     const folder = "/p";
-    window.testWorkspace = { ...base, api: { ...(base as { api: object }).api, configTrust: async (id: string) => { calls.push(`trust:${id}`); } },
-      config: { safeMode: false, automations: [], project: { projectId: "p", root: folder, trusted: false } },
-      configDiagnostics: { trust: { root: folder, pending: [{ kind: "automation", detail: "Morning check", path: "/p/s.json" }, { kind: "hook", detail: "lint", path: "/p/s.json" }] } } } as never;
+    window.testWorkspace = { ...base, api: { ...(base as { api: object }).api, configTrust: async (id: string, _yes: boolean, shown: string[]) => { calls.push(`trust:${id}:${shown.join()}`); } },
+      sessions, sessionId: "s1", config: { safeMode: false, automations: [], project: { projectId: "p", root: folder, trusted: false } },
+      configDiagnostics: { trust: { root: folder, pending: [{ kind: "automation", detail: "Morning check", path: "/p/s.json" }, { kind: "hook", detail: "lint", path: "/p/s.json" }, { kind: "git", detail: "core.editor: tool", path: "/p/.git/config", ids: ["seen"] }] } } } as never;
     root.render(<AutomationsSettings key="untrusted" />);
     await settle();
     assert(!container.textContent?.includes("No automations yet.") && container.textContent?.includes("1 automation waits until you trust"), "A waiting automation reads as none");
@@ -214,7 +215,16 @@ export async function runFeatureReviewRegressions(host: HTMLElement) {
     assert(!calls.some((call) => call.startsWith("trust:")), "Trust did not ask first");
     assert(/automation “Morning check”; hook “lint”/u.test(String((confirming as { detail?: string } | undefined)?.detail)), "Trust does not name everything it lets run");
     confirming!.onConfirm();
-    await until(() => calls.includes("trust:p"), "Trust did nothing");
+    await until(() => calls.includes("trust:p:seen"), "Trust did nothing");
+
+    // The note above a thread names each Git program before its button can allow one. Other things may stay folded.
+    calls.length = 0;
+    root.render(<TrustNotice key="git" />);
+    await settle();
+    assert(container.querySelector(".trust-notice")?.textContent?.includes("core.editor: tool"), "The trust note offers a yes to a Git program it does not name");
+    assert(!button(container, "Hide list"), "The names can be folded away while the button allows them");
+    button(container, "Trust this project")!.click();
+    await until(() => calls.includes("trust:p:seen"), "The trust note did not allow what it showed");
     window.testWorkspace = base as never;
 
     calls.length = 0;

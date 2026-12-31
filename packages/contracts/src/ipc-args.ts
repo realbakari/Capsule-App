@@ -56,6 +56,13 @@ export const optStr: ArgParser<string | undefined> = (value, channel, index) => 
   return str(value, channel, index);
 };
 
+/** A list of ids, or nothing. */
+export const optIds: ArgParser<string[] | undefined> = (value, channel, index) => {
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value)) throw new IpcArgumentError(channel, index, `must be a list of ids, received ${describe(value)}`);
+  return value.map((item) => id(item, channel, index));
+};
+
 export const bool: ArgParser<boolean> = (value, channel, index) => {
   if (typeof value !== "boolean") {
     throw new IpcArgumentError(channel, index, `must be a boolean, received ${describe(value)}`);

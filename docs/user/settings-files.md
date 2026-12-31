@@ -59,6 +59,10 @@ it in Claude Code's own terminal, which asks for itself. In a worktree whose bra
 files, Claude uses the project's own. This covers the Claude that Capsule starts on
 this computer. Claude through the Gateway reads the repository's files as usual.
 
+A repository has Git settings of its own, and some of them start a program: a hook, a filter, a file watcher or a sign-in helper, for example. Even reading the status of a folder can start one. When a project's own Git settings name a program, Capsule does not run Git there until you trust the project. Review, branches and restore points wait, and so does the list of files to mention. Your yes covers the programs in the list you saw. When one is added or changed, or the script or hook it starts is edited, Capsule asks again about that one. A repository inside the project, such as a submodule, is asked about too. Git settings you made for your whole computer need no question, and that includes Git LFS.
+
+This holds back Capsule's own use of Git. An agent that runs Git itself still follows its permissions.
+
 A note above the conversation says that something is waiting. **Show list** names each item and its file. Choose **Trust this project** only after you read the list. You can revoke trust in **Settings → Diagnostics** or the command palette. Capsule remembers trust per folder on this computer.
 
 ## In the Settings screen
