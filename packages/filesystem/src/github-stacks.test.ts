@@ -59,11 +59,12 @@ describe("GitHub stack parsing", () => {
           s0: { pullRequest: { stack: { number: 3, size: 2, baseRefName: "main" }, stackEntry: { position: 1 } } },
           s1: { pullRequest: { stack: null, stackEntry: null } },
           s2: null,
+          s3: { pullRequest: { stack: null, stackEntry: null, viewerLatestReviewRequest: { id: "RR_1" } } },
         },
       }),
-      [4, 5, 6],
+      [4, 5, 6, 7],
     );
-    expect([...memberships]).toEqual([[4, { number: 3, size: 2, base: "main", position: 1 }]]);
+    expect([...memberships]).toEqual([[4, { stack: { number: 3, size: 2, base: "main", position: 1 } }], [7, { awaitsReview: true }]]);
   });
 
   it("keeps layer titles, draft state and expected revisions from a stack payload", () => {
@@ -147,6 +148,12 @@ describe("GitHub stack actions", () => {
     }];
     const run: ReadCommand = async () => ({ ok: false, stdout: "", stderr: "HTTP 502" });
     expect(await enrichPullRequestsWithStacks("/repo", items, run)).toEqual(items);
+  });
+
+  it("marks the pull requests that wait for the signed-in person", async () => {
+    const items = [7, 8].map((number) => ({ number, url: `https://github.com/acme/web/pull/${number}`, title: "One", isDraft: false, state: "OPEN" }));
+    const run: ReadCommand = async () => ({ ok: true, stderr: "", stdout: JSON.stringify({ data: { s0: { pullRequest: { viewerLatestReviewRequest: null } }, s1: { pullRequest: { viewerLatestReviewRequest: { id: "RR_1" } } } } }) });
+    expect((await enrichPullRequestsWithStacks("/repo", items, run)).map((item) => item.awaitsReview)).toEqual([undefined, true]);
   });
 
   it("says what a stopped rebase already changed on GitHub, and nothing it did not", async () => {

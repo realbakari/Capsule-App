@@ -137,18 +137,21 @@ export function stackMembershipQuery(
   for (const [index, number] of numbers.entries()) {
     if (!Number.isInteger(number) || number < 1) return undefined;
     aliases.push(
-      `s${index}: repository(owner: "${repo.owner}", name: "${repo.repo}") { pullRequest(number: ${number}) { stack { number size baseRefName } stackEntry { position } } }`,
+      `s${index}: repository(owner: "${repo.owner}", name: "${repo.repo}") { pullRequest(number: ${number}) { stack { number size baseRefName } stackEntry { position } viewerLatestReviewRequest { id } } }`,
     );
   }
   if (aliases.length === 0) return undefined;
   return `query PullRequestStackMemberships { ${aliases.join(" ")} }`;
 }
 
+type ListedExtras = Pick<GitPullRequest, "stack" | "awaitsReview">;
+
+/** Each pull request's stack, and whether the signed-in person's review is asked for. Only those with something to say. */
 export function parseStackMembershipsJson(
   raw: string,
   numbers: readonly number[],
-): Map<number, GitPullRequestStackMembership> {
-  const memberships = new Map<number, GitPullRequestStackMembership>();
+): Map<number, ListedExtras> {
+  const memberships = new Map<number, ListedExtras>();
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw) as unknown;
@@ -161,8 +164,9 @@ export function parseStackMembershipsJson(
   const rows = data as Record<string, unknown>;
   for (const [index, number] of numbers.entries()) {
     const node = rows[`s${index}`];
-    const membership = membershipFromNode(node);
-    if (membership) memberships.set(number, membership);
+    const stack = membershipFromNode(node);
+    const awaitsReview = Boolean((node as { pullRequest?: { viewerLatestReviewRequest?: unknown } | null } | null)?.pullRequest?.viewerLatestReviewRequest);
+    if (stack || awaitsReview) memberships.set(number, { ...(stack ? { stack } : {}), ...(awaitsReview ? { awaitsReview } : {}) });
   }
   return memberships;
 }
@@ -223,7 +227,7 @@ export async function enrichPullRequestsWithStacks(
   const repo = githubRepoFromPullRequestUrl(items[0]?.url);
   if (!repo || !isGithubDotCom(repo.host) || items.length === 0) return items;
   if (items.some((item) => githubRepoFromPullRequestUrl(item.url)?.repo !== repo.repo)) return items;
-  const memberships = new Map<number, GitPullRequestStackMembership>();
+  const extras = new Map<number, ListedExtras>();
   for (let start = 0; start < items.length; start += MEMBERSHIP_CHUNK) {
     const chunk = items.slice(start, start + MEMBERSHIP_CHUNK);
     const numbers = chunk.map((item) => item.number);
@@ -236,15 +240,9 @@ export async function enrichPullRequestsWithStacks(
       STACK_READ_TIMEOUT_MS,
     );
     if (!result.ok) continue;
-    for (const [number, membership] of parseStackMembershipsJson(result.stdout, numbers)) {
-      memberships.set(number, membership);
-    }
+    for (const [number, extra] of parseStackMembershipsJson(result.stdout, numbers)) extras.set(number, extra);
   }
-  if (memberships.size === 0) return items;
-  return items.map((item) => {
-    const stack = memberships.get(item.number);
-    return stack && stack.size >= 2 ? { ...item, stack } : item;
-  });
+  return items.map((item) => ({ ...item, ...extras.get(item.number) }));
 }
 
 export async function readPullRequestStack(

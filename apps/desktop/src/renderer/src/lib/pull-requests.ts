@@ -7,6 +7,9 @@ export function openPullRequest(pullRequest: GitPullRequest | undefined): GitPul
   return pullRequest?.state.toUpperCase() === "OPEN" ? pullRequest : undefined;
 }
 
+/** Someone is waiting for these, so they come before the rest. */
+export const reviewsFirst = (a: GitPullRequest, b: GitPullRequest) => Number(Boolean(b.awaitsReview)) - Number(Boolean(a.awaitsReview));
+
 export type PullRequestSort = "updated" | "created";
 
 export function visiblePullRequests(
@@ -20,6 +23,6 @@ export function visiblePullRequests(
     return terms.every((term) => text.includes(term));
   }).sort((a, b) => {
     const stamp = (item: GitPullRequest) => activityTime(sort === "created" ? item.createdAt : item.updatedAt);
-    return stamp(b) - stamp(a) || b.number - a.number;
+    return reviewsFirst(a, b) || stamp(b) - stamp(a) || b.number - a.number;
   });
 }

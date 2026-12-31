@@ -232,6 +232,9 @@ to read its summary, checks, comments and code. A required check that has not
 started is listed as **Pending**. **Merge blocked** beside the checks means they
 passed and GitHub still waits for something else, such as a review.
 
+Pull requests on github.com that ask for your review come first, marked **Review
+requested**. The heading says how many there are, even while the list is closed.
+
 When you work on a pull request in a worktree and already have its branch,
 Capsule uses your branch if it is only behind. If yours has commits of its own or
 is open somewhere else, Capsule leaves it alone and makes a second branch.

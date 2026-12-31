@@ -157,6 +157,8 @@ and stores no GitHub token.
 ### Reading
 
 - The list holds 50 and is cached for 2 minutes.
+- The list asks whether the signed-in person's review is wanted
+  (`viewerLatestReviewRequest`) in the same request as the stacks, so on github.com only.
 - A failed read backs off from 30 seconds, or 60 when rate limited, up to 15
   minutes. Refresh skips the ordinary wait but not a rate limit.
 - A read retries once on 502, 503 or 504. **A write never retries**, because the

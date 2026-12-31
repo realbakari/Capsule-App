@@ -2958,6 +2958,8 @@ select:focus,
 .panel-pr-checks.success { color: var(--green); }
 .panel-pr-checks.failure { color: var(--red); }
 .panel-pr-checks.pending { color: var(--yellow); }
+.panel-pr-waiting { color: var(--text); font-weight: 550; }
+summary > .panel-pr-waiting { font-size: var(--text-2xs); }
 /* A draft is not ready, whatever its checks came back as. */
 .panel-pr-checks.draft { color: var(--text-faint); }
 .panel-pr-meta {

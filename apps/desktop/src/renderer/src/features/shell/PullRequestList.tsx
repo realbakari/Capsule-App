@@ -35,6 +35,7 @@ export function PullRequestList({ items, loading, error, onRefresh, onSelect, on
   // Neither is a GitHub account nobody has signed in to: most local work never needs one.
   const signedOut = Boolean(error && /not signed in to GitHub/.test(error));
   const failed = Boolean(error) && !noRemote && !signedOut;
+  const waiting = items?.filter((item) => item.awaitsReview).length ?? 0;
   const refresh = <button className="chip" type="button" disabled={loading} onClick={onRefresh}>
     <RefreshIcon size={13} /> {loading ? "Refreshing…" : failed ? "Retry" : "Refresh"}
   </button>;
@@ -49,7 +50,8 @@ export function PullRequestList({ items, loading, error, onRefresh, onSelect, on
       <summary className="panel-pr-list-head">
         <ChevronRightIcon size={13} />
         <h4>Open pull requests{items && !noRemote && !signedOut ? ` (${items.length})` : ""}</h4>
-        {noRemote || signedOut || (loading && !items) ? <span className="faint">{noRemote ? "No GitHub remote" : signedOut ? "Not signed in" : "Loading…"}</span> : null}
+        {noRemote || signedOut || (loading && !items) ? <span className="faint">{noRemote ? "No GitHub remote" : signedOut ? "Not signed in" : "Loading…"}</span>
+          : waiting ? <span className="panel-pr-waiting">{waiting === 1 ? "1 waits for your review" : `${waiting} wait for your review`}</span> : null}
       </summary>
       <div className="pr-list-filters">
         {long ? <>
@@ -73,7 +75,7 @@ export function PullRequestList({ items, loading, error, onRefresh, onSelect, on
           <span className="panel-pr-number">#{item.number}</span>
           <span className="panel-pr-copy">
             <b>{item.title}</b>
-            <small>{[item.author, item.headRefName].filter(Boolean).join(" · ") || "Open pull request"}</small>
+            <small>{item.awaitsReview ? <><span className="panel-pr-waiting">Review requested</span> · </> : null}{[item.author, item.headRefName].filter(Boolean).join(" · ") || "Open pull request"}</small>
           </span>
           {/* A draft is grey whatever its checks say, so it never looks ready to
             * merge. "none" means no CI at all, so it shows no chip. */}

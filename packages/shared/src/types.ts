@@ -710,6 +710,8 @@ export interface GitPullRequest {
   createdAt?: string;
   updatedAt?: string;
   stack?: GitPullRequestStackMembership;
+  /** In a list: the signed-in person was asked to review it and has not yet. */
+  awaitsReview?: boolean;
 }
 
 export interface GitPullRequestActivity {

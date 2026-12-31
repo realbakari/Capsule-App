@@ -16,6 +16,10 @@ describe("pull request list controls", () => {
     expect(visiblePullRequests(items, "", "updated").map((item) => item.number)).toEqual([1, 2]);
     expect(items[0]?.number).toBe(1);
   });
+  it("puts what waits for your review first, whatever the order", () => {
+    const waiting = [items[0]!, { ...items[1]!, awaitsReview: true }];
+    expect(visiblePullRequests(waiting, "", "updated").map((item) => item.number)).toEqual([2, 1]);
+  });
   it("shows all items again after clearing the filter", () => {
     expect(visiblePullRequests(items, "missing", "updated")).toEqual([]);
     expect(visiblePullRequests(items, "  ", "updated")).toHaveLength(2);

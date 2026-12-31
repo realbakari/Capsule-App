@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import type { GitPullRequest } from "@capsule/shared";
 import { useAnchoredPopover } from "../../lib/anchored-popover";
 import { plural } from "../../lib/git-plan";
+import { reviewsFirst } from "../../lib/pull-requests";
 import { requestReviewPullRequest } from "../../lib/review-commands";
 import { useWorkspace } from "../../lib/workspace";
 import { formatUserError } from "../../lib/errors";
@@ -80,7 +81,7 @@ export function ProjectPullRequests({ projectId, projectName }: { projectId: str
         {!items && !error ? <p className="project-pulls-note">Loading pull requests…</p> : null}
         {error ? <p className="project-pulls-note" role="alert">{error}</p> : null}
         {items && items.length === 0 && !error ? <p className="project-pulls-note">No open pull requests.</p> : null}
-        {items?.map((pullRequest) => {
+        {[...items ?? []].sort(reviewsFirst).map((pullRequest) => {
           const state = pullRequest.isDraft ? { label: "Draft", tone: "draft" } : { label: "Open", tone: "ready" };
           return (
             <button key={pullRequest.number} type="button" className="project-pulls-row" onClick={() => show(pullRequest)}>
@@ -89,6 +90,7 @@ export function ProjectPullRequests({ projectId, projectName }: { projectId: str
                 <span className={`project-pulls-state is-${state.tone}`}><GitPullRequestIcon size={12} />{state.label}</span>
                 <span aria-hidden>·</span>
                 <span>#{pullRequest.number}</span>
+                {pullRequest.awaitsReview ? <><span aria-hidden>·</span><span className="panel-pr-waiting">Review requested</span></> : null}
               </span>
             </button>
           );

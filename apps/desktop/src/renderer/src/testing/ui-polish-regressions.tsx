@@ -43,6 +43,10 @@ export async function runUiPolishRegressions(host: HTMLElement) {
     fold.querySelector("summary")!.click();
     await until(() => document.querySelector(".panel-pr-row")!.getBoundingClientRect().height > 0);
     assert(!document.querySelector(".pr-search-field") && !document.querySelector('[aria-label="Sort pull requests"]'), "Eight pull requests show search and sort");
+    // What waits for the person comes first, and is said while the list is folded.
+    root.render(<PullRequestList items={[pullRequest, { ...pullRequest, number: 7, awaitsReview: true }]} loading={false} onRefresh={() => {}} onSelect={() => {}} />);
+    await until(() => document.querySelector("details.panel-pr-fold summary")!.textContent?.includes("1 waits for your review"));
+    assert(document.querySelector(".panel-pr-row")!.textContent?.includes("#7") && document.querySelector(".panel-pr-row")!.textContent?.includes("Review requested"), "A pull request that waits for the person is not first");
     root.render(<PullRequestList items={[]} loading={false} error="This folder has no GitHub remote." onRefresh={() => {}} onSelect={() => {}} />);
     await until(() => document.querySelector(".panel-pr-fold summary")?.textContent?.includes("No GitHub remote"));
     assert(!document.querySelector('[role="alert"]'), "A folder without a GitHub remote reads as a failure");
