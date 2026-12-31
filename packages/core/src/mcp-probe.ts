@@ -9,6 +9,8 @@ const CLIENT = { name: "capsule", version: "1" };
 const MAX_TOOLS = 500;
 /** After a broken pipe, how long the exit has to arrive: "exited (code 1)" says more than a closed input. */
 const EXIT_WAIT_MS = 250;
+/** The server wants to know who is asking. */
+class NeedsSignIn extends Error {}
 /** How long a server has to stop when asked before it is ended. */
 const STOP_WAIT_MS = 2_000;
 
@@ -16,24 +18,26 @@ const STOP_WAIT_MS = 2_000;
  * Start or reach one server, initialize, and list its tools. It runs the
  * server's command, so only a person on the desktop may ask for it.
  */
-export async function probeMcpServer(config: McpServerConfig, options: { cwd: string; env: NodeJS.ProcessEnv; timeoutMs?: number }): Promise<McpTestResult> {
+export async function probeMcpServer(config: McpServerConfig, options: { cwd: string; env: NodeJS.ProcessEnv; timeoutMs?: number; /** Of a sign-in Capsule keeps. One written under headers goes first. */ token?: string }): Promise<McpTestResult> {
   const started = Date.now();
   const timeoutMs = options.timeoutMs ?? 10_000;
   const seconds = Math.max(1, Math.round(timeoutMs / 1000));
   const silent = `No answer within ${seconds} second${seconds === 1 ? "" : "s"}.`;
   try {
-    const tools = "url" in config ? await probeHttp(config, timeoutMs, silent) : await probeStdio(config, options, timeoutMs, silent);
+    const tools = "url" in config ? await probeHttp(config, timeoutMs, silent, options.token) : await probeStdio(config, options, timeoutMs, silent);
     return { ok: true, tools, durationMs: Date.now() - started };
   } catch (error) {
     const failure = error as Error & { stderr?: string };
-    return { ok: false, error: failure.message, durationMs: Date.now() - started, ...(failure.stderr ? { stderr: failure.stderr } : {}) };
+    return { ok: false, error: failure.message, durationMs: Date.now() - started, ...(failure.stderr ? { stderr: failure.stderr } : {}), ...(error instanceof NeedsSignIn ? { signIn: true as const } : {}) };
   }
 }
 
-function toolNames(result: unknown): string[] {
-  const tools = (result as { tools?: unknown } | null)?.tools;
+/** Adds one page of tools to those already named, and says where the next page starts. */
+function readTools(result: unknown, names: string[]): string | undefined {
+  const { tools, nextCursor } = (result ?? {}) as { tools?: unknown; nextCursor?: unknown };
   if (!Array.isArray(tools)) throw new Error("The server answered tools/list without a tools array.");
-  return tools.slice(0, MAX_TOOLS).map((tool) => String((tool as { name?: unknown } | null)?.name ?? "")).filter(Boolean);
+  names.push(...tools.slice(0, MAX_TOOLS - names.length).map((tool) => String((tool as { name?: unknown } | null)?.name ?? "")).filter(Boolean));
+  return tools.length && names.length < MAX_TOOLS && typeof nextCursor === "string" && nextCursor ? nextCursor : undefined;
 }
 
 function probeStdio(config: Extract<McpServerConfig, { command: string }>, options: { cwd: string; env: NodeJS.ProcessEnv }, timeoutMs: number, silent: string): Promise<string[]> {
@@ -61,33 +65,43 @@ function probeStdio(config: Extract<McpServerConfig, { command: string }>, optio
     });
     child.on("exit", (code) => finish(new Error(`The server exited (code ${code ?? "none"}) before listing its tools.`)));
     child.stderr.on("data", (chunk: Buffer) => { stderr = (stderr + chunk.toString()).slice(-8192); });
+    const names: string[] = [];
+    let page = 2;
     createInterface({ input: child.stdout }).on("line", (line) => {
       let message: { id?: number; result?: unknown; error?: { message?: string } } | null;
       try { message = JSON.parse(line); } catch { return; }
       if (typeof message !== "object" || message === null) return;
-      if (message.error && (message.id === 1 || message.id === 2)) return finish(new Error(message.error.message ?? "The server returned an error."));
+      if (message.error && (message.id === 1 || message.id === page)) return finish(new Error(message.error.message ?? "The server returned an error."));
       if (message.id === 1) {
         send({ method: "notifications/initialized" });
-        send({ id: 2, method: "tools/list", params: {} });
-      } else if (message.id === 2) {
-        try { finish(undefined, toolNames(message.result)); } catch (error) { finish(error as Error); }
+        send({ id: page, method: "tools/list", params: {} });
+      } else if (message.id === page) {
+        try {
+          const cursor = readTools(message.result, names);
+          if (cursor) send({ id: ++page, method: "tools/list", params: { cursor } });
+          else finish(undefined, names);
+        } catch (error) { finish(error as Error); }
       }
     });
     send({ id: 1, method: "initialize", params: { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: CLIENT } });
   });
 }
 
-async function probeHttp(config: Extract<McpServerConfig, { url: string }>, timeoutMs: number, silent: string): Promise<string[]> {
+async function probeHttp(config: Extract<McpServerConfig, { url: string }>, timeoutMs: number, silent: string, token?: string): Promise<string[]> {
   const signal = AbortSignal.timeout(timeoutMs);
+  const named = Object.keys(config.headers ?? {}).some((name) => name.toLowerCase() === "authorization");
   let session: string | undefined;
   const post = async (message: object): Promise<unknown> => {
     const response = await fetch(config.url, {
       method: "POST", signal,
-      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...config.headers, ...(session ? { "mcp-session-id": session } : {}) },
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...(token && !named ? { authorization: `Bearer ${token}` } : {}), ...config.headers, ...(session ? { "mcp-session-id": session } : {}) },
       body: JSON.stringify({ jsonrpc: "2.0", ...message }),
     }).catch((error: unknown) => {
       throw new Error(signal.aborted ? silent : `Could not reach ${config.url}: ${(error as Error).message}`);
     });
+    if (response.status === 401) {
+      throw named ? new Error(`${config.url} did not accept the token under headers.`) : new NeedsSignIn("This server needs you to sign in.");
+    }
     if (!response.ok) throw new Error(`${config.url} answered ${response.status} ${response.statusText}.`);
     session = response.headers.get("mcp-session-id") ?? session;
     if (!("id" in message)) return undefined;
@@ -103,7 +117,11 @@ async function probeHttp(config: Extract<McpServerConfig, { url: string }>, time
   };
   await post({ id: 1, method: "initialize", params: { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: CLIENT } });
   await post({ method: "notifications/initialized" });
-  return toolNames(await post({ id: 2, method: "tools/list", params: {} }));
+  const names: string[] = [];
+  for (let id = 2, cursor: string | undefined; ; id++) {
+    cursor = readTools(await post({ id, method: "tools/list", params: cursor ? { cursor } : {} }), names);
+    if (!cursor) return names;
+  }
 }
 
 /** The answer to one request in an event stream, read only as far as that: a server may keep the stream open. */

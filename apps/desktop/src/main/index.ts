@@ -2390,6 +2390,8 @@ function registerIpc(): void {
   handleArgs(IPC_CHANNELS.appRestart, [appRestartInput], (input: { safeMode: boolean }) => restartWithSafeMode(input.safeMode));
   handleArgs(IPC_CHANNELS.keybindingsSet, [keybindingEdit], (edit: import("@capsule/shared").KeybindingEdit) => requireEngine().editKeybindings(edit));
   handleArgs(IPC_CHANNELS.mcpTest, [mcpTestInput], (input: import("@capsule/shared").McpTestInput) => requireEngine().testMcpServer(input));
+  handleArgs(IPC_CHANNELS.mcpSignIn, [mcpTestInput], (input: import("@capsule/shared").McpTestInput) => requireEngine().signInToMcpServer(input));
+  handleArgs(IPC_CHANNELS.mcpSignOut, [mcpTestInput], (input: import("@capsule/shared").McpTestInput) => requireEngine().signOutOfMcpServer(input));
   handleArgs(IPC_CHANNELS.mcpAdd, [mcpAddInput], (input: import("@capsule/shared").McpAddInput) => requireEngine().addMcpServer(input));
   handleArgs(IPC_CHANNELS.mcpRemove, [mcpServerName], (name: string) => requireEngine().removeMcpServer(name));
   handleArgs(IPC_CHANNELS.mcpSetEnabled, [mcpEnabledInput], (input: import("@capsule/shared").McpEnabledInput) => requireEngine().setMcpServerEnabled(input));

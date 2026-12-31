@@ -21,6 +21,7 @@ import { recentSessionSightings, repositoryRoot, suggestProjects, SUGGESTION_WIN
 import { Handoff } from "./handoff.js";
 import { ProjectMemory, type ToolResult } from "./project-memory.js";
 import { SecondOpinion } from "./second-opinion.js";
+import { McpSignIn } from "./mcp-sign-in.js";
 import { Channels } from "./channels.js";
 import { Teams } from "./teams.js";
 import { SideChats } from "./side-chats.js";
@@ -72,7 +73,7 @@ import { findCommandCall, prepareCommand, readInvocation, runCommandShell, summa
 import { FollowUpLoopGuard, followUpsFrom, HookRunner, hookSource, PromptBlockedError, promptVerdict, type HookPayload } from "./hooks.js";
 import { AfterTurnCheck } from "./after-turn-check.js";
 import { decideRequest, rulingFor, type PermissionAnswer, type RequestContext } from "./request-policy.js";
-import { mcpServerViews, offeredMcpServers, type McpContext } from "./mcp-servers.js";
+import { expandMcpUrl, mcpServerViews, offeredMcpServers, type McpContext } from "./mcp-servers.js";
 import { probeMcpServer } from "./mcp-probe.js";
 import { AutomationScheduler, type AutomationEntry } from "./automations.js";
 import { StatusLineRunner } from "./status-line.js";
@@ -92,6 +93,7 @@ import {
   styleForOutputDetail,
   summarizeProfile,
   type AgentProfile,
+  type McpTestInput,
   type McpTestResult,
 } from "@capsule/shared";
 
@@ -512,11 +514,16 @@ export class CapsuleEngine {
     const taken = new Set(app.servers.map((server) => server.name));
     if (input.threadId) this.ownServers.set(input.threadId, taken);
     const configured = offeredMcpServers(this.config.extended(root).mcpServers, this.mcpContext(root, profile?.mcp)).filter((server) => !taken.has(server.name));
-    return { servers: [...app.servers, ...configured], dispose: app.dispose };
+    const passes = configured.flatMap((server) => "type" in server && server.type === "http" ? this.mcpSignIn.offer(server) ?? [] : []);
+    const passed = new Map(passes.map(({ server }) => [server.name, server]));
+    return {
+      servers: [...app.servers, ...configured.map((server) => passed.get(server.name) ?? server)],
+      dispose: () => { app.dispose(); for (const pass of passes) pass.dispose(); },
+    };
   }
 
   private mcpContext(root: string | undefined, profileMcp?: readonly string[]): McpContext {
-    return { root, home: homedir(), env: this.serverEnv(), ...(profileMcp ? { profileMcp } : {}) };
+    return { root, home: homedir(), env: this.serverEnv(), signedIn: (url) => this.mcpSignIn.signedIn(url), ...(profileMcp ? { profileMcp } : {}) };
   }
 
   /** Capsule's environment, with enabled plugins' secrets under the names their servers reference. */
@@ -525,13 +532,37 @@ export class CapsuleEngine {
   }
 
   /** Start or reach one configured server and list its tools. It runs the server, so it is a desktop write. */
-  async testMcpServer(input: { name: string; projectId?: string }): Promise<McpTestResult> {
+  async testMcpServer(input: McpTestInput): Promise<McpTestResult> {
+    const { root, config, missing } = this.mcpServerNamed(input);
+    if (missing.length) return { ok: false, error: `Set ${missing.join(", ")} in Capsule's environment first.`, durationMs: 0 };
+    const where = { cwd: root ?? homedir(), env: process.env };
+    if (!("url" in config)) return probeMcpServer(config, where);
+    const token = await this.mcpSignIn.token(config.url);
+    const result = await probeMcpServer(config, { ...where, token });
+    if (result.ok || !result.signIn || !token) return result;
+    const renewed = await this.mcpSignIn.token(config.url, token);
+    return renewed ? probeMcpServer(config, { ...where, token: renewed }) : result;
+  }
+
+  private mcpServerNamed(input: McpTestInput) {
     const root = this.configRoot(input.projectId);
     const entry = this.config.extended(root).mcpServers[input.name];
     if (!entry) throw new Error(`There is no MCP server named ${input.name} here. A project's server waits until you trust the folder.`);
-    const { config, missing } = expandMcpSecrets(entry.value, this.serverEnv());
-    if (missing.length) return { ok: false, error: `Set ${missing.join(", ")} in Capsule's environment first.`, durationMs: 0 };
-    return probeMcpServer(config, { cwd: root ?? homedir(), env: process.env });
+    return { root, ...expandMcpSecrets(entry.value, this.serverEnv()) };
+  }
+
+  /** Opens the server's sign-in page in the person's browser and waits for them. */
+  async signInToMcpServer(input: McpTestInput): Promise<ConfigSnapshot> {
+    const { config, missing } = this.mcpServerNamed(input);
+    if (missing.length || !("url" in config)) throw new Error("Only a server with an address can ask you to sign in.");
+    await this.mcpSignIn.signIn(config.url);
+    return this.getConfigSnapshot(input.projectId);
+  }
+
+  async signOutOfMcpServer(input: McpTestInput): Promise<ConfigSnapshot> {
+    const { config } = this.mcpServerNamed(input);
+    if ("url" in config) await this.mcpSignIn.signOut(config.url);
+    return this.getConfigSnapshot(input.projectId);
   }
 
   /** Turn a server on or off everywhere (your user file) or in one project (its local file). */
@@ -549,8 +580,12 @@ export class CapsuleEngine {
     return this.getConfigSnapshot();
   }
 
-  removeMcpServer(name: string): ConfigSnapshot {
+  async removeMcpServer(name: string): Promise<ConfigSnapshot> {
+    const addresses = () => Object.entries(this.config.extended().mcpServers).flatMap(([key, { value }]) => "url" in value ? [{ key, url: expandMcpUrl(value, this.serverEnv()) }] : []);
+    const url = addresses().find((item) => item.key === name)?.url;
     this.config.removeMcpServer(name);
+    // No row is left to sign out from.
+    if (url && !addresses().some((item) => item.url === url)) await this.mcpSignIn.signOut(url);
     this.applyConfigChange();
     return this.getConfigSnapshot();
   }
@@ -808,6 +843,7 @@ export class CapsuleEngine {
   private readonly teams: Teams;
   private readonly channels: Channels;
   private readonly secondOpinion: SecondOpinion;
+  private readonly mcpSignIn: McpSignIn;
 
   private branchingHost(): import("./branching.js").BranchingHost {
     return {
@@ -961,6 +997,10 @@ export class CapsuleEngine {
     });
     this.bestOfN = new BestOfNService(this.bestOfNHost());
     this.keychain = createKeychainAdapter(options.userDataDir, options.secretEncryptor);
+    this.mcpSignIn = new McpSignIn({
+      keychain: this.keychain, readSetting: (key) => this.repos.getSetting(key), writeSetting: (key, value) => this.repos.setSetting(key, value),
+      openPage: options.openPage, changed: () => { if (!this.stopped) this.events.emit("state", { command: "config-updated" }); }, log: (message) => this.log(message),
+    });
     this.settings = normalizeCapsuleSettings({
       ...DEFAULT_CAPSULE_SETTINGS,
       gatewayUrl: options.gatewayUrl ?? defaultGatewayEndpoint().url,
@@ -1011,6 +1051,7 @@ export class CapsuleEngine {
     this.inactiveTimer.unref();
     await this.hydrateSecrets();
     await this.pluginManager.loadSecrets();
+    await this.mcpSignIn.start().catch((error: unknown) => this.log(`Signed-in tool servers are not available: ${String(error)}`));
     this.openclaw = this.createOpenClawAdapter();
     if (!this.usingMock) this.runtime = this.openclaw;
     await this.connectPreferredRuntime();
@@ -1145,6 +1186,7 @@ export class CapsuleEngine {
     // Disconnecting the Gateway client never stops the user's Gateway process.
     const cleanup = await Promise.allSettled([
       this.settingsWrite,
+      this.mcpSignIn.stop(),
       this.direct.closeAll(),
       this.runtime.disconnect(),
       ...this.checkpointPending.values(),

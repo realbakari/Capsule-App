@@ -317,6 +317,9 @@ export const IPC_CHANNELS = {
   backdropChooseImage: "capsule:backdrop:chooseImage",
   /* Start or reach one configured MCP server and list its tools. It runs the server's command. */
   mcpTest: "capsule:mcp:test",
+  /** Sign in to a tool server in the browser, or stop waiting and forget the sign-in. */
+  mcpSignIn: "capsule:mcp:signIn",
+  mcpSignOut: "capsule:mcp:signOut",
   /* Turn one MCP server on or off everywhere, or in one project. */
   mcpSetEnabled: "capsule:mcp:setEnabled",
   /* Add an MCP server to your settings file, or take one out. Agents then run its command. */

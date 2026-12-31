@@ -5,6 +5,7 @@ import {
   mcpServerStatus,
   mcpTransport,
   type EffectiveExtendedConfig,
+  type McpServerConfig,
   type McpServerView,
 } from "@capsule/shared";
 
@@ -14,9 +15,15 @@ export interface McpContext {
   home: string;
   env: Readonly<Record<string, string | undefined>>;
   profileMcp?: readonly string[];
+  signedIn?: (url: string) => boolean;
 }
 
 type Servers = EffectiveExtendedConfig["mcpServers"];
+
+/** A server's address with what it reads from the environment filled in, as it is reached. */
+export function expandMcpUrl(config: McpServerConfig & { url: string }, env: McpContext["env"]): string {
+  return (expandMcpSecrets(config, env).config as { url: string }).url;
+}
 
 /** Every configured server with whether the next conversation here gets it. */
 export function mcpServerViews(servers: Servers, context: McpContext): McpServerView[] {
@@ -29,6 +36,7 @@ export function mcpServerViews(servers: Servers, context: McpContext): McpServer
     enabled: entry.value.enabled !== false,
     ...(entry.value.projects?.length ? { projects: entry.value.projects } : {}),
     status: mcpServerStatus(name, entry.value, context),
+    ...("url" in entry.value && context.signedIn?.(expandMcpUrl(entry.value, context.env)) ? { signedIn: true as const } : {}),
   })).sort((a, b) => a.name.localeCompare(b.name));
 }
 

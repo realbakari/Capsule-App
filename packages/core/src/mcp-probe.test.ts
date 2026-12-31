@@ -44,9 +44,13 @@ it("lists an HTTP server's tools through a session, reading an event-stream answ
   ]);
 });
 
-it("names the status when an HTTP server refuses", async () => {
-  const url = await serve((_request, response) => response.writeHead(401, "Unauthorized").end());
-  expect(await probeMcpServer({ url }, { cwd: process.cwd(), env: process.env })).toMatchObject({ ok: false, error: `${url} answered 401 Unauthorized.` });
+it("names the status when an HTTP server refuses, and says what to do when it wants a sign-in", async () => {
+  let status = 403;
+  const url = await serve((_request, response) => response.writeHead(status, "Refused").end());
+  const ask = () => probeMcpServer({ url }, { cwd: process.cwd(), env: process.env });
+  expect(await ask()).toMatchObject({ ok: false, error: `${url} answered 403 Refused.` });
+  status = 401;
+  expect(await ask()).toMatchObject({ ok: false, error: expect.stringContaining("needs you to sign in") });
 });
 
 it("gives up on a silent server after its timeout", async () => {
@@ -76,6 +80,17 @@ it("ignores output that is JSON but not a message", async () => {
     });`;
   const result = await probeMcpServer({ command: process.execPath, args: ["-e", script] }, { cwd: process.cwd(), env: process.env, timeoutMs: 5_000 });
   expect(result).toMatchObject({ ok: true, tools: ["query"] });
+});
+
+it("reads every page of a long list of tools", async () => {
+  const script = `
+    require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+      const { id, method, params } = JSON.parse(line);
+      if (method === "initialize") console.log(JSON.stringify({ jsonrpc: "2.0", id, result: {} }));
+      if (method === "tools/list") console.log(JSON.stringify({ jsonrpc: "2.0", id, result: params.cursor ? { tools: [{ name: "last" }] } : { tools: [{ name: "first" }], nextCursor: "2" } }));
+    });`;
+  const result = await probeMcpServer({ command: process.execPath, args: ["-e", script] }, { cwd: process.cwd(), env: process.env, timeoutMs: 5_000 });
+  expect(result).toMatchObject({ ok: true, tools: ["first", "last"] });
 });
 
 it("starts a server with a relative folder inside the project, as a conversation does", async () => {

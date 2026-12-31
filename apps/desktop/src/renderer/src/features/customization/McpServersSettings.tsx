@@ -34,6 +34,8 @@ export function McpServersSettings() {
   const [tests, setTests] = useState<Record<string, McpTestResult | "running">>({});
   const [failure, run] = useFailure();
   const [copied, setCopied] = useState(false);
+  /* Servers whose sign-in page is open in the browser. */
+  const [signingIn, setSigningIn] = useState<string[]>([]);
   useEffect(() => {
     if (!copied) return undefined;
     const timer = window.setTimeout(() => setCopied(false), 2000);
@@ -50,6 +52,18 @@ export function McpServersSettings() {
       .then((result) => setTests((current) => ({ ...current, [name]: result })))
       .catch((caught: unknown) => setTests((current) => ({ ...current, [name]: { ok: false, error: formatUserError(caught), durationMs: 0 } })));
   };
+  const target = (name: string) => ({ name, ...(projectId ? { projectId } : {}) });
+  const signIn = (name: string) => run(async () => {
+    setSigningIn((current) => [...current, name]);
+    try {
+      await api.mcpSignIn(target(name));
+      test(name);
+    } finally { setSigningIn((current) => current.filter((item) => item !== name)); }
+  });
+  const signOut = (name: string) => run(async () => {
+    await api.mcpSignOut(target(name));
+    setTests(({ [name]: _gone, ...rest }) => rest);
+  });
   const toggle = (server: McpServerView, enabled: boolean, where: "everywhere" | "project") =>
     run(() => api.mcpSetEnabled({ name: server.name, enabled, where, ...(where === "project" && projectId ? { projectId } : {}) }));
   const reach = (harnesses.length ? harnesses : PRESET_HARNESSES).filter((harness) => PRESET_HARNESSES.some((preset) => preset.id === harness.id));
@@ -62,7 +76,7 @@ export function McpServersSettings() {
       </SettingRow>
       <SettingRow label="Settings file" hint="Servers are kept under mcpServers. Edit it for headers, or to keep one to some projects.">
         <button type="button" className="ghost" disabled={!desktop} onClick={() => run(() => api.configOpenFile(settingsFileTarget("user")))}>Open yours</button>
-        {here && <button type="button" className="ghost" disabled={!desktop} onClick={() => run(() => api.configOpenFile(settingsFileTarget("project", projectId)))}>Open {here.name}'s</button>}
+        {here && <button type="button" className="ghost" disabled={!desktop} onClick={() => run(() => api.configOpenFile(settingsFileTarget("project", projectId)))}>Open {here.name}’s</button>}
       </SettingRow>
       {adding && <AddServerForm taken={servers.filter((server) => server.source.scope === "user").map((server) => server.name)} onClose={() => setAdding(false)} onAdded={(name) => { setAdding(false); test(name); }} />}
       {failure && <p className="commands-card-error" role="alert">{failure}</p>}
@@ -82,7 +96,7 @@ export function McpServersSettings() {
                     {here ? (
                       <label>In {here.name}<Switch label={`${server.name} in ${here.name}`} checked={server.enabled} disabled={!desktop} title={desktop ? undefined : DESKTOP_ONLY} onChange={(on) => toggle(server, on, "project")} /></label>
                     ) : (
-                      <label>On<Switch label={`${server.name} on`} checked={server.enabled} disabled={!desktop || !userServer} title={!desktop ? DESKTOP_ONLY : userServer ? undefined : "Set in the project's file. Open a project to switch it there."} onChange={(on) => toggle(server, on, "everywhere")} /></label>
+                      <label>On<Switch label={`${server.name} on`} checked={server.enabled} disabled={!desktop || !userServer} title={!desktop ? DESKTOP_ONLY : userServer ? undefined : "Set in the project’s file. Open a project to switch it there."} onChange={(on) => toggle(server, on, "everywhere")} /></label>
                     )}
                     <button type="button" className="chip" disabled={!desktop || result === "running"} title={desktop ? "Start the server and list its tools" : "Available in the desktop app."}
                       onClick={() => test(server.name)}>{result === "running" ? "Testing…" : "Test"}</button>
@@ -95,16 +109,19 @@ export function McpServersSettings() {
                 <p className="mcp-detail" title={server.detail}>{server.detail}</p>
                 <p className="mcp-status" data-state={server.status.state}>
                   {mcpStatusText(server.status)}
+                  {signingIn.includes(server.name) ? <> · Finish signing in in your browser · <button type="button" className="mcp-link" onClick={() => signOut(server.name)}>Cancel</button></>
+                    : server.signedIn ? <> · Signed in · <button type="button" className="mcp-link" disabled={!desktop} onClick={() => signOut(server.name)}>Sign out</button></> : null}
                   {server.override && <> · switched in <span title={server.override.path}>{shortConfigPath(server.override.path ?? "", home)}</span></>}
                   {here && userServer && !server.override && (
                     <> · <button type="button" className="mcp-link" disabled={!desktop} onClick={() => toggle(server, !server.enabled, "everywhere")}>{server.enabled ? "Turn off everywhere" : "Turn on everywhere"}</button></>
                   )}
                 </p>
                 {result && result !== "running" && (
-                  <div className="mcp-test" data-ok={result.ok} role="status">
+                  <div className="mcp-test" data-ok={result.ok || (result.signIn ? undefined : false)} role="status">
                     {result.ok
                       ? `${result.tools.length} ${result.tools.length === 1 ? "tool" : "tools"} in ${testDuration(result.durationMs)}${result.tools.length ? `: ${result.tools.slice(0, 12).join(", ")}${result.tools.length > 12 ? "…" : ""}` : ""}`
                       : result.error}
+                    {!result.ok && result.signIn && !signingIn.includes(server.name) && <> <button type="button" className="chip" disabled={!desktop} onClick={() => signIn(server.name)}>Sign in</button></>}
                     {!result.ok && result.stderr && <details><summary>What it printed</summary><pre>{result.stderr}</pre></details>}
                   </div>
                 )}
@@ -121,7 +138,7 @@ export function McpServersSettings() {
       )}
       <details className="advanced">
         <summary>Write one by hand</summary>
-        <p className="muted"><code>{"${env:NAME}"}</code> reads a token from Capsule's environment, so it never sits in the file.</p>
+        <p className="muted"><code>{"${env:NAME}"}</code> reads a token from Capsule’s environment, so it never sits in the file.</p>
         <pre>{EXAMPLE}</pre>
         <button type="button" className="ghost commands-card-copy" onClick={() => run(async () => { await copyText(EXAMPLE); setCopied(true); })}>{copied ? "Copied" : "Copy example"}</button>
       </details>
@@ -165,7 +182,7 @@ function AddServerForm({ taken, onClose, onAdded }: { taken: string[]; onClose: 
       <label><span>Name</span><input ref={first} type="text" value={name} placeholder="docs" spellCheck={false} onChange={(event) => setName(event.target.value)} {...invalid("name")} /></label>
       <label><span>Command or address</span><input type="text" className="mono" value={target} placeholder="npx -y docs-mcp-server" spellCheck={false} onChange={(event) => setTarget(event.target.value)} {...invalid("target")} /></label>
       <label><span>Token variable, if it needs one</span><input type="text" className="mono" value={tokenVariable} placeholder="DOCS_TOKEN" spellCheck={false} onChange={(event) => setTokenVariable(event.target.value)} {...invalid("tokenVariable")} /></label>
-      <p className="muted">Agents run the command with your account, so add only servers you trust. The token is read from Capsule's environment and never saved.</p>
+      <p className="muted">Agents run the command with your account, so add only servers you trust. The token is read from Capsule’s environment and never saved.</p>
       {problem && <p id="mcp-add-problem" className="commands-card-error" role="alert">{problem.message}</p>}
       <div className="setting-form-actions">
         <button type="button" className="ghost" disabled={busy} onClick={onClose}>Cancel</button>

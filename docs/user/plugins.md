@@ -25,6 +25,50 @@ To remove one saved secret, type in its field, empty it and choose **Save option
 
 A plugin's hooks can refuse a request or ask you about it. If one tries to approve a request, Capsule asks you instead. To allow that plugin's approvals, turn on **Let this plugin approve requests** in its settings. It starts off for every new install, even if you allowed a plugin of the same name before.
 
+## Your first plugin
+
+This one gives your team a command and a rule that runs after every turn.
+
+1. Make a folder with these three files.
+
+   ```json title="team-setup/capsule-plugin.json"
+   {
+     "name": "team-setup",
+     "version": "1.0.0",
+     "description": "Our review command, and formatting after each turn.",
+     "author": { "name": "Web team" },
+     "contributes": { "hooks": "./hooks.json" }
+   }
+   ```
+
+   ```markdown title="team-setup/commands/review.md"
+   ---
+   description: Review this branch the way we do
+   ---
+   Read what this branch changes. List real problems only, the worst first.
+   ```
+
+   ```json title="team-setup/hooks.json"
+   {
+     "TurnEnd": [
+       { "hooks": [{ "type": "command", "command": "pnpm format", "timeout": 60 }] }
+     ]
+   }
+   ```
+
+2. In **Settings → Plugins**, choose **Validate plugin folder…**. It names any mistake.
+3. Choose **Load folder for development…**, then type `/review` in a conversation.
+4. When it works, put the folder in a Git repository. Your team pastes its address.
+
+### When a plugin does not work
+
+| You see | Look at |
+| --- | --- |
+| Its command is not in the `/` menu | Whether the plugin is on, and the file ends in `.md` |
+| Its hook never runs | **Settings → Diagnostics → Recent runs**, then [When a hook does not run](hooks.md#when-a-hook-does-not-run) |
+| Its server is not offered to the agent | A new conversation. Servers are read when one starts. |
+| An option is empty | **Save options** in the plugin's settings |
+
 ## Write a plugin
 
 Put `capsule-plugin.json` at the top of a folder:

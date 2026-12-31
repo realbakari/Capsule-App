@@ -23,6 +23,8 @@ export interface McpServerView {
   enabled: boolean;
   projects?: string[];
   status: McpServerStatus;
+  /** The person signed in to it from Capsule. */
+  signedIn?: true;
 }
 
 /** Names travel into agent configuration keys, so they stay plain. */
@@ -75,7 +77,7 @@ export function mcpServerStatus(name: string, config: McpServerConfig, context: 
   /** The starting profile's `mcp` list, when it has one. */
   profileMcp?: readonly string[];
 }): McpServerStatus {
-  if (!MCP_SERVER_NAME.test(name)) return { state: "off", reason: "name", detail: "Use letters, digits, - and _ in a server's name." };
+  if (!MCP_SERVER_NAME.test(name)) return { state: "off", reason: "name", detail: "Use letters, digits, - and _ in a server’s name." };
   if (config.enabled === false) return { state: "off", reason: "disabled", detail: "Turned off." };
   if (config.projects?.length) {
     const { root } = context;
@@ -83,7 +85,7 @@ export function mcpServerStatus(name: string, config: McpServerConfig, context: 
       return { state: "off", reason: "project", detail: `Only in ${config.projects.join(", ")}.` };
     }
   }
-  if (context.profileMcp && !context.profileMcp.includes(name)) return { state: "off", reason: "profile", detail: "Not in this profile's mcp list." };
+  if (context.profileMcp && !context.profileMcp.includes(name)) return { state: "off", reason: "profile", detail: "Not in this profile’s mcp list." };
   const missing = expandMcpSecrets(config, context.env).missing;
   return missing.length ? { state: "needs-env", missing } : { state: "offered" };
 }
@@ -109,9 +111,9 @@ export function mcpDelivery(harnessId: string, route: "direct" | "gateway"): Mcp
   }
   const preset = PRESET_HARNESSES.find((item) => item.id === harnessId);
   switch (preset?.nativeCommand?.protocol) {
-    case "claude": return { stdio: "carried", http: "carried", note: "Added to the session alongside the agent's own servers." };
-    case "codex": return { stdio: "carried", http: "carried", note: "Added to the thread as configuration overrides, alongside the agent's own servers." };
-    case "msp": return { stdio: "not-carried", http: "not-carried", note: "This agent's session protocol has no way to add servers yet." };
+    case "claude": return { stdio: "carried", http: "carried", note: "Added to the session alongside the agent’s own servers." };
+    case "codex": return { stdio: "carried", http: "carried", note: "Added to the thread as configuration overrides, alongside the agent’s own servers." };
+    case "msp": return { stdio: "not-carried", http: "not-carried", note: "This agent’s session protocol has no way to add servers yet." };
   }
   if (preset?.withheld?.servers) return { stdio: "not-carried", http: "not-carried", note: "This agent uses only the servers in its own settings." };
   if (preset?.directCommand || preset?.acpxCommand) {
@@ -170,4 +172,4 @@ export interface McpEnabledInput { name: string; enabled: boolean; where: "every
 /** What the Test button reports: the server's tools, or why it could not list them. */
 export type McpTestResult =
   | { ok: true; tools: string[]; durationMs: number }
-  | { ok: false; error: string; durationMs: number; stderr?: string };
+  | { ok: false; error: string; durationMs: number; stderr?: string; /** It asks for a sign-in, which Capsule can do. */ signIn?: true };
