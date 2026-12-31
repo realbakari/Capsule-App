@@ -26,9 +26,11 @@ describe.skipIf(process.platform === "win32" || !existsSync(shell))("a shell in 
 
   it("says when it is at its prompt, so a long command arrives whole", async () => {
     const dir = folder();
-    const session = open(dir, "sleep 1\n");
+    // The profile ends when it is told to, not after a time: on a busy computer one look can take longer than any pause.
+    const session = open(dir, "until [ -e go ]; do sleep 0.05; done\n");
     const text = "x".repeat(1_500);
     expect(await session.ready(100)).toBe(false);
+    writeFileSync(path.join(dir, "go"), "");
     expect(await session.ready(10_000)).toBe(true);
     session.write(`print -rn -- ${text} > out.txt 2>/dev/null || printf %s ${text} > out.txt; touch done\r`);
     await until(() => existsSync(path.join(dir, "done")), "the command never ran");
