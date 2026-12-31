@@ -22,7 +22,7 @@ const has = (args: readonly string[], ...flags: string[]) => args.some((arg) => 
 const letters = (args: readonly string[], set: string) => args.some((arg) => /^-[A-Za-z]/u.test(arg) && [...set].some((letter) => arg.slice(1).includes(letter)));
 
 /** Programs that only look, whatever they are given. */
-const LOOK = new Set(["ls", "cat", "head", "tail", "wc", "stat", "du", "df", "pwd", "echo", "printf", "which", "whoami", "uname", "basename", "dirname", "realpath", "readlink",
+const LOOK = new Set(["ls", "cat", "head", "tail", "wc", "stat", "du", "df", "pwd", "echo", "printf", "which", "whoami", "uname", "uptime", "basename", "dirname", "realpath", "readlink",
   "cut", "tr", "nl", "diff", "cmp", "comm", "jq", "true", "false", "test", "[", "sleep", "grep", "egrep", "fgrep", "shasum", "sha256sum", "md5"]);
 /** Tools that check, build or format a project. They run its own code, as its tests do. */
 const PACKAGE_TOOLS = new Set(["tsc", "eslint", "prettier", "vitest", "jest", "biome", "oxlint", "stylelint", "mocha"]);

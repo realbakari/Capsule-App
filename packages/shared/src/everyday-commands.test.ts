@@ -6,7 +6,7 @@ const root = "/work/app";
 
 describe("everyday commands", () => {
   it.each([
-    "ls -la src", "pwd", "cat package.json | head -20", 'grep -rn "Math.floor" src | head -20', "grep -n '/api/users' src/routes.ts",
+    "ls -la src", "pwd", "uptime", "uptime; ls -la", "cat package.json | head -20", 'grep -rn "Math.floor" src | head -20', "grep -n '/api/users' src/routes.ts",
     "rg -n 'use(State|Effect)' src -g '*.tsx'", "find . -name '*.ts' -not -path './node_modules/*'", "sed -n '1,80p' src/app.ts",
     "pnpm test", "pnpm test -- --run src/a.test.ts", "pnpm --filter web build", "npm run lint", "npx tsc --noEmit", "npx vitest run 2>&1 | tail -30",
     "cd packages/web && pnpm typecheck", "git status --short", "git diff HEAD~1 -- src", "git log --oneline -5", "git add -A && git commit -m \"Fix rounding\"",
