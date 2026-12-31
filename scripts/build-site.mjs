@@ -53,13 +53,13 @@ export async function buildPages(out) {
     })))));
     await Promise.all(guides.map((guide) => write(out, `${guide.href.slice(1)}.md`, guide.markdown)));
     const listed = pages.filter((page) => !page.unlisted);
-    await write(out, "sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${listed.map((page) => `  <url><loc>${SITE}${page.path}</loc></url>`).join("\n")}\n</urlset>\n`);
+    await write(out, "sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${listed.map((page) => `  <url><loc>${SITE}${page.path}</loc>${page.changed ? `<lastmod>${page.changed}</lastmod>` : ""}</url>`).join("\n")}\n</urlset>\n`);
     await write(out, "robots.txt", `User-agent: *\nAllow: /\nSitemap: ${SITE}/sitemap.xml\n`);
     // The same guides for a model that is asked about Capsule (llmstxt.org).
     const [home] = listed;
     const groups = [...new Set(guides.map((guide) => guide.group))];
     await write(out, "llms.txt", `# Capsule\n\n> ${home.description}\n\n${groups.map((group) => `## ${group}\n\n${guides.filter((guide) => guide.group === group).map((guide) => `- [${guide.title}](${SITE}${guide.href}.md): ${guide.description}`).join("\n")}`).join("\n\n")}\n`);
-    await Promise.all([...["icon.png", "favicon.png"].map((name) => cp(path.join(desktop, "src/renderer/public", name), path.join(out, name))), cp(path.join(source, "share.png"), path.join(out, "share.png"))]);
+    await Promise.all([...["icon.png", "favicon.png"].map((name) => cp(path.join(desktop, "src/renderer/public", name), path.join(out, name))), ...["share", "pictures"].map((name) => cp(path.join(source, name), path.join(out, name), { recursive: true }))]);
     return { count: pages.length, SITE };
   } finally { await rm(temporary, { recursive: true, force: true }); }
 }

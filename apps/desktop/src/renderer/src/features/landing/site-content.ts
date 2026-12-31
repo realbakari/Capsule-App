@@ -3,11 +3,69 @@ export const SITE = "https://www.cpcl.dev";
 export const REPO = "https://github.com/realbakari/Capsule-App";
 export const guidePath = (file: string) => "/docs/" + file.replace(/\.md$/, "");
 export const RELEASE = "0.26.0";
-export const RELEASE_DATE = "2026-12-31";
-export const RELEASE_URL = `${REPO}/releases/tag/v${RELEASE}`;
+export const releaseUrl = (version: string) => `${REPO}/releases/tag/v${version}`;
 export const ASSETS = `${REPO}/releases/download/v${RELEASE}`;
 export const MAC_DOWNLOAD = `${ASSETS}/Capsule-${RELEASE}-arm64.dmg`;
 export const WINDOWS_DOWNLOAD = `${ASSETS}/Capsule-${RELEASE}-x64-setup.exe`;
+
+/** The changelog, newest first. A release that only repairs is left to its own notes. */
+export const RELEASES: ReadonlyArray<{ version: string; date: string; title: string; points: readonly string[] }> = [
+  { version: RELEASE, date: "2026-12-31", title: "Agents that check each other", points: [
+    "Pick an agent to read every turn that changes files. What it finds goes back to be fixed.",
+    "28 built-in skills cover design, planning, testing, security, releases and more, for any agent.",
+    "Sign in to a tool server once in Settings, and every agent Capsule starts on this computer can use it.",
+    "A command that deletes files says how many, and how many are not committed.",
+    "Pull requests that wait for your review come first, and Quick Look opens files Capsule cannot show.",
+    "Restarting for the next update takes one click, and the log says in plain words what happened.",
+    "A repository’s own Claude Code settings that can run commands now wait until you trust the project. An older Claude Code may need an update first.",
+  ] },
+  { version: "0.25.1", date: "2026-12-30", title: "Start a task from any Mac app", points: [
+    "Press ⌥⇧Space in any app to hand over a task, or right-click selected text or files and choose Send to Capsule.",
+    "Work with several agents in one channel, across projects.",
+    "Capsule can install Claude Code, Codex, Grok Build and Copilot for you.",
+    "The menu bar shows what needs you, what is working and how much of each limit is left.",
+  ] },
+  { version: "0.24.0", date: "2026-12-30", title: "Compact before you carry on", points: [
+    "Compact a Claude Code or Codex conversation that you reopened or imported before you send anything.",
+    "Find a file by its name and line, such as src/index.ts:3.",
+    "Pictures and links work inside Markdown files.",
+    "A restore writes only the files that changed.",
+  ] },
+  { version: "0.23.0", date: "2026-12-28", title: "Switch agents in the same conversation", points: [
+    "Between turns, pick another agent or model. It gets the conversation so far.",
+    "Conversations from newer Codex versions can be imported.",
+  ] },
+  { version: "0.22.0", date: "2026-12-27", title: "Agents that ask less", points: [
+    "Auto asks less often. Claude Code reviews its own actions, and Codex works in a sandbox.",
+    "Replies appear as they are written.",
+    "PDFs, sound and video open in the panel.",
+  ] },
+  { version: "0.21.0", date: "2026-12-26", title: "Teams and second opinions", points: [
+    "Two to four agents from different makers work on one goal and talk on a shared board.",
+    "Ask another agent to check a change, and send back what it finds.",
+    "Type /remember to give every agent in a project the same note.",
+  ] },
+  { version: "0.20.0", date: "2026-12-26", title: "Capsule in your terminal and browser", points: [
+    "Type capsule in a project’s folder on a Mac to use the same conversations in a terminal.",
+    "Connect a browser straight to the Capsule on your computer from cpcl.dev/app.",
+    "Run your project’s check after each turn, and send a failure back to the agent.",
+  ] },
+  { version: "0.19.0", date: "2026-12-26", title: "Pull requests from start to finish", points: [
+    "Merge, close or mark a pull request ready, and run failed checks again.",
+    "Settle, snooze, tag or archive several conversations at once.",
+    "Your computer stays awake while agents work.",
+  ] },
+  { version: "0.18.0", date: "2026-12-25", title: "Steps that explain themselves", points: [
+    "Each step says what it was for, with the lines it added and removed.",
+    "A message you send while Claude Code or Codex works reaches it at its next step.",
+    "Your permission rules cover Claude Code, Codex and Muse Code on this computer.",
+  ] },
+  { version: "0.17.0", date: "2026-12-24", title: "Goals and side chats", points: [
+    "Type /goal and what must be true at the end. Claude Code and Codex work until it is.",
+    "Type /side to ask a question beside a conversation, even while the agent works.",
+    "Comment on the lines of a pull request and post it all as one review.",
+  ] },
+];
 
 /** Where the reader's choice of light or dark is kept. */
 export const THEME_KEY = "capsule.site-theme";
@@ -25,6 +83,14 @@ export const PUBLIC_PAGES = [
   { slug: "updates", title: "Changelog", search: "Changelog · Capsule", description: "What changed in each release of Capsule, with downloads and checksums." },
   { slug: "faq", title: "Questions", search: "Questions about accounts, cost, privacy and platforms · Capsule", description: "What Capsule costs, which agent accounts it uses, where your code and conversations go, and what it runs on." },
   { slug: "support", title: "Support", search: "Support · Capsule", description: "Get help, report a bug, or report a security issue in private." },
+] as const;
+/** The pages in `UsePage.tsx`, by the name the footer gives them. */
+export const USE_LINKS = [
+  { slug: "claude-code-app", label: "Claude Code app" },
+  { slug: "claude-code-and-codex", label: "Claude and Codex" },
+  { slug: "parallel-coding-agents", label: "Agents in parallel" },
+  { slug: "compare-coding-agents", label: "Compare agents" },
+  { slug: "review-ai-code", label: "Review agent code" },
 ] as const;
 export type PublicPageSlug = (typeof PUBLIC_PAGES)[number]["slug"];
 

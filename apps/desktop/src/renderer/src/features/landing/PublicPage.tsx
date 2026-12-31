@@ -1,32 +1,21 @@
 import { Questions } from "./Questions";
 import { Scenes } from "./SceneSections";
 import { Arrow, SiteShell } from "./SiteShell";
-import { guidePath, MAC_DOWNLOAD, PUBLIC_PAGES, RELEASE, RELEASE_DATE, RELEASE_URL, REPO, type PublicPageSlug } from "./site-content";
+import { guidePath, MAC_DOWNLOAD, PUBLIC_PAGES, RELEASE, RELEASES, releaseUrl, REPO, type PublicPageSlug } from "./site-content";
+
+const day = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" });
 
 function Updates() {
   return <div className="site-changelog">
-    <article className="site-release">
-      <aside><span className="site-release-version">{RELEASE}</span><time dateTime={RELEASE_DATE}>December 31, 2026</time></aside>
+    {RELEASES.map(({ version, date, title, points }) => <article className="site-release" id={`v${version}`} key={version}>
+      <aside><a className="site-release-version" href={`#v${version}`}>{version}</a><time dateTime={date}>{day.format(new Date(date))}</time></aside>
       <div>
-        <h2>Agents that check each other</h2>
-        <ul>
-          <li>Pick an agent to read every turn that changes files. What it finds goes back to be fixed.</li>
-          <li>28 built-in skills cover design, planning, testing, security, releases and more, for any agent.</li>
-          <li>Sign in to a tool server once in Settings, and every agent Capsule starts on this computer can use it.</li>
-          <li>A command that deletes files says how many, and how many are not committed.</li>
-          <li>Pull requests that wait for your review come first, and Quick Look opens files Capsule cannot show.</li>
-          <li>Restarting for the next update takes one click, and the log says in plain words what happened.</li>
-          <li>A repository’s own Claude Code settings that can run commands now wait until you trust the project. An older Claude Code may need an update first.</li>
-          <li>New in 0.25: start a task from any Mac app, and work with several agents in one channel.</li>
-          <li>New in 0.24: compact a long conversation before you carry on, and find a file by its name and line.</li>
-          <li>New in 0.23: switch agents in the same conversation, between turns.</li>
-          <li>New in 0.22: the agent’s plan in the conversation, agents that ask less, clearer Details and Review, and PDFs, sound and video in the panel.</li>
-          <li>Updating from 0.21.0 or older changes the way your workspace is stored. Older versions cannot open it afterwards.</li>
-        </ul>
-        <p className="site-fine">Your projects, conversations, and settings carry over when you update. The macOS app is signed and notarized. The Windows preview is unsigned.</p>
-        <div className="site-release-links"><a className="site-text-link" href={RELEASE_URL}>Full release notes and checksums<Arrow external /></a><a className="site-text-link" href="/docs/updating">Updating Capsule<Arrow /></a></div>
+        <h2>{title}</h2>
+        <ul>{points.map((point) => <li key={point}>{point}</li>)}</ul>
+        {version === RELEASE ? <p className="site-fine">Your projects, conversations, and settings carry over when you update. If you update from 0.21.0 or older, older versions cannot open your workspace afterwards. The macOS app is signed and notarized. The Windows preview is unsigned.</p> : null}
+        <div className="site-release-links"><a className="site-text-link" href={releaseUrl(version)}>Full release notes and checksums<Arrow external /></a>{version === RELEASE ? <a className="site-text-link" href="/docs/updating">Updating Capsule<Arrow /></a> : null}</div>
       </div>
-    </article>
+    </article>)}
     <p className="site-fine site-changelog-more">Check for updates in Settings → About. <a href={`${REPO}/releases`}>Earlier releases</a> · <a href={`${REPO}/releases.atom`}>Subscribe to updates</a></p>
   </div>;
 }

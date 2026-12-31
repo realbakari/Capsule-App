@@ -22,9 +22,15 @@ and agent marks, and nothing else from the renderer.
 | --- | --- |
 | `/` | Home, with six animated scenes |
 | `/features`, `/updates`, `/faq`, `/support` | Marketing pages |
+| `/use/<name>` | Answers to a search, such as how to run agents in parallel |
 | `/privacy`, `/security`, `/terms` | Policies |
 | `/docs`, `/docs/<guide>` | The user guides |
 | `/app` | The web app, which connects to someone's own computer |
+
+The pages under `/use` are for someone who searches for a job and does not know
+Capsule. They are in `UsePage.tsx`. Each is worth reading without the app, says only
+what the guides it links to say, and names no other product but the agents. The
+changelog is `RELEASES` in `site-content.ts`.
 
 There is no pricing page. Capsule is free. `apps/desktop/vercel.json` redirects
 `/pricing`, `/about`, `/roadmap` and `/resources` to the pages that cover them. The
@@ -43,9 +49,14 @@ web app is copied from the desktop renderer, so the whole script runs after
   address, share picture, and the facts that search engines read.
 - The build also writes `sitemap.xml`, `robots.txt`, `llms.txt`, the search index of
   the guides and `404.html`.
+- `sitemap.xml` gives a date only to the home page and the changelog, which change with
+  a release. The host builds from a shallow clone, so Git cannot say when a guide
+  changed, and a wrong date makes a crawler ignore all of them.
+- A new address also needs a rewrite in `vercel.json`. A test compares the two.
 - The guides come from `docs/user/*.md`, in the order given by
   `scripts/user-guides.mjs`. **The build fails when a guide is in no group**, so
-  a new file cannot go missing from the site.
+  a new file cannot go missing from the site. Each has a line for the overview, and a
+  title and description for its search result.
 - HTML inside a guide is disabled. A guide has four parts of its own instead: a
   `title="…"` on a code block, a `prompt` block with a Copy button, `> [!NOTE]`,
   `[!TIP]` and `[!WARNING]`, and `<!-- figure: name -->`, a drawing from
@@ -59,8 +70,10 @@ web app is copied from the desktop renderer, so the whole script runs after
   An inline script added anywhere else does not run. The home page also allows
   Google Tag Manager and Analytics. A Custom HTML tag or Custom JavaScript variable
   made in Tag Manager is refused.
-- `share.png` is a picture of the home page. Take it again when the headline or the
-  first scene changes.
+- `share/` holds what a shared link shows, each 1200 by 630: the home page, the guides,
+  and one for each page under `/use`. Each is the page's headline over its picture, in
+  dark. Take one again when either changes.
+- `pictures/` holds smaller copies of `assets/screenshots`, one for each theme.
 
 ## The animated scenes
 

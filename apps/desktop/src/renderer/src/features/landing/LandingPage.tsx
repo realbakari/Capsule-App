@@ -4,14 +4,14 @@ import { Questions } from "./Questions";
 import { Scenes } from "./SceneSections";
 import { Scene } from "./scenes/Scene";
 import { Arrow, Chevron, SiteShell } from "./SiteShell";
-import { AGENTS, MAC_DOWNLOAD, RELEASE, RELEASE_URL, REPO, WINDOWS_DOWNLOAD } from "./site-content";
+import { AGENTS, MAC_DOWNLOAD, RELEASE, releaseUrl, REPO, WINDOWS_DOWNLOAD } from "./site-content";
 
 const CLONE_COMMAND = "git clone https://github.com/realbakari/Capsule-App.git && cd Capsule-App && pnpm install && pnpm dev";
 
 const JOBS = [
-  { title: "A bug with more than one likely cause", text: "Give it to two agents at once and keep the fix you trust.", href: "/docs/best-of-n", guide: "Comparing agents" },
+  { title: "A bug with more than one likely cause", text: "Give it to two agents at once and keep the fix you trust.", href: "/use/compare-coding-agents", guide: "Comparing agents" },
   { title: "A migration you keep putting off", text: "Give it to a team. One agent leads and hands parts to the others.", href: "/docs/teams", guide: "Agent teams" },
-  { title: "A pile of small fixes", text: "Put each one on the board. They run in separate worktrees, so they don’t collide.", href: "/docs/board", guide: "The board" },
+  { title: "A pile of small fixes", text: "Put each one on the board. They run in separate worktrees, so they don’t collide.", href: "/use/parallel-coding-agents", guide: "Agents in parallel" },
   { title: "The same chore every Monday", text: "Put the prompt on a schedule. While Capsule is open, each run lands in a new conversation.", href: "/docs/automations", guide: "Automations" },
 ];
 
@@ -60,7 +60,7 @@ export function LandingPage() {
     </section>
 
     <section id="download" className="site-section site-download" aria-labelledby="download-title">
-      <div className="site-section-head"><h2 id="download-title">Start with the agent you already have</h2><p>Install Capsule, sign in to one agent and open a project. <a href={RELEASE_URL}>What’s in {RELEASE}</a></p></div>
+      <div className="site-section-head"><h2 id="download-title">Start with the agent you already have</h2><p>Install Capsule, sign in to one agent and open a project. <a href={releaseUrl(RELEASE)}>What’s in {RELEASE}</a></p></div>
       <div className="site-download-grid">
         <article>
           <div><h3>macOS</h3><p>Apple Silicon. Signed and notarized.</p></div>

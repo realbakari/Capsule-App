@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { RELEASE, REPO } from "./site-content";
+import { RELEASE, REPO, USE_LINKS } from "./site-content";
 
 const NAVIGATION = [
   { href: "/features", label: "Features" },
@@ -50,6 +50,7 @@ function SiteFooter() {
       </div>
       <nav aria-label="Footer">
         <div><h2>Product</h2><a href="/features">Features</a><a href="/updates">Changelog</a><a href="/#download">Download</a></div>
+        <div><h2>Uses</h2>{USE_LINKS.map(({ slug, label }) => <a key={slug} href={`/use/${slug}`}>{label}</a>)}</div>
         <div><h2>Learn</h2><a href="/docs">Documentation</a><a href="/docs/quickstart">Quickstart</a><a href="/faq">Questions</a><a href="/support">Support</a></div>
         <div><h2>Project</h2><a href={REPO}>Source code</a><a href="/privacy">Privacy</a><a href="/security">Security</a><a href="/terms">Terms</a></div>
       </nav>

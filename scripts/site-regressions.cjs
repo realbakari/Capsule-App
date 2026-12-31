@@ -166,6 +166,12 @@ app.whenReady().then(async () => {
       await resize(1280);
       for (const address of ["/features", "/faq", "/updates", "/support", "/privacy", "/docs", "/docs/quickstart"]) { await open(address); await fits(address); }
 
+      for (const theme of ["dark", "light"]) {
+        await set({ "prefers-color-scheme": theme });
+        await open("/use/claude-code-app");
+        assert.deepEqual(await evaluate("[...document.querySelectorAll('.site-screenshot img')].filter((image) => image.offsetParent).map((image) => image.dataset.for)"), [theme], "The screenshot does not follow the theme");
+      }
+
       await open("/faq");
       const answer = "document.querySelector('.site-question-list details')";
       assert.equal(await evaluate(`${answer}.open`), false);

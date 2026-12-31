@@ -1,6 +1,7 @@
 {
   "outputDirectory": "out/site",
   "redirects": [
+    { "source": "/share.png", "destination": "/share/home.png", "permanent": true },
     { "source": "/pricing", "destination": "/faq", "permanent": true },
     { "source": "/about", "destination": "/", "permanent": true },
     { "source": "/roadmap", "destination": "/updates", "permanent": true },
@@ -17,10 +18,12 @@
         { "key": "X-Content-Type-Options", "value": "nosniff" },
         { "key": "X-Frame-Options", "value": "DENY" }
       ]
-    }
+    },
+    { "source": "/docs/:slug([a-z0-9-]+).md", "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }] }
   ],
   "rewrites": [
     { "source": "/app", "destination": "/app/index.html" },
+    { "source": "/use/:slug([a-z0-9-]+)", "destination": "/use/:slug/index.html" },
     { "source": "/docs", "destination": "/docs/index.html" },
     { "source": "/docs/:slug([a-z0-9-]+)", "destination": "/docs/:slug/index.html" },
     {

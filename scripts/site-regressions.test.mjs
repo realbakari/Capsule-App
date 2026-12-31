@@ -35,6 +35,8 @@ it("tells search engines about every page once, at the address the site is serve
     expect(html).toContain(`<link rel="canonical" href="${address}"/>`);
     expect(html.match(/<h1[ >]/g), address).toHaveLength(1);
     expect(heads[index].description?.length, address).toBeLessThanOrEqual(170);
+    // A result cuts a longer title off.
+    expect(heads[index].title.replace(/ · Capsule$/, "").length, address).toBeLessThanOrEqual(60);
     for (const [, facts] of html.matchAll(/<script type="application\/ld\+json">(.+?)<\/script>/g)) expect(JSON.parse(facts)["@context"]).toBe("https://schema.org");
   }
   expect(new Set(heads.map(({ title }) => title)).size).toBe(heads.length);
@@ -48,9 +50,18 @@ it("tells search engines about every page once, at the address the site is serve
   for (const script of inline) expect(policy).toContain(`'sha256-${createHash("sha256").update(script).digest("base64")}'`);
   expect(policy).toMatch(/script-src [^;]*https:\/\/www\.googletagmanager\.com/);
   for (const { address, html } of pages) if (html !== home) expect(html, address).not.toMatch(/<script[^>]+src="https:|googletagmanager\.com\/gtm/);
-  // A picture shared from the site is the size its page says it is.
-  const picture = await readFile(path.join(directory, "site/share.png"));
-  expect([picture.readUInt32BE(16), picture.readUInt32BE(20)]).toEqual([1200, 630]);
+  // A picture shared from the site is there, and is the size its page says it is.
+  for (const { address, html } of pages) {
+    const picture = await readFile(path.join(directory, "site", new URL(/property="og:image" content="([^"]+)"/.exec(html)[1]).pathname));
+    expect([picture.readUInt32BE(16), picture.readUInt32BE(20)], address).toEqual([1200, 630]);
+    for (const [image, source] of html.matchAll(/<img [^>]*?src="([^"]+)"[^>]*>/g)) {
+      expect(image, address).toMatch(/ alt="[^"]{40,}"/);
+      expect((await readFile(path.join(directory, "site", source))).length, source).toBeGreaterThan(1_000);
+    }
+  }
+  // The host answers only the addresses it is told about, so a page it was not told about is a 404 there and nowhere else.
+  const hosted = JSON.parse(await readFile("apps/desktop/vercel.json", "utf8")).rewrites.map(({ source }) => new RegExp(`^${source.replace(/:\w+\(/g, "(")}$`));
+  expect(listed.map((address) => new URL(address).pathname).filter((address) => address !== "/" && !hosted.some((source) => source.test(address)))).toEqual([]);
   expect(await read("404.html")).toContain('name="robots" content="noindex"');
 });
 

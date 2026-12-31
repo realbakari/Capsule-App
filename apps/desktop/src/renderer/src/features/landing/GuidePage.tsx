@@ -6,6 +6,8 @@ export interface Guide {
   group: string;
   title: string;
   description: string;
+  /** What a search result says, to someone who may not know Capsule. */
+  result: { title: string; description: string };
   /** The page in order: its text, and the drawings between. */
   parts: Array<{ html?: string; figure?: string }>;
   sections: Array<{ id: string; heading: string; inner?: boolean }>;

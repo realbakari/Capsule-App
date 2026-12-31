@@ -238,6 +238,25 @@ a:hover > .site-arrow.is-external, a:hover > h2 > .site-arrow.is-external, a:hov
 .site-page-content > .scene-section:first-child { margin-top: 0; }
 .site-page-content > .scene-section { width: auto; }
 
+/* ── A use: its picture, its words, and where to go next ─────────────────── */
+.use-heading h1 { max-width: 28ch; }
+.site-screenshot img { display: block; width: 100%; height: auto; border-radius: 0.75rem; box-shadow: 0 0 0 1px var(--site-line-2), 0 1.5rem 3rem -1.5rem var(--site-shadow); }
+.site-screenshot [data-for="dark"], :root[data-theme="dark"] .site-screenshot [data-for="light"] { display: none; }
+:root[data-theme="dark"] .site-screenshot [data-for="dark"] { display: block; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .site-screenshot [data-for="light"] { display: none; }
+  :root:not([data-theme="light"]) .site-screenshot [data-for="dark"] { display: block; }
+}
+.use-body { display: grid; grid-template-columns: minmax(0, 42rem) minmax(0, 15rem); justify-content: space-between; gap: 3rem; margin-top: clamp(3rem, 6vw, 5rem); }
+.use-body > article > :first-child { margin-top: 0; }
+.use-body aside { display: grid; align-content: start; gap: 2.25rem; }
+.use-body aside nav { display: grid; justify-items: start; gap: 0.75rem; }
+/* Not a row, so the arrow follows the last word when a name wraps, and balanced, so it is never alone on a line. */
+.use-body aside a { display: block; text-wrap: balance; line-height: 1.45; }
+.use-body aside svg { margin-left: 0.375rem; }
+.use-body aside h2 { margin: 0; color: var(--site-text-3); font-size: 0.8125rem; font-weight: 500; }
+@media (max-width: 900px) { .use-body { grid-template-columns: minmax(0, 1fr); } }
+
 /* ── Lists ────────────────────────────────────────────────────── */
 /* A ruled list of links: a name, what it is, and nothing else. */
 .site-more { margin: 0; padding: 0; list-style: none; }
@@ -321,13 +340,15 @@ a:hover > strong > .site-arrow { color: var(--site-text); transform: translateX(
 .site-changelog { max-width: 56rem; }
 .site-release { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: 2.5rem; padding-top: 2rem; box-shadow: 0 -1px 0 var(--site-line-2); }
 .site-release aside { display: grid; align-content: start; gap: 0.25rem; }
-.site-release-version { font: 600 1.125rem var(--mono); font-variant-numeric: tabular-nums; }
+.site-release-version { justify-self: start; text-decoration: none; font: 600 1.125rem var(--mono); font-variant-numeric: tabular-nums; }
 .site-release time { color: var(--site-text-3); font-size: 0.875rem; }
 .site-release h2 { margin: 0 0 1.25rem; font-size: 1.5rem; font-weight: 600; line-height: 1.25; letter-spacing: -0.025em; }
 .site-release ul { display: grid; gap: 0.625rem; margin: 0 0 1.5rem; padding-left: 1.125rem; }
 .site-release li { color: var(--site-text-2); line-height: 1.6; }
 .site-release li::marker { color: var(--site-text-3); }
 .site-release-links { display: flex; flex-wrap: wrap; gap: 0.75rem 1.75rem; margin-top: 1.5rem; }
+.site-release + .site-release { margin-top: 3rem; }
+.site-release { scroll-margin-top: 5rem; }
 .site-changelog-more { margin-top: 3rem; padding-top: 1.5rem; box-shadow: 0 -1px 0 var(--site-line); }
 
 .site-support-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
@@ -354,7 +375,7 @@ a:hover > strong > .site-arrow { color: var(--site-text); transform: translateX(
 .site-footer-inner { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 2fr); gap: 3rem; max-width: calc(var(--site-width) + 2 * var(--site-gutter)); margin: 0 auto; padding: 3.5rem var(--site-gutter) 4rem; }
 .site-footer-brand p { max-width: 20rem; margin: 1rem 0 0; color: var(--site-text-2); font-size: 0.875rem; line-height: 1.6; }
 .site-footer-brand .site-footer-version { margin-top: 0.5rem; color: var(--site-text-3); font-variant-numeric: tabular-nums; }
-.site-footer nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem; }
+.site-footer nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2rem; }
 .site-footer nav div { display: grid; align-content: start; gap: 0.625rem; }
 .site-footer h2 { margin: 0 0 0.375rem; color: var(--site-text-3); font-size: 0.8125rem; font-weight: 500; }
 .site-footer nav a { justify-self: start; color: var(--site-text-2); font-size: 0.875rem; text-decoration: none; transition: color var(--site-quick) ease-out; }
