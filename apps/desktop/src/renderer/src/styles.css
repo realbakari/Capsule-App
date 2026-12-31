@@ -4493,8 +4493,12 @@ summary > .panel-pr-waiting { font-size: var(--text-2xs); }
 }
 /* Ticks and sliders are graphite wherever they are, not the system's blue. */
 body { accent-color: var(--accent); }
-/* The browser insets these by a few pixels, which puts them off the text above and the switches beside them. */
-:where(input[type="checkbox"], input[type="radio"]) { margin-left: 0; }
+/* The browser insets these by a few pixels, which puts them off the text above and the switches beside them. A radio's inset is uneven, so it also sat below the middle of its row. They grow with the text. */
+:where(input[type="checkbox"], input[type="radio"]) { width: 0.8125rem; height: 0.8125rem; margin-block: 0; margin-left: 0; }
+/* Drawn here because the browser's own radio refuses a corner radius, which left a square focus ring round a circle. The dot is the border's hole, so it also shows in high contrast. */
+:where(input[type="radio"]) { flex: none; box-sizing: border-box; appearance: none; border: 1px solid var(--text-faint); border-radius: var(--radius-full); }
+:where(input[type="radio"]:checked) { border: 0.25rem solid var(--accent); }
+:where(input[type="radio"]:disabled) { opacity: var(--disabled-opacity); }
 :where(input[type="range"]) { margin-inline: 0; }
 .appearance-editor-head p.muted { margin-top: 0.25rem; font-size: var(--text-xs); line-height: 1.45; }
 .contrast-control {
