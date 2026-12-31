@@ -215,9 +215,9 @@ one to the scope table must come with its rules.
   tap meant for what was there before cannot answer it. Stop has the same guard
   after it trades places with Send.
 - **Choices the computer refuses are not drawn.** `details.canApproveOnce` false
-  leaves only Deny. **Allow for this conversation** is hidden on `direct:` threads and
-  where `details.canApproveSession` is false. An older computer does not send that, and
-  its Gateway threads keep the choice.
+  leaves only Deny. **Allow for this conversation** follows
+  `details.canApproveSession`. An older computer does not send that: its Gateway threads
+  keep the choice, and its `direct:` threads have none.
   Both match the engine's checks in `resolveApproval`.
 - **Allow once is offered only when `QuickAnswer.offered`**: the sentence holds the
   whole request, nothing was flagged, it is not truncated, and the agent did not mark it

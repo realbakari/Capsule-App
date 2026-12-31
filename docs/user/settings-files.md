@@ -133,7 +133,7 @@ command.
 
 Settings warns about an allow rule that covers far more than one task, such as `execute(bash *)`, which allows every command.
 
-You can also save a rule from an approval. Open **More options** on the card and check the pattern, then choose **Always allow in this project** or **Always allow in every project**. A project rule needs a trusted project. **Allow for this conversation** saves no rule. Two commands joined with `&&` save one rule each. Where a shorter rule would allow far more than you see, such as for `rm`, `git checkout` or `python3 -c`, the rule is that exact command. A saved rule also answers requests that are already waiting.
+You can also save a rule from an approval. Open **More options** on the card and check the pattern, then choose **Always allow in this project** or **Always allow in every project**. A project rule needs a trusted project. **Allow for this conversation** saves nothing: it lasts until Capsule quits or you change the approval setting. Two commands joined with `&&` save one rule each. Where a shorter rule would allow far more than you see, such as for `rm`, `git checkout` or `python3 -c`, the rule is that exact command. A saved rule also answers requests that are already waiting.
 
 ## MCP servers
 

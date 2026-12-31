@@ -32,6 +32,8 @@ export interface RequestContext {
   worktree?: string;
   /** Only a person may allow this one, whatever an allow rule or a hook says. */
   personOnly?: boolean;
+  /** Rules the person gave this conversation alone. */
+  allowedHere?: readonly string[];
   home: string;
   /** The file system ignores case, so deny and ask path rules do too. */
   caseInsensitivePaths: boolean;
@@ -50,7 +52,7 @@ const first = (rulings: readonly PermissionDecision[], order: readonly Permissio
 
 /** One ruling by the rules alone: any part can deny it or put it to the person, and every part has to be allowed. */
 export function rulingFor(parts: readonly PermissionSubject[], config: EffectiveExtendedConfig, context: RequestContext): PermissionDecision {
-  const rules = sourcedRules(config.permissions).filter(({ list }) => list !== "allow" || !context.personOnly);
+  const rules = [...sourcedRules(config.permissions), ...(context.allowedHere ?? []).map((rule) => ({ list: "allow" as const, rule, source: "this conversation" }))].filter(({ list }) => list !== "allow" || !context.personOnly);
   const each = parts.map((part) => first(
     // Rules are written for the project's folder, and a worktree is a copy of it somewhere else.
     [part, ...(context.worktree ? [{ ...part, paths: part.paths.map((file) => inProject(file, context)) }] : [])]

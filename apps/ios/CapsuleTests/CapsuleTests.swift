@@ -802,7 +802,8 @@ struct QuestionTests {
         #expect(workspace.offersAllowForThread(approval(.object(["canApproveSession": .bool(true)]))))
         #expect(!workspace.offersAllowForThread(approval(.object(["canApproveSession": .bool(false)]))))
         #expect(approval(nil).canApproveThread(direct: false))
-        #expect(!approval(.object(["canApproveSession": .bool(true)])).canApproveThread(direct: true))
+        #expect(approval(.object(["canApproveSession": .bool(true)])).canApproveThread(direct: true))
+        #expect(!approval(nil).canApproveThread(direct: true))
     }
 
     @Test func approveOnceFollowsTheAgent() {

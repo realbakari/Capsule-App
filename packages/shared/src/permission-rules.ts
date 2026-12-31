@@ -1,3 +1,4 @@
+import type { ApprovalToolDetails } from "./agent-reports.js";
 import { outgrowsRule } from "./drastic-commands.js";
 import { onlyLooks } from "./everyday-commands.js";
 import { normalizePath } from "./paths.js";
@@ -485,6 +486,13 @@ export function suggestAllowRules(subject: PermissionSubject, root = ""): string
   // Rules that leave the same request asking again say nothing.
   const decided = decidePermission(texts.map((rule) => ({ list: "allow", rule, source: "" })), subject, { root: root || "/", home: "/" });
   return decided.decision === "allow" ? texts : [];
+}
+
+/** What may answer the next request like this one, for as long as the person says. Empty when only a person may answer it, or only this once. */
+export function rulesForRequest(details: ApprovalToolDetails | undefined, root?: string): string[] {
+  if (!details?.subject || details.questions?.length || details.insists || details.runsHeldGit || details.unreadable || !details.canApproveOnce) return [];
+  const each = (details.parts ?? [details.subject]).map((part) => suggestAllowRules(part, root));
+  return each.every((rules) => rules.length) ? [...new Set(each.flat())] : [];
 }
 
 /** Whether an absolute folder matches a path glob such as `~/work/**`. Case-sensitive. */

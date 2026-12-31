@@ -6,7 +6,7 @@ import { checkRun } from "./run-verification.js";
 import { checkedLine } from "./git-text.js";
 import { FolderActivity, folderKey, foldersOverlap } from "./folder-activity.js";
 import { directAttachmentProblem, isAgentCommand, trimMessage, mcpDelivery, notesForAgent, ownToolKind, ownToolQuestion, isChannel, readableToolName, readWake, wakeMessageSeqs, type ChannelOp, type ChannelPage, type ChannelView, type CreateChannelInput, type TeamMessage, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type ToolStatus, type VerificationResult, type LogNote, withoutApostrophes } from "@capsule/shared";
-import { ACTIVE_RUN_STATUSES, commandLoss, type CommandReach, describeDecision, ENDED_RUN_STATUSES, requestedTool, relaysOthers, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
+import { ACTIVE_RUN_STATUSES, commandLoss, type CommandReach, describeDecision, ENDED_RUN_STATUSES, requestedTool, relaysOthers, rulesForRequest, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
 import { cleanReply, failureText, localTimings, TextBudget, OUTPUT_LIMIT_ERROR, foldText, searchSessionTitles, searchTerms } from "@capsule/shared";
 import type { FollowUpOp, FollowUps } from "@capsule/shared";
 import type { ApplyResult, WorktreeApplyStatus } from "@capsule/shared";
@@ -515,6 +515,8 @@ export class CapsuleEngine {
   private appMcpOffer: DirectMcpOffer = [];
   /** Capsule's own servers each conversation was given. A project may give one of its servers the same name. */
   private readonly ownServers = new Map<string, ReadonlySet<string>>();
+  /** What the person allowed for the rest of a conversation, under the preset it had then. Kept only while Capsule runs, so a new start asks again. */
+  private readonly allowedHere = new Map<string, { preset: string; rules: ReadonlySet<string> }>();
 
   /*
    * One offer per spawn: Capsule's own servers, then the settings files'
@@ -3318,6 +3320,7 @@ export class CapsuleEngine {
     const files = this.attachmentFiles.usedBy([id]);
     this.repos.deleteSession(id);
     this.ownServers.delete(id);
+    this.allowedHere.delete(id);
     this.board.forget(id);
     this.teams.forget(id);
     this.setupWaits.forget(id);
@@ -4629,7 +4632,7 @@ export class CapsuleEngine {
     const approval = approvals.find((item) => item.id === approvalId);
     if (!approval) throw new Error("That request is no longer waiting. The agent may have moved on.");
     const direct = this.directApprovals.get(approvalId);
-    if ((direct || approval.details?.canApproveSession === false) && decision === "approved_session") throw new Error("This request can only be allowed once, not for the whole conversation.");
+    if (approval.details?.canApproveSession === false && decision === "approved_session") throw new Error("This request can only be allowed once, not for the whole conversation.");
     if (decision !== "denied" && approval.details?.unreadable) throw new Error("Capsule can't read what this request asked for. Deny it, then ask the agent to try again.");
     if (decision === "approved_once" && (direct?.canApproveOnce === false || approval.details?.canApproveOnce === false)) {
       throw new Error("This agent did not offer approval once. Deny this request or change the agent's settings outside Capsule.");
@@ -4641,9 +4644,12 @@ export class CapsuleEngine {
       this.directApprovals.delete(approvalId);
       const toolCallId = approval.details?.toolCallId;
       if (toolCallId && decision !== "denied") this.rememberUserApproval(toolCallId);
+      const run = this.requireRun(direct.runId), session = decision === "approved_session" ? this.repos.getSession(run.sessionId) : undefined;
+      if (session) this.allowedHere.set(session.id, { preset: this.presetOf(session), rules: new Set([...this.rulesAllowedHere(session), ...this.lastingRules(session, run, approval.details)]) });
       if (decision === "denied") direct.deny(); else direct.allow();
       this.recordApprovalDecision(approval);
       this.resumeUnlessAsked(this.requireRun(direct.runId));
+      if (session) this.settleAllowedApprovals();
     } else {
       try {
         await this.runtime.resolveApproval?.(approvalId, decision);
@@ -5916,14 +5922,32 @@ export class CapsuleEngine {
     return true;
   }
 
+  private presetOf(session: Session): string {
+    return approvalPreset(session.permissionProfile ?? this.settings.defaultPermission).id;
+  }
+
+  /** Changing how a conversation asks takes back what was allowed in it before. */
+  private rulesAllowedHere(session: Session): readonly string[] {
+    const given = this.allowedHere.get(session.id);
+    return given && given.preset === this.presetOf(session) ? [...given.rules] : [];
+  }
+
+  /** What allowing a request for the rest of its conversation would add. Empty when the next one like it would be asked about all the same. */
+  private lastingRules(session: Session, run: Run, details: ApprovalRequest["details"]): string[] {
+    const project = this.requireProject(session.projectId), rules = rulesForRequest(details, project.workingDirectory);
+    const parts = details?.parts ?? [details?.subject].filter((part) => part !== undefined);
+    return rules.length && rulingFor(parts, this.config.extended(project.workingDirectory), { ...this.requestContext(session, project, "direct"), allowedHere: rules, personOnly: changesPlanned(run, parts) }).decision === "allow" ? rules : [];
+  }
+
   private openDirectApproval(session: Session | undefined, run: Run, request: Extract<DirectActivity, { type: "permission" }>["request"], note?: string): void {
     const asked = request.details?.questions;
+    const details = { locations: [], truncated: false, canApproveOnce: request.canApproveOnce !== false, ...request.details };
     const approval: ApprovalRequest = {
       id: createId("approval"), runId: run.id, agentId: run.agentId,
       agentName: session?.harnessId ?? run.agentId, action: ownToolQuestion(session && this.ownTool(session, request.details?.subject)) ?? request.title,
       target: asked?.length ? asked[0]!.question : request.details?.locations.join("\n") || TARGET_NOT_REPORTED,
       reason: note ?? request.details?.reason ?? (asked?.length ? "The agent is waiting for your answer." : "The agent is waiting for your approval."),
-      details: { locations: [], truncated: false, canApproveOnce: request.canApproveOnce !== false, ...request.details, canApproveSession: false },
+      details: { ...details, canApproveSession: Boolean(session && this.lastingRules(session, run, details).length) },
       status: "pending", createdAt: nowIso(),
     };
     this.directApprovals.set(approval.id, { runId: run.id, ...request });
@@ -5980,6 +6004,7 @@ export class CapsuleEngine {
       ...(project.workingDirectory && folder && folder !== project.workingDirectory ? { worktree: folder } : {}),
       home: homedir(),
       caseInsensitivePaths: process.platform === "darwin" || process.platform === "win32",
+      allowedHere: this.rulesAllowedHere(session),
       payload: { ...this.hookPayload(session, project), route },
     };
   }

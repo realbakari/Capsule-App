@@ -277,8 +277,8 @@ extension Approval {
     /// False when the agent offered no "allow once": the computer refuses it, so the phone doesn't offer it.
     nonisolated var canApproveOnce: Bool { details?["canApproveOnce"]?.bool != false }
 
-    /// Whether one yes may cover the whole conversation. The direct route asks every time, and the computer can refuse it for one request.
-    nonisolated func canApproveThread(direct: Bool) -> Bool { !direct && details?["canApproveSession"]?.bool != false }
+    /// Whether one yes may cover the whole conversation. The computer says so for each request. An older one that says nothing takes it on the Gateway route only.
+    nonisolated func canApproveThread(direct: Bool) -> Bool { details?["canApproveSession"]?.bool ?? !direct }
 
     /// One line for a list or the Lock Screen: the question, or what it wants to do.
     nonisolated var headline: String { questions.first?.question ?? action }

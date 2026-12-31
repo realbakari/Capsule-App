@@ -49,7 +49,7 @@ export interface ApprovalToolDetails {
   reason?: string;
   truncated: boolean;
   canApproveOnce: boolean;
-  /** False when the agent takes one answer at a time, so there is no allowing the rest of a conversation. */
+  /** False when allowing it for the conversation would change nothing: the next one like it is asked about all the same. */
   canApproveSession?: boolean;
   /** Set when the request is a question with choices rather than a permission. */
   questions?: import("./agent-question.js").AgentQuestion[];

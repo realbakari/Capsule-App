@@ -132,7 +132,7 @@ it("answers a request from the permission in force when its hook finishes", asyn
   const hook = deferred<unknown>();
   vi.spyOn(f.internal, "decidePermissionRequest").mockReturnValue(hook.promise);
   const allow = vi.fn();
-  activity({ type: "permission", sessionKey: KEY, request: { title: "Edit", details: { kind: "edit", locations: [], subject: { title: "Edit", kind: "edit" } }, allow, deny: vi.fn(), cancel: vi.fn() } });
+  activity({ type: "permission", sessionKey: KEY, request: { title: "Edit", details: { kind: "edit", locations: [], subject: { title: "Edit", kind: "edit", paths: [] } }, allow, deny: vi.fn(), cancel: vi.fn() } });
   await f.engine.setPermissionProfile(f.session.id, "strict");
   hook.resolve({ decision: "ask", undecided: true });
   await vi.waitFor(() => expect(f.engine.listApprovals("pending")).toHaveLength(1));

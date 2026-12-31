@@ -115,6 +115,12 @@ Approvals and questions appear at the end of the conversation, oldest first.
 **Approve once** and **Deny** apply only to that request. **···** (**More
 options**) holds wider permissions and **Deny and reply**.
 
+**Allow for this conversation** also answers the next requests like it in the same
+conversation, such as another `docker push`. Hold the pointer over it to see what it
+covers. It lasts until Capsule quits or you change the approval setting. Capsule
+does not offer it where you would be asked again anyway, such as for a rule that
+always asks.
+
 When you refuse, say why with **Deny and reply**, and the agent finds another way:
 
 ```prompt

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ApprovalRequest, Session } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
 import { harnessDisplayName } from "../../lib/harness";
@@ -21,6 +21,8 @@ interface CardProps {
   readOnly: boolean;
   /** What the agent is called here, where several may ask. */
   asker?: string;
+  /** The work it asks for, where several are under way. */
+  about?: ReactNode;
   onReply?: () => void;
 }
 
@@ -40,8 +42,8 @@ function useReaches(shown: readonly ApprovalRequest[], ids: string): Record<stri
   return reaches;
 }
 
-/** Every request that waits, at the end of the conversation, in the order they arrived here. */
-export function ApprovalCards({ requests, ...props }: CardProps & { requests: readonly ApprovalRequest[] }) {
+/** Every request that waits, in the order they arrived here. A place with several agents says for each request whose it is. */
+export function ApprovalCards({ requests, of, ...props }: CardProps & { requests: readonly ApprovalRequest[]; of?: (request: ApprovalRequest) => Partial<CardProps> }) {
   const list = useRef<HTMLDivElement>(null);
   const seen = useRef<string[]>([]);
   const answering = useRef(false);
@@ -64,13 +66,16 @@ export function ApprovalCards({ requests, ...props }: CardProps & { requests: re
   if (!shown.length) return null;
   return <div ref={list} className="conversation-requests" {...guard}
     onClick={() => { answering.current = true; }} onSubmit={() => { answering.current = true; }}>
-    {shown.map((request) => request.details?.questions?.length
-      ? <QuestionCard key={request.id} approval={request} sessionId={props.session?.id} asker={props.asker} />
-      : <ApprovalCard {...props} key={request.id} approval={request} reach={reaches[request.id]} />)}
+    {shown.map((request) => {
+      const card = { ...props, ...of?.(request) };
+      return request.details?.questions?.length
+        ? <QuestionCard key={request.id} approval={request} sessionId={card.session?.id} asker={card.asker} about={card.about} />
+        : <ApprovalCard {...card} key={request.id} approval={request} reach={reaches[request.id]} />;
+    })}
   </div>;
 }
 
-function ApprovalCard({ approval, session, readOnly, asker, onReply = focusComposer, reach }: CardProps & { approval: ApprovalRequest; reach?: string }) {
+function ApprovalCard({ approval, session, readOnly, asker, about, onReply = focusComposer, reach }: CardProps & { approval: ApprovalRequest; reach?: string }) {
   const { api, harnesses, projects } = useWorkspace();
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -118,12 +123,13 @@ function ApprovalCard({ approval, session, readOnly, asker, onReply = focusCompo
     <ApprovalDetails approval={approval} summary={summary} />
     {error && <p ref={failureNote} role="alert" className="approval-error">{error}</p>}
     <div className="approval-foot">
-    <p className="approval-asker"><AgentGlyph id={session?.harnessId ?? approval.agentName} name={name} /><bdi>{name}</bdi></p>
+    <p className="approval-asker"><AgentGlyph id={session?.harnessId ?? approval.agentName} name={name} /><bdi>{name}</bdi>{about}</p>
     {readOnly
       ? <p className="approval-readonly">This device can only read. Answer on the computer running Capsule.</p>
       : <fieldset className="approval-buttons" disabled={!!busy}>
         <span role="status">{busy}</span>
         <button type="button" onClick={() => deny(false)}>Deny</button>
+        {wider.here !== undefined && <button type="button" title={wider.here ? `Until Capsule quits, also answers ${wider.here}` : undefined} onClick={() => void decide(...wider.choose("session")!)}>Allow for this conversation</button>}
         <button type="button" className="approval-once" disabled={unavailable} title={unavailable ? APPROVE_ONCE_UNAVAILABLE : undefined}
           onClick={() => decide("Approving…", () => api.resolveApproval(approval.id, "approved_once"))}>Approve once</button>
         <button type="button" className="approval-options" aria-label="More options" title="More options" aria-haspopup="menu" aria-expanded={!!menu}

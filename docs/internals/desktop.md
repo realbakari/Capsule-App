@@ -660,8 +660,11 @@ and [harness.md](./harness.md#approval-presets).
   the same list.
 - Control characters and bidirectional marks are made visible, so a command cannot
   look like another. A notice that text was cut stays outside the fold.
-- **Allow for this conversation** is not offered on direct routes, where the agent
-  has no such answer.
+- **Allow for this conversation** keeps rules, not a yes to everything. On a direct route the
+  engine holds what `rulesForRequest` suggests for that one session, in memory, and gives it to
+  `rulingFor` with the person's own rules. It answers what already waits and is covered. Rules
+  that deny or ask, and what only the person may answer, still come first. Changing the
+  approval setting drops it. It is offered only where the next such request would then pass.
 - Saving an always-allow rule happens before the one-time answer. If the answer then
   fails, the card says that the rule was saved. This is on the desktop only.
 - Files given in answer to a question allow reading exactly those files.

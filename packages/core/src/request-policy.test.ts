@@ -187,6 +187,38 @@ it("decides a direct agent's request by rule, and by a hook when no rule matches
   ]));
 });
 
+it("keeps an answer for the conversation, for that conversation, until its approvals are changed", async () => {
+  const f = await fixture({ user: { permissions: { ask: ["execute(curl *)"] } } });
+  const { ask, answer, run, thread } = await directAgent(f, "default");
+  const execute = (id: number, command: string) => ask(id, { kind: "execute", title: command, rawInput: { command } });
+  const card = (command: string) => f.engine.listApprovals("pending").find((item) => item.action === command)!;
+  execute(1, "docker push shop:1");
+  execute(2, "docker push shop:2");
+  execute(3, "docker login");
+  expect(card("docker push shop:1").details?.canApproveSession).toBe(true);
+  await f.engine.resolveApproval(card("docker push shop:1").id, "approved_session");
+  // The one that waited beside it asked the same thing.
+  expect([answer(1), answer(2), answer(3)]).toEqual([allowed, allowed, undefined]);
+  execute(4, "docker push shop:3");
+  expect(answer(4)).toEqual(allowed);
+  expect(f.engine.listRunEvents(run.id).filter(({ type }) => type.startsWith("approval.")).map(({ message }) => message)).toEqual(expect.arrayContaining([
+    "Allowed for this conversation: docker push shop:1", "Allowed by execute(docker push *) in this conversation",
+  ]));
+  // Nothing was saved for another conversation or for the next start.
+  expect(JSON.parse(readFileSync(path.join(f.configDir, "settings.json"), "utf8"))).toEqual({ permissions: { ask: ["execute(curl *)"] } });
+
+  // Not offered where it would change nothing: a rule asks each time, or no rule says what was allowed.
+  for (const [id, command] of [[5, "curl example.com"], [6, "docker run $(cat id)"]] as const) {
+    execute(id, command);
+    expect(card(command).details?.canApproveSession, command).toBe(false);
+    await expect(f.engine.resolveApproval(card(command).id, "approved_session")).rejects.toThrow("only be allowed once");
+  }
+
+  await f.engine.setPermissionProfile(thread.id, "strict");
+  execute(7, "docker push shop:3");
+  expect(answer(7)).toBeUndefined();
+}, 20_000);
+
 const allowed = { outcome: { outcome: "selected", optionId: "once" } };
 const denied = { outcome: { outcome: "selected", optionId: "deny" } };
 

@@ -83,7 +83,7 @@ export async function runFeatureReviewRegressions(host: HTMLElement) {
     assert(button(container, "Approve once")!.disabled && !button(container, "Deny")!.disabled && container.textContent?.includes("Preview shortened"), "Missing preview warning or incorrect restrictions");
     options(container)!.click();
     await settle();
-    assert(choice("Deny and reply") && !choice("Allow for this conversation"), "Direct agent offered a session grant");
+    assert(choice("Deny and reply") && !button(container, "Allow for this conversation"), "A request that can only be answered once offers more");
     document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await settle();
     container.style.width = "";
@@ -99,10 +99,7 @@ export async function runFeatureReviewRegressions(host: HTMLElement) {
     root.render(<ApprovalCards key="retry" requests={[approval("a5", "s1")]} session={sessions[0]} readOnly={false} />);
     await settle();
     await answerable();
-    const more = options(container)!;
-    more.click();
-    await settle();
-    choice("Allow for this conversation")!.click();
+    button(container, "Allow for this conversation")!.click();
     button(container, "Deny")!.click();
     await settle();
     assert(attempts === 1 && button(container, "Approve once")?.matches(":disabled"), "Approval sent twice");

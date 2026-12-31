@@ -1,30 +1,27 @@
-import { suggestAllowRules, type ApprovalRequest } from "@capsule/shared";
+import { rulesForRequest, type ApprovalRequest } from "@capsule/shared";
 import type { ActionMenuItem } from "../../lib/action-menu";
 import { useWorkspace } from "../../lib/workspace";
 
-/** The answers beyond this once, for the card's menu. Saving a rule still sends a separate one-time answer. */
+/** The answers beyond this once: one for the conversation on the card, and the lasting ones in its menu. Saving a rule still sends a separate one-time answer. */
 export function useWiderAnswers({ approval, projectId }: {
   approval: ApprovalRequest;
   projectId?: string;
-}): { items: ActionMenuItem[]; choose: (id: string) => [label: string, send: () => Promise<void>] | undefined } {
+}): { items: ActionMenuItem[]; choose: (id: string) => [label: string, send: () => Promise<void>] | undefined; /** What a yes for the conversation answers from now on. Undefined when there is no such yes. */ here?: string } {
   const { api, config, projects } = useWorkspace();
   if (api.isDesktop !== true) return { items: [], choose: () => undefined };
-  const subject = approval.details?.subject;
-  const rules = subject ? suggestAllowRules(subject, projects.find((item) => item.id === projectId)?.workingDirectory) : [];
+  const rules = rulesForRequest(approval.details, projects.find((item) => item.id === projectId)?.workingDirectory);
   const code = rules.join("\n");
   const project = config?.project?.projectId === projectId ? config?.project : undefined;
   const projectReason = !projectId || !project ? "Open this project to save a rule for it."
     : !project.trusted ? "Trust this project first." : undefined;
-  // A rule cannot answer a request that only a person may, so saving one would change nothing.
-  const offerRules = rules.length > 0 && !approval.details?.insists && !approval.details?.runsHeldGit && approval.details?.canApproveOnce !== false;
+  const offerRules = rules.length > 0;
   const canSave = offerRules && !config?.safeMode;
 
   const forSession = approval.details?.canApproveSession !== false && !approval.details?.runsHeldGit;
 
   const items: ActionMenuItem[] = [
-    ...(!forSession ? [] : [{ id: "session", label: "Allow for this conversation" }]),
     ...(canSave ? [
-      { id: "local", label: "Always allow in this project", code, enabled: !projectReason, detail: projectReason, separatorBefore: forSession },
+      { id: "local", label: "Always allow in this project", code, enabled: !projectReason, detail: projectReason },
       { id: "user", label: "Always allow in every project", code },
     ] : offerRules ? [{ id: "safe-mode", label: "Always allow", detail: "Saving rules is off in safe mode.", enabled: false }] : []),
   ];
@@ -40,6 +37,7 @@ export function useWiderAnswers({ approval, projectId }: {
   };
   return {
     items,
+    ...(forSession ? { here: code } : {}),
     choose: (id) => {
       if (id === "session" && forSession) return ["Approving…", () => api.resolveApproval(approval.id, "approved_session")];
       if (canSave && (id === "user" || (id === "local" && !projectReason))) return ["Saving rule…", save(id)];

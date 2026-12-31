@@ -83,7 +83,7 @@
 /* The answers stay on the reason's line, and drop below it when there is no room for both. */
 .approval-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .625rem 1rem; }
 .approval-asker { flex: 1 1 6rem; display: flex; align-items: center; gap: .375rem; min-width: 0; color: var(--text-muted); }
-.approval-asker bdi { color: var(--text); font-weight: var(--weight-medium); }
+.approval-asker bdi { flex: none; max-width: 100%; color: var(--text); font-weight: var(--weight-medium); }
 .approval-warning { display: flex; gap: .375rem; align-items: center; }
 .approval-warning svg { flex: none; }
 .approval-error { color: var(--red); }

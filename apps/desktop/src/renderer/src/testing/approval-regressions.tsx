@@ -85,7 +85,7 @@ export async function runApprovalRegressions(host: HTMLElement) {
     assert(visible("Deny") && visible("Approve once"), "A long command pushed the answers out of the card");
     assert(container.textContent?.includes("Scroll to read all of it."), "A clipped command does not say there is more");
     more.focus(); more.click(); await settle();
-    assert(visible("Deny") && visible("Approve once") && item("Deny and reply") && item("Allow for this conversation"), "Opening the wider choices hid the answers");
+    assert(visible("Deny") && visible("Approve once") && item("Deny and reply") && button(container, "Allow for this conversation"), "Opening the wider choices hid the answers");
     const reply = item("Deny and reply")!.getBoundingClientRect();
     assert(reply.top >= 0 && reply.bottom <= innerHeight, "The wider choices opened out of sight");
     assert(document.querySelector(".action-menu")!.contains(document.activeElement), "The menu did not take keyboard focus");
@@ -108,7 +108,7 @@ export async function runApprovalRegressions(host: HTMLElement) {
       await show([{ ...asked, details: { ...asked.details!, ...details } } as ApprovalRequest], id);
       await pause(700);
       moreButton()!.click(); await settle();
-      const offered = ["Deny and reply", "Allow for this conversation", "Always allow in every project"].filter((label) => item(label)).join();
+      const offered = ["Deny and reply", "Allow for this conversation", "Always allow in every project"].filter((label) => item(label) || button(container, label)).join();
       document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); await settle();
       return offered;
     };
