@@ -18,8 +18,9 @@ export const NOTE_TOOLS = [
   {
     name: "read_guide",
     ...READS,
-    description: `Read how to do a kind of work well, before you start it. Guides: ${Object.entries(GUIDES).map(([name, covers]) => `${name} (${covers})`).join(", ")}.`,
-    inputSchema: toolSchema({ name: { type: "string", enum: Object.keys(GUIDES) } }, ["name"]),
+    ...AT_HAND,
+    description: `Read how to do a kind of work well, before you start it. Takes the name of a skill you were told about, or of a guide: ${Object.entries(GUIDES).map(([name, covers]) => `${name} (${covers})`).join(", ")}.`,
+    inputSchema: toolSchema({ name: { type: "string", maxLength: 200 } }, ["name"]),
   },
 ] as const;
 

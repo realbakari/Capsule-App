@@ -15,6 +15,8 @@ Read what the screen accepts and shows, and pick from the list below only what c
 
 ## Attack it in this order
 
+Make each condition happen. Do not imagine it. On a local copy you can stand between the screen and the server, and hold an answer back, refuse it or cut it short. `use-the-app` says how.
+
 1. **Content.** Nothing. One item. A thousand. 80 characters with no space. A name in Arabic, and one in Japanese. An emoji made of several parts. A zero, a negative, a price in the millions. `<b>` and a quote mark typed as text. Spaces at both ends.
 2. **Timing.** Press the button twice, quickly. Leave halfway through saving. Go back, then forward. Change the same thing in two windows. Answer slower than the timeout.
 3. **Failure.** Go offline before, during and after. Have the server refuse, then return something half finished. Let the sign-in run out. Deny the permission it needs.
@@ -23,6 +25,8 @@ Read what the screen accepts and shows, and pick from the list below only what c
 6. **Leaving and returning.** Reload at every step. Is what they typed still there?
 
 After each one, look at what the person sees and at what was stored. A screen can look fine over a record that was saved twice.
+
+Write each fault down when you see it, before you go on, with the steps. Then try it once more. If it does not come back, keep it and say "seen once".
 
 ## Report
 

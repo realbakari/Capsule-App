@@ -2,7 +2,9 @@
 export const GUIDES = {
   "start-project": "a new project from nothing",
   "plan-change": "a plan before a large change",
-  "shape-code": "structure, data model, an API",
+  "divide-work": "splitting work, briefing other agents, joining it",
+  "keep-going": "long work, handing over, picking up",
+  "shape-code": "structure, data model, an API, refactoring",
   "write-tests": "tests",
   "find-the-cause": "a bug",
   "keep-it-safe": "security of code or a change",
@@ -12,15 +14,20 @@ export const GUIDES = {
   "make-it-fast": "speed and memory",
   "work-with-data": "databases, migrations, figures",
   "upgrade-safely": "upgrades and moving to another library",
+  "upgrade-safely/rewrite": "rewriting old code in another language",
   "tidy-change": "making a change smaller",
   "check-impact": "what a change could break",
-  "challenge-work": "arguing against a change",
+  "challenge-work": "reviewing a change, pull request or plan",
   "prove-it-works": "checking finished work",
+  "use-the-app": "driving a browser, app or simulator",
   "stress-test": "trying to break it",
   "work-in-git": "commits, conflicts, lost work",
+  "finish-pull-request": "review comments, failing checks",
+  "sort-reports": "issues, bug reports, requests",
   "release-safely": "releases, deploys, CI",
   "handle-outage": "something live is broken",
-  "build-with-ai": "models, agents, tool servers",
+  "build-with-ai": "models, agents, prompts",
+  "build-with-ai/tools": "a tool or MCP server",
   "explain-code": "how code works",
   "find-out": "research",
   "write-docs": "documentation",
@@ -36,16 +43,30 @@ export const GUIDES = {
   "design-interface/settings": "settings, status and usage screens",
   "design-interface/assistant": "chat and agent screens",
   "design-interface/motion": "animation, gestures",
+  "design-interface/type": "fonts, sizes, line height",
+  "design-interface/system": "tokens, components, a design system",
   "design-interface/data": "tables and charts",
   "design-interface/words": "buttons, errors and other words",
   "design-interface/access": "accessibility",
   "design-interface/edge-cases": "long, missing and extreme content",
   "refine-interface": "polishing a screen that works",
   "add-motion": "adding one animation",
-  "product-scene": "a picture or film of a product",
+  "product-scene": "a picture or web animation of a product",
+  "make-a-video": "an MP4, GIF, captions, voice-over",
 } as const;
 
 export const isGuide = (name: unknown): name is keyof typeof GUIDES => typeof name === "string" && Object.hasOwn(GUIDES, name);
 
-/** Told to each agent once. The list itself is in the tool's description. */
-export const GUIDES_HINT = "For anything larger than a small edit, read the guide that fits with the `read_guide` tool, if you have it, before you start. Read another when the work reaches it. What the person or the project says comes first.";
+/** Told to each agent once. It names guides by the moment they are for, because an agent told only that there are guides opened none. The tool's description has them all. */
+export const GUIDES_HINT = [
+  "Before anything larger than a small edit, call the `read_guide` tool, if you have it, with the guide that fits. Do it by yourself, without asking, and again when the work reaches another one:",
+  "- something is broken: `find-the-cause`",
+  "- a change to several files: `plan-change`, and `prove-it-works` before you say it is done",
+  "- anything people see: `design-interface`, or `refine-interface` when the screen is there already",
+  "- a review: `challenge-work`. Comments or red checks on a pull request: `finish-pull-request`",
+  "- sign-in, permissions, keys or input from strangers: `keep-it-safe`",
+  "- checking in a browser or an app: `use-the-app`",
+  "- work for several agents: `divide-work`. Long work, or work somebody else left: `keep-going`",
+  "Do much with little: change what is there before you add a file, and leave no plans or summaries behind that nobody asked for.",
+  "The tool lists the rest. What the person or the project says comes first.",
+].join("\n");

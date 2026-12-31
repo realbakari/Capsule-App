@@ -68,6 +68,8 @@ export interface StandingInstructions {
   visuals?: string;
   /** That Capsule's own guides can be read, and the short one on interfaces. */
   guides?: string;
+  /** The skills in the `.capsule` folders, one on each line. */
+  own?: string;
   /** What the person has kept about this project, for every agent. */
   notes?: string;
   /** The project's folders besides the one it works in. */
@@ -93,6 +95,7 @@ export function standingPreamble(parts: StandingInstructions): string | undefine
   if (parts.folders?.length) sections.push(`## Other folders in this project\nYou may read these too:\n${parts.folders.map((folder) => `- ${folder}`).join("\n")}`);
   if (parts.notes?.trim()) sections.push(`## Notes about this project\n${parts.notes.trim()}`);
   if (parts.team?.trim()) sections.push(`## Your team\n${parts.team.trim()}`);
+  if (parts.own?.trim()) sections.push(`## Skills\nWritten by the people here for their own work. When one fits, call the \`read_guide\` tool with its name before you begin. It comes before a guide on the same subject.\n${parts.own.trim()}`);
   if (parts.guides?.trim()) sections.push(`## Guides\n${parts.guides.trim()}`);
   if (parts.visuals?.trim()) sections.push(`## Charts, diagrams and mockups\n${parts.visuals.trim()}`);
   if (!sections.length) return undefined;

@@ -17,6 +17,8 @@ describe("the notes and team servers", () => {
       const c = channel.register({ threadId: "thread-c" });
       const tools = async (connection: typeof a) => (await post(connection.url, connection.headers, { jsonrpc: "2.0", id: 1, method: "tools/list" })).body.result?.tools ?? [];
       expect((await tools(a)).map((tool) => tool.name)).toEqual(["remember", "read_notes", "read_guide"]);
+      // Claude Code shows a tool it was not told to load by its name alone, and never opened a guide.
+      expect((await tools(a)).find((tool) => tool.name === "read_guide")).toMatchObject({ _meta: { "anthropic/alwaysLoad": true }, description: expect.stringContaining("find-the-cause") });
       expect((await tools(b)).map((tool) => tool.name)).toEqual(["list_team", "read_messages", "post_message"]);
       const channelTools = await tools(c);
       expect(channelTools.map((tool) => tool.name)).toEqual(["channel_members", "channel_read", "channel_post", "channel_tasks"]);

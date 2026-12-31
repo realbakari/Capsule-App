@@ -39,7 +39,7 @@ Find out how long a change locks the table. A quick one on your computer can sto
 - Write the question exactly: which people, which dates in which zone, counted once or each time. Most disagreements start here.
 - Check that a join did not multiply rows. Count before and after.
 - Compare with something known: a total from another place, last month, a few rows by hand.
-- Give the figure with its size and range: "38 of 412 orders in June, 9%". Say what was left out and what is missing.
+- Give the figure with its size and range: "38 of 412 orders in June, 9%". Say what was left out and what is missing. What could not be read is unknown, not zero. If the parts do not add up to the total, say why.
 - Two things that move together have not explained each other. Say what else could be the reason.
 
 Keep the query with the answer, so somebody can run it again.

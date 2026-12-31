@@ -1,6 +1,6 @@
 ---
 name: tidy-change
-description: Go through the changes on this branch and make them smaller and clearer without changing what they do, ready for somebody to review. Use to refactor, simplify, clean up or shorten a diff before review.
+description: Go through the changes on this branch and make them smaller and clearer without changing what they do, ready for somebody to review. Use to simplify, clean up or shorten a diff before review. To change the shape of older code, use shape-code.
 ---
 
 # Tidy a change
@@ -9,7 +9,9 @@ The next person reads every line of this. Give them fewer. What the code does st
 
 ## Start from a known state
 
-Run the tests and note the result. Read the whole diff against the base branch, including files that are not committed yet. Work only inside that diff. If code nearby needs work too, name it at the end.
+Run the tests and note the result. If no test covers what you touch, first record what it does: run it on real inputs, keep what comes out, and compare after each step. Types and lint do not show that behavior stayed the same.
+
+Read the whole diff against the base branch, including files that are not committed yet. Work only inside that diff. If code nearby needs work too, name it at the end.
 
 ## Look for what can go
 
@@ -17,7 +19,7 @@ Run the tests and note the result. Read the whole diff against the base branch, 
 2. **Work that is already done elsewhere.** Search the project for a helper before keeping a new one. Search again under another name.
 3. **Layers with one user.** A wrapper that only passes things on, an option nobody sets, a class where a function would do.
 4. **Two ways of saying one thing.** State that can be worked out from other state, a type written twice, a default given in three places.
-5. **Comments that repeat the code.** Keep those that say why, or warn about something the code cannot show.
+5. **Comments that repeat the code.** Keep those that say why, or warn about something the code cannot show. Check the ones near your change against the code: a false comment is worse than none.
 
 Take these out before you polish anything. Then make what is left easier to read. Return early instead of nesting. Name things for what they are in this project. Keep a function to one job, but do not cut one job into six functions to make each short. Match the style of the file, even where you would choose another.
 

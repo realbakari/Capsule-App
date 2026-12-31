@@ -2,7 +2,7 @@ import { mkdirSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
 import { MockAgentRuntime } from "@capsule/openclaw";
-import { GUIDES, STANDING_OPEN } from "@capsule/shared";
+import { GUIDES, GUIDES_HINT, isGuide, STANDING_OPEN } from "@capsule/shared";
 import { cleanups, profileEngine, temp, write } from "./test-fixture.js";
 
 async function fixture() {
@@ -79,7 +79,7 @@ it("tells an agent once what a reply can show and how to build an interface, unl
   const session = await f.engine.createSession({ projectId: f.project.id, agentId: "general", mode: "chat" });
   const first = await f.send(session.id, "Hello");
   expect(first.received?.content).toContain("## Charts, diagrams and mockups");
-  expect(first.received?.content).toMatch(/## Guides\nFor anything larger than a small edit[^]*For work on something people see:/);
+  expect(first.received?.content).toMatch(/## Guides\nBefore anything larger than a small edit[^]*For work on something people see:/);
   expect(first.userMessage.content).toBe("Hello");
   expect(first.events.find((event) => event.type === "standing.instructions")?.data).toMatchObject({ visuals: true });
   expect((await f.send(session.id, "Again")).received?.content).not.toContain(STANDING_OPEN);
@@ -219,6 +219,32 @@ it("lets a command loosen a conversation only for the person at this computer, i
   expect(await start("/theirs now")).toBe("approve-all");
 }, 40_000);
 
+it("tells every agent about the skills in the .capsule folders, and about a project's only once its folder is trusted", async () => {
+  const f = await fixture();
+  const skill = (folder: string, name: string, text: string) => f.write(path.join(folder, "skills", name, "SKILL.md"), `---\nname: ${name}\ndescription: ${text}. Use for a new table.\n---\n${text}, step by step.`);
+  skill(f.configDir, "write-migration", "My way");
+  skill(f.configDir, "write-tests", "My tests");
+  skill(path.join(f.root, ".capsule"), "write-migration", "The project's way");
+  const begin = async () => {
+    const session = await f.engine.createSession({ projectId: f.project.id, agentId: "general", mode: "chat" });
+    return { told: (await f.send(session.id, "Hello")).received?.content, read: (name: string) => f.engine.callTeamTool(session.id, "read_guide", { name }) };
+  };
+  const before = await begin();
+  expect(before.told).toContain("- write-migration: My way. Use for a new table.");
+  expect(before.told).not.toContain("The project's way");
+  expect((await before.read("write-migration")).detail).toContain("My way, step by step.");
+  // One with the name of a built-in guide takes its place, also when those are off.
+  expect((await before.read("write-tests")).detail).toContain("My tests, step by step.");
+  f.settings({ builtInGuides: false });
+  expect((await before.read("write-tests")).detail).toContain("My tests, step by step.");
+  expect((await f.engine.listSkills(f.project.id)).filter((item) => item.name === "write-migration").map((item) => item.source).sort()).toEqual(["Capsule · personal", "This project"]);
+  await f.engine.trustProject(f.project.id, true);
+  const after = await begin();
+  expect(after.told).toContain("- write-migration: The project's way. Use for a new table.");
+  expect(after.told).not.toContain("- write-migration: My way");
+  expect((await after.read("write-migration")).detail).toContain("The project's way, step by step.");
+});
+
 it("gives an agent each guide that comes with Capsule when it asks, and none once the person turns them off", async () => {
   const f = await fixture();
   const session = await f.engine.createSession({ projectId: f.project.id, agentId: "general", mode: "chat" });
@@ -229,6 +255,12 @@ it("gives an agent each guide that comes with Capsule when it asks, and none onc
   // Nothing shipped is out of an agent's reach.
   const shipped = readdirSync(path.resolve(import.meta.dirname, "../../../apps/desktop/skills"), { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".md")).map((file) => file.replace(/\/SKILL\.md$|\.md$/, ""));
   expect(shipped.sort()).toEqual(Object.keys(GUIDES).sort());
+  // An agent that follows a name out of one guide finds the next.
+  const named = [GUIDES_HINT, ...texts.map((text) => text.detail)].flatMap((text) => [...text.matchAll(/`((?:[a-z]+-)+[a-z]+(?:\/[a-z-]+)?)`/g)].map((match) => match[1]!));
+  const words = new Set(["aria-disabled", "edge-cases", "forced-colors", "product-screens", "prefers-reduced-motion", "scroll-padding", "size-adjust", "tabular-nums", "text-muted", "touch-action"]);
+  expect(named.filter((name) => !isGuide(name) && !words.has(name))).toEqual([]);
+  // Another agent's own skill tool reads the same folders, and needs the name to be the folder's.
+  for (const [index, name] of Object.keys(GUIDES).entries()) if (!name.includes("/")) expect(texts[index]!.detail).toMatch(new RegExp(`^---\\nname: ${name}\\ndescription: .{80,400}\\n---\\n`));
   expect(await read()).toMatchObject({ ok: false });
   expect(await read("../../package")).toMatchObject({ ok: false });
   f.settings({ builtInGuides: false });

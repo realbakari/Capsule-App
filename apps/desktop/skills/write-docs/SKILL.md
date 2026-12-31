@@ -1,6 +1,6 @@
 ---
 name: write-docs
-description: Write the guide, README, reference or decision note a project is missing, checked by doing what it says. Use when there is no explanation, or the one there is wrong.
+description: Write the guide, README, reference or decision note a project is missing, checked by doing what it says. Use when there is no explanation, or the one there is wrong. To make text that is already right easier to read, use clear-words.
 ---
 
 # Write documentation
@@ -40,6 +40,10 @@ What it is in a sentence, and what it looks like. How to run it. How to check a 
 ## A decision note
 
 One page kept beside the code: the situation, the choice, what else was considered and why not, what gets harder because of it, and when to look again. Date it. When it changes, write a new one and link them.
+
+## A page about how things stand
+
+The time it was true, at the top. Then what changed since the last one, and what waits on somebody. Take each fact from its source again. If one cannot be fetched, show the old one and its date. Never fill it in from memory.
 
 ## Check
 

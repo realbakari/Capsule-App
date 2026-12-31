@@ -76,6 +76,7 @@ export function listGlobalSkillFiles(location: string, relative = "."): FileEntr
 export function projectSkillRoots(workingDirectory: string | undefined): GlobalSkillRoot[] {
   if (!workingDirectory) return [];
   return [
+    capsuleSkillRoot(path.join(workingDirectory, ".capsule"), "project"),
     {
       id: "project-claude",
       label: "This project",
@@ -120,6 +121,11 @@ function pluginProvider(directory: string): Skill["provider"] {
     if (typeof name !== "string" || !name.trim() || name.length > 100) return;
     return { name: name.trim(), logo: localLogo(directory, manifest.logo) };
   } catch { return; }
+}
+
+/** The skills in a `.capsule` folder. No agent looks there by itself, so Capsule tells them. */
+export function capsuleSkillRoot(directory: string, scope: "personal" | "project"): GlobalSkillRoot {
+  return { id: `${scope}-capsule`, label: scope === "project" ? "This project" : "Capsule · personal", directory: path.join(directory, "skills") };
 }
 
 /** Roots used by the shared skills CLI and the supported coding agents. */

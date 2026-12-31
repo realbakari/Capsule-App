@@ -6,7 +6,7 @@
 - Show the product itself, large, doing one thing. A real screen beats an abstract drawing. Crop to the part that matters instead of shrinking a whole window.
 - Say what this product does that a rival could not say with the same words. If the sentence fits any product, rewrite it.
 - Give each section one idea and its own shape. Repeating the same row of three boxes says nobody chose. Vary by what the content needs: a wide picture, a comparison, a quote with a real name, a short list.
-- Lines of text run 45 to 75 characters. Headings balance over their lines (`text-wrap: balance`). Large type is a little tighter, small type a little looser.
+- Lines of text run 45 to 65 characters, and headings balance over their lines. The rest is in `design-interface/type`.
 - Do not fade in every section on scroll. Content that is late reads as slow. Move one thing that explains something.
 - Never invent customers, numbers, logos or quotes. Leave the section out until there is a true one.
 - Set a title, a description, a share picture (1200 × 630), an icon, and one `h1`.
@@ -15,7 +15,7 @@
 
 - Whatever someone would share or come back to lives in the address: filters, tab, page, sort, open panel. Back and reload keep it.
 - Use `:focus-visible` for focus rings, and never remove an outline without one. A sticky bar must not cover what has focus (`scroll-padding`).
-- Everything works from the keyboard. Escape closes, focus goes into a dialog and returns to its button.
+- Everything works from the keyboard. Escape closes, focus goes into a dialog and returns to its button. Try each dialog: focus is inside, a press on the page behind does nothing, and after Escape focus is on the button that opened it.
 - Page changes: slide only for forward, back, next and previous. Tabs switch in place. The header and sidebar stay still.
 
 ## Use what the browser already has
@@ -31,7 +31,10 @@
 - Give fields the right `type`, `inputmode` and `autocomplete`. Turn correction off for names, addresses and codes. Never block paste, and keep a code in one box.
 - Two to five choices are all visible. More go in a menu, and very many get a search.
 - Point out a problem when the person leaves the field, never while they type, and clear it the moment it is right. Say how to fix it, in words beside the field. Use `:user-invalid`, not `:invalid`.
-- Keep the submit button enabled. Pressing it moves focus to the first problem. After a good press it cannot be pressed twice.
+- **Nothing moves when a problem appears.** Leaving a field shows its message, and if that pushes the form down, the button slips away under the press and the press is lost. Keep one line free under each field (`min-height: 1lh`), and let the message take the place of the help.
+- Keep the submit button enabled. Pressing it moves focus to the first problem. While it works, keep its width and ignore more presses, with `aria-disabled` and not `disabled`, which takes the keyboard's place away.
+- Codes and card numbers are text with `inputmode="numeric"`. A number field drops leading zeros and changes when someone scrolls.
+- If sending fails, everything typed is still there.
 - Return in a Japanese, Chinese or Korean keyboard picks a character. If you handle Return yourself, check `isComposing` first, or half a word gets sent.
 - Warn before unsaved work is lost.
 

@@ -492,7 +492,7 @@ export function SkillsDirectory() {
             <p className="skills-empty compact">
               {search.trim()
                 ? `No installed skill matches "${search.trim()}".`
-                : "No skills found. Put a folder with a SKILL.md in ~/.agents/skills or this project’s .claude/skills, or install one from Marketplace."}
+                : "No skills found. Put a folder with a SKILL.md in ~/.capsule/skills or this project’s .capsule/skills, or install one from Marketplace."}
             </p>
           ) : rows.map(({ skill, source }) => (
             <button type="button" data-skill-row className="installed-skill-row" key={skill.id} onClick={() => inspect(skill)}>

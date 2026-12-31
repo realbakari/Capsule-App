@@ -365,6 +365,8 @@ import {
   SkillCatalogClient,
   SkillsShClient,
   discoverGlobalSkills,
+  capsuleSkillRoot,
+  defaultGlobalSkillRoots,
   projectSkillRoots,
   listGlobalSkillFiles,
   resolveGlobalSkillFile,
@@ -2765,7 +2767,7 @@ export class CapsuleEngine {
     const session = sessionId ? this.requireSession(sessionId) : undefined;
     const project = projectId || session ? this.requireProject(projectId ?? session!.projectId) : undefined;
     if (session && project?.id !== session.projectId) throw new Error("The skill's conversation must belong to the selected project.");
-    const installed = discoverGlobalSkills();
+    const installed = discoverGlobalSkills([capsuleSkillRoot(this.config.paths.userDir, "personal"), ...defaultGlobalSkillRoots()]);
     const fromProject = discoverGlobalSkills(projectSkillRoots(project ? this.workingDirectoryFor(project, sessionId) : undefined));
     const fromPlugins = discoverGlobalSkills(this.config.pluginSkillFolders().map(({ name, dir }) => ({ id: `plugin-${name}`, label: name, directory: dir })));
     const builtIn = this.options.skillsDir ? discoverGlobalSkills([{ id: "capsule", label: "Capsule", directory: this.options.skillsDir }]) : [];
@@ -2941,9 +2943,23 @@ export class CapsuleEngine {
     return name.startsWith("channel_") ? this.channels.call(threadId, name, args) : this.teams.call(threadId, name, args);
   }
 
-  /** `read_guide`, from an agent: a skill that comes with Capsule, or one chapter of it. */
+  /**
+   * The skills in the project's `.capsule` folder and in the person's own, the project's first.
+   * The project's are read where the person trusted them, never in a worktree, which can hold a stranger's branch.
+   */
+  private capsuleSkills({ workingDirectory }: Project): Skill[] {
+    return [
+      ...(workingDirectory && this.config.isTrusted(workingDirectory) ? discoverGlobalSkills([capsuleSkillRoot(this.config.paths.projectDir(workingDirectory), "project")]) : []),
+      ...discoverGlobalSkills([capsuleSkillRoot(this.config.paths.userDir, "personal")]),
+    ];
+  }
+
+  /** `read_guide`, from an agent: a skill from a `.capsule` folder, a skill that comes with Capsule, or one chapter of it. */
   private async readGuide(threadId: string, name: unknown): Promise<ToolResult> {
-    if (!this.projectSettings(this.requireProject(this.requireSession(threadId).projectId)).builtInGuides) return { ok: false, detail: "The person turned the built-in guides off." };
+    const project = this.requireProject(this.requireSession(threadId).projectId);
+    const own = this.capsuleSkills(project).find((skill) => skill.name === name);
+    if (own) return { ok: true, detail: `${own.content}\n\nIts other files, if it has any, are in ${path.dirname(own.location!)}.` };
+    if (!this.projectSettings(project).builtInGuides) return { ok: false, detail: "The person turned the built-in guides off." };
     if (!isGuide(name)) return { ok: false, detail: `There is no such guide. There are: ${Object.keys(GUIDES).join(", ")}.` };
     const text = this.options.skillsDir && await readFile(path.join(this.options.skillsDir, name.includes("/") ? `${name}.md` : `${name}/SKILL.md`), "utf8").catch(() => undefined);
     return text ? { ok: true, detail: text } : { ok: false, detail: "The guide could not be read." };
@@ -7599,7 +7615,10 @@ export class CapsuleEngine {
     }
     const { visualReplies: visuals, builtInGuides: guides } = this.projectSettings(project);
     const notes = notesForAgent(this.repos.listProjectNotes(project.id));
-    const text = standingPreamble({ style, notes, folders: root ? conversationFolderRoots(project, session.workingDirectory).slice(1) : [], team: this.teams.brief(session.id), ...(visuals ? { visuals: VISUAL_REPLIES_GUIDE } : {}), ...(guides ? { guides: `${GUIDES_HINT}\n\n${DESIGN_GUIDE}` } : {}), personal: personal?.text, ...(profile ? { profile: { name: profile.name, instructions: profile.instructions } } : {}), skills });
+    // At most 40, so that a large folder does not fill every conversation.
+    const own = [...new Map(this.capsuleSkills(project).reverse().map((skill) => [skill.name, skill])).values()].slice(0, 40)
+      .map((skill) => `- ${sanitizeUntrusted(skill.name, { singleLine: true, maxChars: 80 })}: ${sanitizeUntrusted(skill.description, { singleLine: true, maxChars: 300 })}`).join("\n");
+    const text = standingPreamble({ style, notes, own, folders: root ? conversationFolderRoots(project, session.workingDirectory).slice(1) : [], team: this.teams.brief(session.id), ...(visuals ? { visuals: VISUAL_REPLIES_GUIDE } : {}), ...(guides ? { guides: `${GUIDES_HINT}\n\n${DESIGN_GUIDE}` } : {}), personal: personal?.text, ...(profile ? { profile: { name: profile.name, instructions: profile.instructions } } : {}), skills });
     if (text || problems.length) {
       this.appendEvent(runId, "standing.instructions", !text ? "No standing instructions sent"
         : held ? "Standing instructions wait for the next message, because a command goes to the agent on its own" : "Standing instructions sent with the first turn", {

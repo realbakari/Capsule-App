@@ -175,6 +175,16 @@ describe("skills a project carries", () => {
     expect(found[0]?.source).toBe("This project");
   });
 
+  it("finds a skill in the project's .capsule folder once, also when another folder links to it", () => {
+    const { directory } = fixture();
+    const own = path.join(directory, ".capsule", "skills", "release");
+    fs.mkdirSync(own, { recursive: true });
+    fs.writeFileSync(path.join(own, "SKILL.md"), "# Release\n");
+    fs.mkdirSync(path.join(directory, ".claude"));
+    fs.symlinkSync(path.join(directory, ".capsule", "skills"), path.join(directory, ".claude", "skills"));
+    expect(discoverGlobalSkills(projectSkillRoots(directory)).map((skill) => skill.tags)).toEqual([["global", "project-capsule"]]);
+  });
+
   it("has nothing to find without a folder", () => {
     expect(projectSkillRoots(undefined)).toEqual([]);
   });

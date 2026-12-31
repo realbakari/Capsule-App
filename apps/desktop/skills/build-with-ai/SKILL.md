@@ -19,7 +19,9 @@ Names of models, limits, prices and calls change every few months. Read the make
 
 Collect twenty to fifty real inputs with what a good answer contains, including the awkward ones: empty, very long, another language, off the subject, hostile. That set is the test. Run it for every change to the instructions or the model, and read the failures yourself. Without it you only have an impression.
 
-Keep a quarter of them aside, and do not look at those while you improve the instructions. Change one thing at a time. If the score rises only on the ones you can see, you have fitted the words to them.
+Keep a third of them aside, and do not look at those while you improve the instructions. Change one thing at a time. If the score rises only on the ones you can see, you have fitted the words to them.
+
+The same words give different answers twice. Say beforehand how much better it has to be. Run old and new three times each, side by side. A gap no larger than between two runs of the same version shows nothing. With thirty examples, one answer moves the score by three points.
 
 Check with code wherever you can. When a model judges, give it one clear question at a time, and compare it with your own judgment on some of them.
 
@@ -36,6 +38,8 @@ Check with code wherever you can. When a model judges, give it one clear questio
 - Return only what is needed. An error says what to do next.
 - Reading is free. Whatever sends, pays, deletes or publishes shows the person exactly what will happen, and waits.
 - Set limits in code: steps, time, money, and which files and accounts.
+
+To build a tool server, read `build-with-ai/tools`. For what can go wrong when an agent acts, read `keep-it-safe/agents`.
 
 ## Expect trouble
 

@@ -65,9 +65,13 @@ list holds other files, since nobody reads one ahead of the change that caused i
   (`second-opinion.ts`) and in `DESIGN_GUIDE`, sent with the first message.
 - **The depth is read, not sent.** `read_guide` on `capsule-notes` returns one
   built-in skill, or one chapter of a longer one, by its name in `GUIDES`. A
-  conversation pays only for the list of names until the work needs one. A test
+  conversation pays only for the list of names until the work needs one. `read_guide` is
+  marked to load in full, and `GUIDES_HINT` names guides by the moment they are for: an
+  agent that saw only the tool's name, or only that guides exist, opened none. A test
   fails when a shipped file has no name there. A tool also works where a
-  file path would ask for approval. The Gateway route has no Capsule tools and gets
+  file path would ask for approval. Skills in a `.capsule` folder come through it too, because no agent
+  looks there by itself. The first message lists them. A project's own are read from its
+  trusted folder and never from a worktree, which can hold a stranger's branch. The Gateway route has no Capsule tools and gets
   the short guide alone.
 - Every note says what to do instead, because a bare ban plants what it bans.
 - A note is folded away and never blocks a commit. The person may have meant it.

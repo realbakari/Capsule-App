@@ -2,12 +2,7 @@
 
 ## Should it move?
 
-| How often it is seen | Do this |
-|---|---|
-| Hundreds of times a day, or from the keyboard | Nothing |
-| Tens of times a day | A change of tint, 150 ms or less |
-| Now and then: a dialog, a panel, a notice | One plain move |
-| Once: first use, a first success | Room for something special |
+How often a person sees it decides first, and it wins over every time below. `add-motion` has the table: nothing for what is seen all day or comes from the keyboard, a tint or a short fade for a menu in a tool, one plain move for a dialog.
 
 Name the reason in a word: it heard the press, it came from there, it changed state. If no word fits, leave it still. Text and figures people are reading do not move.
 
@@ -15,7 +10,7 @@ Name the reason in a word: it heard the press, it came from there, it changed st
 
 | What | Time |
 |---|---|
-| Press, to 0.97 of its size | 100 to 160 ms |
+| Press, to 0.97 of its size | at once, and back in 100 to 160 ms |
 | Menu or popover, from 0.96 and clear | 150 to 200 ms |
 | A label or icon that swaps | about 220 ms |
 | A section that folds | up to 260 ms |
@@ -57,4 +52,4 @@ For everyone: whatever moves by itself for more than five seconds has a pause bu
 
 ## Waiting
 
-Show nothing under 100 ms. A spinner comes after 300 ms and stays at least 500. Better are rows in the shape of what is coming. Progress never goes back.
+Show nothing for the first 300 ms, apart from the press itself. A spinner that comes stays at least 500. Better are rows in the shape of what is coming. Progress never goes back.

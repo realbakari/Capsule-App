@@ -9,24 +9,28 @@ itself, so you do not need to attach it. Attach one when you want to be sure of 
 
 | For | Skills |
 | --- | --- |
-| Starting | `start-project`, `plan-change`, `shape-code`, `find-out` |
+| Starting | `start-project`, `plan-change`, `divide-work`, `shape-code`, `find-out` |
+| Keeping on | `keep-going`, `sort-reports` |
 | Building | `write-tests`, `work-with-data`, `build-with-ai`, `make-it-fast`, `keep-it-safe` |
 | Fixing | `find-the-cause`, `handle-outage`, `explain-code` |
-| Design | `design-interface`, `refine-interface`, `add-motion`, `product-scene` |
-| Checking | `check-impact`, `challenge-work`, `prove-it-works`, `stress-test`, `tidy-change` |
-| Shipping | `work-in-git`, `upgrade-safely`, `release-safely` |
+| Design | `design-interface`, `refine-interface`, `add-motion`, `product-scene`, `make-a-video` |
+| Checking | `check-impact`, `challenge-work`, `prove-it-works`, `use-the-app`, `stress-test`, `tidy-change` |
+| Shipping | `work-in-git`, `finish-pull-request`, `upgrade-safely`, `release-safely` |
 | Writing | `write-docs`, `clear-words`, `make-documents`, `teach-agents` |
 
 `design-interface` has a chapter for each kind of screen: websites, Mac, iPhone,
-Android, Watch, TV, Vision and widgets. Others cover motion, charts, wording,
-accessibility and difficult content.
+Android, Watch, TV, Vision and widgets. Others cover type, motion, charts, wording,
+accessibility, difficult content and keeping a design system.
 
 `keep-it-safe` has chapters for apps, AI agents, and packages and releases.
+`upgrade-safely` has one for rewriting old code, and `build-with-ai` one for tool servers.
+
+When an agent opens one, the conversation shows **Read a guide**.
 
 To stop agents from reading them by themselves, turn off **Settings > Agents >
 Built-in guides**. You can still attach them.
 
-In the skills library they are together under **Capsule**. They are plain instructions. To change one, copy it from its folder into `~/.agents/skills` and edit the copy under a new name.
+In the skills library they are together under **Capsule**. They are plain instructions. To change one, copy its folder into `~/.capsule/skills` and edit the copy. With the same name, yours takes its place when an agent opens it.
 
 ## Attach a skill
 
@@ -43,7 +47,16 @@ Some agents also find skills by themselves. Claude Code looks in `~/.claude/skil
 A skill is a folder with a `SKILL.md` in it. The description says when to use the
 skill, and an agent picks a skill by it.
 
-```markdown title="~/.agents/skills/write-migration/SKILL.md"
+| Put it in | Who has it |
+| --- | --- |
+| `~/.capsule/skills` | You, in every project |
+| `.capsule/skills` in a project | Everybody who works on the project |
+
+Capsule tells every agent about these at the start of a conversation, and the agent opens the one that fits. It does this for a project's skills only after you trust the project. If a project skill and one of yours have the same name, the project's is used. An agent is told about 40 at most.
+
+Outside Capsule, agents do not look in `.capsule`. If you also use a skill there, keep it in that agent's own folder. Capsule finds it in both.
+
+```markdown title="~/.capsule/skills/write-migration/SKILL.md"
 ---
 name: write-migration
 description: >
@@ -80,6 +93,7 @@ People should be able to add a phone number to their profile. Before you start, 
 
 Open the skills library with `⇧⌘S`, or from **Settings → Skills & commands → Open skills library**. **Installed** lists skills from:
 
+- `~/.capsule/skills`, and `.capsule/skills` in the conversation's folder
 - the global folders of Claude Code, Codex, OpenCode, Cline, Antigravity and Gemini, and `~/.agents/skills`
 - `.claude/skills`, `.agents/skills`, `.opencode/skills` and `.cline/skills` in the conversation's folder
 - plugins

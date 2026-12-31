@@ -6,7 +6,7 @@ A model can be talked into things. So the question is never "will it obey the wr
 
 Four lists: what it can read, what it can do, as whom it does it, and where its words end up. The danger is a line from something a stranger wrote to something that acts or sends.
 
-- **Never all three at once:** private data, text from strangers, and a way to send something out. A link, a picture address or a search is a way out too.
+- **Never all three at once:** private data, text from strangers, and a way to send something out. A link, a picture address or a search is a way out too. A browser signed in as the person is all three at once: give the agent its own, with a test account and a short list of sites.
 - A sentence in the instructions is not a lock. Only code, limited accounts and separation count.
 
 ## Before it acts
@@ -29,7 +29,7 @@ Its answer is input from outside. Escape it on a page, do not run it as a query 
 
 ## What it remembers
 
-Something written into its memory today speaks in every later conversation. Show the person what is saved, with where it came from, and let them remove it. Keep each person's memory, files and search results apart.
+Something written into its memory today speaks in every later conversation. Show the person what is saved, with where it came from, and let them remove it. Keep each person's memory, files and search results apart. Recordings, network logs and saved sign-ins hold keys. Delete them when the work is done.
 
 ## Try it
 

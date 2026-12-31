@@ -1,6 +1,6 @@
 ---
 name: refine-interface
-description: Take a screen that works and make it look finished. Spacing, type, color, states and wording, checked up close in light and dark. Use when a screen works but looks plain, uneven, crowded or slightly wrong.
+description: Take a screen that works and make it look finished. Spacing, type, color, states and wording, checked up close in light and dark. Use when a screen works but looks plain, uneven, crowded or slightly wrong. For a new screen or a redesign, use design-interface.
 ---
 
 # Refine an interface
@@ -12,7 +12,8 @@ Change how the screen looks and reads, not what it does. If you find a bug on th
 1. Run the app and open the screen with real content: a long name, an empty list, a full one, an error.
 2. Take one picture of the whole screen and one of each part at twice its size. Faults of one or two pixels only show up close.
 3. Say in one sentence what a person came here to do. That should be the first thing the eye lands on. If it is not, fix that before anything smaller.
-4. Find the project's own tokens and components, and use them. A choice the project makes everywhere is its style. The same thing done two ways is a fault.
+4. Find the project's own tokens and components, and use them. A choice the project makes everywhere is its style. If the same thing is done two ways, count the places for each and ask which stays.
+5. Before you change a shared part, find every screen that uses it. Look at the first, the middle and the last on that list afterwards, so that you do not pick the ones that look right.
 
 ## Work from large to small
 
@@ -22,7 +23,7 @@ Change how the screen looks and reads, not what it does. If you find a bug on th
 
 **Shape.** An outer corner is the inner corner plus the padding between them. Center by eye where the numbers look wrong: a play triangle, or a button with an icon at one end. Borders divide, shadows lift.
 
-**Type.** Two weights and three sizes at most in one area. Lines of 45 to 75 characters. Text of three lines or more needs a line height of 1.4. Numbers that change or line up use tabular figures. Text that is cut off can be read in full somewhere.
+**Type.** Two weights and three sizes at most in one area. Lines of 45 to 65 characters. Text of three lines or more needs a line height of 1.4. A heading has three to four times more space above it than below. Numbers that change or line up use tabular figures. Text that is cut off can be read in full somewhere.
 
 **Color.** Measure contrast on the background that is really behind the text: 4.5 to 1, or 3 to 1 for large text, icons and the edge of a field. A color has one meaning, and never carries it alone. Dark mode gets its own values, with raised surfaces lighter.
 
@@ -32,10 +33,10 @@ Change how the screen looks and reads, not what it does. If you find a bug on th
 
 ## Leave these out
 
-Gradients on text, a glow behind a card, a badge on everything, three identical feature boxes, an emoji for an icon, a card inside a card. They are what a screen gets when nobody decided.
+The list in `design-interface` holds here too. The usual ones are a card inside a card, a badge on everything and a line under every row.
 
 When two fixes work, take the one that deletes something.
 
 ## Finish
 
-Take the same pictures again in light and dark, at the narrowest and widest size, and with large text. Compare them with the first ones. Report what changed, largest first, one line each, and what you could not check.
+Take the same pictures again in light and dark, at the narrowest and widest size, and with large text. Compare them with the first ones, at twice the size. For the type, read `design-interface/type`. Report what changed, largest first, one line each, and what you could not check.
