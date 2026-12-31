@@ -120,9 +120,11 @@ export function turnTranscript(messages: ChatMessage[], events: RunEvent[], run:
   }
   const limit = options?.all ? Infinity : MAX_VISIBLE_TOOLS;
   const partial = calls.size > limit || events.some((event) => event.runId === run.id && event.data?.earlierEvents);
+  const asked = new Set(requested.values());
   const tools = [...calls.values()].slice(-limit).map((tool): ToolObservation => {
     const outcome = answers.get(tool.id)?.outcome;
-    if (!outcome) return tool;
+    // Stopped, or over, while it still waited for an answer: it never ran, whatever its agent calls that.
+    if (!outcome) return settled && !["completed", "denied"].includes(tool.status) && asked.has(tool.id) ? { ...tool, status: "denied", unanswered: true } : tool;
     return outcome !== "denied" ? { ...tool, allowed: outcome } : tool.status === "completed" ? tool : { ...tool, status: "denied", details: { ...tool.details, blocked: undefined } };
   });
   /* The tool a request was for is listed already, so the answer is told there.
@@ -170,7 +172,7 @@ export function turnTranscript(messages: ChatMessage[], events: RunEvent[], run:
 
 export function toolObservationState(tool: ToolObservation, run: Run, stopping = false): string {
   if (tool.status === "failed") return "Failed";
-  if (tool.status === "denied") return tool.details?.blocked ? "Blocked" : "Denied";
+  if (tool.status === "denied") return tool.unanswered ? "Not answered" : tool.details?.blocked ? "Blocked" : "Denied";
   if (tool.status === "completed") return "Completed";
   if (run.status === "cancelled") return "Stopped";
   if (run.completedAt || ["completed", "failed", "blocked"].includes(run.status)) return "Completion not reported";

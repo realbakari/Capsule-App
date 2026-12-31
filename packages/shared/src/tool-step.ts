@@ -44,6 +44,8 @@ export interface ToolObservation {
   delegation?: DelegationDetails;
   /** A person let this one run: once, or for the rest of the conversation. */
   allowed?: "once" | "session";
+  /** The turn ended before anyone answered, so it never ran. Its status is "denied". */
+  unanswered?: true;
 }
 
 /** Tools whose own name reads as code. */

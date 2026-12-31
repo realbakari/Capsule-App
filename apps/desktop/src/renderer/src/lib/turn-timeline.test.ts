@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toolKindFrom, type ChatMessage, type Run, type RunEvent } from "@capsule/shared";
+import { summarizeToolRun, toolKindFrom, type ChatMessage, type Run, type RunEvent } from "@capsule/shared";
 import { turnFacts } from "./next-step.js";
 import { turnTranscript, toolKindOrder, toolObservationState, toolLabel, waitingNotice } from "./turn-timeline.js";
 
@@ -139,6 +139,19 @@ describe("work log notes", () => {
     expect(rows).toHaveLength(1);
     const tool = rows[0]?.kind === "activity" ? rows[0].tools[0]! : undefined;
     expect([tool?.status, toolObservationState(tool!, run), turnFacts({ tools: [tool!], tasks: [] }).lastCommand]).toEqual(["denied", "Denied", undefined]);
+  });
+
+  it("does not say that a step ran when the turn was stopped before anyone answered", () => {
+    const ask = note("ask", 2, "approval.requested", { approval: { id: "approval-a", details: { toolCallId: "a" } } });
+    const stopped = { ...run, status: "cancelled" } as Run;
+    // Some agents report such a step as failed when they are stopped, and some say nothing more about it.
+    for (const rest of [[], [event("a", 3, "failed")]]) {
+      const row = turnTranscript([], [event("a", 1), ask, ...rest], stopped).rows[0];
+      const tools = row?.kind === "activity" ? row.tools : [];
+      expect([toolObservationState(tools[0]!, stopped), summarizeToolRun(tools)]).toEqual(["Not answered", "1 not allowed"]);
+    }
+    const waiting = turnTranscript([], [event("a", 1), ask], { ...run, status: "approval_required" }).rows[0];
+    expect(waiting?.kind === "activity" && waiting.tools[0]?.unanswered).toBeUndefined();
   });
 
   it("gives a step the agent was stopped from a row of its own, and says a person's own refusal as theirs", () => {
