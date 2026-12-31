@@ -57,8 +57,8 @@ export async function buildPages(out) {
     // The same guides for a model that is asked about Capsule (llmstxt.org).
     const [home] = listed;
     const groups = [...new Set(guides.map((guide) => guide.group))];
-    await write(out, "llms.txt", `# Capsule\n\n> ${home.description}\n\n${groups.map((group) => `## ${group}\n\n${guides.filter((guide) => guide.group === group).map((guide) => `- [${guide.title}](${SITE}${guide.href}): ${guide.description}`).join("\n")}`).join("\n\n")}\n`);
-    await Promise.all([cp(path.join(desktop, "src/renderer/public/icon.png"), path.join(out, "icon.png")), cp(path.join(source, "share.png"), path.join(out, "share.png"))]);
+    await write(out, "llms.txt", `# Capsule\n\n> ${home.description}\n\n${groups.map((group) => `## ${group}\n\n${guides.filter((guide) => guide.group === group).map((guide) => `- [${guide.title}](${SITE}${guide.href}.md): ${guide.description}`).join("\n")}`).join("\n\n")}\n`);
+    await Promise.all([...["icon.png", "favicon.png"].map((name) => cp(path.join(desktop, "src/renderer/public", name), path.join(out, name))), cp(path.join(source, "share.png"), path.join(out, "share.png"))]);
     return { count: pages.length, SITE };
   } finally { await rm(temporary, { recursive: true, force: true }); }
 }

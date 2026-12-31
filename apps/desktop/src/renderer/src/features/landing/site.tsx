@@ -66,7 +66,7 @@ export function renderPage(page: Page, files: { css: string; js: string }, polic
     </>}
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbfaf8" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0d0d0c" />
-    <link rel="icon" href="/icon.png" />
+    <link rel="icon" href="/favicon.png" />
     <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
     <link rel="stylesheet" href={files.css} />
     <script type="module" src={files.js} />

@@ -19,7 +19,7 @@
     "typecheck": "tsc -b --pretty false && pnpm --filter @capsule/desktop typecheck",
     "package:mac": "node scripts/package-mac.mjs",
     "package:windows": "node scripts/package-windows.mjs",
-    "icons": "python3 scripts/generate-icons.py",
+    "icons": "node scripts/generate-icons.mjs",
     "icons:providers": "node scripts/generate-provider-icons.mjs",
     "verify:quick": "node scripts/verify.mjs quick",
     "verify:desktop": "node scripts/verify.mjs desktop",

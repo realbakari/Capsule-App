@@ -2854,13 +2854,10 @@ function createTray(): void {
   if (tray) return;
   try {
     const image =
-      loadIcon("trayTemplate@2x.png") ??
-      loadIcon("trayTemplate.png") ??
-      loadIcon("icon.png") ??
+      // Only a Mac recolors a template to suit its menu bar. It finds the sharper file beside this one by itself.
+      (process.platform === "darwin" ? loadIcon("trayTemplate.png") : loadIcon("icon.png")?.resize({ width: 32, height: 32, quality: "best" })) ??
       nativeImage.createEmpty();
-    if (process.platform === "darwin" && !image.isEmpty()) {
-      image.setTemplateImage(true);
-    }
+    if (process.platform === "darwin" && !image.isEmpty()) image.setTemplateImage(true);
     tray = new Tray(image);
     tray.setToolTip("Capsule");
     if (process.platform === "darwin") {

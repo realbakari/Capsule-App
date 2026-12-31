@@ -62,7 +62,7 @@ Make unexpected native spawns fail immediately: a saved session key alone does
 not represent a running process. Protocol integration tests should launch only
 their own fixture process, never a signed-in CLI from the developer's PATH.
 
-Desktop icons are derived from `assets/logo.png` and given a macOS squircle mask. Do not edit that file to change the Dock, tray, or `.icns` — regenerate instead:
+Every copy of the mark, in the app, on the site and on the iPhone, is drawn from the shapes in `scripts/generate-icons.mjs`. Change it there, never a picture, then draw them again on a Mac:
 
 ```bash
 pnpm icons

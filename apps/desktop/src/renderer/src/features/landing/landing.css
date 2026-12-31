@@ -67,7 +67,7 @@ body { margin: 0; }
 .agent-mark { flex: none; color: var(--agent-accent, currentColor); }
 .agent-glyph { display: grid; flex: none; place-items: center; width: 1.125rem; height: 1.125rem; border-radius: 0.25rem; box-shadow: inset 0 0 0 1.5px currentColor; font-size: 0.5625rem; font-weight: 700; line-height: 1; }
 .project-initial { display: grid; place-items: center; color: inherit; font-weight: 650; line-height: 1; }
-.empty-thread-mark { display: block; background: currentColor; mask: url("./mark.png") center / contain no-repeat; }
+.empty-thread-mark { display: block; background: currentColor; mask: url("../../mark-small.svg") center / contain no-repeat; }
 
 .site *, .site *::before, .site *::after { box-sizing: border-box; }
 .site h1, .site h2, .site h3 { text-wrap: balance; }

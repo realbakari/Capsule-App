@@ -1146,8 +1146,8 @@
   height: 3.5rem;
   background: currentColor;
   color: var(--text-faint);
-  -webkit-mask-image: url("./mark.png");
-  mask-image: url("./mark.png");
+  -webkit-mask-image: url("./mark.svg");
+  mask-image: url("./mark.svg");
   -webkit-mask-size: contain;
   mask-size: contain;
   -webkit-mask-repeat: no-repeat;
