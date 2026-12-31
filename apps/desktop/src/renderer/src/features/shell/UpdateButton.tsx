@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import type { UpdateCheck } from "@capsule/shared";
 import { updateButtonView, updateDownloadedToast, updateNotAppliedToast, updateOutcomeToast, useUpdates, type UpdateButtonView } from "../../lib/updates";
 import { useToasts } from "../../lib/toasts";
-import { CheckIcon, DownloadIcon, RefreshIcon, RotateClockwiseIcon } from "./icons";
+import { CheckIcon, ClockIcon, DownloadIcon, RefreshIcon, RotateClockwiseIcon } from "./icons";
 
 const RING = 2 * Math.PI * 14;
 
@@ -17,6 +17,7 @@ function UpdateGlyph({ view }: { view: UpdateButtonView }) {
       <DownloadIcon size={14} />
     </>;
     case "ready": return <span className="update-glyph"><RotateClockwiseIcon size={14} /><span className="update-badge"><CheckIcon size={7} strokeWidth={4} /></span></span>;
+    case "waiting": return <ClockIcon size={14} />;
     default: return <RefreshIcon size={14} />;
   }
 }

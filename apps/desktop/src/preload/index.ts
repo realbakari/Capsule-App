@@ -70,7 +70,7 @@ const api = {
   updateStatus: () => ipcRenderer.invoke(IPC_CHANNELS.updateStatus),
   downloadUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.downloadUpdate),
   /** Now, or once agents finish. `false` stops waiting. */
-  installUpdate: (when?: false) => ipcRenderer.invoke(IPC_CHANNELS.installUpdate, when),
+  installUpdate: (when?: false | "now") => ipcRenderer.invoke(IPC_CHANNELS.installUpdate, when),
   testNotification: (): Promise<boolean> => ipcRenderer.invoke(IPC_CHANNELS.testNotification),
   quickTaskShortcut: (): Promise<QuickTaskShortcut> => ipcRenderer.invoke(IPC_CHANNELS.quickTaskShortcut),
   openQuickTask: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.openQuickTask),

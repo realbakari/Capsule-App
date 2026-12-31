@@ -89,6 +89,7 @@ import { startChannelMcpServer, startNotesMcpServer, startTeamMcpServer } from "
 import type { LocalMcpConnection, LocalMcpServer } from "./local-mcp";
 import { Updater, mergeUpdateStatus, notAppliedVersion, type InstallRecord } from "./updater";
 import { UpdateAdmission } from "./update-admission";
+import { UpdateRestart } from "./update-restart";
 import { NativeUpdateStager } from "./native-update-stager";
 import { WindowReference } from "./window-reference";
 import { APP_SCHEME, readAppLink, revealOnActivate, WindowCommands } from "./window-commands";
@@ -457,7 +458,7 @@ function ensureUpdater(): Updater {
     recordInstall: recordUpdateInstall,
     autoDownload: () => engine?.getSettings().autoDownloadUpdates === true,
     reserveInstall: () => {
-      const releaseWrites = updateAdmission.reserve();
+      const releaseWrites = updateAdmission.reserve(updateRestart.anyway);
       try {
         // A workspace that could not open has nothing running, and the update may be what opens it.
         if (startFailed) return releaseWrites;
@@ -475,10 +476,16 @@ function ensureUpdater(): Updater {
       await refuseBusy();
       if (backgroundBrowsers.size > 0) throw new Error("Close background browser pages before restarting to install.");
       if (!engine) throw new Error("Capsule is still starting. Try again shortly.");
-      await engine.prepareForUpdate();
-      await refuseBusy();
+      await engine.prepareForUpdate(updateRestart.anyway);
       stopAllTerminals();
       await Promise.all(endingTerminals);
+    },
+    leaving: () => {
+      // On a Mac the native code quits only once every window is closed, and some hide instead of closing.
+      quitConfirmed = true;
+      for (const window of BrowserWindow.getAllWindows()) if (window !== desktopWindow.current) window.destroy();
+      // Whatever else could hold it, the click is not lost: the update is staged, and quitting installs it.
+      setTimeout(() => { if (ensureUpdater().current().state === "installing") app.quit(); }, 10_000).unref();
     },
     /*
      * Progress arrives as events, and the renderer asks for the status when
@@ -499,27 +506,21 @@ let updateTimer: ReturnType<typeof setTimeout> | undefined;
 
 function currentUpdateStatus(): UpdateCheck {
   const status = mergeUpdateStatus(ensureUpdater().current(), lastUpdateCheck, releasePageUrl);
-  return installWhenQuiet && status.state === "ready-to-install" ? { ...status, waiting: true } : status;
+  return updateRestart.waiting && status.state === "ready-to-install" ? { ...status, waiting: updateRestart.waiting } : status;
 }
 
-/** Someone asked to restart for an update while agents were working. */
-let installWhenQuiet = false;
 let sessionEnding = false;
 let toldAboutTray = false;
 
-/** Restarts to install now, or once agents finish; `false` takes that back. */
-async function installUpdate(when?: unknown): Promise<void> {
-  const wanted = when !== false;
-  const wait = wanted && ensureUpdater().current().state === "ready" && desktopHasWork();
-  if (wanted && !wait) { installWhenQuiet = false; await ensureUpdater().install(); return; }
-  installWhenQuiet = wait;
-  send(IPC_EVENTS.state, { command: "update-status" });
-}
-
-/* A queued follow-up starts right after a turn ends, so quiet has to last a moment. */
-const installOnceQuiet = coalesce(() => {
-  if (installWhenQuiet && !shutdown.started && !desktopHasWork()) void installUpdate();
-}, 4_000);
+const updateRestart = new UpdateRestart({
+  ready: () => ensureUpdater().current().state === "ready",
+  blocker: () => startFailed ? undefined
+    : desktopHasWork() ? "your agents finish" : engine?.updateBlocker() ?? (updateAdmission.busy ? "a change is saved" : undefined),
+  programs: () => busyTerminals(terminals.values(), process.platform),
+  mayEndPrograms: async () => { const window = desktopWindow.current; return !window || confirmEndingTerminals(window, "update"); },
+  install: () => ensureUpdater().install(),
+  changed: () => { activity.update(currentUpdateStatus()); send(IPC_EVENTS.state, { command: "update-status" }); },
+});
 
 function checkDesktopUpdates(): Promise<UpdateCheck> {
   if (["downloading", "installing"].includes(ensureUpdater().current().state)) return Promise.resolve(currentUpdateStatus());
@@ -1205,7 +1206,7 @@ function stopTerminalsIn(folder: string, reason = "Stopped because its conversat
   }
 }
 
-async function confirmEndingTerminals(window: BrowserWindow, action: "reload" | "close"): Promise<boolean> {
+async function confirmEndingTerminals(window: BrowserWindow, action: "reload" | "close" | "update"): Promise<boolean> {
   const prompt = terminalsPrompt(await busyTerminals(terminals.values(), process.platform), action);
   if (!prompt) return true;
   if (window.isDestroyed()) return false;
@@ -2452,7 +2453,7 @@ function registerIpc(): void {
     await ensureUpdater().download();
     return currentUpdateStatus();
   }, withoutWorkspace);
-  handle(IPC_CHANNELS.installUpdate, installUpdate, withoutWorkspace);
+  handle(IPC_CHANNELS.installUpdate, (when?: unknown) => updateRestart.request(when), withoutWorkspace);
   handle(IPC_CHANNELS.sourceControlTools, () => requireEngine().sourceControlTools());
   /*
    * Host conditions, all from Electron's powerMonitor. Worth reporting next to
@@ -2787,7 +2788,6 @@ function bindEngineEvents(): void {
     if (run.completedAt) dockProgress.ended(run.id);
     applyKeepAwake(engine?.getSettings());
     waitingChanged();
-    if (installWhenQuiet) installOnceQuiet();
   });
   engine.events.on("session-woke", (session: Session) => notifyThread(session.id, { kind: "snooze-ended" }));
   engine.events.on("run-event", (event: RunEvent) => {
@@ -2805,7 +2805,6 @@ function bindEngineEvents(): void {
     if (command === "sessions-updated" || command === "settings-updated" || command === "config-updated") waitingChanged();
     if (command === "provider-usage") reportedLimits();
     if (command === "harness-updated" || command === "harness-configuration") applyKeepAwake(engine?.getSettings());
-    if (command === "harness-configuration" && installWhenQuiet) installOnceQuiet();
     if (command === "harness-configuration" && payload?.sessionId) runNotifications.workChanged(payload.sessionId);
     if (command === "sessions-updated") desktopNotices.viewed((sessionId) => engine?.repos.getSession(sessionId)?.lastViewedAt);
     if (command === "config-updated") void applyDesktopSettings(engine?.getSettings());
@@ -3373,7 +3372,7 @@ const shutdown = new Shutdown(async () => {
   await startup.settled();
   await engineStarted?.catch(() => undefined);
   waitingChanged.cancel();
-  installOnceQuiet.cancel();
+  updateRestart.stop();
   analytics?.stop();
   awake.release();
   if (sampleTimer) clearInterval(sampleTimer);
@@ -3402,27 +3401,21 @@ app.on("before-quit", (event) => {
   event.preventDefault();
   if (shutdown.started) return;
   if (!quitConfirmed) {
-    // Whether a shell is busy takes a moment to learn, so quitting pauses here and comes back once with the count.
-    if (terminals.size > 0 && busyAtQuit === undefined) {
-      if (quitAsking) return;
-      quitAsking = true;
-      void busyTerminals(terminals.values(), process.platform).then((count) => { busyAtQuit = count; app.quit(); }).finally(() => { quitAsking = false; });
-      return;
-    }
-    const terminalsRunning = busyAtQuit ?? 0;
-    busyAtQuit = undefined;
-    const confirmed = confirmQuit(engine?.listActiveRuns().length ?? 0, {
-      platform: process.platform,
-      window: () => desktopWindow.current,
-      reveal: revealWindow,
-      focusApp: () => app.focus({ steal: true }),
-      ask: (options, window) => window ? dialog.showMessageBoxSync(window, options) : dialog.showMessageBoxSync(options),
-    }, terminalsRunning, engine?.backgroundAgents() ?? 0);
-    if (!confirmed) {
-      pendingRelaunch = undefined;
-      return;
-    }
-    quitConfirmed = true;
+    // Agents work on while it asks, and quitting comes back once with the answer.
+    if (quitAsking) { revealWindow(); return; }
+    quitAsking = true;
+    void busyTerminals(terminals.values(), process.platform)
+      .then((programs) => confirmQuit(engine?.listActiveRuns().length ?? 0, {
+        window: () => desktopWindow.current,
+        reveal: revealWindow,
+        ask: async (options, window) => (window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options)).response,
+      }, programs, engine?.backgroundAgents() ?? 0))
+      .then((confirmed) => {
+        if (confirmed) { quitConfirmed = true; app.quit(); }
+        else pendingRelaunch = undefined;
+      })
+      .finally(() => { quitAsking = false; });
+    return;
   }
   startup.cancel();
   windowCommands.clear();

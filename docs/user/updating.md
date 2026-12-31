@@ -6,11 +6,16 @@ Capsule checks for updates when it starts and while it runs, and downloads them 
 
 A button appears at the foot of the sidebar when an update is ready to download or install.
 
-1. Save open files. Finish any running checks, commands, Git operations and busy terminals, because Capsule will not restart while they run.
-2. Press the button, or choose **Restart & install** in **Settings → About**.
-3. Confirm.
+<!-- figure: update -->
 
-If agents are still working, Capsule restarts when they finish. Press the button again to cancel. Idle terminals close with the restart.
+Press the button, or choose **Restart & install** in **Settings → About**. One press is enough:
+
+- **Nothing is running.** Capsule restarts at once.
+- **Something is running.** The button turns into a clock and Capsule restarts when your agents, checks, actions and commands finish. Press it again to choose **Restart now**, **Don't restart** or **Keep waiting**.
+- **A program runs in a terminal.** Capsule asks first, because the restart ends it. On Windows, Capsule cannot tell whether a terminal is busy, so it does not ask.
+- **A file could not be saved.** Capsule asks first, because the restart would lose your changes.
+
+Drafts and queued messages come back after the restart.
 
 To check now, choose **Check for updates** in **Settings → About** or the command palette. Release notes are at [cpcl.dev/updates](https://cpcl.dev/updates). You can update only on the computer that runs Capsule, not from a paired device.
 
@@ -19,7 +24,7 @@ To check now, choose **Check for updates** in **Settings → About** or the comm
 | What you see | What to do |
 | --- | --- |
 | **Retry download** | The download failed. Try again. |
-| **Retry restart & install** | The restart was refused or failed. Capsule keeps the download. Try again. |
+| **Retry restart & install** | The restart failed. Capsule keeps the download. Try again. **Settings → Diagnostics** says why. |
 | **Retry update** | Capsule restarted on the old version. Capsule downloads the update again before it asks to restart. |
 | **Retry update check** | The last check failed. Check your network. |
 | **Check for updates** is dimmed | This build cannot update itself. **Settings → About** says why. |

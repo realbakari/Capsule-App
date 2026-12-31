@@ -13,10 +13,11 @@ describe("updateButtonView", () => {
     expect(updateButtonView(undefined)).toMatchObject({ icon: "idle", action: "check" });
   });
 
-  it("says a restart is waiting for agents, and pressing it takes that back", () => {
-    const waiting = status({ state: "ready-to-install", latest: "0.14.0", waiting: true });
-    expect(updateButtonView(waiting)).toEqual({ icon: "ready", action: "install", tooltip: "Restarts to install 0.14.0 when agents finish. Click to cancel." });
-    expect(updateActionLabel(waiting)).toBe("Cancel restart");
+  it("says what a restart waits for, and pressing it again never takes it back unasked", () => {
+    const waiting = status({ state: "ready-to-install", latest: "0.14.0", waiting: "your agents finish" });
+    expect(updateButtonView(waiting)).toEqual({ icon: "waiting", action: "install", tooltip: "Restarts to install 0.14.0 when your agents finish." });
+    expect(updateActionLabel(waiting)).toBe("Restart now…");
+    expect(updateOutcomeToast({ action: "install", status: waiting })).toMatchObject({ title: "Restarting when your agents finish" });
   });
 
   it("keeps a failed background check quiet and offers another", () => {

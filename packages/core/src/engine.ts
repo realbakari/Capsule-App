@@ -1114,15 +1114,19 @@ export class CapsuleEngine {
     return this.repos.listSessions().some((session) => isDirectSessionKey(session.openclawSessionKey) && this.direct.backgroundTasks(session.openclawSessionKey!) > 0);
   }
 
-  /** No destructive cancellation during an update: finish work first. */
-  async prepareForUpdate(): Promise<void> {
+  /** What a restart would cut short, in the words that follow "when". */
+  updateBlocker(): string | undefined {
+    if (this.repos.listActiveRuns().length > 0 || this.admittingSessions.size > 0 || this.hasBackgroundTasks()) return "your agents finish";
+    if (this.actionProcesses.size > 0) return "the running action finishes";
+    if (this.verificationPending.size > 0 || this.folderActivity.busy) return "the running checks finish";
+    return undefined;
+  }
+
+  /** Puts everything on disk for an update. Work is only cut short when the person chose to restart `anyway`. */
+  async prepareForUpdate(anyway = false): Promise<void> {
     const assertIdle = () => {
-      if (this.repos.listActiveRuns().length > 0
-        || this.actionProcesses.size > 0 || this.verificationPending.size > 0
-        || this.admittingSessions.size > 0 || this.folderActivity.busy) {
-        throw new Error("Finish or stop active turns and checks before restarting to install.");
-      }
-      if (this.hasBackgroundTasks()) throw new Error("An agent is still running something in the background. Let it finish or stop it in its conversation before restarting to install.");
+      const blocker = anyway ? undefined : this.updateBlocker();
+      if (blocker) throw new Error(`Capsule can restart when ${blocker}.`);
     };
     assertIdle();
     let timer: ReturnType<typeof setTimeout> | undefined;

@@ -14,13 +14,23 @@ projection for IPC replies and read-only status snapshots.
 Packaged apps check on launch and every six hours, retrying failed checks after
 15 minutes. This timer belongs to main and survives closing a macOS window.
 `autoDownloadUpdates` defaults to true and can be disabled in General settings.
-Automatic installation on quit is disabled. Restart admission rejects active
-turns, verification, saved actions, Inspector commands, restores and PTYs, and
-waits at most ten seconds for pending checkpoint writes. In-flight IPC writes
+Automatic installation on quit is disabled. `UpdateRestart` makes one press
+enough: it restarts at once, or waits for turns, verification, saved actions,
+Inspector commands, restores and in-flight writes, and publishes what it waits
+for as `waiting`. It looks every two seconds and needs two quiet looks, because
+a queued message starts right behind a turn. Programs in a terminal never finish
+by themselves, so they are asked about at the press. Restart admission still
+rejects the same work at the last moment, and waits at most ten seconds for
+pending checkpoint writes. In-flight IPC writes
 (including Git operations and harness creation) also block admission. The same
 guard wraps local and remote handlers; unlisted channels default to writes.
 Core separately blocks background execution while the restart reservation is
-held. It does not stop work to make the update eligible.
+held. It stops work to make the update eligible only after **Restart now**.
+
+macOS quits for an update only once every window has closed, and the quick task
+window hides instead of closing. `leaving` therefore destroys every other window
+and marks the quit as confirmed just before `quitAndInstall`. If the app is still
+here ten seconds later it quits, which also applies the staged update.
 
 On macOS the library's downloaded event means its local ZIP proxy is ready,
 not that Squirrel has staged the replacement. `NativeUpdateStager` waits for

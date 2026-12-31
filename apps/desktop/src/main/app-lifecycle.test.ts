@@ -8,38 +8,26 @@ import { RendererRecovery } from "./renderer-recovery";
 import { flashUntilFocused } from "./window-attention";
 
 describe("quitting", () => {
-  const host = (choice: number, open: boolean, platform: NodeJS.Platform = "darwin") => ({
-    platform, window: () => open ? "window" : undefined, reveal: vi.fn(), focusApp: vi.fn(), ask: vi.fn(() => choice),
-  });
+  const host = (choice: number, open: boolean) => {
+    let window = open ? "window" : undefined;
+    return { window: () => window, reveal: vi.fn(() => { window = "window"; }), ask: vi.fn(async () => choice) };
+  };
 
-  it("asks about running turns with the window closed", () => {
+  it("opens the window to ask when it was closed, because a Mac freezes for a question without one", async () => {
     const closed = host(1, false);
-    expect(confirmQuit(2, closed)).toBe(false);
-    expect(closed.ask).toHaveBeenCalledWith(expect.objectContaining({ message: "2 turns are still running." }), undefined);
-    expect(closed.focusApp).toHaveBeenCalledOnce();
-    expect(confirmQuit(1, host(0, false))).toBe(true);
+    expect(await confirmQuit(2, closed)).toBe(false);
+    expect(closed.ask).toHaveBeenCalledWith(expect.objectContaining({ message: "2 turns are still running." }), "window");
+    expect(await confirmQuit(1, host(0, false))).toBe(true);
   });
 
-  it("asks over the open window, and never when idle", () => {
+  it("asks over the open window, and never when idle", async () => {
     const open = host(1, true);
-    expect(confirmQuit(1, open)).toBe(false);
+    expect(await confirmQuit(1, open)).toBe(false);
     expect(open.ask).toHaveBeenCalledWith(expect.objectContaining({ message: "A turn is still running." }), "window");
     expect(open.reveal).toHaveBeenCalledOnce();
     const idle = host(1, false);
-    expect(confirmQuit(0, idle)).toBe(true);
+    expect(await confirmQuit(0, idle)).toBe(true);
     expect(idle.ask).not.toHaveBeenCalled();
-  });
-
-  it("reopens the window for Keep working where closing it was the quit", () => {
-    const windows = host(1, false, "win32");
-    confirmQuit(1, windows);
-    expect(windows.reveal).toHaveBeenCalledOnce();
-    const mac = host(1, false);
-    confirmQuit(1, mac);
-    expect(mac.reveal).not.toHaveBeenCalled();
-    const leaving = host(0, false, "win32");
-    confirmQuit(1, leaving);
-    expect(leaving.reveal).not.toHaveBeenCalled();
   });
 
   it("asks about programs in terminals before quitting, reloading or closing", async () => {
@@ -48,21 +36,21 @@ describe("quitting", () => {
     expect(await busyTerminals(shells, "darwin")).toBe(2);
     expect(await busyTerminals(shells, "win32")).toBe(0);
     const open = host(1, true);
-    expect(confirmQuit(0, open, 1)).toBe(false);
+    expect(await confirmQuit(0, open, 1)).toBe(false);
     expect(open.ask).toHaveBeenCalledWith(expect.objectContaining({ message: "A program is still running in a terminal." }), "window");
     expect(terminalsPrompt(0, "reload")).toBeUndefined();
     expect(terminalsPrompt(2, "close")).toMatchObject({ message: "Programs are still running in 2 terminals.", cancelId: 1, defaultId: 1 });
   });
 
-  it("asks about agents still working between turns", () => {
+  it("asks about agents still working between turns", async () => {
     const one = host(1, true);
-    expect(confirmQuit(0, one, 0, 1)).toBe(false);
+    expect(await confirmQuit(0, one, 0, 1)).toBe(false);
     expect(one.ask).toHaveBeenCalledWith(expect.objectContaining({ message: "An agent is still working in the background.", detail: "Quitting stops it." }), "window");
     const more = host(1, true);
-    confirmQuit(0, more, 1, 2);
+    await confirmQuit(0, more, 1, 2);
     expect(more.ask).toHaveBeenCalledWith(expect.objectContaining({ message: "2 agents are still working in the background.", detail: "A program is still running in a terminal. Quitting stops them." }), "window");
     const turn = host(1, true);
-    confirmQuit(1, turn, 0, 1);
+    await confirmQuit(1, turn, 0, 1);
     expect(turn.ask).toHaveBeenCalledWith(expect.objectContaining({ message: "A turn is still running.", detail: expect.stringContaining("An agent is still working in the background. Quitting stops agents") }), "window");
   });
 });

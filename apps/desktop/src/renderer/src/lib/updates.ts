@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { UpdateCheck } from "@capsule/shared";
 import { useWorkspace } from "./workspace";
 import { formatUserError } from "./errors";
+import { fileDrafts } from "./file-drafts";
 import type { ToastInput } from "./toasts";
 
 /** Capsule's own changelog: what each release changed, in the product's words. */
@@ -33,14 +34,14 @@ export function updateActionLabel(status?: UpdateCheck): string {
     case "checking": return "Checking for updates…";
     case "downloading": return `Downloading update · ${status.percent ?? 0}%`;
     case "installing": return "Preparing restart…";
-    case "ready-to-install": return status.waiting ? "Cancel restart" : status.detail ? "Retry restart & install" : "Restart & install";
+    case "ready-to-install": return status.waiting ? "Restart now…" : status.detail ? "Retry restart & install" : "Restart & install";
     case "update-available": return status.canInstall ? status.detail ? "Retry download" : "Download update" : "Check again";
     case "unreachable": return "Retry update check";
     default: return "Check for updates";
   }
 }
 
-export type UpdateIcon = "idle" | "checking" | "available" | "downloading" | "ready" | "installing";
+export type UpdateIcon = "idle" | "checking" | "available" | "downloading" | "ready" | "waiting" | "installing";
 
 /** The sidebar's one update control: its glyph, what a press does, and its tooltip. */
 export interface UpdateButtonView {
@@ -67,7 +68,7 @@ export function updateButtonView(status: UpdateCheck | undefined, working = fals
       return { icon: "downloading", percent, tooltip: `Downloading update (${Math.floor(percent)}%)` };
     }
     case "installing": return { icon: "installing", tooltip: "Preparing restart…" };
-    case "ready-to-install": if (status.waiting) return { icon: "ready", action: "install", tooltip: `Restarts to install ${version ?? "the update"} when agents finish. Click to cancel.` };
+    case "ready-to-install": if (status.waiting) return { icon: "waiting", action: "install", tooltip: `Restarts to install ${version ?? "the update"} when ${status.waiting}.` };
       return working ? { icon: "installing", tooltip: "Preparing restart…" } : {
       icon: "ready", action: "install",
       tooltip: status.retry === "install" && status.detail
@@ -97,6 +98,9 @@ const FAILED: Record<UpdateAction, string> = {
 export function updateOutcomeToast({ action, status, error }: UpdateOutcome): ToastInput | undefined {
   const detail = error ?? (status?.retry === action ? status.detail : undefined);
   if (detail) return { key: "update", tone: "error", title: FAILED[action], detail };
+  if (action === "install" && status?.waiting) {
+    return { key: "update", title: `Restarting when ${status.waiting}`, detail: "Nothing is cut short. Press the button again to restart now or call it off." };
+  }
   if (action === "check" && status?.state === "up-to-date") {
     return { key: "update", title: "You’re up to date", detail: `Capsule ${status.current} is the newest version.` };
   }
@@ -120,6 +124,13 @@ export function updateNotAppliedToast(status: UpdateCheck, retry: () => void): T
     timeoutMs: 15_000,
     action: { label: "Retry", run: retry },
   };
+}
+
+/** A file typed in a moment ago saves itself first: nothing can be written once the restart begins. */
+async function filesSaved(): Promise<void> {
+  for (let tries = 0; tries < 30 && fileDrafts.list().some((draft) => draft.state === "pending"); tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
 }
 
 /** Subscribe first, then read; an older initial snapshot cannot undo progress. */
@@ -152,13 +163,13 @@ export function useUpdates(onSettled?: (outcome: UpdateOutcome) => void) {
     return () => { disposed = true; off(); };
   }, [api, available]);
 
-  async function perform(kind: UpdateAction): Promise<UpdateOutcome | undefined> {
+  async function perform(kind: UpdateAction, now?: "now"): Promise<UpdateOutcome | undefined> {
     if (action.current) return undefined;
     action.current = true; setWorking(true); setError(undefined);
     ++revision.current;
     let outcome: UpdateOutcome = { action: kind };
     try {
-      if (kind === "install") await api.installUpdate();
+      if (kind === "install") await api.installUpdate(now);
       else if (kind === "download") await api.downloadUpdate();
       else await api.checkForUpdates();
       // Read the canonical state, not an older check response racing progress.
@@ -179,17 +190,32 @@ export function useUpdates(onSettled?: (outcome: UpdateOutcome) => void) {
     const checked = await perform("check");
     if (checked?.status?.state === "update-available" && checked.status.canInstall) await perform("download");
   }
+  /* Pressing the button is the yes. It asks only when something would be lost. */
+  async function restart() {
+    if (status?.waiting) return setConfirm({
+      title: `Capsule restarts when ${status.waiting}`,
+      detail: "Restarting now stops what is still running. Anything already written stays.",
+      cancelLabel: "Keep waiting",
+      secondary: { label: "Don’t restart", onConfirm: () => { setConfirm(undefined); void api.installUpdate(false).catch((failure: unknown) => setError(formatUserError(failure))); } },
+      confirmLabel: "Restart now", danger: true,
+      onConfirm: () => { setConfirm(undefined); void perform("install", "now"); },
+    });
+    setWorking(true);
+    await filesSaved();
+    const unsaved = fileDrafts.list();
+    if (!unsaved.length) return void perform("install");
+    setWorking(false);
+    setConfirm({
+      title: unsaved.length === 1 ? `${unsaved[0]!.owner.path} is not saved` : `${unsaved.length} files are not saved`,
+      detail: "Restarting loses the changes Capsule could not write. Open the file to try again or copy them.",
+      confirmLabel: "Restart anyway", danger: true,
+      onConfirm: () => { setConfirm(undefined); void perform("install"); },
+    });
+  }
   function run() {
     if (busy || !available) return;
-    if (status?.waiting) { void api.installUpdate(false).catch((failure: unknown) => setError(formatUserError(failure))); return; }
-    if (status?.state === "ready-to-install") {
-      setConfirm({
-        title: `Install Capsule ${status.latest ?? "update"} and restart?`,
-        detail: "Save open files first. If agents are still working, Capsule restarts once they finish.",
-        confirmLabel: "Restart & install",
-        onConfirm: () => perform("install"),
-      });
-    } else if (failedInstall(status)) void retryInstall();
+    if (status?.state === "ready-to-install") void restart();
+    else if (failedInstall(status)) void retryInstall();
     else void perform(status?.state === "update-available" && status.canInstall ? "download" : "check");
   }
   const busy = working || Boolean(status?.development) || ["checking", "downloading", "installing"].includes(status?.state ?? "");

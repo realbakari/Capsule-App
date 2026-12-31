@@ -6,7 +6,9 @@ it("accounts for in-flight writes and unlocks after a failed operation", async (
   const gate = new UpdateAdmission();
   let fail!: (error: Error) => void;
   const pending = gate.run(IPC_CHANNELS.gitCommit, () => new Promise((_resolve, reject) => { fail = reject; }));
+  expect(gate.busy).toBe(true);
   expect(() => gate.reserve()).toThrow("Finish active workspace operations");
+  expect(() => gate.reserve(true)()).not.toThrow();
   const rejected = expect(pending).rejects.toThrow("fixture error");
   fail(new Error("fixture error"));
   await rejected;

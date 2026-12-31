@@ -17,9 +17,12 @@ export class UpdateAdmission {
     finally { this.writes--; }
   }
 
-  reserve(): () => void {
+  /** A change is being made right now. */
+  get busy(): boolean { return this.writes > 0; }
+
+  reserve(anyway = false): () => void {
     if (this.reserved) throw new Error("An update restart is already being prepared.");
-    if (this.writes > 0) throw new Error("Finish active workspace operations before restarting to install.");
+    if (this.busy && !anyway) throw new Error("Finish active workspace operations before restarting to install.");
     this.reserved = true;
     let released = false;
     return () => {

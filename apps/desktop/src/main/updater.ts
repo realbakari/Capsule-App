@@ -35,6 +35,8 @@ export interface UpdaterOptions {
   reserveInstall?: () => () => void;
   /** macOS local staging, without registering a future automatic quit. */
   stageInstall?: (signal: AbortSignal) => Promise<void>;
+  /** The last step before the native code closes every window and quits. */
+  leaving?: () => void;
   /** A download finished, so anything prepared from an earlier one is out of date. */
   downloaded?: () => void;
   /** The version the previous launch quit to install and did not come back on. */
@@ -127,6 +129,7 @@ export class Updater {
       await this.options.stageInstall?.(attempt.controller.signal);
       if (this.installation !== attempt) return false;
       if (this.status.latest) this.options.recordInstall?.(this.status.latest);
+      this.options.leaving?.();
       this.options.updater.quitAndInstall(false, true);
       return true;
     } catch (error) {
