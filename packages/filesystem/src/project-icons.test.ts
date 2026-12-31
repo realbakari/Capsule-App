@@ -25,7 +25,7 @@ describe("project icons", () => {
 
   it.each([
     "client/public/favicon.svg", "icons/icon.svg", "public/images/logo.svg", "assets/logo.png", "app/icon.png", "src/assets/logo.svg",
-    "apps/site/public/favicon.ico", "Public/Favicon.ico", "Weather/Assets.xcassets/AppIcon.appiconset/AppIcon.png", "ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-60.png",
+    "apps/site/public/favicon.ico", "public/Favicon.ICO", "Weather/Assets.xcassets/AppIcon.appiconset/AppIcon.png", "ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-60.png",
   ])("finds %s without being told", (file) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "capsule-project-icon-"));
     roots.push(root);
