@@ -146,7 +146,6 @@ export function channelBrief(channel: Channel, sessionId: string, projectName: (
     `You are @${me.name} in #${channel.name}, a lasting channel where the person and coding agents work together. The agents may be in different projects. Change files only in your own folder.`,
     ...(channel.goal ? [`What the channel is for:\n${channel.goal}`] : []),
     who.join("\n"),
-    ...(channel.pins?.length ? [`The person pinned ${channel.pins.map((pin) => `#${pin}`).join(", ")}. Read each with \`channel_read\` and \`thread\` before you start.`] : []),
     "Use the capsule-channel tools. `channel_post` writes in the channel: pass `reply_to` with a message's number to answer in its thread. Naming someone with @ starts a turn for them, so name only who acts next. Point to a message by its number, and do not paste or retell another agent's report. `@you` asks the person. `channel_read` gives what is new to you; pass `before` for older messages, or `thread` for one whole thread.",
     "To hand over work, post a separate `task` for each job (if a message holds several jobs, split them) and name its owner. To finish a task, pass `finish_task` with its number on `channel_post` alongside what you did and how you checked it; only its owner or the agent that asked may finish it. When a reviewer passes work, name the owner so they get a turn to finish it. `channel_tasks` lists them in short.",
     "If you post nothing during a turn, your reply is posted in the thread you were named in.",
@@ -156,8 +155,8 @@ export function channelBrief(channel: Channel, sessionId: string, projectName: (
 
 const CHANNEL_WAKE_OPEN = "New in the channel #";
 
-/** The turn a mention in a channel starts. Each message carries its number, so an answer can go to its thread. */
-export function channelWakePrompt(channel: Channel, messages: readonly TeamMessage[], seen?: ReadonlySet<number>, openTasks?: readonly number[]): string {
+/** The turn a mention in a channel starts. Each message carries its number, so an answer can go to its thread. `pins` are those its reader has not been told of. */
+export function channelWakePrompt(channel: Channel, messages: readonly TeamMessage[], seen?: ReadonlySet<number>, openTasks?: readonly number[], pins?: readonly number[]): string {
   const threads = new Set(messages.map((message) => message.thread ?? message.seq));
   return [
     `${CHANNEL_WAKE_OPEN}${channel.name}:`,
@@ -166,8 +165,15 @@ export function channelWakePrompt(channel: Channel, messages: readonly TeamMessa
       return quoteMessage(message, ` (${message.task ? "task" : "message"} ${message.seq}${message.thread ? `, in thread ${message.thread}` : ""}${read ? ", already read" : ""})`, read);
     }),
     ...(threads.size > 1 ? ["Answer each thread separately with `channel_post` using `reply_to`."] : []),
+    ...(pins?.length ? [`The person pinned ${pins.map((seq) => `#${seq}`).join(", ")}. Read each with \`channel_read\` and \`thread\` before you start.`] : []),
     ...(openTasks?.length ? [`Your open ${openTasks.length === 1 ? "task" : "tasks"}: ${openTasks.map((seq) => `#${seq}`).join(", ")}. Pass \`finish_task\` on \`channel_post\` when done.`] : []),
   ].join("\n\n");
+}
+
+/** The pins a wake prompt told of. */
+export function wakePinSeqs(content: string): number[] {
+  const line = readWake(content) ? /^The person pinned ((?:#\d+(?:, )?)+)\. Read each/mu.exec(content)?.[1] : undefined;
+  return line ? line.split(", ").map((ref) => Number(ref.slice(1))) : [];
 }
 
 /** Message numbers named on author headers of a wake prompt. Body lines are quoted, so message text cannot forge one. */

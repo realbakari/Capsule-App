@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { channelBrief, TEAM_WAKE_LIMIT, type ChannelOp } from "@capsule/shared";
+import { TEAM_WAKE_LIMIT, type ChannelOp } from "@capsule/shared";
 import type { CapsuleEngine } from "./engine.js";
 import { engineIn, repositoryFixture } from "./test-fixture.js";
 
@@ -174,7 +174,7 @@ describe("channels", { timeout: 60_000 }, () => {
     expect([back.wakeLimit, back.notify]).toEqual([undefined, undefined]);
   });
 
-  it("keeps pinned messages at hand, and tells a new agent about them", async () => {
+  it("keeps pinned messages at hand, and tells each agent of them once, with its next turn", async () => {
     const { engine, channel, claude, say, posts, reopen } = await open();
     await say("The rules");
     await say("The plan");
@@ -185,7 +185,13 @@ describe("channels", { timeout: 60_000 }, () => {
     await expect(engine.updateChannel(channel.id, { type: "pin", seq: 9_999, pinned: true })).rejects.toThrow("no longer exists");
     const next = await reopen();
     expect(next.readChannel(channel.id).pinned.map((message) => message.seq)).toEqual([plan]);
-    expect(channelBrief(next.listChannels()[0]!.channel, claude, () => undefined)).toContain(`The person pinned #${plan}.`);
+    // Pinning starts no turn. One it has had, it is told of nothing, and then of what was pinned since.
+    expect(next.listRuns(claude)).toEqual([]);
+    const ask = async (text: string) => { await next.updateChannel(channel.id, { type: "post", text }); await quiet(next, [claude]); return next.listRuns(claude).find((run) => run.prompt.includes(text))!.prompt; };
+    expect(await ask("@claude begin")).toContain(`The person pinned #${plan}. Read each`);
+    expect(await ask("@claude go on")).not.toContain("The person pinned");
+    await next.updateChannel(channel.id, { type: "pin", seq: rules, pinned: true });
+    expect(await ask("@claude and now?")).toContain(`The person pinned #${rules}. Read each`);
   });
 
   it("says which message a number points to, wherever that message is, and not for a number from elsewhere", async () => {

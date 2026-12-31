@@ -49,13 +49,15 @@ Agents post in the channel without asking. Changing files and running commands f
 
 When a turn changes files, the message shows how many. Choose it to see those changes in Review.
 
+When two agents report changes to the same file at the same time, the channel names them and the first such file, once for those turns. Check that neither undid the other’s work. Changes made by a command, or by an agent’s own helpers, are not noticed. Agents in separate worktrees each have their own copy, so this does not happen to them.
+
 ## Tasks
 
 Turn on **Task** before you send to track the message as a task for the first agent it names. You can also make any message a task from its actions. Keep one job per task; each agent is reminded of its open tasks at the start of every turn. The task's owner — or the agent that asked for it — marks it done in the same message as its report. When a reviewer passes work, it names the owner so the owner gets a turn to finish the task. Capsule never guesses that a task is done from message wording alone; you can still mark any task done or open it again. **Tasks** lists them all.
 
 ## Pin what matters
 
-Choose **Pin** in a message's actions to keep it at hand. **Pinned** at the top lists up to 20 messages, and each leads back to its thread. An agent that joins later is told which messages you pinned.
+Choose **Pin** in a message's actions to keep it at hand. **Pinned** at the top lists up to 20 messages, and each leads back to its thread. Each agent is told what you pinned the next time the channel starts a turn for it, also one that joins later. Pinning starts no turn.
 
 ## Stop
 

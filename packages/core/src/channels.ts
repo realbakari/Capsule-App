@@ -88,6 +88,8 @@ export class Channels {
         const others = (channel.pins ?? []).filter((seq) => seq !== op.seq);
         if (op.pinned && others.length >= CHANNEL_PIN_MAX) throw new Error(`A channel has at most ${CHANNEL_PIN_MAX} pinned messages. Unpin one first.`);
         this.teams.save({ ...channel, pins: op.pinned ? [...others, op.seq] : others });
+        // A turn that already waits is told of it too.
+        for (const { name } of channel.members) this.teams.refresh(id, name);
         break;
       }
       case "add": case "continue": case "retry": case "post":

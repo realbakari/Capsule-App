@@ -44,6 +44,37 @@ describe("team hand-offs", () => {
     expect(sent).toEqual(["claude"]);
   });
 
+  it("says when two members change one file at the same time, once, and not when one follows the other", () => {
+    const { teams, messages, now } = board();
+    const turn = (sessionId: string, id = `run-${sessionId}`) => ({ ...run(sessionId, now()), id, workingDirectory: "/work" });
+    const claude = turn("claude"), codex = turn("codex");
+    teams.edited(claude, ["/work/src/a.ts", "/work/b.ts"]);
+    teams.edited(codex, ["/work/c.ts"]);
+    expect(messages).toEqual([]);
+    teams.edited(codex, ["/work/src/a.ts"]);
+    teams.edited(codex, ["/work/src/a.ts"]);
+    teams.edited(claude, ["/work/src/a.ts"]);
+    expect(messages.map(({ from, text }) => [from, text])).toEqual([["capsule", "@claude and @codex changed src/a.ts at the same time. Check that neither undid the other's work, there and in other files."]]);
+    // Once for the two turns, however many files they share.
+    teams.edited(codex, ["/work/b.ts"]);
+    expect(messages).toHaveLength(1);
+    // Codex began before Claude's edit and has read the file as it was, though Claude has since ended and gone on to another.
+    teams.runEnded(codex);
+    const late = turn("codex", "late"), short = turn("claude", "short"), next = turn("claude", "next");
+    teams.runEnded(claude);
+    teams.edited(short, ["/work/d.ts"]);
+    teams.runEnded(short);
+    teams.edited(next, ["/work/e.ts"]);
+    const count = messages.length;
+    teams.edited(late, ["/work/d.ts"]);
+    expect(messages).toHaveLength(count + 1);
+    // A turn that begins after all are over follows them.
+    for (const over of [late, next]) teams.runEnded(over);
+    const after = messages.length;
+    teams.edited(turn("grok"), ["/work/src/a.ts", "/work/b.ts"]);
+    expect(messages).toHaveLength(after);
+  });
+
   it("does not repeat a report the member gave itself", () => {
     const { teams, messages, now, say } = board();
     const startedAt = now();

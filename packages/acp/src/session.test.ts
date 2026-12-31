@@ -5,7 +5,7 @@ import path from "node:path";
 import { decidePermission } from "@capsule/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { DirectAcpSession, MAX_CACHED_TOOL_TITLES, sessionMcpServers, type DirectAcpEvents } from "./session.js";
+import { DirectAcpSession, MAX_CACHED_TOOLS, sessionMcpServers, type DirectAcpEvents } from "./session.js";
 
 type PermissionEvent = Parameters<DirectAcpEvents["permission"]>[0];
 import { AgentAuthRequiredError } from "./errors.js";
@@ -57,7 +57,7 @@ const HAPPY = `
       send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "sess-1",
         update: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "thinking" } } } });
       send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "sess-1",
-        update: { sessionUpdate: "tool_call", toolCallId: "read-1", title: "Read README.md", status: "in_progress" } } });
+        update: { sessionUpdate: "tool_call", toolCallId: "read-1", title: "Read README.md", kind: "read", locations: [{ path: "README.md" }], status: "in_progress" } } });
       send({ method: "session/update", params: { sessionId: "other-session",
         update: { sessionUpdate: "tool_call", title: "Wrong session" } } });
       send({ method: "session/update", params: { sessionId: "sess-1",
@@ -276,15 +276,15 @@ describe("talking to an agent directly", () => {
   }, 8000);
   it("bounds retained tool titles by both count and payload size", () => {
     const session = new DirectAcpSession({ command: "unused", args: [] });
-    const internal = session as unknown as { handle(message: unknown): void; toolTitles: Map<string, string> };
+    const internal = session as unknown as { handle(message: unknown): void; toolCalls: Map<string, { title?: string }> };
     for (let i = 0; i < 600; i++) internal.handle({ method: "session/update", params: { update: {
       sessionUpdate: "tool_call", toolCallId: `tool-${i}`, title: "界".repeat(64_000),
     } } });
-    expect(internal.toolTitles.size).toBe(MAX_CACHED_TOOL_TITLES);
-    const bytes = [...internal.toolTitles].reduce((total, [id, title]) => total + Buffer.byteLength(id) + Buffer.byteLength(title), 0);
+    expect(internal.toolCalls.size).toBe(MAX_CACHED_TOOLS);
+    const bytes = [...internal.toolCalls].reduce((total, [id, call]) => total + Buffer.byteLength(id) + Buffer.byteLength(JSON.stringify(call)), 0);
     expect(bytes).toBeLessThan(768 * 1024);
-    expect(internal.toolTitles.has("tool-599")).toBe(true);
-    expect(internal.toolTitles.has("tool-0")).toBe(false);
+    expect(internal.toolCalls.has("tool-599")).toBe(true);
+    expect(internal.toolCalls.has("tool-0")).toBe(false);
   });
   it("settles a pending prompt and closes its child after an asynchronous input-pipe error", async () => {
     const agent = fakeAgent(HAPPY.replace('if (message.method === "session/prompt") {', 'if (message.method === "session/prompt") { return;'));
@@ -800,8 +800,9 @@ describe("talking to an agent directly", () => {
     // Reasoning arrives separately from the answer, and stays separate.
     expect(thoughts).toEqual(["thinking"]);
     expect(tools).toEqual([
-      { toolCallId: "read-1", title: "Read README.md", status: "in_progress" },
-      { toolCallId: "read-1", title: "Read README.md", status: "completed" },
+      { toolCallId: "read-1", title: "Read README.md", kind: "read", details: { locations: ["README.md"] }, status: "in_progress" },
+      // The update said only that it is done. What it did not repeat has not changed.
+      { toolCallId: "read-1", title: "Read README.md", kind: "read", details: { locations: ["README.md"] }, status: "completed" },
     ]);
     expect(stopReason).toBe("end_turn");
     await session.close();

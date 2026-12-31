@@ -5577,6 +5577,10 @@ export class CapsuleEngine {
         this.watchCommand(run.id, session!, tool);
         this.watchFailures(run.id, tool);
         this.observeToolCall(session!, run, tool);
+        if (payload.tool.status === "completed" && ["edit", "delete", "move"].includes(String(payload.tool.kind))) {
+          const root = run.workingDirectory ?? "";
+          this.teams.edited(run, (tool.details?.changes?.map((change) => change.path) ?? tool.details?.locations ?? []).map((file) => path.resolve(root, file)));
+        }
         return;
       }
       if (payload.type === "plan") {
@@ -5731,10 +5735,9 @@ export class CapsuleEngine {
     if (report.unread.length) this.repos.setSetting(key, keepSteers(report));
     else if (this.repos.getSetting(key) !== undefined) this.repos.deleteSetting(key);
     if (!read.length) return;
-    const seqs = this.repos.listMessages(sessionId)
+    this.teams.markDelivered(sessionId, this.repos.listMessages(sessionId)
       .filter((m) => m.kind === "steer" && m.runId && read.includes(m.content) && readWake(m.content))
-      .flatMap((m) => wakeMessageSeqs(m.content));
-    if (seqs.length) this.teams.markDelivered(sessionId, seqs);
+      .map((m) => m.content));
   }
 
   /** Capsule quit before the agent read these, so they go back in the queue as they do after a stop. */

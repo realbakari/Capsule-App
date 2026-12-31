@@ -23,6 +23,8 @@ export interface TeamMember {
   waiting?: number[];
   /** Message numbers the current or last wake turn was started for. */
   turnTags?: number[];
+  /** In a channel, the pinned messages it has been told of. */
+  pinsTold?: number[];
   /** In a channel, the message numbers it has been given, as ranges with both ends in them. */
   given?: Array<[number, number]>;
   /** Kept for saved records written before `given`. */

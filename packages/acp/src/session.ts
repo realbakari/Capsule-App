@@ -120,7 +120,7 @@ const DISCARD_TIMEOUT_MS = 1_000;
 const MAX_PROMPT_BYTES = 4 * 1024 * 1024;
 // Protocol normalization caps each key/title pair at 768 code units. Combined
 // with this count limit, cached string payloads stay below 768 KiB of UTF-8.
-export const MAX_CACHED_TOOL_TITLES = 256;
+export const MAX_CACHED_TOOLS = 256;
 
 interface Ruling { decision: "deny" | "ask"; reason: string }
 
@@ -238,7 +238,8 @@ export class DirectAcpSession {
   private hasMessageText = false;
   private messageId: string | undefined;
   private readonly permissions = new Map<number | string, () => void>();
-  private readonly toolTitles = new Map<string, string>();
+  /** What each call said of itself. An update may leave out what has not changed. */
+  private readonly toolCalls = new Map<string, { title?: string; kind?: string; locations?: string[] }>();
 
   get busy(): boolean { return Boolean(this.turn || this.wake); }
   get reportedCapabilities(): AgentCapabilityReport | undefined { return this.capabilityReport; }
@@ -321,7 +322,7 @@ export class DirectAcpSession {
     onEnded(child, (code) => {
       this.closed = true;
       this.frames.clear();
-      this.toolTitles.clear();
+      this.toolCalls.clear();
       if (this.child === child) this.child = undefined;
       this.permissions.clear();
       this.fail(new Error(this.exitReason(code)));
@@ -426,7 +427,7 @@ export class DirectAcpSession {
     if (Buffer.byteLength(JSON.stringify(blocks)) > MAX_PROMPT_BYTES - 8192) throw new Error("The direct prompt exceeds the 4 MB wire budget. Use smaller attachments or less text.");
     this.wake?.finish("end_turn");
     this.cancelling = false;
-    this.toolTitles.clear();
+    this.toolCalls.clear();
     this.heard = false;
     this.midway = false;
     const turn = this.request(
@@ -718,16 +719,20 @@ export class DirectAcpSession {
       if (update.compacted) this.emitter.emit("compaction", { trigger: update.compacted });
       if (update.tool) {
         const { toolCallId, title } = update.tool;
-        if (toolCallId && title) {
-          this.toolTitles.set(toolCallId, title);
-          while (this.toolTitles.size > MAX_CACHED_TOOL_TITLES) this.toolTitles.delete(this.toolTitles.keys().next().value!);
+        const before = toolCallId ? this.toolCalls.get(toolCallId) : undefined;
+        const kind = update.tool.kind ?? before?.kind;
+        const files = update.tool.details?.changes?.map((change) => change.path) ?? update.tool.details?.locations;
+        const locations = files ?? before?.locations;
+        if (toolCallId) {
+          this.toolCalls.set(toolCallId, { title: title || before?.title, kind, locations });
+          while (this.toolCalls.size > MAX_CACHED_TOOLS) this.toolCalls.delete(this.toolCalls.keys().next().value!);
         }
-        const named = title || (toolCallId && this.toolTitles.get(toolCallId)) || "Run a tool";
+        const named = title || before?.title || "Run a tool";
         if (toolCallId && update.startedSession) {
           this.helpers.set(update.startedSession, { toolCallId, title: named });
-          if (this.helpers.size > MAX_CACHED_TOOL_TITLES) this.helpers.delete(this.helpers.keys().next().value!);
+          if (this.helpers.size > MAX_CACHED_TOOLS) this.helpers.delete(this.helpers.keys().next().value!);
         }
-        this.emitter.emit("tool", { ...update.tool, title: named });
+        this.emitter.emit("tool", { ...update.tool, title: named, ...(kind ? { kind } : {}), ...(locations && !files ? { details: { ...update.tool.details, locations } } : {}) });
       }
       return;
     }

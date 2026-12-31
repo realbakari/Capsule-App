@@ -318,6 +318,29 @@ describe("channels mid-turn steer", { timeout: 60_000 }, () => {
     await thirdRun.finish("completed", "Done");
   });
 
+  it("tells of a pin again when the turn was stopped before the agent read of it, and not once it has", async () => {
+    const f = await openDirect(), pin = "The person pinned #";
+    await f.say("The rules");
+    await f.engine.updateChannel(f.engine.listChannels()[0]!.channel.id, { type: "pin", seq: f.posts().at(-1)!.seq, pinned: true });
+    const stopped = f.attachBusy(f.claude, "Own work");
+    await f.say("@claude inspect cache");
+    expect(stopped.taken[0]).toContain(pin);
+    stopped.emitUnread([stopped.taken[0]!]);
+    await stopped.finish("cancelled");
+    const [queued] = f.engine.getFollowUps(f.claude).queue;
+    expect(queued!.content).toContain(pin);
+    f.engine.updateFollowUps(f.claude, { type: "remove", id: queued!.id });
+
+    const reading = f.attachBusy(f.claude, "Own work 2");
+    await f.say("@claude inspect queue");
+    expect(reading.taken[0]).toContain(pin);
+    reading.markRead();
+    await f.say("@claude and the rest");
+    expect(reading.taken[1]).not.toContain(pin);
+    reading.markRead();
+    await reading.finish("completed", "Done");
+  });
+
   it("counts a joined message as given once it is read, and not one from another thread", async () => {
     const { engine, claude, channelId, say, attachBusy } = await openDirect();
     engine.updateSettings({ followUpBehavior: "steer" });
@@ -798,4 +821,18 @@ describe("channels mid-turn steer", { timeout: 60_000 }, () => {
     await posting4;
     await run4.finish("cancelled");
   });
+
+  it("says in the channel when two agents change one file at the same time", async () => {
+    const { engine, claude, codex, posts, attachBusy } = await openDirect();
+    const one = attachBusy(claude, "Tidy"), two = attachBusy(codex, "Rename");
+    const { direct } = engine as unknown as { direct: { sessions: Map<string, { emitter: { emit(name: string, payload: unknown): void } }> } };
+    const edit = (key: string, status: string) => direct.sessions.get(key)!.emitter.emit("tool", { title: "Edit cart.ts", status, kind: "edit", toolCallId: `${key}-edit`, details: { locations: ["src/cart.ts"], truncated: false } });
+    edit(one.key, "completed");
+    edit(two.key, "failed");
+    expect(posts()).toEqual([]);
+    edit(two.key, "completed");
+    expect(posts().map(({ from, text }) => `${from}: ${text}`)).toEqual([expect.stringMatching(/^capsule: @claude and @codex changed .*src\/cart\.ts at the same time\./u)]);
+    await one.finish(); await two.finish();
+  });
+
 });

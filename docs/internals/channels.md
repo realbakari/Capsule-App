@@ -66,6 +66,15 @@ that [teams](./harness.md#teams-project-notes-and-second-opinions) already have.
 - A wake quotes every line of a message, so only Capsule writes an author line. `readWake`
   recognizes one, and `turnPrompt` gives it as one line for lists of turns.
 
+- **A pin starts no turn.** A wake names the pins its member has not been told of. `pinsTold`
+  holds those the wakes it has read named, and nothing pinned since. It is written with `given`,
+  so a turn stopped before the agent read the wake tells of them again. A wake that already
+  waits is written again.
+- **Two at one file.** `Teams.edited` hears of each finished edit and notes on the board when
+  another member changed the same path in a turn that still runs, or after this turn began.
+  Two turns are noted once, however many files they share. It is known only from what agents
+  report about their edits, so a file written by a shell command or a subagent is not seen.
+
 ## Tools
 
 A member reaches the channel with `channel_read`, `channel_post`, `channel_tasks` and

@@ -1,7 +1,8 @@
+import path from "node:path";
 import {
   ellipsis,
   formatResetTime,
-  channelBrief, channelNews, channelWakePrompt, createId, isChannel, memberName, readMentions, readWake, sender, teamBrief, wakeMessageSeqs, wakePrompt,
+  channelBrief, channelNews, channelWakePrompt, createId, isChannel, memberName, readMentions, readWake, sender, teamBrief, wakeMessageSeqs, wakePinSeqs, wakePrompt,
   TEAM_BOARD_PAGE, TEAM_MAX, TEAM_MESSAGE_LIMIT, TEAM_WAKE_LIMIT,
   type ChannelNews, type FollowUpBehavior, type HarnessId, type Project, type Run, type Session, type StartTeamInput, type Team, type TeamCandidate,
   type TeamMember, type TeamMemberState, type TeamMessage, type TeamOp, type TeamTask, type TeamView, type ThreadOrigin,
@@ -77,6 +78,7 @@ type WakeRun = Pick<Run, "id" | "sessionId" | "prompt" | "createdAt">;
 
 const REPORT_EXCERPT = 800;
 const CHANNEL_WAKE_MESSAGES = 40;
+const EDITS_KEPT = 500;
 const NO_TEAM: ToolResult = { ok: false, detail: "This conversation is not on a team." };
 
 export class Teams {
@@ -84,6 +86,11 @@ export class Teams {
   private readonly ended = new Set<string>();
   /** In-flight mid-turn channel steers so `updateChannel` can settle before returning its view. */
   private readonly steers = new Set<Promise<void>>();
+
+  /** The files each conversation changed, in which turn and when. At most `EDITS_KEPT`, the oldest forgotten first. */
+  private readonly edits = new Map<string, Map<string, { runId: string; at: string }>>();
+  /** The turn each conversation is changing files in now, and the turns it was already noted to clash with. */
+  private readonly editing = new Map<string, { runId: string; told: Set<string> }>();
 
   constructor(private readonly host: TeamHost) {}
 
@@ -245,8 +252,37 @@ export class Teams {
     return until ? { limit: `Usage limit reached until ${formatResetTime(new Date(until))}` } : {};
   }
 
+  /** A member's turn changed these files. Two at work on one can undo each other, so the person is told. */
+  edited(run: Pick<Run, "id" | "sessionId" | "createdAt" | "workingDirectory">, files: readonly string[]): void {
+    const found = this.memberOf(run.sessionId);
+    if (!found) return;
+    const { team, member: me } = found, at = this.host.now();
+    let turn = this.editing.get(run.sessionId);
+    if (turn?.runId !== run.id) this.editing.set(run.sessionId, turn = { runId: run.id, told: new Set() });
+    const mine = this.edits.get(run.sessionId) ?? new Map<string, { runId: string; at: string }>();
+    this.edits.set(run.sessionId, mine);
+    for (const file of files) {
+      mine.delete(file);
+      mine.set(file, { runId: run.id, at });
+      if (mine.size > EDITS_KEPT) mine.delete(mine.keys().next().value!);
+      for (const other of team.members) {
+        const theirs = other.sessionId === run.sessionId ? undefined : this.edits.get(other.sessionId)?.get(file);
+        if (!theirs || turn.told.has(theirs.runId)) continue;
+        const theirTurn = this.editing.get(other.sessionId);
+        // One that ended before this turn began left a file this turn has read as it is.
+        if (theirTurn?.runId !== theirs.runId && theirs.at <= run.createdAt) continue;
+        // Once for two turns: they may share many files, and a note for each would bury the channel.
+        turn.told.add(theirs.runId);
+        if (theirTurn?.runId === theirs.runId) theirTurn.told.add(run.id);
+        this.note(team.id, `@${other.name} and @${me.name} changed ${path.relative(run.workingDirectory ?? "", file)} at the same time. Check that neither undid the other's work, there and in other files.`);
+      }
+    }
+  }
+
   /** A member's turn is over. One that said nothing on the board is reported to the lead, so work is never lost in silence. */
   runEnded(run: Run): void {
+    // Also in an archived channel, which may be restored.
+    if (this.editing.get(run.sessionId)?.runId === run.id) this.editing.delete(run.sessionId);
     const found = this.memberOf(run.sessionId);
     if (!found || this.ended.has(run.id)) return;
     this.ended.add(run.id);
@@ -364,6 +400,8 @@ export class Teams {
 
   /** A deleted conversation leaves its team. A team without a lead, or alone, is over. */
   forget(sessionId: string): void {
+    this.edits.delete(sessionId);
+    this.editing.delete(sessionId);
     const team = this.of(sessionId);
     if (!team) return;
     const members = team.members.filter((member) => member.sessionId !== sessionId);
@@ -447,18 +485,18 @@ export class Teams {
     if (this.ended.has(runId) || run?.completedAt) {
       const unanswered = this.unsettled(team, me, seqs);
       const answered = seqs.filter((seq) => !unanswered.includes(seq));
-      if (read && answered.length) this.markDelivered(sessionId, answered);
+      if (read) this.markDelivered(sessionId, [content], answered);
       if (unanswered.length) this.queueTags(team.id, me.name, unanswered, thread, run?.status === "completed");
       return;
     }
-    this.saveMember(team, me, { turnTags: uniqueSorted([...(me.turnTags ?? []), ...seqs]), ...(read ? { given: give(me, seqs) } : {}) });
+    this.saveMember(team, me, { turnTags: uniqueSorted([...(me.turnTags ?? []), ...seqs]), ...(read ? { given: give(me, seqs), pinsTold: pinsTold(team, me, [content]) } : {}) });
   }
 
   /** Record confirmed read of channel messages delivered mid-turn without advancing `readTo` over other threads. */
-  markDelivered(sessionId: string, seqs: readonly number[]): void {
+  markDelivered(sessionId: string, wakes: readonly string[], seqs = wakes.flatMap(wakeMessageSeqs)): void {
     const found = this.memberOf(sessionId);
-    if (!found || !seqs.length) return;
-    this.saveMember(found.team, found.member, { given: give(found.member, seqs) });
+    if (!found || !wakes.length) return;
+    this.saveMember(found.team, found.member, { given: give(found.member, seqs), pinsTold: pinsTold(found.team, found.member, wakes) });
   }
 
   /** Steered channel wakes that were never read before Stop or Quit go back to `waiting` unless already settled or done. */
@@ -538,7 +576,7 @@ export class Teams {
     const readTo = Math.max(me.readTo, ...taken, ...deliveredSeqs, this.wakeContent(team, { ...me, waiting: taken }).at(-1)?.seq ?? 0);
     const turnTags = taken.length ? taken : (me.turnTags?.length ? me.turnTags : deliveredSeqs);
     const saved = this.saveMember(team, me, {
-      readTo, ...(isChannel(team) ? { given: give(me, [...taken, ...deliveredSeqs]) } : {}), waiting: kept.length ? kept : undefined,
+      readTo, ...(isChannel(team) ? { given: give(me, [...taken, ...deliveredSeqs]), pinsTold: pinsTold(team, me, content ? [content] : []) } : {}), waiting: kept.length ? kept : undefined,
       turnTags: turnTags.length ? turnTags : undefined, wakeFrom: undefined, turnFrom: undefined,
     });
     if (kept.length && !saved.team.paused && !saved.team.endedAt) this.refreshWake(saved.team, saved.member, true);
@@ -629,7 +667,7 @@ export class Teams {
     const seen = new Set(messages.filter((message) => isSeen(team, member, message.seq)).map((message) => message.seq));
     if (!isChannel(team)) return wakePrompt(messages, seen);
     const open = (this.host.tasks?.(team.id) ?? []).filter((m) => m.task?.state === "open" && m.task.owner === member.name).map((m) => m.seq).sort((a, b) => a - b);
-    return channelWakePrompt(team, messages, seen, open);
+    return channelWakePrompt(team, messages, seen, open, team.pins?.filter((seq) => !member.pinsTold?.includes(seq)));
   }
 
   private memberOf(sessionId: string): { team: Team; member: TeamMember } | undefined {
@@ -713,6 +751,12 @@ export class Teams {
 }
 
 const STOPPED: ReadonlySet<Run["status"]> = new Set(["failed", "blocked", "cancelled"]);
+
+/** The pins a member knows once it has read these wakes: only what they named, since more may have been pinned meanwhile. */
+function pinsTold(team: Team, me: TeamMember, wakes: readonly string[]): number[] | undefined {
+  const told = new Set([...(me.pinsTold ?? []), ...wakes.flatMap(wakePinSeqs)]);
+  return team.pins?.filter((seq) => told.has(seq));
+}
 
 function stuckLine({ name, why }: Stuck): string {
   return `@${name} gets no turn: ${why}.`;
