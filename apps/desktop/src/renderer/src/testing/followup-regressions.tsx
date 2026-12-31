@@ -254,6 +254,13 @@ export async function runFollowupRegressions(host: HTMLElement, base: Record<str
     await until(() => host.querySelector('[role="region"][aria-label="2 queued follow-ups"]'));
     assert(host.textContent?.includes("then run the tests") && host.textContent.includes("1 file"), "Queue rows missing text or attachment count");
     assert(!Array.from(host.querySelectorAll("button")).some((node) => node.textContent === "Steer"), "Steer offered without a steerable route");
+    // Where it can, only words go into a running turn: not a file, and not a command of the agent's own.
+    const direct = { ...fixture, session: { ...fixture.session, harnessId: "claude", openclawSessionKey: "direct:claude:claude:q" }, queue: [...queue, { ...queue[0]!, id: "q3", content: "/compact" }], harnesses: [{ id: "claude", name: "Claude Code" }] };
+    root.render(<ComposerFixture base={direct} />);
+    await until(() => host.querySelectorAll(".queued-prompt").length === 3);
+    assert(Array.from(host.querySelectorAll(".queued-prompt"), (row) => row.textContent?.includes("Steer") ?? false).join() === "true,false,false", `Steer is on the wrong rows: ${host.querySelector(".queued-prompts-list")?.textContent}`);
+    root.render(<ComposerFixture base={fixture} />);
+    await until(() => host.querySelectorAll(".queued-prompt").length === 2);
     const rows = host.querySelectorAll<HTMLElement>(".queued-prompt");
     assert(rows.length === 2, "Expected two queued rows");
     assert(rows[0]!.querySelector<HTMLButtonElement>('[aria-label="Move up"]')?.disabled, "First row could move up");

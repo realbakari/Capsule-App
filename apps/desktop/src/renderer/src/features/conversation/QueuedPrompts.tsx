@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { turnPrompt } from "@capsule/shared";
+import { isAgentCommand, turnPrompt } from "@capsule/shared";
 import { canSteerTurn } from "../../lib/harness";
 import { useWorkspace } from "../../lib/workspace";
 import "./queued-prompts.css";
@@ -41,8 +41,8 @@ export function QueuedPrompts() {
             {item.attachments.length > 0 && <span className="queued-prompt-meta">{item.attachments.length} file{item.attachments.length === 1 ? "" : "s"}</span>}
             {queuedEdit?.id === item.id && <span className="queued-prompt-meta">Editing</span>}
             {!readOnly && <span className="queued-prompt-actions">
-              {/* Steering carries text only, so a row with files or a skill waits for its turn. */}
-              {canSteer && !item.attachments.length && !item.skillId && <button type="button" className="queued-prompt-steer" title="Send into the running turn now" onClick={() => void steerQueued(item.id)}>Steer</button>}
+              {/* Steering carries text only, so a row with files, a skill or an agent's own command waits for its turn. */}
+              {canSteer && !isAgentCommand(item.content) && !item.attachments.length && !item.skillId && <button type="button" className="queued-prompt-steer" title="Send into the running turn now" onClick={() => void steerQueued(item.id)}>Steer</button>}
               {sendNow && <button type="button" className="queued-prompt-steer" title="Send this one now, then the rest in order" onClick={() => releaseQueued(item.id)}>Send now</button>}
               {queue.length > 1 && <span className="queued-prompt-move">
               <button type="button" className="icon-btn" title="Move up" aria-label="Move up" disabled={index === 0} onClick={() => moveQueued(item.id, "up")}><ArrowUpIcon size={12} /></button>
