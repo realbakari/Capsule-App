@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { keymapConflicts, parseChordSequence, parseKeybindingsFile, resolveKeymap } from "./keymap.js";
-import { defaultBindings, jumpCommandIndex, KEY_COMMANDS, keybindingWarnings, takenByMenu } from "./keymap-defaults.js";
+import { defaultBindings, isKeyOverPage, jumpCommandIndex, KEY_COMMANDS, keybindingWarnings, takenByMenu } from "./keymap-defaults.js";
 
 describe("the default keymap", () => {
   it("parses every command's keys and leaves menu-owned ones to the menu", () => {
@@ -17,6 +17,16 @@ describe("the default keymap", () => {
       expect(keymapConflicts(defaults, mac)).toEqual([]);
       expect(defaults.filter((b) => takenByMenu(b.sequence, mac)).map((b) => b.action), mac ? "macOS" : "elsewhere").toEqual([]);
     }
+  });
+
+  it("takes from a web page only the keys that are Capsule's there", () => {
+    const press = (key: string, more: Partial<Record<"metaKey" | "ctrlKey" | "shiftKey" | "altKey", boolean>> = {}) => ({ key, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...more });
+    const own = (key: string, more?: Parameters<typeof press>[1], entries: Parameters<typeof isKeyOverPage>[0] = []) => isKeyOverPage(entries, press(key, more), true);
+    expect([own("j", { metaKey: true }), own("3", { metaKey: true }), own("Tab", { ctrlKey: true }), own("Escape", { shiftKey: true })]).toEqual([true, true, true, true]);
+    // Bold, back, a page's own search and its typing.
+    expect([own("b", { metaKey: true }), own("[", { metaKey: true }), own("p", { metaKey: true }), own("j"), own("Escape")]).toEqual([false, false, false, false, false]);
+    const { entries } = parseKeybindingsFile([{ context: "global", bindings: { "cmd+shift+j": "toggle-terminal", "t": "stop-turn" } }]);
+    expect([own("j", { metaKey: true }, entries), own("j", { metaKey: true, shiftKey: true }, entries), own("t", {}, entries)]).toEqual([false, true, false]);
   });
 
   it("knows the menu's zoom and close-window keys", () => {

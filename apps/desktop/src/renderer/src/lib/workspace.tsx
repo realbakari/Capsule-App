@@ -1281,6 +1281,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
           const target = (payload as { sessionId?: string }).sessionId;
           if (target) void readHarnessStatus(target, true).catch(() => undefined);
         }
+        // Pressed in a web page, which the window's own listeners cannot hear.
+        if (command === "page-key") (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { ...(payload as { pressed?: KeyboardEventInit }).pressed, bubbles: true, cancelable: true }));
         if (command === "palette") setPalette(true);
         if (command === "new-task") {
           // It opens a conversation, so whatever is searching for one steps aside.

@@ -40,6 +40,8 @@ Simulator](simulator.md).
   message** in the notice to add it to your message.
 - `⌘F` finds text on the page.
 - `⌘L` goes to the address.
+- Shortcuts for the terminal, the panels, **Stop** and other conversations work while
+  you are in a page. The page keeps the rest, such as `⌘B` for bold.
 - A page can copy text from its own buttons, and full screen fills the panel.
   Downloads, reading the clipboard, and the camera, microphone and location are
   blocked. Use **Open in system browser** when a page needs them.

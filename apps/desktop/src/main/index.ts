@@ -140,6 +140,7 @@ import {
   type UpdateCheck,
   type DiagnosticsSnapshot,
   IPC_EVENTS,
+  isKeyOverPage,
   type ApprovalRequest,
   type CapsuleSettings,
   type HarnessId,
@@ -810,6 +811,12 @@ function createWindow(): BrowserWindow {
     // A focused page receives ⌘F and ⌘L itself; hand them to the browser's own bars. ⌘R there means that page, not all of Capsule.
     contents.on("before-input-event", (event, input) => {
       const key = input.key.toLowerCase();
+      const pressed = { key: input.key, code: input.code, metaKey: input.meta, ctrlKey: input.control, shiftKey: input.shift, altKey: input.alt, repeat: input.isAutoRepeat };
+      if (input.type === "keyDown" && isKeyOverPage(engine?.config.keybindings() ?? [], pressed, process.platform === "darwin")) {
+        event.preventDefault();
+        desktopWindow.send(IPC_EVENTS.state, { command: "page-key", pressed });
+        return;
+      }
       if (input.type !== "keyDown" || !["r", "f", "l"].includes(key) || !(input.meta || input.control) || input.shift || input.alt) return;
       event.preventDefault();
       if (key === "r") contents.reload();

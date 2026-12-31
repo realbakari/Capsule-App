@@ -858,7 +858,9 @@ app.
 - It uses its own partition, `persist:capsule-browser`. The preload is removed, there
   is no Node, and only http and https load.
 - A focused page takes the keyboard, so main hands `⌘F` and `⌘L` to the panel's find
-  bar and address, and keeps `⌘R` for the page.
+  bar and address, and keeps `⌘R` for the page. Commands marked `overPage` in
+  `keymap-defaults.ts` go to the window, in whatever keys the person gave them. The rest
+  stay with the page, because websites use the same keys: `⌘B` is bold in an editor.
 - Downloads are blocked. A visible page may write text to the clipboard and go full
   screen, which fills the panel (`browser-security.ts`). Everything else is refused,
   and the person is told. A background page is given nothing, so an agent cannot

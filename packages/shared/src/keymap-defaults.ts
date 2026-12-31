@@ -1,8 +1,11 @@
 import {
+  chordMatchesEvent,
   formatChord,
   formatChordSequence,
   parseChordSequence,
   parseKeymapAction,
+  resolveKeymap,
+  type ChordEvent,
   type ChordSequence,
   type DefaultBinding,
   type KeybindingEntry,
@@ -33,6 +36,8 @@ export interface KeyCommand {
   menuOwned?: boolean;
   /** Not offered on other systems. */
   macOnly?: boolean;
+  /** Works while a page in the Browser has the keyboard. Left off where websites use the same keys, as ⌘B is bold in an editor. */
+  overPage?: boolean;
 }
 
 /** ⌘1–⌘9: the sidebar's first nine conversations, top to bottom. */
@@ -45,6 +50,7 @@ const JUMP_COMMANDS: readonly KeyCommand[] = Array.from({ length: 9 }, (_, index
   ...(index === 0 ? { description: "The sidebar’s conversations, top to bottom, through 9. Hold the key to see the numbers." } : {}),
   context: "global" as const,
   keys: `cmd+${index + 1}`,
+  overPage: true,
 }));
 
 /** Which sidebar row a jump command opens, from 0, or undefined for any other command. */
@@ -66,21 +72,21 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
   { id: "search-files", label: "Search files", group: "Go to", context: "global", keys: "cmd+p" },
   { id: "search-in-files", label: "Search in files", group: "Go to", context: "global", keys: "cmd+shift+f" },
   // Control on every platform: ⌘Tab never reaches the app.
-  { id: "next-conversation", label: "Next conversation", group: "Go to", description: "The next one down in the sidebar.", context: "global", keys: "ctrl+tab" },
-  { id: "previous-conversation", label: "Previous conversation", group: "Go to", context: "global", keys: "ctrl+shift+tab" },
+  { id: "next-conversation", label: "Next conversation", group: "Go to", description: "The next one down in the sidebar.", context: "global", keys: "ctrl+tab", overPage: true },
+  { id: "previous-conversation", label: "Previous conversation", group: "Go to", context: "global", keys: "ctrl+shift+tab", overPage: true },
   { id: "history-back", label: "Back", group: "Go to", description: "To the conversation you were in before.", context: "global", keys: "cmd+[" },
   { id: "history-forward", label: "Forward", group: "Go to", context: "global", keys: "cmd+]" },
   ...JUMP_COMMANDS,
-  { id: "next-waiting", label: "Next conversation waiting for you", group: "Go to", description: "Requests first, then replies you have not read.", context: "global", keys: "cmd+shift+a" },
+  { id: "next-waiting", label: "Next conversation waiting for you", group: "Go to", description: "Requests first, then replies you have not read.", context: "global", keys: "cmd+shift+a", overPage: true },
   { id: "settle-and-next", label: "Settle and go to next", group: "Go to", description: "Settles this conversation and opens the next one waiting for you.", context: "global", keys: "cmd+e" },
   { id: "find-in-thread", label: "Find in conversation", group: "Conversation", description: "In the Browser panel, an open file, Review or a terminal, finds there instead; in the Files list, searches it.", context: "global", keys: "cmd+f" },
   { id: "jump-to-prompt", label: "Jump to a prompt", group: "Conversation", context: "global", keys: "cmd+shift+j" },
   { id: "previous-turn", label: "Previous turn", group: "Conversation", description: "Scrolls to the prompt before the one you are reading.", context: "global", keys: "cmd+alt+arrowup" },
   { id: "next-turn", label: "Next turn", group: "Conversation", context: "global", keys: "cmd+alt+arrowdown" },
-  { id: "stop-turn", label: "Stop the running turn", group: "Conversation", description: "From anywhere. Esc also stops it from the composer.", context: "global", keys: "cmd+." },
+  { id: "stop-turn", label: "Stop the running turn", group: "Conversation", description: "From anywhere. Esc also stops it from the composer.", context: "global", keys: "cmd+.", overPage: true },
   { id: "mark-unread", label: "Mark conversation unread", group: "Conversation", context: "global", keys: "cmd+shift+u" },
   // Shift+Escape: a bare key, so it never fires while typing in a field, where the caret already is.
-  { id: "focus-composer", label: "Focus the composer", group: "Composer", context: "global", keys: "shift+escape" },
+  { id: "focus-composer", label: "Focus the composer", group: "Composer", context: "global", keys: "shift+escape", overPage: true },
   // M for model, P for permissions. ⇧⌘I belongs to the developer tools on Windows and Linux.
   { id: "open-model", label: "Choose model", group: "Composer", context: "global", keys: "cmd+shift+m" },
   { id: "open-mode", label: "Choose permissions", group: "Composer", context: "global", keys: "cmd+shift+p" },
@@ -91,14 +97,14 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
   // L for listen: ⌘⇧D already opens Review, and ⌥ chords arrive as composed characters on macOS.
   { id: "dictation", label: "Start or finish dictation", group: "Composer", context: "global", keys: "cmd+shift+l" },
   { id: "toggle-sidebar", label: "Toggle sidebar", group: "Workspace", context: "global", keys: "cmd+b" },
-  { id: "toggle-inspector", label: "Toggle panel", group: "Workspace", context: "global", keys: "cmd+\\" },
-  { id: "toggle-terminal", label: "Toggle terminal", group: "Workspace", context: "global", keys: "cmd+j" },
+  { id: "toggle-inspector", label: "Toggle panel", group: "Workspace", context: "global", keys: "cmd+\\", overPage: true },
+  { id: "toggle-terminal", label: "Toggle terminal", group: "Workspace", context: "global", keys: "cmd+j", overPage: true },
   { id: "next-terminal-tab", label: "Next terminal tab", group: "Workspace", context: "terminal", keys: "cmd+alt+arrowright" },
   { id: "previous-terminal-tab", label: "Previous terminal tab", group: "Workspace", context: "terminal", keys: "cmd+alt+arrowleft" },
-  { id: "open-review", label: "Toggle Review", group: "Workspace", context: "global", keys: "cmd+shift+d" },
-  { id: "open-browser", label: "Toggle Browser", group: "Workspace", context: "global", keys: "cmd+shift+b" },
+  { id: "open-review", label: "Toggle Review", group: "Workspace", context: "global", keys: "cmd+shift+d", overPage: true },
+  { id: "open-browser", label: "Toggle Browser", group: "Workspace", context: "global", keys: "cmd+shift+b", overPage: true },
   { id: "open-side-chat", label: "Toggle Side chat", group: "Workspace", description: "Ask a question beside the conversation while its agent works.", context: "global", keys: "cmd+shift+k" },
-  { id: "reopen-panel", label: "Reopen the closed panel", group: "Workspace", context: "global", keys: "cmd+shift+t" },
+  { id: "reopen-panel", label: "Reopen the closed panel", group: "Workspace", context: "global", keys: "cmd+shift+t", overPage: true },
   // ⌘O stays Open folder (the menu's); the Option variant opens the conversation's folder in the favorite app.
   { id: "open-in-favorite", label: "Open in favorite app", group: "Workspace", context: "global", keys: "cmd+alt+o" },
 ];
@@ -181,4 +187,11 @@ export function keybindingWarnings(entries: readonly KeybindingEntry[], known: {
     }
   }
   return problems;
+}
+
+/** Whether a key pressed in a web page is one of Capsule's own. Only with ⌘ or Control, or Esc: anything else is typing. */
+export function isKeyOverPage(entries: readonly KeybindingEntry[], event: ChordEvent, mac: boolean): boolean {
+  if (!event.metaKey && !event.ctrlKey && event.key !== "Escape") return false;
+  return resolveKeymap(defaultBindings(), entries).some(({ action, context, sequence: [chord, second] }) =>
+    context === "global" && !second && keyCommand(action)?.overPage && chordMatchesEvent(chord!, event, mac));
 }
