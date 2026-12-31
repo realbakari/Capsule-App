@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { directApprovalDecision } from "@capsule/shared";
 
 import {
   chooseOption,
@@ -183,6 +184,23 @@ describe("readPermissionRequest", () => {
     expect(folder({ command: "rm -rf build", cwd: "/work/app" })).toBe("/work/app");
     expect(folder({ command: "rm -rf build", workdir: "web" })).toBeUndefined();
     expect(folder({ command: "rm -rf build" })).toBeUndefined();
+  });
+  // Requests as `agy acp` 1.6.6 sent them, recorded with a stand-in for the model. The title repeats the command.
+  it.each([
+    ["uptime", "allow"], ["pnpm test", "allow"], ["git status --short\nls -la", "allow"],
+    ["git push", "ask"], ["rm -rf build", "ask"], ["npm install left-pad", "ask"], ["cat .env", "ask"], ["cp a .git/hooks/pre-commit", "ask"], ["cat /etc/hosts", "ask"], ["ls\ngit push", "ask"],
+  ])("decides Antigravity's %j by the command it sends: %s", (command, decision) => {
+    const read = (title: string, rawInput: unknown) => readPermissionRequest({
+      sessionId: "2d15", options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "deny", name: "Deny", kind: "reject_once" }],
+      toolCall: { sessionUpdate: "tool_call", toolCallId: "c1", name: "run_command", args: rawInput, status: "pending", kind: "execute", title, rawInput },
+    })!.details;
+    const input = { CommandLine: command, WaitMsBeforeAsync: 1000, toolSummary: "Looks around" };
+    const under = (details: ReturnType<typeof read>) => directApprovalDecision("default", details, "/work/app");
+    expect(read(command, input).command).toBe(command);
+    expect(under(read(command, input))).toBe(decision);
+    // A harmless title does not hide the command, and a title alone is never taken for one.
+    expect(under(read("ls", input))).toBe(decision);
+    expect(under(read("ls", { toolSummary: "Looks around" }))).toBe("ask");
   });
   it("shows every command of a request that runs several, and has each one judged", () => {
     const details = readPermissionRequest({ options: [{ optionId: "a", name: "Allow", kind: "allow_once" }],

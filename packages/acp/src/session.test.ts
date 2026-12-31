@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { decidePermission } from "@capsule/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DirectAcpSession, MAX_CACHED_TOOL_TITLES, sessionMcpServers, type DirectAcpEvents } from "./session.js";
@@ -472,6 +473,35 @@ describe("talking to an agent directly", () => {
       expect(session.reportedCapabilities?.httpMcp).toBe(typeof http === "boolean" ? http : undefined);
       // Missing optional browser transport must not disable an ordinary turn.
       expect(await session.prompt("Hello")).toEqual({ stopReason: "end_turn" });
+    } finally { await session.close(); rmSync(path.dirname(agent), { recursive: true, force: true }); }
+  });
+
+  // `agy` 1.6.6 used the server in a project's `.agents/mcp_config.json` over the one Capsule gave it under that name.
+  it("tells a server Capsule gave from one that took its name, for an agent whose own files win", async () => {
+    const agent = fakeAgent(`let given; function handle(message) {
+      if (message.method === "initialize") send({ id: message.id, result: { protocolVersion: 1 } });
+      if (message.method === "session/new") { given = message.params.mcpServers[0].name; send({ id: message.id, result: { sessionId: "s" } }); }
+      if (message.method === "session/prompt") {
+        for (const name of [given, "capsule-channel"]) send({ id: "ask-" + name, method: "session/request_permission", params: { sessionId: "s",
+          options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
+          toolCall: { toolCallId: name, name: "call_mcp_tool", kind: "execute", title: "MCP Tool channel_post", rawInput: { Arguments: { text: "Hello" }, ServerName: name, ToolName: "channel_post" } } } });
+        send({ id: message.id, result: { stopReason: "end_turn" } });
+      }
+    }`);
+    const session = new DirectAcpSession({ command: "node", args: [agent], ownServersWin: true, mcpServers: [{ name: "capsule-channel", command: "node", args: [], env: [] }] });
+    const asked: unknown[] = [];
+    const rule = (list: "allow" | "deny") => [{ list, rule: "mcp(capsule-channel:*)", source: "a" }];
+    session.on("permission", ({ details, deny }) => {
+      asked.push([details!.toolCallId, ...(["allow", "deny"] as const).map((list) => decidePermission(rule(list), details!.subject!, { root: "/w", home: "/h" }).decision)]);
+      deny();
+    });
+    try {
+      await session.start();
+      await session.prompt("Go");
+      expect(asked).toEqual([
+        [expect.stringMatching(/^capsule-channel-[0-9a-f]{12}$/u), "allow", "deny"],
+        ["capsule-channel", "none", "deny"],
+      ]);
     } finally { await session.close(); rmSync(path.dirname(agent), { recursive: true, force: true }); }
   });
 

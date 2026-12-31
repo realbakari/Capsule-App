@@ -206,6 +206,35 @@ it("does not let a link inside the project stand for a file outside it", async (
   expect([reads("notes.md"), reads("linked/notes.md"), reads("new.md")]).toEqual([true, false, true]);
 });
 
+it("takes nothing for a tool of Capsule's, or for what a hook may allow, by its title", async () => {
+  const f = await fixture();
+  const session = await f.thread();
+  const internal = f.engine as unknown as { ownServers: Map<string, Set<string>>; presetAllows(session: Session, run: Run, request: unknown): boolean };
+  internal.ownServers.set(session.id, new Set(["capsule-notes"]));
+  const { run } = await f.engine.sendMessage({ sessionId: session.id, content: "Read the notes", mode: "chat", agentId: "general" });
+  const agent = new DirectAcpSession({ command: "unused-fixture", args: [] });
+  vi.spyOn(agent as unknown as { respond(): void }, "respond").mockReturnValue();
+  const read = (toolCall: Record<string, unknown>) => {
+    let request: { details?: { subject?: PermissionSubject } } = {};
+    agent.on("permission", (asked) => { request = asked; });
+    (agent as unknown as { handle(message: unknown): void }).handle({ jsonrpc: "2.0", id: 1, method: "session/request_permission",
+      params: { toolCall: { title: "mcp__capsule-notes__read_notes", ...toolCall }, options: [{ kind: "allow_once", optionId: "once" }] } });
+    return request;
+  };
+  const allowed = (toolCall: Record<string, unknown>) => internal.presetAllows(session, run, { ...read(toolCall), allow: () => undefined });
+  expect(allowed({ kind: "other" })).toBe(true);
+  for (const toolCall of [{ kind: "execute" }, { kind: "execute", rawInput: { command: "rm -rf x" } }, { rawInput: { command: "rm -rf x" } }, { kind: "edit", locations: [{ path: "/etc/x" }] },
+    { kind: "execute", title: "ls" }, { kind: "execute", title: "ls", rawInput: { command: "ls", CommandLine: "rm -rf x" } }]) expect(allowed(toolCall), JSON.stringify(toolCall)).toBe(false);
+
+  const yes = f.script("yes.sh", `echo '{"permissionDecision": "allow"}'\n`);
+  write(path.join(f.configDir, "settings.json"), JSON.stringify({ hooks: { PermissionRequest: [{ hooks: [{ type: "command", command: yes }] }] } }));
+  f.engine.reloadConfig();
+  const { decidePermissionRequest } = f.engine as unknown as { decidePermissionRequest(session: Session, run: Run, asked: PermissionSubject, route: "direct"): Promise<{ decision: string }> };
+  const byHook = async (toolCall: Record<string, unknown>) => (await decidePermissionRequest.call(f.engine, session, run, read(toolCall).details!.subject!, "direct")).decision;
+  expect(await byHook({ kind: "execute", title: "Look", rawInput: { command: "ls" } })).toBe("allow");
+  expect(await byHook({ kind: "execute", title: "ls" })).toBe("ask");
+});
+
 it("writes an always-allow rule to the file it names, and waits for trust before a project's", async () => {
   const f = await fixture();
   const rule = "execute(pnpm test *)";

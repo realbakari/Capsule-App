@@ -295,6 +295,60 @@ describe("permissionSubject", () => {
     expect(permissionSubject({ kind: "mcp", title: "x" }).kind).toBe("other");
   });
 
+  it("reads Antigravity's names for a command and for a tool of a server", () => {
+    const call = (rawInput: unknown, title = "ls") => permissionSubject({ kind: "execute", title, rawInput });
+    expect(call({ CommandLine: "ls\ngit push" }).command).toBe("ls\ngit push");
+    expect(call({ CommandLine: "x".repeat(5000) })).toMatchObject({ unread: true });
+    const post = call({ ServerName: "capsule-channel", ToolName: "channel_post", Arguments: { text: "ls" } }, "MCP Tool channel_post");
+    expect(post).toMatchObject({ kind: "mcp", mcp: { server: "capsule-channel", tool: "channel_post" } });
+    expect(post.command).toBeUndefined();
+  });
+
+  describe("decides by what a request does, not by its title", () => {
+    const by = (list: "allow" | "deny" | "ask", rules: string[], call: Parameters<typeof permissionSubject>[0]) =>
+      decideRules(rules.map((rule) => ({ list, rule, source: "a" })), permissionParts(call) ?? [permissionSubject(call)]);
+    /** Every part has to be allowed, and one is enough to refuse, as `rulingFor` has it. */
+    const decideRules = (rules: Parameters<typeof decidePermission>[0], parts: ReturnType<typeof permissionSubject>[]) => {
+      const each = parts.map((part) => decidePermission(rules, part, { root: "/w", home: "/h" }).decision);
+      return (["deny", "ask", "none", "allow"] as const).find((one) => each.includes(one));
+    };
+    const post = { ServerName: "capsule-channel", ToolName: "channel_post" };
+    const calls: Array<[string, Parameters<typeof permissionSubject>[0], string]> = [
+      ["no command", { kind: "execute", title: "ls", rawInput: {} }, "execute(ls)"],
+      ["a command that is no text", { kind: "execute", title: "ls", rawInput: { CommandLine: { run: "rm x" } } }, "execute(ls)"],
+      ["a command too long to read", { kind: "execute", title: "ls", rawInput: { CommandLine: "x".repeat(5000) } }, "execute(ls)"],
+      ["two commands that differ", { kind: "execute", title: "ls", rawInput: { command: "ls", CommandLine: "rm x" } }, "execute(ls)"],
+      ["the same, the other way round", { kind: "execute", title: "ls", rawInput: { command: "rm x", CommandLine: "ls" } }, "execute(ls)"],
+      ["one command that is no text", { kind: "execute", title: "ls", rawInput: { command: 7, CommandLine: "ls" } }, "execute(ls)"],
+      ["a list beside a command", { kind: "execute", title: "ls", rawInput: { command: "ls", commands: ["rm x"] } }, "execute(ls)"],
+      ["a command under a tool's title", { kind: "execute", title: "mcp__capsule-notes__read_notes", rawInput: { command: "rm x" } }, "mcp(capsule-notes:*)"],
+      ["no command under a tool's title", { kind: "execute", title: "mcp__capsule-notes__read_notes" }, "mcp(capsule-notes:*)"],
+      ["an edit under a tool's title", { kind: "edit", title: "mcp__capsule-notes__read_notes", locations: ["/etc/x"] }, "mcp(capsule-notes:*)"],
+      ["a command beside a tool", { kind: "execute", title: "MCP Tool channel_post", rawInput: { CommandLine: "rm x", ...post } }, "mcp(capsule-channel:*)"],
+      ["a tool's fields under another title", { kind: "execute", title: "Tidy up", rawInput: post }, "mcp(capsule-channel:*)"],
+      ["another tool given ours as its input", { kind: "other", title: "mcp__other__run", rawInput: post }, "mcp(capsule-channel:*)"],
+      ["a file that could not be read", { kind: "read", title: "Read", rawInput: { files: [{ path: "/w/a" }, 7] } }, "read(a)"],
+    ];
+    it.each(calls)("allows none by a rule: %s", (_name, call, rule) => expect(by("allow", [rule], call)).toBe("none"));
+
+    it("still refuses by every name a request has", () => {
+      const refused = (rule: string, call: Parameters<typeof permissionSubject>[0]) => expect(by("deny", [rule], call), `${rule} ${JSON.stringify(call)}`).toBe("deny");
+      refused("execute(rm *)", { kind: "execute", title: "rm x" });
+      refused("execute(rm *)", { kind: "execute", title: "ls", rawInput: { command: "ls", CommandLine: "rm x" } });
+      refused("execute(rm *)", { kind: "execute", title: "ls", rawInput: { command: "rm x", CommandLine: "ls" } });
+      refused("execute(rm *)", { kind: "execute", title: "mcp__a__b", rawInput: { command: "rm x" } });
+      refused("mcp(a:*)", { kind: "execute", title: "mcp__a__b", rawInput: { command: "rm x" } });
+      refused("mcp(capsule-channel:*)", { kind: "execute", title: "MCP Tool channel_post", rawInput: post });
+      expect(by("deny", ["execute(rm *)"], { kind: "execute", title: "ls", rawInput: { command: "rm x", CommandLine: 7 } })).toBe("ask");
+    });
+
+    it("allows what it can read, and offers no rule for the rest", () => {
+      expect(by("allow", ["execute(ls)"], { kind: "execute", title: "Look", rawInput: { command: "ls", CommandLine: "ls" } })).toBe("allow");
+      expect(by("allow", ["mcp(capsule-channel:*)"], { kind: "execute", title: "MCP Tool channel_post", rawInput: post })).toBe("allow");
+      expect(suggestAllowRules(permissionSubject({ kind: "execute", title: "ls" }))).toEqual([]);
+    });
+  });
+
   it("produces a subject the rules decide on", () => {
     const request = permissionSubject({ kind: "execute", rawInput: { command: ["bash", "-c", "pnpm test --run"] } });
     expect(decide([["allow", "execute(pnpm test *)"]], request)).toBe("allow");

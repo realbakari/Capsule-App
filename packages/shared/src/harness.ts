@@ -110,6 +110,8 @@ export interface HarnessPreset {
   directInstallHint?: string;
   /** What it says it takes over ACP and then ignores, or would do behind Capsule's back. Never offered. */
   withheld?: { settings: string[]; images?: true; servers?: true };
+  /** A server in its own files, or the project's, takes the place of one it is given under the same name. */
+  ownServersWin?: true;
   /** Native direct-only transport; never register it as an ACP command. */
   nativeCommand?: { protocol: "msp" | "codex" | "claude"; command: string; args: string[] };
 }
@@ -266,6 +268,7 @@ function preset(
     providerLocked?: boolean;
     featured?: boolean;
     acpxCommand?: { command: string; args?: string[] };
+    ownServersWin?: true;
     directCommand?: HarnessPreset["directCommand"];
     directInstallHint?: string;
     withheld?: HarnessPreset["withheld"];
@@ -399,6 +402,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
       directInstallHint: "Install Antigravity CLI, then sign in. Capsule finds it automatically.",
       // The Gateway's own entry for it starts a separate server program, not this CLI.
       acpxCommand: { command: "agy", args: ["acp"] },
+      ownServersWin: true,
     },
   ),
   preset(

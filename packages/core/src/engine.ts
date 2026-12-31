@@ -5739,7 +5739,8 @@ export class CapsuleEngine {
   }
 
   /** The tool, when its server is one Capsule gave this agent and not another that took the name. */
-  private ownTool<T extends { server: string }>(session: Session, tool: T | undefined): T | undefined {
+  private ownTool(session: Session, subject: PermissionSubject | undefined): PermissionSubject["mcp"] {
+    const tool = subject?.kind === "mcp" && !subject.unread ? subject.mcp : undefined;
     return tool && this.ownServers.get(session.id)?.has(tool.server) && this.direct.usesOfferedServer(session.openclawSessionKey ?? "", tool.server) ? tool : undefined;
   }
 
@@ -5760,7 +5761,8 @@ export class CapsuleEngine {
       const end = root && folderKey(target);
       return end && (!isPathContained(folderKey(root), end) || isSecretPath(end)) ? end : location;
     });
-    const own = this.ownTool(session, subject?.mcp);
+    // One that carries a command as well is not a tool of Capsule's.
+    const own = command === undefined ? this.ownTool(session, subject) : undefined;
     const ownTool = own && `${own.server}/${own.tool}`;
     const ask = { kind, locations, url, insists, wipes, planning: run.turnMode === "plan", ownTool };
     if (request.canApproveOnce === false || commands.some((command) => directApprovalDecision(profile, { ...ask, command }, workspace, readable) !== "allow")) return false;
@@ -5775,7 +5777,7 @@ export class CapsuleEngine {
     const asked = request.details?.questions;
     const approval: ApprovalRequest = {
       id: createId("approval"), runId: run.id, agentId: run.agentId,
-      agentName: session?.harnessId ?? run.agentId, action: ownToolQuestion(session && this.ownTool(session, request.details?.subject?.mcp)) ?? request.title,
+      agentName: session?.harnessId ?? run.agentId, action: ownToolQuestion(session && this.ownTool(session, request.details?.subject)) ?? request.title,
       target: asked?.length ? asked[0]!.question : request.details?.locations.join("\n") || TARGET_NOT_REPORTED,
       reason: note ?? request.details?.reason ?? (asked?.length ? "The agent is waiting for your answer." : "The agent is waiting for your approval."),
       details: { locations: [], truncated: false, canApproveOnce: request.canApproveOnce !== false, ...request.details, canApproveSession: false },

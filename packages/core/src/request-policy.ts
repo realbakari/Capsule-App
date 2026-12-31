@@ -92,7 +92,8 @@ export function decideRequest(
       ?? (heard.length === parts.length && verdicts.every(Boolean) ? verdicts[0] : undefined);
     if (!verdict) return asked;
     const where = `a PermissionRequest hook in ${hookSource(verdict.source, context.home)}`;
-    if (verdict.decision === "ask" || (verdict.decision === "allow" && (asked.audit || context.personOnly))) {
+    // Nor may it allow what could not be read, since it was shown the agent's own words for it.
+    if (verdict.decision === "ask" || (verdict.decision === "allow" && (asked.audit || context.personOnly || parts.some((part) => part.unread)))) {
       return { ...asked, ...(verdict.reason ? { note: `${verdict.reason.replace(/\.?$/, ".")} (${where})` } : {}) };
     }
     const verb = verdict.decision === "deny" ? "Denied" : "Allowed";

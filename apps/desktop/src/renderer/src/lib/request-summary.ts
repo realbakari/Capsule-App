@@ -161,7 +161,7 @@ export function summarizeRequest(request: Pick<ApprovalRequest, "details" | "act
       places: preview && !one ? paths.filter((path) => !preview.split("\n").some((line) => shownPath(line, place) === path)) : [],
     };
   }
-  const tool = details?.subject?.mcp;
+  const tool = kind === "mcp" ? details?.subject?.mcp : undefined;
   const code = tool ? `${tool.server} ${tool.tool}` : Object.hasOwn(nouns, kind) ? operation : "";
   const inline = fits(code) ? code : undefined;
   const others = [...new Set([...locations, ...reportsTarget(request) && target !== locations.join("\n") ? [target] : []])]
