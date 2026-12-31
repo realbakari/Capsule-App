@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { channelBrief, channelName, channelNews, channelRecipients, channelWakePrompt, messagePreview, readChannelOp, readCreateChannel, readWake, relaysOthers, saidBy, turnPrompt, wakeMessageSeqs, type Channel } from "./channels.js";
+import { channelBrief, channelName, channelNews, channelRecipients, channelWakePrompt, messageNumbers, messagePreview, readChannelOp, readCreateChannel, readWake, relaysOthers, saidBy, turnPrompt, wakeMessageSeqs, type Channel } from "./channels.js";
 import { wakePrompt, type TeamMessage } from "./teams.js";
 
 const channel: Channel = {
@@ -91,6 +91,22 @@ describe("channels", () => {
     for (const input of [undefined, { name: "!", topic: "", members: [member] }, { name: "a", topic: "", members: [] }, { name: "a", topic: "", members: [{ harnessId: "codex" }] }, { name: "a", topic: "", members: [{ ...member, harnessId: "nope!" }] }, { name: "a", topic: "x".repeat(501), members: [member] }, { name: "a", topic: "", members: Array(9).fill(member) }]) expect(readCreateChannel(input)).toBeUndefined();
     expect(readChannelOp({ type: "post", text: "hi", replyTo: 3, task: true, from: "claude" })).toEqual({ type: "post", text: "hi", replyTo: 3, task: true });
     expect(readChannelOp({ type: "edit", name: "New Name", topic: "" })).toEqual({ type: "edit", name: "new-name", topic: "" });
-    for (const op of [{ type: "post", text: " " }, { type: "post", text: "hi", replyTo: -1 }, { type: "post", text: "hi", task: "yes" }, { type: "task", seq: 1, state: "gone" }, { type: "remove" }, { type: "end" }]) expect(readChannelOp(op)).toBeUndefined();
+    expect(readChannelOp({ type: "edit", name: "a", topic: "", notify: "asks", wakeLimit: 50, followUps: "queue" })).toEqual({ type: "edit", name: "a", topic: "", notify: "asks", wakeLimit: 50, followUps: "queue" });
+    for (const wrong of [{ notify: "loud" }, { wakeLimit: 0 }, { wakeLimit: 201 }, { wakeLimit: "20" }, { followUps: "drop" }]) expect(readChannelOp({ type: "edit", name: "a", topic: "", ...wrong })).toBeUndefined();
+    expect(readChannelOp({ type: "pin", seq: 3, pinned: true })).toEqual({ type: "pin", seq: 3, pinned: true });
+    for (const op of [{ type: "post", text: " " }, { type: "post", text: "hi", replyTo: -1 }, { type: "post", text: "hi", task: "yes" }, { type: "task", seq: 1, state: "gone" }, { type: "remove" }, { type: "pin", seq: 3 }, { type: "end" }]) expect(readChannelOp(op)).toBeUndefined();
+  });
+
+  it("finds the messages a text points to, and leaves other numbers alone", () => {
+    expect(messageNumbers("See #12 and (#7), then #12 again.")).toEqual([12, 7]);
+    expect(messageNumbers("PR #12, issue #13, pull request #14, owner/repo#15, page#16, #17-a, color #18ff00")).toEqual([]);
+  });
+
+  it("announces only what the person asked to hear", () => {
+    const member = { sessionId: "s", name: "claude", harnessId: "claude" as const, readTo: 0 };
+    const channel = { id: "c", projectId: "", name: "launch", goal: "", members: [member], wakes: 0, createdAt: "" };
+    const said = (text: string, mentions: string[]) => ({ seq: 1, teamId: "c", from: "claude", text, mentions, createdAt: "" });
+    const heard = (notify?: "asks" | "none") => [said("Done", []), said("@you ok?", ["you"])].map((message) => Boolean(channelNews({ ...channel, ...(notify ? { notify } : {}) }, message)));
+    expect([heard(), heard("asks"), heard("none")]).toEqual([[true, true], [false, true], [false, false]]);
   });
 });

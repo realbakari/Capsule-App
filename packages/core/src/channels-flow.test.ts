@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { TEAM_WAKE_LIMIT, type ChannelOp } from "@capsule/shared";
+import { channelBrief, TEAM_WAKE_LIMIT, type ChannelOp } from "@capsule/shared";
 import type { CapsuleEngine } from "./engine.js";
 import { engineIn, repositoryFixture } from "./test-fixture.js";
 
@@ -161,6 +161,54 @@ describe("channels", { timeout: 60_000 }, () => {
     await engine.updateChannel(channel.id, { type: "continue" });
     await vi.waitFor(() => expect(engine.listRuns(codex)[0]?.prompt).toContain("one more"), { timeout: 15_000 });
     await quiet(engine, [claude, codex]);
+  });
+
+  it("lets the person choose how many turns that is, for one channel, and forgets it when they go back", async () => {
+    const { engine, channel, claude, codex } = await open();
+    const edit = { type: "edit", name: "launch", topic: channel.goal } as const;
+    await engine.updateChannel(channel.id, { ...edit, wakeLimit: 1, notify: "asks" });
+    engine.repos.saveTeam({ ...engine.listChannels()[0]!.channel, wakes: 1 });
+    expect((await engine.callTeamTool(claude, "channel_post", { text: "@codex one more" })).detail).toContain("started 1 turn on their own");
+    expect(engine.getFollowUps(codex).queue).toHaveLength(0);
+    const { channel: back } = await engine.updateChannel(channel.id, edit);
+    expect([back.wakeLimit, back.notify]).toEqual([undefined, undefined]);
+  });
+
+  it("keeps pinned messages at hand, and tells a new agent about them", async () => {
+    const { engine, channel, claude, say, posts, reopen } = await open();
+    await say("The rules");
+    await say("The plan");
+    const [rules, plan] = posts().map((post) => post.seq) as [number, number];
+    for (const seq of [rules, plan, rules]) await engine.updateChannel(channel.id, { type: "pin", seq, pinned: true });
+    expect(engine.readChannel(channel.id).pinned.map((message) => message.text)).toEqual(["The rules", "The plan"]);
+    await engine.updateChannel(channel.id, { type: "pin", seq: rules, pinned: false });
+    await expect(engine.updateChannel(channel.id, { type: "pin", seq: 9_999, pinned: true })).rejects.toThrow("no longer exists");
+    const next = await reopen();
+    expect(next.readChannel(channel.id).pinned.map((message) => message.seq)).toEqual([plan]);
+    expect(channelBrief(next.listChannels()[0]!.channel, claude, () => undefined)).toContain(`The person pinned #${plan}.`);
+  });
+
+  it("says which message a number points to, wherever that message is, and not for a number from elsewhere", async () => {
+    const { engine, channel, claude, say, posts, thread } = await open();
+    await say("Pick a title");
+    const root = posts()[0]!.seq;
+    await engine.callTeamTool(claude, "channel_post", { text: "Harbour light", reply_to: root });
+    const reply = thread(root)[1]!.seq;
+    await engine.callTeamTool(claude, "channel_post", { text: `As #${reply} says, and not #9999 or PR #${reply}` });
+    expect(posts().at(-1)!.refs).toEqual([{ seq: reply, root, from: "claude", text: "Harbour light" }]);
+    expect(engine.repos.getTeamMessage(channel.id, posts().at(-1)!.seq)!.refs).toBeUndefined();
+  });
+
+  it("offers to start again an agent whose turn failed, with what it was asked", async () => {
+    const { engine, channel, claude, say, posts, thread } = await open();
+    await say("@claude [fail] build the page");
+    await vi.waitFor(() => expect(engine.listChannels()[0]!.stalled).toEqual(["claude"]), { timeout: 15_000 });
+    const asked = posts()[0]!.seq, before = engine.listRuns(claude).length;
+    expect(thread(asked).at(-1)!.text).toContain("stopped before finishing");
+    await engine.updateChannel(channel.id, { type: "retry" });
+    await vi.waitFor(() => expect(engine.listRuns(claude).length).toBe(before + 1), { timeout: 15_000 });
+    expect(engine.listRuns(claude).every((run) => run.prompt.includes("build the page"))).toBe(true);
+    await quiet(engine, [claude]);
   });
 
   it("counts what the person has not seen, and forgets it once they have", async () => {

@@ -6,7 +6,7 @@
 .channels { container: channels / inline-size; position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; background: var(--bg); color: var(--text); font-size: var(--text-sm); }
 .channels :where(h2, h3, p, ul) { margin: 0; padding: 0; }
 .channels ul { list-style: none; }
-.channels :where(.channel-link, .channel-tab, .channel-replies, .channel-changes, .channel-agent, .channel-check, .channel-ask, .channel-as-task, .channel-tasks li > button:last-child, .channel-work, .channel-own) { border: 0; background: none; color: inherit; font: inherit; text-align: start; }
+.channels :where(.channel-link, .channel-tab, .channel-replies, .channel-changes, .channel-agent, .channel-check, .channel-ask, .channel-as-task, .channel-tasks li > button:last-child, .channel-pin-text, .channel-work, .channel-own) { border: 0; background: none; color: inherit; font: inherit; text-align: start; }
 .channels button:not(.chip, .send, .send-btn):focus-visible, .channels summary:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
 .channel-scroll:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
 
@@ -48,9 +48,10 @@
 .channel-head { display: flex; flex: none; align-items: center; gap: 0.25rem; min-height: 3rem; padding: 0.375rem 0.75rem 0.375rem 1.25rem; border-bottom: 1px solid var(--border-color); }
 .channels .channel-back { display: none; }
 .channel-title { display: flex; flex: 1; align-items: center; gap: 0.75rem; min-width: 0; }
-.channel-title h2 { display: inline-flex; flex: none; align-items: center; gap: 0.25rem; max-width: 100%; font-size: var(--text-base); font-weight: var(--weight-semibold); letter-spacing: -0.01em; }
-.channel-title h2 svg { color: var(--text-faint); }
-.channel-title p { min-width: 0; padding-top: 0.0625rem; overflow: hidden; color: var(--text-muted); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
+.channel-title h2 { display: inline-flex; flex: 0 1 auto; min-width: 0; align-items: center; gap: 0.25rem; max-width: 100%; font-size: var(--text-base); font-weight: var(--weight-semibold); letter-spacing: -0.01em; }
+.channel-title h2 svg { flex: none; color: var(--text-faint); }
+.channel-title h2 span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.channel-title p { flex: 1; min-width: 0; padding-top: 0.0625rem; overflow: hidden; color: var(--text-muted); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
 .channel-tab { display: inline-flex; flex: none; align-items: center; gap: 0.4375rem; height: var(--control-h-sm); padding: 0 0.5rem; border-radius: var(--control-radius); color: var(--text-muted); font-size: var(--text-xs); white-space: nowrap; }
 .channel-tab:hover { background: var(--bg-hover); color: var(--text); }
 .channel-tab[aria-pressed="true"] { background: var(--bg-active); color: var(--text); }
@@ -87,6 +88,12 @@
 .channel-message .body { font-size: var(--text-message); line-height: 1.55; }
 .channel-mention { padding: 0.0625rem 0.25rem; border-radius: var(--radius-xs); background: var(--bg-active); font-weight: var(--weight-medium); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .channel-mention[data-you] { background: color-mix(in srgb, var(--yellow) 20%, transparent); }
+/* A message's number, which leads to it. */
+.channel-ref { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-variant-numeric: tabular-nums; text-decoration: underline; text-decoration-color: var(--text-faint); text-underline-offset: 0.1875rem; }
+.channel-ref:hover { text-decoration-color: currentColor; }
+.channel-pinned svg { margin-inline-end: 0.1875rem; vertical-align: -0.0625rem; }
+.channel-message[data-found] { animation: channel-found 1.6s var(--motion-ease); }
+@keyframes channel-found { from, 40% { background: var(--bg-active); } }
 .channel-event { flex: none; padding: 0.375rem 0 0.375rem 2.75rem; color: var(--text-muted); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; }
 .channel-event .channel-mention { background: none; padding: 0; }
 
@@ -135,6 +142,10 @@
 /* What waits scrolls by itself, so who is working and Stop stay in reach. */
 .channel-asks { min-height: 0; margin-inline-end: calc(-1 * var(--app-scrollbar-width)); overflow-y: auto; scrollbar-gutter: stable; }
 .channel-now .conversation-requests { margin-block: 0 0.5rem; }
+/* Which work a request is for, cut before it moves the answers. */
+.channel-ask-for { flex: 0 1 auto; min-width: 0; padding: 0; border: 0; overflow: hidden; background: none; color: var(--text-muted); font: inherit; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+.channel-ask-for:hover { color: var(--text); text-decoration: underline; text-underline-offset: 0.1875rem; }
+.question-kicker:has(.channel-ask-for) { display: flex; gap: 0.5rem; min-width: 0; }
 .channel-now-row { display: flex; flex: none; align-items: center; gap: 0.75rem; min-height: 2.25rem; }
 .channel-now ul { display: flex; margin-inline-start: -0.25rem; flex: 1; flex-wrap: wrap; gap: 0 0.25rem; min-width: 0; }
 .channel-now li { display: flex; min-width: 0; max-width: 100%; }
@@ -178,9 +189,11 @@
 .channel-tasks li { display: flex; align-items: flex-start; gap: 0.625rem; margin-inline: -0.5rem; padding: 0 0.5rem; border-radius: var(--radius-md); }
 .channel-tasks li:hover { background: var(--bg-hover); }
 .channel-tasks .channel-check { margin-top: 0.6875rem; }
-.channel-tasks li > button:last-child { display: grid; flex: 1; gap: 0.125rem; min-width: 0; padding: 0.5rem 0; }
+.channel-tasks li > .channel-face { margin-top: 0.625rem; }
+.channel-tasks li > .icon-btn { margin: 0.375rem -0.25rem 0 0; }
+.channel-tasks li > button:last-child:not(.icon-btn), .channel-pin-text { display: grid; flex: 1; gap: 0.125rem; min-width: 0; padding: 0.5rem 0; }
 .channel-task-text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.45; overflow-wrap: anywhere; }
-.channel-tasks li:not([data-state="open"]) .channel-task-text { color: var(--text-muted); }
+.channel-tasks li[data-state="done"] .channel-task-text { color: var(--text-muted); }
 .channel-tasks small, .channel-agent small { color: var(--text-muted); font-size: var(--text-xs); }
 .channel-you { display: flex; align-items: center; gap: 0.625rem; margin-bottom: 0.75rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--border-color); }
 .channel-you .channel-face { width: 2.25rem; height: 2.25rem; border-radius: var(--radius-md); }
@@ -207,6 +220,9 @@
 .channel-dialog small { color: var(--text-muted); font-size: var(--text-xs); font-weight: var(--weight-regular); }
 .channel-dialog-members { display: grid; justify-items: start; gap: 0.5rem; min-width: 0; margin: 0; padding: 0; border: 0; }
 .channel-dialog-members legend { padding: 0 0 0.375rem; font-size: var(--text-xs); font-weight: var(--weight-medium); }
+.channel-dialog-settings { display: grid; gap: 0.25rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+.channel-dialog-settings > div { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: var(--control-h-lg); font-size: var(--text-sm); }
+.channel-dialog-settings .menu-select-trigger { margin-inline-end: -0.5rem; }
 .channel-member-fields { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; width: 100%; }
 
 :is(.channel-member-fields, .channel-add) .menu-select-trigger { justify-content: space-between; width: 100%; max-width: none; height: var(--control-h-md); padding-inline: 0.625rem; box-shadow: inset 0 0 0 1px var(--border-color); color: var(--text); }
@@ -222,7 +238,12 @@
   :is(.channel-composer, .channel-check, .channel-task, .channel-changes, .channel-names, .channel-add, .channel-face):not(:focus-visible) { outline: 1px solid; outline-offset: -1px; }
 }
 /* A few letters of what it is for say nothing. */
-@container channel-main (max-width: 34rem) { .channel-title p { display: none; } }
+@container channel-main (max-width: 34rem) {
+  .channel-title p { display: none; }
+  /* The mark and the count stay, and the word is still read out. */
+  .channel-tab { position: relative; }
+  .channel-tab > span:not(.channel-faces) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 @container channels (max-width: 62rem) {
   .channel-aside { position: absolute; inset-block: 0; inset-inline-end: 0; z-index: 2; width: min(26rem, 100%); box-shadow: var(--shadow); }
 }
@@ -233,10 +254,25 @@
   .channel-list:has(~ .channel-main) { display: none; }
   .channels .channel-back { display: inline-flex; }
   .channel-head { padding-inline-start: 0.5rem; }
-  .channel-title p, .channel-tab > span:not(.channel-faces) { display: none; }
-  .channel-title h2 { overflow: hidden; }
   .channel-aside { width: 100%; box-shadow: none; }
 }
 @media (max-width: 36rem) { .channel-member-fields { grid-template-columns: minmax(0, 1fr) auto; } .channel-member-fields > :not(.icon-btn) { grid-column: 1; } .channel-member-fields > .icon-btn { grid-area: 1 / 2; } }
 @media (hover: none) { .channel-message-actions { position: static; grid-column: 2; justify-self: start; border: 0; background: none; box-shadow: none; opacity: 1; pointer-events: auto; } .channel-agents .icon-btn { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .channels *, [data-arrived], .channel-aside { animation: none !important; transition: none !important; } }
+
+/* What an agent read of its channel, under the step in its own conversation. */
+.channel-answer { margin: 0; padding: 0.25rem; list-style: none; }
+.activity-step-body.channel-answer { margin-block: 0.3rem 0.75rem; }
+.channel-answer-row { display: flex; align-items: flex-start; gap: 0.625rem; width: 100%; min-width: 0; padding: 0.4375rem 0.5rem; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font: inherit; font-size: var(--text-ui); line-height: 1.45; text-align: start; }
+button.channel-answer-row:hover { background: var(--bg-hover); }
+button.channel-answer-row:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
+.channel-answer-row > .channel-face { width: 1.5rem; height: 1.5rem; }
+li.channel-answer-row, .activity-step-body > .channel-answer-row { align-items: center; }
+.channel-answer-said { display: grid; flex: 1; gap: 0.125rem; min-width: 0; overflow-wrap: anywhere; }
+.channel-answer-who { display: flex; flex: 1; align-items: baseline; gap: 0.5rem; min-width: 0; }
+.channel-answer-who b { overflow: hidden; font-weight: var(--weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.channel-answer-who :is(small, time) { overflow: hidden; color: var(--text-faint); font-size: var(--text-xs); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.channel-answer-who em { flex: none; padding: 0 0.375rem; border-radius: var(--radius-xs); background: var(--bg-active); color: var(--text-muted); font-size: var(--text-2xs); font-style: normal; line-height: 1.125rem; }
+.channel-answer-who em[data-task="done"] { color: var(--green); }
+.channel-answer-text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; color: var(--text-muted); }
+.channel-answer-text b { color: var(--text); font-weight: var(--weight-medium); }

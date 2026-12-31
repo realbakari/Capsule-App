@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { channelName, CHANNEL_MEMBER_MAX, CHANNEL_NAME_LIMIT, CHANNEL_TOPIC_LIMIT, TEAM_ROLE_LIMIT, type Channel, type ChannelCandidate, type HarnessId } from "@capsule/shared";
+import { channelName, CHANNEL_MEMBER_MAX, CHANNEL_NAME_LIMIT, CHANNEL_TOPIC_LIMIT, TEAM_ROLE_LIMIT, TEAM_WAKE_LIMIT, type Channel, type ChannelCandidate, type ChannelSettings, type FollowUpBehavior, type HarnessId } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
 import { useModalFocus } from "../../lib/modal-focus";
 import { useWorkspace } from "../../lib/workspace";
@@ -35,13 +35,35 @@ export function MemberFields({ value, onChange }: { value: ChannelCandidate; onC
 
 export const readyCandidate = ({ role, ...member }: ChannelCandidate): ChannelCandidate => ({ ...member, ...(role?.trim() ? { role: role.trim() } : {}) });
 
-/** Make a channel, or change what one is called and is for. */
+const TURNS = [5, 10, TEAM_WAKE_LIMIT, 50, 100];
+const JOINS: Record<FollowUpBehavior, string> = { steer: "Join the running turn", queue: "Wait for the turn to end" };
+
+/** How one channel differs from the rest. Each starts as everywhere else, which is not saved. */
+function SettingsFields({ value, onChange }: { value: ChannelSettings; onChange: (value: ChannelSettings) => void }) {
+  const { settings } = useWorkspace();
+  const limit = value.wakeLimit ?? TEAM_WAKE_LIMIT;
+  return <fieldset className="channel-dialog-settings">
+    <legend className="sr-only">Settings</legend>
+    <div><span>Notifications</span><MenuSelect ariaLabel="Notifications" value={value.notify ?? "all"} footer="Approvals and questions are announced as usual."
+      options={[{ id: "all", label: "Every message" }, { id: "asks", label: "Messages that name you" }, { id: "none", label: "No messages" }]}
+      onChange={(id) => onChange({ ...value, notify: id === "all" ? undefined : id as ChannelSettings["notify"] })} /></div>
+    <div><span>Writing to a busy agent</span><MenuSelect ariaLabel="Writing to a busy agent" value={value.followUps ?? "app"}
+      options={[{ id: "app", label: "As in Settings", detail: settings ? JOINS[settings.followUpBehavior] : undefined }, { id: "steer", label: JOINS.steer }, { id: "queue", label: JOINS.queue }]}
+      onChange={(id) => onChange({ ...value, followUps: id === "app" ? undefined : id as FollowUpBehavior })} /></div>
+    <div><span>Turns before agents wait for you</span><MenuSelect ariaLabel="Turns before agents wait for you" value={String(limit)} footer="Counts the turns agents start for each other since you last wrote. Each uses an account."
+      options={[...new Set([...TURNS, limit])].sort((a, b) => a - b).map((count) => ({ id: String(count), label: String(count) }))}
+      onChange={(id) => onChange({ ...value, wakeLimit: Number(id) === TEAM_WAKE_LIMIT ? undefined : Number(id) })} /></div>
+  </fieldset>;
+}
+
+/** Make a channel, or change what one is called, is for and how it behaves. */
 export function ChannelDialog({ channel, onClose }: { channel?: Channel; onClose: () => void }) {
   const { create, apply } = useChannels();
   const ref = useRef<HTMLFormElement>(null);
   useModalFocus(ref, true, onClose, "input");
   const [name, setName] = useState(channel?.name ?? "");
   const [topic, setTopic] = useState(channel?.goal ?? "");
+  const [settings, setSettings] = useState<ChannelSettings>({ notify: channel?.notify, wakeLimit: channel?.wakeLimit, followUps: channel?.followUps });
   const [members, setMembers] = useState<ChannelCandidate[]>([]);
   const next = useNextMember(members);
   // The first one is chosen as the form opens, or once an agent is ready.
@@ -57,7 +79,7 @@ export function ChannelDialog({ channel, onClose }: { channel?: Channel; onClose
     setError(undefined);
     try {
       if (!channel) await create({ name: written, topic: topic.trim(), members: members.map(readyCandidate) });
-      else if (!await apply(channel.id, { type: "edit", name: written, topic: topic.trim() })) { setBusy(false); return; }
+      else if (!await apply(channel.id, { type: "edit", name: written, topic: topic.trim(), ...settings })) { setBusy(false); return; }
       onClose();
     } catch (reason) { setError(formatUserError(reason)); setBusy(false); }
   }
@@ -67,7 +89,7 @@ export function ChannelDialog({ channel, onClose }: { channel?: Channel; onClose
       <form ref={ref} className="dialog channel-dialog" onClick={(event) => event.stopPropagation()} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
         <div className="dialog-header">
           <div>
-            <h3 id="channel-dialog-title">{channel ? "Edit channel" : "New channel"}</h3>
+            <h3 id="channel-dialog-title">{channel ? "Channel settings" : "New channel"}</h3>
             {channel ? null : <p>A lasting place for you and your agents, from any project.</p>}
           </div>
           <button type="button" className="dialog-close" onClick={onClose} aria-label="Close dialog"><XIcon size={14} /></button>
@@ -81,7 +103,7 @@ export function ChannelDialog({ channel, onClose }: { channel?: Channel; onClose
           <span>What it’s for <small>optional</small></span>
           <textarea className="field" rows={2} value={topic} maxLength={CHANNEL_TOPIC_LIMIT} placeholder="Every agent here is told this" onChange={(event) => setTopic(event.target.value)} />
         </label>
-        {channel ? null : <fieldset className="channel-dialog-members">
+        {channel ? <SettingsFields value={settings} onChange={setSettings} /> : <fieldset className="channel-dialog-members">
           <legend>Agents</legend>
           {members.map((member, index) => <div className="channel-member-fields" key={index}>
             <MemberFields value={member} onChange={(value) => setMembers(members.map((item, at) => at === index ? value : item))} />

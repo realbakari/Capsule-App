@@ -14,6 +14,11 @@ that [teams](./harness.md#teams-project-notes-and-second-opinions) already have.
 - `run_id` is the turn a message was written in, so a message can show what that turn
   changed. `readChannel` returns posts that begin a thread, each with its last reply.
 
+- `notify`, `wakeLimit` and `followUps` are what the person chose for one channel. A field
+  left out means as everywhere else, so older records need no change.
+- `pins` holds message numbers. `refs` is not stored: `readChannel` finds the numbers in a
+  message's text that are in the same channel, so an issue's number stays plain words.
+
 ## Turns
 
 - **Only a mention starts an agent.** A thread reply that names nobody goes to the agent
@@ -50,7 +55,11 @@ that [teams](./harness.md#teams-project-notes-and-second-opinions) already have.
   continuation, keeping the wake header first and never looping on a second quit) answers
   what remains without repeating already-answered threads. An answer posted by
   Capsule does not ask for another, so two agents cannot keep each other going by answering.
-- `TEAM_WAKE_LIMIT` is 20 turns between messages from the person.
+- `TEAM_WAKE_LIMIT` is 20 turns between messages from the person. `wakeLimit` on a channel
+  replaces it.
+- A turn that fails leaves its tags in `waiting`. `ChannelView.stalled` names those members,
+  and `retry` starts them again. Nothing starts them on its own, because the same failure
+  would come back.
 - **Stop pauses the channel, drops waiting turns and stops running ones.** Continue gives
   both again: `waiting` and `turnTags` keep what was waiting or cut off. Writing instead
   drops them (`cleared`).
@@ -98,10 +107,11 @@ the page and a conversation's origin agree.
   does is shown in `ChannelNow`, where Stop stays in reach however many requests wait.
 - **What waits for the person is the only colour**: the yellow of `@you`, New and
   Needs you.
-- `ChannelNow` shows who is at work and the same `ApprovalCards` as a conversation.
+- `ChannelNow` shows who is at work, and every member's requests in one `ApprovalCards`. `of`
+  gives each card its own agent, session and thread.
 - `BackgroundActivity` shows no toast for a conversation whose work the open channel shows.
 - The feed follows its end until the person scrolls up, also while its contents grow.
-- A refused message stays in the box. Drafts last until the app quits.
+- A refused message stays in the box. Drafts are kept in this window's storage.
 
 ## Paired devices
 

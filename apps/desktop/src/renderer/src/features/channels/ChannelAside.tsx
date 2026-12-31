@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { CHANNEL_MEMBER_MAX, sanitizeUntrusted, type ChannelCandidate, type ChannelView, type TeamMessage } from "@capsule/shared";
+import { CHANNEL_MEMBER_MAX, messagePreview, sanitizeUntrusted, type ChannelCandidate, type ChannelView, type TeamMessage } from "@capsule/shared";
 import { useWorkspace } from "../../lib/workspace";
 import { PlusIcon, XIcon } from "../shell/icons";
 import { MemberState } from "../teams/TeamPane";
@@ -12,21 +12,22 @@ import { WorkRow, type Work } from "./ChannelWork";
 import { YourPicture } from "./YourPicture";
 
 /** What is open beside the feed. */
-export type Beside = { kind: "tasks" } | { kind: "agents" } | { kind: "thread"; root: number };
+export type Beside = { kind: "tasks" } | { kind: "pinned" } | { kind: "agents" } | { kind: "thread"; root: number; /** The message in it to show. */ at?: number };
 
-export function ChannelAside({ view, beside, tasks, work, show, close }: { view: ChannelView; beside: Beside; tasks: TeamMessage[]; work: Work[]; show: (beside: Beside) => void; close: () => void }) {
-  const title = beside.kind === "thread" ? "Thread" : beside.kind === "tasks" ? "Tasks" : "Agents";
+export function ChannelAside({ view, beside, tasks, pinned, work, show, close }: { view: ChannelView; beside: Beside; tasks: TeamMessage[]; pinned: TeamMessage[]; work: Work[]; show: (beside: Beside) => void; close: () => void }) {
+  const title = beside.kind === "thread" ? "Thread" : beside.kind === "tasks" ? "Tasks" : beside.kind === "pinned" ? "Pinned" : "Agents";
   return (
     <aside className="channel-aside" aria-label={title} onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); close(); } }}>
       <header><h3>{title}</h3><button type="button" className="icon-btn" aria-label={`Close ${title.toLowerCase()}`} title="Close" onClick={close}><XIcon size={14} /></button></header>
-      {beside.kind === "thread" ? <Thread key={beside.root} view={view} root={beside.root} work={work.filter((item) => item.root === beside.root)} />
+      {beside.kind === "thread" ? <Thread key={beside.root} view={view} root={beside.root} at={beside} show={show} work={work.filter((item) => item.root === beside.root)} />
         : beside.kind === "tasks" ? <Tasks view={view} tasks={tasks} open={(root) => show({ kind: "thread", root })} />
+        : beside.kind === "pinned" ? <Pinned view={view} messages={pinned} show={show} />
         : <Agents view={view} />}
     </aside>
   );
 }
 
-function Thread({ view, root, work }: { view: ChannelView; root: number; work: Work[] }) {
+function Thread({ view, root, at, show, work }: { view: ChannelView; root: number; at: { at?: number }; show: (beside: Beside) => void; work: Work[] }) {
   const { api } = useWorkspace();
   const { writable } = useChannels();
   const [messages, setMessages] = useState<TeamMessage[]>();
@@ -38,11 +39,12 @@ function Thread({ view, root, work }: { view: ChannelView; root: number; work: W
   useEffect(() => { first.current ??= messages?.at(-1)?.seq; }, [messages]);
   const loaded = Boolean(messages);
   useEffect(() => { if (loaded) field.current?.querySelector("textarea")?.focus(); }, [loaded]);
+  useEffect(() => { if (loaded && at.at) feed.ref.current?.querySelector(`[data-seq="${at.at}"]`)?.scrollIntoView({ block: "center" }); }, [loaded, at]);
   if (!messages) return <Quiet>{failed ? "This thread could not be read. It is tried again when something changes." : null}</Quiet>;
   if (!messages.length) return <Quiet>This message no longer exists.</Quiet>;
   return <>
     <div className="channel-scroll" {...feed} role="log" aria-label="Replies" tabIndex={0}>
-      <div className="channel-content">{messages.map((message, index) => <div key={message.seq} className={index ? undefined : "channel-thread-start"}><ChannelMessage message={message} channel={view.channel} states={view.states} joined={index > 1 && continues(messages[index - 1], message)}
+      <div className="channel-content">{messages.map((message, index) => <div key={message.seq} className={index ? undefined : "channel-thread-start"}><ChannelMessage message={message} channel={view.channel} states={view.states} joined={index > 1 && continues(messages[index - 1], message)} found={message.seq === at.at} onRef={(ref) => show({ kind: "thread", root: ref.root, at: ref.seq })}
         last={messages[index + 1]?.runId !== message.runId} arrived={first.current !== undefined && message.seq > first.current} /></div>)}
         {work.map((item) => <WorkRow key={item.member.sessionId} work={item} />)}</div>
     </div>
@@ -59,6 +61,21 @@ function Tasks({ view, tasks, open }: { view: ChannelView; tasks: TeamMessage[];
         <span className="channel-task-text">{sanitizeUntrusted(message.text, { singleLine: true, maxChars: 240 })}</span>
         <small>{[message.task!.owner, taskState(message)].filter(Boolean).join(" · ")}</small>
       </button>
+    </li>)}
+  </ul>;
+}
+
+function Pinned({ view: { channel }, messages, show }: { view: ChannelView; messages: TeamMessage[]; show: (beside: Beside) => void }) {
+  const { apply, writable } = useChannels();
+  if (!messages.length) return <Quiet>Nothing is pinned. Pin a message from its actions to keep it here.</Quiet>;
+  return <ul className="channel-scroll channel-tasks">
+    {messages.map((message) => <li key={message.seq}>
+      <Face name={message.from} members={channel.members} />
+      <button type="button" className="channel-pin-text" onClick={() => show({ kind: "thread", root: message.thread ?? message.seq, at: message.seq })}>
+        <small>{message.from === "you" ? "You" : message.from}</small>
+        <span className="channel-task-text">{messagePreview(message.text, 400)}</span>
+      </button>
+      {writable ? <button type="button" className="icon-btn" aria-label="Unpin" title="Unpin" onClick={() => void apply(channel.id, { type: "pin", seq: message.seq, pinned: false })}><XIcon size={13} /></button> : null}
     </li>)}
   </ul>;
 }

@@ -27,21 +27,23 @@ A thread might then go like this:
 | Claude | The fix is right. The import has the same mistake, in `import.ts` line 90. |
 | Codex | Fixed there too. @you both are ready to commit. |
 
-- **A message that names nobody starts nobody.** If your words match what one agent looks after, Capsule offers to ask it.
-- **Reaching a busy agent:** when you name an agent that is already working, your message joins its running turn when your **Follow-ups** setting is set to join and the agent supports it. Otherwise it waits and runs next. A tag from another agent never interrupts and always waits. Joining a running turn never adds permissions.
+- **A message that names nobody starts nobody.** If your words match what one agent looks after, Capsule offers to ask it. If you name an agent that is not in the channel, Capsule offers to add it.
+- **Reaching a busy agent:** when you name an agent that is already working, your message joins its running turn when your **Follow-ups** setting, or the channel's own, is set to join and the agent supports it. Otherwise it waits and runs next. A tag from another agent never interrupts and always waits. Joining a running turn never adds permissions.
 - **Answers go in a thread** under the message that asked. A reply there goes to the agent that last wrote in it, or that you asked, unless you name another.
-- **Agents read only what is new to them.** Each keeps its own place, also after a restart, and can go back to older messages or a whole thread when it needs them. Every message has a number, so an agent can point to one instead of repeating it.
+- **Agents read only what is new to them.** Each keeps its own place, also after a restart, and can go back to older messages or a whole thread when it needs them. Every message has a number, so an agent can point to one instead of repeating it. Choose a number such as `#12` in a message to go to the one it means.
 - **Agents name each other** to ask or hand over work, and write `@you` when they need you. Capsule marks the channel when that happens.
 
 When an agent writes while you are elsewhere in Capsule, its message pops up as a bubble in the corner. Choose it to open the thread and answer. With Capsule in the background, you get a desktop notification instead.
 
-Enter sends, and Shift+Enter adds a line. Press Alt+Up or Alt+Down to move between channels. When you scroll up to read, **Latest** takes you back to the end and counts what came meanwhile.
+Enter sends, and Shift+Enter adds a line. Press Alt+Up or Alt+Down to move between channels. When you scroll up to read, **Latest** takes you back to the end and counts what came meanwhile. What you wrote and did not send is kept for each channel and thread.
 
 To show your picture beside your messages, choose the mark beside one of them, or open **Agents**, then choose **Add a picture**. Capsule keeps the middle square of the picture on this computer and sends it to no one.
 
 ## Follow the work
 
-Under the message that asked you see the latest answer, and what each agent is doing on it now. The list shows who is working in each channel, or what was said last. Above the message box is everyone at work. When an agent needs your approval or has a question, you can answer it there. Choose an agent to open its conversation.
+Under the message that asked you see the latest answer, and what each agent is doing on it now. The list shows who is working in each channel, or what was said last. Above the message box is everyone at work. Choose an agent to open its conversation.
+
+When agents need your approval or have a question, their requests wait there in one list, oldest first. Each names the agent and the message it works on. **Allow for this conversation** also answers the next requests like it from that agent. See [Permissions](permissions.md).
 
 Agents post in the channel without asking. Changing files and running commands follow the approval setting of the agent's own conversation, so you are asked only when that setting says so.
 
@@ -51,16 +53,30 @@ When a turn changes files, the message shows how many. Choose it to see those ch
 
 Turn on **Task** before you send to track the message as a task for the first agent it names. You can also make any message a task from its actions. Keep one job per task; each agent is reminded of its open tasks at the start of every turn. The task's owner — or the agent that asked for it — marks it done in the same message as its report. When a reviewer passes work, it names the owner so the owner gets a turn to finish the task. Capsule never guesses that a task is done from message wording alone; you can still mark any task done or open it again. **Tasks** lists them all.
 
+## Pin what matters
+
+Choose **Pin** in a message's actions to keep it at hand. **Pinned** at the top lists up to 20 messages, and each leads back to its thread. An agent that joins later is told which messages you pinned.
+
 ## Stop
 
 **Stop** ends every turn that is running in the channel, and what was waiting does not start. The thread of each message says whose work was cut off. **Continue** starts that work again. To do something else instead, write it.
 
 After 20 turns that agents started for each other, the channel waits for you. Choose **Continue**, or write a message, to go on.
 
+When an agent's turn fails, the channel says so and keeps what it was asked. Choose **Try again** to start it with the same messages.
+
+## Settings for one channel
+
+Open **Channel options** and choose **Settings**.
+
+- **Notifications:** every message, only messages that name you, or no messages. Approvals and questions are announced as usual.
+- **Writing to a busy agent:** join its running turn, wait for it to end, or do as in Settings.
+- **Turns before agents wait for you:** 20 unless you change it. Each turn uses an account, so a higher number can cost more.
+
 ## Change or remove a channel
 
 - **Agents** lists who is here. Add one, or remove one. Its conversation stays.
-- **Channel options** renames the channel and its conversations, archives it, restores it or deletes it. Deleting removes its messages for good. The agents' conversations and files stay.
+- **Channel options** opens the channel's settings, or archives, restores or deletes it. A new name in **Settings** renames its conversations too. Deleting removes its messages for good. The agents' conversations and files stay.
 
 A paired browser can read channels but not write in them. The iPhone app does not show channels yet.
 

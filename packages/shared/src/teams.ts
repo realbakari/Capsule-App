@@ -1,4 +1,5 @@
 import { isHarnessId, type HarnessId } from "./harness.js";
+import type { FollowUpBehavior } from "./runtime.js";
 import { sanitizeUntrusted } from "./untrusted.js";
 
 /**
@@ -30,7 +31,17 @@ export interface TeamMember {
   turnFrom?: number;
 }
 
-export interface Team {
+/** What the person chose for one channel. Whatever is left out is as everywhere else. */
+export interface ChannelSettings {
+  /** Which messages are announced: those that ask the person something, or none. Approvals always are. */
+  notify?: "asks" | "none";
+  /** In place of `TEAM_WAKE_LIMIT`. */
+  wakeLimit?: number;
+  /** What the person's message does to an agent at work, in place of the app's own setting. */
+  followUps?: FollowUpBehavior;
+}
+
+export interface Team extends ChannelSettings {
   id: string;
   /** The project a team works in. Empty for a channel, whose members bring their own. */
   projectId: string;
@@ -40,6 +51,8 @@ export interface Team {
   goal: string;
   /** The last message in a channel the person has seen. */
   seenTo?: number;
+  /** Messages the person keeps at hand, in the order they pinned them. */
+  pins?: number[];
   members: TeamMember[];
   /** Turns the members started for each other since the person last spoke. */
   wakes: number;
@@ -59,6 +72,9 @@ export interface TeamTask {
   result?: string;
 }
 
+/** A message another one points to: its number, the message its thread began with, and how it begins. */
+export interface MessageRef { seq: number; root: number; from: string; text: string }
+
 export interface TeamMessage {
   seq: number;
   teamId: string;
@@ -67,6 +83,8 @@ export interface TeamMessage {
   task?: TeamTask;
   /** The turn a channel's member wrote it in, which leads to what that turn changed. */
   runId?: string;
+  /** The channel's own messages its text points to by number. Found as it is read, not stored. */
+  refs?: MessageRef[];
   /** A member's name, `you` for the person, or `capsule` for what the app noticed. */
   from: string;
   text: string;

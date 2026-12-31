@@ -211,6 +211,14 @@ describe("channels mid-turn steer", { timeout: 60_000 }, () => {
     expect(f.engine.getFollowUps(f.claude).queue).toHaveLength(1);
     expect(f.engine.getFollowUps(f.claude).queue[0]!.content).toContain("wait until next turn");
     await secondRun.finish("completed", "Done");
+
+    // The channel's own choice comes before the app's.
+    const { channel } = f.engine.listChannels()[0]!;
+    await f.engine.updateChannel(channel.id, { type: "edit", name: channel.name, topic: channel.goal, followUps: "steer" });
+    const thirdRun = f.attachBusy(f.claude, "Own work");
+    await f.say("@claude and join this one");
+    expect(thirdRun.taken).toHaveLength(1);
+    await thirdRun.finish("completed", "Done");
   });
 
   it("falls back to the queue when the agent cannot steer or rejects mid-turn", async () => {

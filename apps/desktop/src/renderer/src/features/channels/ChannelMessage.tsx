@@ -1,12 +1,12 @@
 import { memo, useMemo, type ReactNode } from "react";
-import { messagePreview, sanitizeUntrusted, TEAM_MESSAGE_LIMIT, type Channel, type ChannelPost, type TeamMember, type TeamMemberState, type TeamMessage } from "@capsule/shared";
+import { MESSAGE_NUMBER, messagePreview, sanitizeUntrusted, TEAM_MESSAGE_LIMIT, type Channel, type ChannelPost, type MessageRef, type TeamMember, type TeamMemberState, type TeamMessage } from "@capsule/shared";
 import { copyText } from "../share/copy-text";
 import { formatClock, formatFullStamp, formatStamp } from "../../lib/display-prefs";
 import { useProfilePicture } from "../../lib/profile-picture";
 import { useWorkspace } from "../../lib/workspace";
 import { MarkdownBody } from "../conversation/MarkdownBody";
 import { AgentGlyph } from "../shell/AgentGlyph";
-import { CheckIcon, CopyIcon, ListTodoIcon, MessageSquareIcon, UserIcon } from "../shell/icons";
+import { CheckIcon, CopyIcon, ListTodoIcon, MessageSquareIcon, PinIcon, UserIcon } from "../shell/icons";
 import { isBusyMember } from "../teams/TeamPane";
 import { useChannels } from "./Channels";
 import { WorkRow, type Work } from "./ChannelWork";
@@ -33,13 +33,27 @@ export function Face({ name, members, size = 15 }: { name: string; members: read
   </span>;
 }
 
-/** Sets the names of people here apart from the words around them. */
-function useMentions(members: readonly TeamMember[]): (text: string) => ReactNode {
+/** Sets the names of people here apart from the words around them, and makes a message's number lead to it. */
+function useMentions(members: readonly TeamMember[], refs?: readonly MessageRef[], onRef?: (ref: MessageRef) => void): (text: string) => ReactNode {
   const names = members.map((member) => member.name).join("|");
   return useMemo(() => {
     const pattern = new RegExp(`(?<![\\w@/.])(@(?:${[...names.split("|").filter(Boolean), "all", "you"].join("|")}))(?![\\w/-])`, "giu");
-    return (text) => text.split(pattern).map((part, index) => index % 2 ? <span key={index} className="channel-mention" data-you={part.toLowerCase() === "@you" || undefined}>{part}</span> : part);
-  }, [names]);
+    return (text) => text.split(pattern).map((part, index) => index % 2 ? <span key={index} className="channel-mention" data-you={part.toLowerCase() === "@you" || undefined}>{part}</span> : numbered(part, refs, onRef));
+  }, [names, refs, onRef]);
+}
+
+function numbered(text: string, refs?: readonly MessageRef[], onRef?: (ref: MessageRef) => void): ReactNode {
+  if (!refs || !onRef) return text;
+  const parts: ReactNode[] = [];
+  let from = 0;
+  for (const match of text.matchAll(MESSAGE_NUMBER)) {
+    const ref = refs.find((item) => item.seq === Number(match[1]));
+    if (!ref) continue;
+    const said = `${ref.from === "you" ? "You" : ref.from}: ${ref.text}`;
+    parts.push(text.slice(from, match.index), <button key={match.index} type="button" className="channel-ref" title={said} aria-label={`Message ${ref.seq}. ${said}`} onClick={() => onRef(ref)}>{match[0]}</button>);
+    from = match.index + match[0].length;
+  }
+  return parts.length ? [...parts, text.slice(from)] : text;
 }
 
 const GROUP_MS = 5 * 60_000;
@@ -49,12 +63,15 @@ export function continues(before: TeamMessage | undefined, message: TeamMessage)
     && Date.parse(message.createdAt) - Date.parse(before.createdAt) < GROUP_MS && new Date(before.createdAt).getDate() === new Date(message.createdAt).getDate());
 }
 
-export const ChannelMessage = memo(function ChannelMessage({ message, channel, states, joined, onThread, onYou, news, arrived, last = true, work = [] }: {
+export const ChannelMessage = memo(function ChannelMessage({ message, channel, states, joined, found, onThread, onRef, onYou, news, arrived, last = true, work = [] }: {
   message: TeamMessage & Partial<Pick<ChannelPost, "replies" | "lastReply">>;
   channel: Channel;
   states: Record<string, TeamMemberState>;
   /** Follows its author's last message, so it needs no name again. */
   joined?: boolean;
+  /** The message a number led to. */
+  found?: boolean;
+  onRef?: (ref: MessageRef) => void;
   /** In the feed, where a message opens its thread. */
   onThread?: (seq: number) => void;
   /** Where the person sets their picture. */
@@ -70,17 +87,18 @@ export const ChannelMessage = memo(function ChannelMessage({ message, channel, s
 }) {
   const { openFile, projects, setNotice } = useWorkspace();
   const { apply, writable } = useChannels();
-  const mentions = useMentions(channel.members);
+  const mentions = useMentions(channel.members, message.refs, onRef);
   if (message.from === "capsule") return <p className="channel-event" data-arrived={arrived || undefined}>{mentions(sanitizeUntrusted(message.text, { maxChars: 1_000 }))}</p>;
   const author = channel.members.find((member) => member.name === message.from);
   const project = author?.projectId && projects.find((item) => item.id === author.projectId)?.name;
   const { task, replies = 0, lastReply } = message;
+  const pinned = channel.pins?.includes(message.seq);
   const own = last ? changesOf(message, channel) : undefined;
   const below = lastReply && lastReply.runId !== message.runId ? changesOf(lastReply, channel) : undefined;
   const busy = (member: TeamMember) => isBusyMember(states[member.sessionId]);
   const face = <Face name={message.from} members={channel.members} size={16} />;
   return (
-    <article className="channel-message" data-joined={joined || undefined} data-arrived={arrived || undefined} data-seq={message.seq}>
+    <article className="channel-message" data-joined={joined || undefined} data-arrived={arrived || undefined} data-found={found || undefined} data-seq={message.seq}>
       {joined ? <time className="channel-aside-time" aria-hidden>{formatClock(message.createdAt)}</time>
         : message.from === "you" && onYou ? <button type="button" className="channel-own" tabIndex={-1} aria-label="Your picture" title="Your picture" onClick={onYou}>{face}</button> : face}
       <div className="channel-message-main">
@@ -88,6 +106,7 @@ export const ChannelMessage = memo(function ChannelMessage({ message, channel, s
           <strong>{message.from === "you" ? "You" : message.from}</strong>
           {project ? <span>{project}</span> : null}
           <time dateTime={message.createdAt} title={formatFullStamp(message.createdAt)}>{onThread ? formatClock(message.createdAt) : formatStamp(message.createdAt)}</time>
+          {pinned ? <span className="channel-pinned"><PinIcon size={11} />Pinned</span> : null}
         </header>
         <MarkdownBody content={sanitizeUntrusted(message.text, { maxChars: TEAM_MESSAGE_LIMIT })} onOpenFile={openFile} renderText={mentions} />
         {task || own ? <div className="channel-foot">
@@ -113,6 +132,7 @@ export const ChannelMessage = memo(function ChannelMessage({ message, channel, s
       <div className="channel-message-actions">
         {onThread ? <button type="button" className="icon-btn" aria-label="Reply in a thread" title="Reply in a thread" onClick={() => onThread(message.seq)}><MessageSquareIcon size={14} /></button> : null}
         {writable && !task ? <button type="button" className="icon-btn" aria-label="Make this a task" title="Make this a task" onClick={() => void apply(channel.id, { type: "task", seq: message.seq, state: "open" })}><ListTodoIcon size={14} /></button> : null}
+        {writable ? <button type="button" className="icon-btn" aria-label={pinned ? "Unpin" : "Pin"} aria-pressed={pinned} title={pinned ? "Unpin" : "Pin"} onClick={() => void apply(channel.id, { type: "pin", seq: message.seq, pinned: !pinned })}><PinIcon size={14} /></button> : null}
         <button type="button" className="icon-btn" aria-label="Copy message" title="Copy message" onClick={() => void Promise.resolve(copyText(message.text)).catch(() => setNotice("Couldn’t copy the message."))}><CopyIcon size={14} /></button>
       </div>
     </article>

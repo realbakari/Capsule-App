@@ -5,12 +5,12 @@ import { dayLabel } from "../../lib/day-dividers";
 import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
 import { ActionMenu } from "../shell/ActionMenu";
-import { ArrowDownIcon, ArrowLeftIcon, HashIcon, ListTodoIcon, MoreHorizontalIcon, PlusIcon } from "../shell/icons";
+import { ArrowDownIcon, ArrowLeftIcon, HashIcon, ListTodoIcon, MoreHorizontalIcon, PinIcon, PlusIcon } from "../shell/icons";
 import { RelativeTime } from "../shell/RelativeTime";
 import { ableToJoin, isBusyMember } from "../teams/TeamPane";
 import { useBoardReads } from "../teams/use-board-reads";
 import { ChannelAside, useFollowedEnd, type Beside } from "./ChannelAside";
-import { ChannelComposer } from "./ChannelComposer";
+import { ChannelComposer, draftIn } from "./ChannelComposer";
 import { ChannelDialog } from "./ChannelDialog";
 import { ChannelMessage, continues, Face } from "./ChannelMessage";
 import { ChannelNow } from "./ChannelNow";
@@ -21,11 +21,14 @@ import "./channels.css";
 const list = new Intl.ListFormat("en", { type: "conjunction" });
 
 /** What a channel in the list is up to: who is working there, or what was said last. */
-function Latest({ view: { channel, last, states } }: { view: ChannelView }) {
+function Latest({ view: { channel, last, stalled, states }, open }: { view: ChannelView; open: boolean }) {
   const named = (wanted: (state: TeamMemberState | undefined) => boolean) => channel.members.filter((member) => wanted(states[member.sessionId])).map((member) => member.name);
   const waiting = named((state) => state === "needs-you"), working = named(isBusyMember);
   if (waiting.length) return <small data-waiting>{list.format(waiting)} {waiting.length > 1 ? "need" : "needs"} you</small>;
   if (working.length) return <small><i className="channel-live" aria-hidden />{list.format(working)} working</small>;
+  if (stalled.length && !channel.paused && !channel.endedAt) return <small data-waiting>{list.format(stalled)} stopped</small>;
+  const draft = open ? undefined : draftIn(channel.id);
+  if (draft) return <small>Draft: {draft}</small>;
   if (!last) return <small>No messages yet</small>;
   return <small>{last.from === "capsule" ? last.text : `${last.from === "you" ? "You" : last.from}: ${last.text}`}</small>;
 }
@@ -55,7 +58,7 @@ export function ChannelsView() {
   const row = (view: ChannelView) => <li key={view.channel.id}>
     <button type="button" className="channel-link" aria-current={view === current ? "page" : undefined} data-unread={view.unread > 0 || undefined} onClick={() => open(view.channel.id)}>
       <HashIcon size={14} /><span>{view.channel.name}</span>{view.last ? <time><RelativeTime at={view.last.at} /></time> : null}
-      <Latest view={view} />
+      <Latest view={view} open={view === current} />
       {view.unread ? <em data-asked={view.asked > 0 || undefined} aria-label={view.asked ? `${view.unread} new, and an agent asks you something` : `${view.unread} new`}>{view.unread > 99 ? "99+" : view.unread}</em> : null}
     </button>
   </li>;
@@ -80,7 +83,7 @@ export function ChannelsView() {
 function OpenChannel({ view }: { view: ChannelView }) {
   const { api, setConfirm } = useWorkspace();
   const { apply, landed, open, remove, target, writable } = useChannels();
-  const { channel, states, unread } = view;
+  const { channel, stalled, states, unread } = view;
   const { id } = channel;
   const [page, setPage] = useState<ChannelPage>();
   const [error, setError] = useState<string>();
@@ -119,8 +122,8 @@ function OpenChannel({ view }: { view: ChannelView }) {
   const openTasks = tasks.filter((message) => message.task?.state === "open").length;
   const firstNew = posts.find((post) => post.seq > readTo && post.from !== "you")?.seq;
   const missed = left === undefined ? 0 : posts.filter((post) => post.seq > left).length;
-  const toggle = (kind: "tasks" | "agents") => setBeside(beside?.kind === kind ? undefined : { kind });
-  const showThread = (root: number) => { setBeside({ kind: "thread", root }); setOpened(new Set([...opened, root])); };
+  const toggle = (kind: "tasks" | "pinned" | "agents") => setBeside(beside?.kind === kind ? undefined : { kind });
+  const showThread = (root: number, at?: number) => { setBeside({ kind: "thread", root, at }); setOpened(new Set([...opened, root])); };
   useEffect(() => { if (target) { showThread(target); landed(); } }, [target]);
   const closeBeside = () => {
     const root = beside?.kind === "thread" ? beside.root : undefined;
@@ -135,12 +138,13 @@ function OpenChannel({ view }: { view: ChannelView }) {
     <div className="channel-main">
       <header className="channel-head">
         <button type="button" className="icon-btn channel-back" aria-label="All channels" title="All channels" onClick={() => open(undefined)}><ArrowLeftIcon size={15} /></button>
-        <div className="channel-title"><h2><HashIcon size={15} />{channel.name}</h2>{channel.goal ? <p title={channel.goal}>{channel.goal}</p> : null}</div>
+        <div className="channel-title"><h2><HashIcon size={15} /><span>{channel.name}</span></h2>{channel.goal ? <p title={channel.goal}>{channel.goal}</p> : null}</div>
         <button type="button" className="channel-tab" aria-pressed={beside?.kind === "tasks"} onClick={() => toggle("tasks")}><ListTodoIcon size={14} /><span>Tasks</span>{openTasks ? <em aria-label={`${openTasks} open`}>{openTasks}</em> : null}</button>
+        {page?.pinned.length || beside?.kind === "pinned" ? <button type="button" className="channel-tab" aria-pressed={beside?.kind === "pinned"} onClick={() => toggle("pinned")}><PinIcon size={14} /><span>Pinned</span>{page?.pinned.length ? <em>{page.pinned.length}</em> : null}</button> : null}
         <button type="button" className="channel-tab" aria-pressed={beside?.kind === "agents"} onClick={() => toggle("agents")}>{channel.members.length ? <span className="channel-faces" aria-hidden>{channel.members.slice(0, 4).map((member) => <Face key={member.name} name={member.name} members={channel.members} size={11} />)}</span> : null}<span>{channel.members.length === 1 ? "1 agent" : `${channel.members.length} agents`}</span></button>
         {writable ? <button type="button" className="icon-btn" aria-label="Channel options" title="Channel options" aria-haspopup="menu" aria-expanded={Boolean(menu)} onClick={(event) => setMenu(menu ? undefined : copyAnchor(event.currentTarget.getBoundingClientRect()))}><MoreHorizontalIcon size={15} /></button> : null}
         {menu ? <ActionMenu point={{ x: menu.left, y: menu.bottom }} anchor={menu} onClose={() => setMenu(undefined)}
-          items={[{ id: "edit", label: "Edit…", icon: "pencil" }, channel.endedAt ? { id: "restore", label: "Restore", icon: "refresh" } : { id: "archive", label: "Archive", icon: "archive" }, { id: "delete", label: "Delete…", icon: "trash", destructive: true }]}
+          items={[{ id: "edit", label: "Settings…", icon: "settings" }, channel.endedAt ? { id: "restore", label: "Restore", icon: "refresh" } : { id: "archive", label: "Archive", icon: "archive" }, { id: "delete", label: "Delete…", icon: "trash", destructive: true }]}
           onSelect={(choice) => {
             setMenu(undefined);
             if (choice === "edit") setEditing(true);
@@ -165,18 +169,19 @@ function OpenChannel({ view }: { view: ChannelView }) {
             {newDay ? <p className="channel-day"><span>{day}</span></p> : null}
             {post.seq === firstNew ? <p className="channel-day channel-new"><span>New</span></p> : null}
             <ChannelMessage message={post} channel={channel} states={states} joined={!newDay && post.seq !== firstNew && !before?.replies && continues(before, post)}
-              arrived={first !== undefined && post.seq > first} last={posts[index + 1]?.runId !== post.runId} news={(post.lastReply?.seq ?? 0) > readTo && post.lastReply?.from !== "you" && !opened.has(post.seq)} onThread={showThread} onYou={writable ? () => setBeside({ kind: "agents" }) : undefined} work={work.filter((item) => item.root === post.seq)} />
+              arrived={first !== undefined && post.seq > first} last={posts[index + 1]?.runId !== post.runId} news={(post.lastReply?.seq ?? 0) > readTo && post.lastReply?.from !== "you" && !opened.has(post.seq)} onThread={showThread} onRef={(ref) => showThread(ref.root, ref.seq)} onYou={writable ? () => setBeside({ kind: "agents" }) : undefined} work={work.filter((item) => item.root === post.seq)} />
           </Fragment>;
         })}
       </div></div>
       {left === undefined ? null : <div className="channel-latest"><button type="button" className="chip" onClick={() => { toEnd(); feed.ref.current?.focus(); }}><ArrowDownIcon size={12} />{missed ? `${missed} new` : "Latest"}</button></div>}
 
       {channel.endedAt ? <p className="channel-note"><span>This channel is archived. Its agents get no turns from it.</span>{writable ? <button type="button" className="chip" onClick={() => void apply(id, { type: "restore" })}>Restore</button> : null}</p>
-        : channel.paused ? <div className="channel-note" role="status"><span>{sanitizeUntrusted(channel.paused, { singleLine: true, maxChars: 200 })}</span>{writable ? <button type="button" className="chip" onClick={() => void apply(id, { type: "continue" })}>Continue</button> : null}</div> : null}
-      {channel.endedAt ? null : <ChannelNow view={view} work={work} shown={new Set(posts.map((post) => post.seq))} />}
+        : channel.paused ? <div className="channel-note" role="status"><span>{sanitizeUntrusted(channel.paused, { singleLine: true, maxChars: 200 })}</span>{writable ? <button type="button" className="chip" onClick={() => void apply(id, { type: "continue" })}>Continue</button> : null}</div>
+        : stalled.length ? <div className="channel-note" role="status"><span>{list.format(stalled)} stopped before finishing.</span>{writable ? <button type="button" className="chip" onClick={() => void apply(id, { type: "retry" })}>Try again</button> : null}</div> : null}
+      {channel.endedAt ? null : <ChannelNow view={view} work={work} posts={posts} onThread={showThread} />}
       {writable && !channel.endedAt ? <ChannelComposer channel={channel} onSent={() => { setReadTo(Number.MAX_SAFE_INTEGER); toEnd(); }} /> : null}
     </div>
-    {beside ? <ChannelAside view={view} beside={beside} tasks={tasks} work={work} show={(next) => next.kind === "thread" ? showThread(next.root) : setBeside(next)} close={closeBeside} /> : null}
+    {beside ? <ChannelAside view={view} beside={beside} tasks={tasks} pinned={page?.pinned ?? []} work={work} show={(next) => next.kind === "thread" ? showThread(next.root, next.at) : setBeside(next)} close={closeBeside} /> : null}
     {editing ? <ChannelDialog channel={channel} onClose={() => setEditing(false)} /> : null}
   </>;
 }

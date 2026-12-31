@@ -2963,8 +2963,8 @@ export class CapsuleEngine {
 
   private boardHost(): import("./channels.js").ChannelHost {
     const waiting = (sessionId: string) => this.followUps.get(sessionId).queue.find((item) => readWake(item.content));
-    const canSteer = (sessionId: string) => {
-      if (this.usingMock || this.settings.followUpBehavior !== "steer") return false;
+    const canSteer = (sessionId: string, followUps = this.settings.followUpBehavior) => {
+      if (this.usingMock || followUps !== "steer") return false;
       const session = this.repos.getSession(sessionId);
       return Boolean(session?.harnessId && session.openclawSessionKey && isDirectSessionKey(session.openclawSessionKey) && this.speakingRun(sessionId) && this.direct.canSteer(session.openclawSessionKey));
     };
@@ -3037,7 +3037,7 @@ export class CapsuleEngine {
       canSteer,
       steerWake: async (sessionId, content) => {
         const run = this.speakingRun(sessionId);
-        if (!run || !canSteer(sessionId)) return undefined;
+        if (!run || !canSteer(sessionId, "steer")) return undefined;
         // Persist before awaiting transport so a crash mid-delivery reconciles once on restart.
         const entry = { id: createId("steer"), runId: run.id, content };
         this.savePendingSteers(sessionId, [...this.readPendingSteers(sessionId), entry]);

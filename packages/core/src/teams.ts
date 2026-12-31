@@ -1,7 +1,7 @@
 import {
   channelBrief, channelNews, channelWakePrompt, createId, isChannel, memberName, readMentions, readWake, sender, teamBrief, wakeMessageSeqs, wakePrompt,
   TEAM_BOARD_PAGE, TEAM_MAX, TEAM_MESSAGE_LIMIT, TEAM_WAKE_LIMIT,
-  type ChannelNews, type HarnessId, type Project, type Run, type Session, type StartTeamInput, type Team, type TeamCandidate,
+  type ChannelNews, type FollowUpBehavior, type HarnessId, type Project, type Run, type Session, type StartTeamInput, type Team, type TeamCandidate,
   type TeamMember, type TeamMemberState, type TeamMessage, type TeamOp, type TeamTask, type TeamView, type ThreadOrigin,
 } from "@capsule/shared";
 import { titleFromPrompt } from "@capsule/sessions";
@@ -41,7 +41,7 @@ export interface TeamHost {
   dropWake(sessionId: string): void;
   wakeWaiting(sessionId: string): boolean;
   /** Whether a person's channel message may join this conversation's running turn right now. */
-  canSteer?(sessionId: string): boolean;
+  canSteer?(sessionId: string, followUps?: FollowUpBehavior): boolean;
   /** Send a channel wake into the running turn; undefined if the turn could not take it. */
   steerWake?(sessionId: string, content: string): Promise<{ runId: string; read: boolean } | undefined>;
   /** Channel wake prompts persisted on `kind: "steer"` messages for `runId`. */
@@ -165,6 +165,18 @@ export class Teams {
     const missed = this.missed(team);
     this.save({ ...team, wakes: 0, paused: undefined, stopped: undefined });
     this.tell(team.id, this.wake(team.id, missed, true));
+  }
+
+  /** Whose last turn did not finish and left something unanswered. That waits until the person says to try again. */
+  stalled(team: Team): TeamMember[] {
+    return team.members.filter((member) => {
+      const run = this.host.latestRun(member.sessionId);
+      return run && STOPPED.has(run.status) && this.pendingTags(team, member).length > 0;
+    });
+  }
+
+  retry(team: Team): void {
+    this.tell(team.id, this.wake(team.id, this.stalled(team).map((member) => member.name), true));
   }
 
   /** Free to go on, without the work the person stopped. */
@@ -396,7 +408,7 @@ export class Teams {
       const member = team.members.find((item) => item.name === name);
       if (!member || team.endedAt) continue;
       // Only a person's channel tag may join an active turn; another agent's tag always waits.
-      if (isChannel(team) && byPerson && tagSeq !== undefined && this.host.canSteer?.(member.sessionId) && this.host.steerWake) {
+      if (isChannel(team) && byPerson && tagSeq !== undefined && this.host.canSteer?.(member.sessionId, team.followUps) && this.host.steerWake) {
         const target = this.messageAt(team.id, tagSeq);
         if (target) {
           const prompt = this.wakeText(team, member, [target]);
@@ -478,8 +490,9 @@ export class Teams {
     const next = uniqueSorted([...this.pendingTags(team, member), ...addSeqs]);
     const patch = { waiting: next.length ? next : undefined, wakeFrom: undefined };
     const waiting = this.host.wakeWaiting(member.sessionId);
-    if (!waiting && !byPerson && (team.paused || team.wakes >= TEAM_WAKE_LIMIT)) {
-      const paused = team.paused ?? `The ${isChannel(team) ? "agents here" : "team"} started ${TEAM_WAKE_LIMIT} turns on ${isChannel(team) ? "their own and now wait" : "its own and now waits"} for the person.`;
+    const limit = team.wakeLimit ?? TEAM_WAKE_LIMIT;
+    if (!waiting && !byPerson && (team.paused || team.wakes >= limit)) {
+      const paused = team.paused ?? `The ${isChannel(team) ? "agents here" : "team"} started ${limit} ${limit === 1 ? "turn" : "turns"} on ${isChannel(team) ? "their own and now wait" : "its own and now waits"} for the person.`;
       this.saveMember({ ...team, paused }, member, patch);
       return undefined;
     }
@@ -673,7 +686,7 @@ export class Teams {
     if (run?.status === "running" || run?.status === "queued") return "working";
     if (this.host.wakeWaiting(member.sessionId)) return "queued";
     if (!run) return "not-started";
-    return run.status === "failed" || run.status === "blocked" || run.status === "cancelled" ? "stopped" : "idle";
+    return STOPPED.has(run.status) ? "stopped" : "idle";
   }
 
   save(team: Team): void {
@@ -687,6 +700,8 @@ export class Teams {
     return team;
   }
 }
+
+const STOPPED: ReadonlySet<Run["status"]> = new Set(["failed", "blocked", "cancelled"]);
 
 function stuckLine({ name, why }: Stuck): string {
   return `@${name} gets no turn: ${why}.`;

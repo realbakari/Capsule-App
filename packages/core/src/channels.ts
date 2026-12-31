@@ -1,6 +1,6 @@
 import {
-  channelRecipients, createId, isChannel, isChannelTurn, memberName, messagePreview, readMentions, sender,
-  CHANNEL_MEMBER_MAX, CHANNEL_PAGE, CHANNEL_PAGE_MAX, TEAM_MESSAGE_LIMIT,
+  CHANNEL_DOORBELL, channelRecipients, createId, isChannel, isChannelTurn, memberName, messageNumbers, messagePreview, readMentions, sender,
+  CHANNEL_MEMBER_MAX, CHANNEL_PAGE, CHANNEL_PAGE_MAX, CHANNEL_PIN_MAX, TEAM_MESSAGE_LIMIT,
   type Channel, type ChannelCandidate, type ChannelOp, type ChannelPage, type ChannelPost, type ChannelView,
   type CreateChannelInput, type TeamMember, type TeamMessage, type TeamTask,
 } from "@capsule/shared";
@@ -31,7 +31,6 @@ export interface ChannelHost extends TeamHost {
 /** The most messages one read of the channel returns. */
 const READ_PAGE = 30;
 const TASK_EXCERPT = 200;
-const DOORBELL = "Naming an agent costs a turn, so name only who acts next, and point to messages by number.";
 const titleIn = (channel: string) => `#${channel} · `;
 
 export class Channels {
@@ -64,7 +63,7 @@ export class Channels {
       case "seen": this.teams.save({ ...channel, seenTo: this.last(id) }); break;
       case "edit":
         if (op.name !== channel.name) this.assertFree(op.name);
-        this.teams.save({ ...channel, name: op.name, goal: op.topic });
+        this.teams.save({ ...channel, name: op.name, goal: op.topic, notify: op.notify, wakeLimit: op.wakeLimit, followUps: op.followUps });
         // Their conversations are called after the channel, unless the person renamed them.
         for (const { sessionId } of channel.members) {
           const title = this.host.session(sessionId)?.title, was = titleIn(channel.name);
@@ -84,11 +83,19 @@ export class Channels {
         break;
       }
       case "task": this.setTask(channel, op.seq, op.state); break;
-      case "add": case "continue": case "post":
+      case "pin": {
+        if (!this.host.message(id, op.seq)) throw new Error("That message no longer exists.");
+        const others = (channel.pins ?? []).filter((seq) => seq !== op.seq);
+        if (op.pinned && others.length >= CHANNEL_PIN_MAX) throw new Error(`A channel has at most ${CHANNEL_PIN_MAX} pinned messages. Unpin one first.`);
+        this.teams.save({ ...channel, pins: op.pinned ? [...others, op.seq] : others });
+        break;
+      }
+      case "add": case "continue": case "retry": case "post":
         this.host.assertWorkAllowed();
         if (channel.endedAt) throw new Error("This channel is archived. Restore it to write in it.");
         if (op.type === "add") await this.add(channel, op.member);
         else if (op.type === "post") this.say(channel, op);
+        else if (op.type === "retry") this.teams.retry(channel);
         else this.teams.resume(channel);
     }
     return this.view(this.require(id));
@@ -96,15 +103,25 @@ export class Channels {
 
   /** The newest posts that begin a thread, and the channel's tasks. */
   read(id: string, limit = CHANNEL_PAGE): ChannelPage {
-    this.require(id);
+    const { pins = [] } = this.require(id);
     const wanted = Math.min(Math.max(1, limit), CHANNEL_PAGE_MAX);
     const posts = this.host.posts(id, wanted + 1);
-    return { posts: posts.slice(-wanted), more: posts.length > wanted, tasks: this.host.tasks(id) };
+    const pinned = pins.map((seq) => this.host.message(id, seq)).filter((message) => message !== undefined).reverse();
+    return { posts: this.pointed(id, posts.slice(-wanted)), more: posts.length > wanted, tasks: this.host.tasks(id), pinned };
   }
 
   readThread(id: string, root: number): TeamMessage[] {
     this.require(id);
-    return this.host.thread(id, root);
+    return this.pointed(id, this.host.thread(id, root));
+  }
+
+  /** Each message with those its text points to by number. A number that is not in this channel stays plain words. */
+  private pointed<T extends TeamMessage>(id: string, messages: T[]): T[] {
+    return messages.map((message) => {
+      const refs = messageNumbers(message.text).map((seq) => this.host.message(id, seq)).filter((other) => other !== undefined)
+        .map(({ seq, thread, from, text }) => ({ seq, root: thread ?? seq, from, text: messagePreview(text, 160) }));
+      return refs.length ? { ...message, refs } : message;
+    });
   }
 
   /** The channel and its messages go. The conversations its agents worked in stay. */
@@ -123,7 +140,7 @@ export class Channels {
     switch (name) {
       case "channel_members": {
         const states = this.teams.states(channel);
-        return { ok: true, detail: `You are @${me.name} in #${channel.name}.`, data: channel.members.map((member) => ({ name: member.name, ...(member.projectId ? { project: this.host.projectName(member.projectId) } : {}), ...(member.role ? { role: member.role } : {}), state: states[member.sessionId] })) };
+        return { ok: true, detail: `You are @${me.name} in #${channel.name}.`, data: channel.members.map((member) => ({ name: member.name, ...(member.harnessId ? { agent: member.harnessId } : {}), ...(member.projectId ? { project: this.host.projectName(member.projectId) } : {}), ...(member.role ? { role: member.role } : {}), state: states[member.sessionId] })) };
       }
       case "channel_read": return this.readAs(channel, me, args);
       case "channel_post": {
@@ -152,7 +169,7 @@ export class Channels {
         if (thread !== undefined) this.teams.settle(channel.id, sessionId, thread, finishing ? Math.max(replyTo ?? 0, finishing.seq) : replyTo);
         if (finishing) this.teams.refresh(channel.id, finishing.task!.owner ?? me.name);
         const lead = finishing ? `Task ${finishing.seq} is done.` : `Posted as ${message.task ? "task" : "message"} ${message.seq}.`;
-        return { ok: true, detail: `${lead}${mentions.length || !finishing ? ` ${this.teams.outcome(channel.id, mentions, stuck)}` : ""}${mentions.some((item) => item !== "you") ? ` ${DOORBELL}` : ""}` };
+        return { ok: true, detail: `${lead}${mentions.length || !finishing ? ` ${this.teams.outcome(channel.id, mentions, stuck)}` : ""}${mentions.some((item) => item !== "you") ? ` ${CHANNEL_DOORBELL}` : ""}` };
       }
       case "channel_tasks":
         return { ok: true, detail: "Open tasks first, then the latest finished, each in short. Read a task's number as `thread` for all of it.", data: this.host.tasks(channel.id).map(taskLine) };
@@ -245,7 +262,7 @@ export class Channels {
   private view(channel: Channel): ChannelView {
     const states = this.teams.states(channel), last = this.host.messages(channel.id, 0, 1).at(-1);
     return {
-      channel, states, answering: this.answering(channel, states), ...this.host.countUnread(channel.id, channel.seenTo ?? 0),
+      channel, states, stalled: this.teams.stalled(channel).map((member) => member.name), answering: this.answering(channel, states), ...this.host.countUnread(channel.id, channel.seenTo ?? 0),
       ...(last ? { last: { from: last.from, text: messagePreview(last.text, 120), at: last.createdAt } } : {}),
     };
   }

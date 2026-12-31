@@ -1,7 +1,7 @@
 import { ownWords } from "./quotes.js";
 import {
   messagePreview, quoteMessage, readMentions, readTeamCandidate, readTeamText, TEAM_MESSAGE_LIMIT,
-  type Team, type TeamCandidate, type TeamMemberState, type TeamMessage, type TeamTask,
+  type ChannelSettings, type Team, type TeamCandidate, type TeamMemberState, type TeamMessage, type TeamTask,
 } from "./teams.js";
 export { messagePreview };
 import type { HarnessId } from "./harness.js";
@@ -22,8 +22,10 @@ export type ChannelOp =
   | { type: "task"; seq: number; state: TeamTask["state"] }
   | { type: "add"; member: ChannelCandidate }
   | { type: "remove"; name: string }
-  | { type: "edit"; name: string; topic: string }
-  | { type: "seen" | "stop" | "continue" | "archive" | "restore" };
+  | { type: "edit"; name: string; topic: string } & ChannelSettings
+  | { type: "pin"; seq: number; pinned: boolean }
+  /** `retry` starts again whoever is in `ChannelView.stalled`. */
+  | { type: "seen" | "stop" | "continue" | "retry" | "archive" | "restore" };
 
 export interface ChannelView {
   channel: Channel;
@@ -33,21 +35,24 @@ export interface ChannelView {
   asked: number;
   /** The thread each agent at work, or about to be, was asked in, by its conversation. */
   answering: Record<string, number>;
+  /** Agents whose last turn did not finish, and who still have something to answer. */
+  stalled: string[];
   /** What was said last, on one line. */
   last?: { from: string; text: string; at: string };
 }
 /** A message that begins a thread, with what was said below it. */
 export interface ChannelPost extends TeamMessage { replies: number; lastReply?: { seq: number; at: string; from: string; /** How it begins. */ text: string; runId?: string } }
-export interface ChannelPage { posts: ChannelPost[]; /** Older ones are stored and not here. */ more: boolean; /** Open tasks, then the latest finished. */ tasks: TeamMessage[] }
+export interface ChannelPage { posts: ChannelPost[]; /** Older ones are stored and not here. */ more: boolean; /** Open tasks, then the latest finished. */ tasks: TeamMessage[]; /** The latest pinned first. */ pinned: TeamMessage[] }
 
 /** What an agent just wrote, sent with the change it made so whoever is elsewhere can be told in its own words. */
 export interface ChannelNews { channelId: string; channel: string; /** The thread it is in. */ thread?: number; from: string; sessionId: string; harnessId: HarnessId; text: string; /** It names the person. */ asks: boolean }
 
-/** Undefined for a team's own board, and for what the person or Capsule wrote. */
+/** Undefined for a team's own board, for what the person or Capsule wrote, and for what the channel keeps quiet about. */
 export function channelNews(team: Team | undefined, { from, mentions, text, thread }: TeamMessage): ChannelNews | undefined {
   const member = team?.members.find((item) => item.name === from);
-  if (!team || !isChannel(team) || !member) return undefined;
-  return { channelId: team.id, channel: team.name, ...(thread ? { thread } : {}), from, sessionId: member.sessionId, harnessId: member.harnessId, text: messagePreview(text, 280), asks: mentions.includes("you") };
+  const asks = mentions.includes("you");
+  if (!team || !isChannel(team) || !member || team.notify === "none" || team.notify === "asks" && !asks) return undefined;
+  return { channelId: team.id, channel: team.name, ...(thread ? { thread } : {}), from, sessionId: member.sessionId, harnessId: member.harnessId, text: messagePreview(text, 280), asks };
 }
 
 /** Who wrote, and where: the first line of a bubble and of a desktop notification. */
@@ -56,6 +61,8 @@ export const saidBy = ({ from, channel, asks }: ChannelNews) => `${from} ${asks 
 export const CHANNEL_NAME_LIMIT = 40;
 export const CHANNEL_TOPIC_LIMIT = 500;
 export const CHANNEL_MEMBER_MAX = 8;
+export const CHANNEL_PIN_MAX = 20;
+export const CHANNEL_WAKE_LIMIT_MAX = 200;
 export const CHANNEL_PAGE = 60;
 export const CHANNEL_PAGE_MAX = 1_200;
 
@@ -64,6 +71,10 @@ export function channelName(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   return value.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").slice(0, CHANNEL_NAME_LIMIT).replace(/^-+|-+$/g, "") || undefined;
 }
+
+/** Message numbers a text points to, such as `#12`. Not a pull request or an issue, which are numbered elsewhere. */
+export const messageNumbers = (text: string): number[] => [...new Set([...text.matchAll(MESSAGE_NUMBER)].map((match) => Number(match[1])))];
+export const MESSAGE_NUMBER = /(?<![\w#&/])(?<!\b(?:PRs?|pull requests?|issues?|MRs?)\s)#(\d{1,9})(?![\w-])/giu;
 
 /** Who a message from the person starts: those it names, or in a thread the agent that last wrote there, or was last asked. */
 export function channelRecipients(text: string, channel: Channel, thread: readonly TeamMessage[] = []): string[] {
@@ -96,7 +107,7 @@ export function readChannelOp(value: unknown): ChannelOp | undefined {
   if (!value || typeof value !== "object") return undefined;
   const op = value as Record<string, unknown>;
   switch (op.type) {
-    case "seen": case "stop": case "continue": case "archive": case "restore": return { type: op.type };
+    case "seen": case "stop": case "continue": case "retry": case "archive": case "restore": return { type: op.type };
     case "post": {
       const text = readTeamText(op.text, TEAM_MESSAGE_LIMIT), replyTo = seq(op.replyTo);
       if (!text || op.replyTo !== undefined && !replyTo || op.task !== undefined && op.task !== true) return undefined;
@@ -109,8 +120,15 @@ export function readChannelOp(value: unknown): ChannelOp | undefined {
     case "add": { const member = candidate(op.member); return member ? { type: "add", member } : undefined; }
     case "remove": { const name = readTeamText(op.name, 128); return name ? { type: "remove", name } : undefined; }
     case "edit": {
-      const name = channelName(op.name), about = topic(op.topic);
-      return name && about !== undefined ? { type: "edit", name, topic: about } : undefined;
+      const name = channelName(op.name), about = topic(op.topic), { notify, wakeLimit, followUps } = op;
+      if (!name || about === undefined) return undefined;
+      if (notify !== undefined && notify !== "asks" && notify !== "none" || followUps !== undefined && followUps !== "queue" && followUps !== "steer") return undefined;
+      if (wakeLimit !== undefined && !(seq(wakeLimit) && (wakeLimit as number) <= CHANNEL_WAKE_LIMIT_MAX)) return undefined;
+      return { type: "edit", name, topic: about, ...(notify ? { notify } : {}), ...(wakeLimit ? { wakeLimit: wakeLimit as number } : {}), ...(followUps ? { followUps } : {}) };
+    }
+    case "pin": {
+      const at = seq(op.seq);
+      return at && typeof op.pinned === "boolean" ? { type: "pin", seq: at, pinned: op.pinned } : undefined;
     }
     default: return undefined;
   }
@@ -128,6 +146,7 @@ export function channelBrief(channel: Channel, sessionId: string, projectName: (
     `You are @${me.name} in #${channel.name}, a lasting channel where the person and coding agents work together. The agents may be in different projects. Change files only in your own folder.`,
     ...(channel.goal ? [`What the channel is for:\n${channel.goal}`] : []),
     who.join("\n"),
+    ...(channel.pins?.length ? [`The person pinned ${channel.pins.map((pin) => `#${pin}`).join(", ")}. Read each with \`channel_read\` and \`thread\` before you start.`] : []),
     "Use the capsule-channel tools. `channel_post` writes in the channel: pass `reply_to` with a message's number to answer in its thread. Naming someone with @ starts a turn for them, so name only who acts next. Point to a message by its number, and do not paste or retell another agent's report. `@you` asks the person. `channel_read` gives what is new to you; pass `before` for older messages, or `thread` for one whole thread.",
     "To hand over work, post a separate `task` for each job (if a message holds several jobs, split them) and name its owner. To finish a task, pass `finish_task` with its number on `channel_post` alongside what you did and how you checked it; only its owner or the agent that asked may finish it. When a reviewer passes work, name the owner so they get a turn to finish it. `channel_tasks` lists them in short.",
     "If you post nothing during a turn, your reply is posted in the thread you were named in.",
