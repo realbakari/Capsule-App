@@ -65,8 +65,8 @@ app.whenReady().then(async () => {
       await waitFor("!document.querySelector('.site-theme').hidden");
       const downloads = await evaluate("[...document.querySelectorAll('.site-download-grid a.site-btn')].map((link) => link.href)");
       assert.equal(downloads.length, 2);
-      assert.match(downloads[0], /\/releases\/download\/v0\.25\.1\/Capsule-0\.25\.1-arm64\.dmg$/);
-      assert.match(downloads[1], /\/releases\/download\/v0\.25\.1\/Capsule-0\.25\.1-x64-setup\.exe$/);
+      assert.match(downloads[0], /\/releases\/download\/v0\.26\.0\/Capsule-0\.26\.0-arm64\.dmg$/);
+      assert.match(downloads[1], /\/releases\/download\/v0\.26\.0\/Capsule-0\.26\.0-x64-setup\.exe$/);
       assert.equal(await evaluate("document.querySelector('.site-hero .site-btn-primary').href"), downloads[/Windows/.test(await evaluate("navigator.userAgent")) ? 1 : 0]);
       assert.equal(await evaluate("Boolean(document.querySelector('.app')) || 'capsule' in window"), false, "The app reached the public page");
 

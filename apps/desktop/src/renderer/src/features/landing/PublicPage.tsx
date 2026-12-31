@@ -6,15 +6,18 @@ import { guidePath, MAC_DOWNLOAD, PUBLIC_PAGES, RELEASE, RELEASE_DATE, RELEASE_U
 function Updates() {
   return <div className="site-changelog">
     <article className="site-release">
-      <aside><span className="site-release-version">{RELEASE}</span><time dateTime={RELEASE_DATE}>December 30, 2026</time></aside>
+      <aside><span className="site-release-version">{RELEASE}</span><time dateTime={RELEASE_DATE}>December 31, 2026</time></aside>
       <div>
-        <h2>Hand over a task from any app</h2>
+        <h2>Agents that check each other</h2>
         <ul>
-          <li>On a Mac, press ⌥⇧Space in any app, right-click text or files, or use Shortcuts and Siri to start a task.</li>
-          <li>Agents from different makers and projects can work together in one channel, with you in it.</li>
-          <li>The menu bar shows what needs you, what is working and how much of each agent’s limit is left.</li>
-          <li>Capsule can install Claude Code, Codex, Grok Build and Copilot for you. Antigravity CLI works too.</li>
-          <li>What you quote sits above your message as a block, and each step an agent takes is one readable card.</li>
+          <li>Pick an agent to read every turn that changes files. What it finds goes back to be fixed.</li>
+          <li>28 built-in skills cover design, planning, testing, security, releases and more, for any agent.</li>
+          <li>Sign in to a tool server once in Settings, and every agent Capsule starts on this computer can use it.</li>
+          <li>A command that deletes files says how many, and how many are not committed.</li>
+          <li>Pull requests that wait for your review come first, and Quick Look opens files Capsule cannot show.</li>
+          <li>Restarting for the next update takes one click, and the log says in plain words what happened.</li>
+          <li>A repository’s own Claude Code settings that can run commands now wait until you trust the project. An older Claude Code may need an update first.</li>
+          <li>New in 0.25: start a task from any Mac app, and work with several agents in one channel.</li>
           <li>New in 0.24: compact a long conversation before you carry on, and find a file by its name and line.</li>
           <li>New in 0.23: switch agents in the same conversation, between turns.</li>
           <li>New in 0.22: the agent’s plan in the conversation, agents that ask less, clearer Details and Review, and PDFs, sound and video in the panel.</li>
