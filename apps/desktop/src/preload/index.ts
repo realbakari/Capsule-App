@@ -431,6 +431,8 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.steerHarness, sessionId, instruction),
   closeHarness: (sessionId: string) => ipcRenderer.invoke(IPC_CHANNELS.closeHarness, sessionId),
   harnessStatus: (sessionId: string) => ipcRenderer.invoke(IPC_CHANNELS.harnessStatus, sessionId),
+  contextBreakdown: (sessionId: string) => ipcRenderer.invoke(IPC_CHANNELS.contextBreakdown, sessionId),
+  stopBackgroundTask: (sessionId: string, taskId: string) => ipcRenderer.invoke(IPC_CHANNELS.stopBackgroundTask, sessionId, taskId),
   setHarnessOption: (patch: unknown) => ipcRenderer.invoke(IPC_CHANNELS.setHarnessOption, patch),
   controlBackgroundBrowser: (owner: string, command: import("@capsule/shared").BackgroundBrowserCommand) => ipcRenderer.invoke(IPC_CHANNELS.controlBackgroundBrowser, owner, command),
   inspectBackgroundBrowser: (owner: string) => ipcRenderer.invoke(IPC_CHANNELS.inspectBackgroundBrowser, owner),

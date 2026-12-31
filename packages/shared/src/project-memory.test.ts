@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NOTE_CONTEXT_LIMIT, NOTE_TEXT_LIMIT, notesForAgent, readNoteText, readProjectNoteOp, rememberCommand, sameNote, type ProjectNote } from "./project-memory.js";
-import { readSecondOpinion, secondOpinionPrompt, secondOpinionReturn } from "./second-opinion.js";
+import { isTurnReview, readFindings, readSecondOpinion, readVerdict, secondOpinionAgain, secondOpinionPrompt, secondOpinionReturn } from "./second-opinion.js";
 import { standingPreamble } from "./style.js";
 import { sanitizeUntrusted } from "./untrusted.js";
 
@@ -66,4 +66,15 @@ describe("a second opinion", () => {
 
 it("refuses every key shape the composer warns about", () => {
   for (const key of [`glpat-${"a1".repeat(10)}`, `npm_${"a1".repeat(18)}`, `AIza${"a1b".repeat(12).slice(0, 35)}`, `ASIA${"A1".repeat(8)}`]) expect(readNoteText(`Deploy with ${key}`), key.slice(0, 6)).toHaveProperty("error");
+});
+
+it("reads a verdict only from the last line, and takes it off the findings", () => {
+  expect(readVerdict("One bug.\n\n**Verdict: fix**\n")).toEqual({ verdict: "fix", findings: "One bug." });
+  expect(readVerdict("Fine.\nVerdict: `clear`.")).toEqual({ verdict: "clear", findings: "Fine." });
+  expect(readVerdict("Verdict: fix\n\nThen again, I am not sure.").verdict).toBeUndefined();
+  expect(readVerdict("Verdict: fix or clear").verdict).toBeUndefined();
+  expect(isTurnReview(secondOpinionPrompt({ verdict: true })) && isTurnReview(secondOpinionAgain({ reply: "Done" }))).toBe(true);
+  expect(isTurnReview(secondOpinionPrompt({}))).toBe(false);
+  expect(readFindings(secondOpinionReturn("Codex", "One bug."))).toEqual({ from: "Codex", text: "One bug." });
+  expect(readFindings("Please look at this")).toBeUndefined();
 });

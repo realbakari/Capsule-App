@@ -126,11 +126,19 @@ describe("a burst of notices", () => {
     expect(coalesceNotices([
       { kind: "needs-approval", sessionId: "a", threadTitle: "Login", detail: "Claude wants to run make" },
       { kind: "finished", sessionId: "a", threadTitle: "Login" },
-    ])).toEqual({ title: "Login", body: "Finished", sessionId: "a" });
+    ])).toEqual({ title: "Login", body: "Finished", sessionId: "a", reply: true });
     expect(coalesceNotices([
       { kind: "finished", sessionId: "a", threadTitle: "Login" },
       { kind: "needs-approval", sessionId: "a", threadTitle: "Login", detail: "Claude wants to run make" },
     ])).toEqual({ title: "Login", body: "Needs your approval: Claude wants to run make", sessionId: "a" });
+  });
+
+  it("takes a reply only for one conversation whose turn has ended", () => {
+    const takes = (...notices: Parameters<typeof coalesceNotices>[0][number][]) => coalesceNotices(notices)?.reply === true;
+    const finished = { kind: "finished" as const, sessionId: "a", threadTitle: "Docs" };
+    expect([takes(finished), takes({ ...finished, kind: "failed" })]).toEqual([true, true]);
+    // A side chat's notice opens the conversation beside it, so the words would go to the wrong agent.
+    expect([takes({ ...finished, side: true }), takes({ ...finished, kind: "question" }), takes({ ...finished, kind: "usage-limit" }), takes(finished, { ...finished, sessionId: "b" })]).toEqual([false, false, false, false]);
   });
 
   it("counts finishes when nothing needs you", () => {

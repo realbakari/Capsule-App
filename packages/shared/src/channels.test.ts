@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { channelBrief, channelName, channelNews, channelRecipients, channelWakePrompt, messagePreview, readChannelOp, readCreateChannel, readWake, saidBy, turnPrompt, type Channel } from "./channels.js";
+import { channelBrief, channelName, channelNews, channelRecipients, channelWakePrompt, messagePreview, readChannelOp, readCreateChannel, readWake, relaysOthers, saidBy, turnPrompt, type Channel } from "./channels.js";
 import { wakePrompt, type TeamMessage } from "./teams.js";
 
 const channel: Channel = {
@@ -50,6 +50,16 @@ describe("channels", () => {
     expect(brief).toContain("- @claude, in the project Site\n- @codex, in the project Service: Service");
     expect(brief).toContain("cannot approve anything");
     expect(channelBrief(channel, "z", () => undefined)).toBeUndefined();
+  });
+
+  it("knows whose words a message holds", () => {
+    const message = (from: string): TeamMessage => ({ teamId: "t", seq: 1, from, text: "Fix the login.", mentions: [], createdAt: "" });
+    const others = (content: string, more = {}) => relaysOthers({ content, automatic: true, ...more });
+    expect(relaysOthers({ content: "Fix it" })).toBe(false);
+    expect(others("Update the changelog", { scheduled: true })).toBe(false);
+    expect(others("pnpm test failed")).toBe(true);
+    expect(others(wakePrompt([message("claude")]))).toBe(true);
+    expect(others(wakePrompt([message("you")]))).toBe(false);
   });
 
   it("refuses what the window should never send", () => {

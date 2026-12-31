@@ -4,6 +4,7 @@ import {
   type Team, type TeamCandidate, type TeamMemberState, type TeamMessage, type TeamTask,
 } from "./teams.js";
 import type { HarnessId } from "./harness.js";
+import { readFindings } from "./second-opinion.js";
 import { sanitizeUntrusted } from "./untrusted.js";
 
 /**
@@ -157,9 +158,16 @@ export function readWake(content: string): { from: string; text: string } | unde
   return wake ? { from: wake[2] ?? "the team", text: content.slice(wake[0].length) } : undefined;
 }
 
+/** Whether a message holds words that are not the person's: another agent's, a hook's or a check's. */
+export function relaysOthers({ content, automatic, scheduled }: { content: string; automatic?: true; scheduled?: true }): boolean {
+  return Boolean(automatic && !scheduled) && (!readWake(content) || /^\*\*@/mu.test(content));
+}
+
 /** What started a turn, for a list that has one line for it: the person's prompt as it is, or the words of the messages that did. */
 export function turnPrompt(content: string): string {
   const wake = readWake(content);
+  const findings = readFindings(content);
+  if (findings) return `${findings.from}: ${findings.text}`;
   if (!wake) return ownWords(content);
   return `${wake.from.replace(/^the t/u, "T")}: ${wake.text.split("\n").filter((line) => line.startsWith("> ")).map((line) => line.slice(2)).join(" ")}`;
 }

@@ -3,7 +3,7 @@ import type { AcpConfigOption } from "@capsule/shared";
 
 export const CLAUDE_PERMISSIONS = [
   { value: "default", name: "Supervised", description: "Ask before actions that need permission." },
-  { value: "acceptEdits", name: "Auto-accept edits", description: "Allow edits; ask before other restricted actions." },
+  { value: "acceptEdits", name: "Auto-accept edits", description: "Allow edits, and moving or deleting files in the folder. Ask before other restricted actions." },
   { value: "bypassPermissions", name: "Full access", description: "Allow tools without permission prompts." },
 ] satisfies Array<{ value: PermissionMode; name: string; description: string }>;
 

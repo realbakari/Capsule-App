@@ -21,7 +21,7 @@ it("looks up the turns in progress without loading thousands of finished ones", 
     engine.events.on("run", () => { engine.listActiveRuns(); });
     for (let index = 0; index < 100; index++) engine.events.emit("run", repos.getRun("live"));
     expect(engine.listActiveRuns().map((run) => run.id)).toEqual(["live"]);
-    await expect(engine.prepareForUpdate()).rejects.toThrow("Finish or stop active turns");
+    await expect(engine.prepareForUpdate()).rejects.toThrow("when your agents finish");
     expect(everything.mock.calls.filter(([sessionId]) => sessionId === undefined)).toEqual([]);
   } finally { await engine.stop(); rmSync(directory, { recursive: true, force: true }); }
 });

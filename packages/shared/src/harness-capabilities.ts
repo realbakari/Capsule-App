@@ -41,7 +41,7 @@ export function harnessCapabilities(input: { harness?: HarnessStatus; session?: 
       ? directBrowser
       : unavailable("Capsule does not inject its browser tools into Gateway agents. Browse manually here, or configure browser tools on the Gateway."),
     permissions: route === "direct"
-      ? agentControls(session, currentStatus).permissions ? available("Choose the agent's reported permissions in the composer. Changes apply to this conversation.")
+      ? agentControls(session, currentStatus).permissions ? available("Choose the agent’s reported permissions in the composer. Changes apply to this conversation.")
         : limited("This agent has no separate permission selector. Its reported Agent mode may control approvals; otherwise approval requests appear in the conversation.")
       : limited("Gateway Full access approves tools automatically; Read-only refuses tools that require approval because this route cannot show a prompt."),
   };

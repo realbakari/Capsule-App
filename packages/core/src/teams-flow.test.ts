@@ -198,7 +198,7 @@ describe("a second opinion", { timeout: 60_000 }, () => {
     await engine.sendMessage({ sessionId: source.id, content: "Add a greeting" });
     await quiet(engine, [source.id]);
     const review = await engine.startSecondOpinion({ sessionId: source.id, harnessId: "claude" });
-    expect(review).toMatchObject({ harnessId: "claude", permissionProfile: "strict", turnMode: "plan", origin: { kind: "review", sessionId: source.id } });
+    expect(review).toMatchObject({ harnessId: "claude", permissionProfile: "default", turnMode: "plan", origin: { kind: "review", sessionId: source.id } });
     expect(engine.listRuns(review.id)[0]!.prompt).toContain("Add a greeting");
     await quiet(engine, [review.id]);
     expect(engine.returnSecondOpinion(review.id).id).toBe(source.id);

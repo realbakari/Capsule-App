@@ -655,4 +655,13 @@ export const MIGRATIONS: Migration[] = [
     sql: "",
     run: (db) => addColumnIfMissing(db, "runs", "model", "TEXT"),
   },
+  {
+    // The agent that checks each change in a project, and what it made of a turn.
+    version: 154,
+    sql: "",
+    run: (db) => {
+      addColumnIfMissing(db, "projects", "checked_by", "TEXT");
+      addColumnIfMissing(db, "runs", "review", "TEXT");
+    },
+  },
 ];

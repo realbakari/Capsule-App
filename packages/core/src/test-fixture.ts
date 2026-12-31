@@ -35,7 +35,7 @@ export function engineIn(dir: string, options: Partial<CapsuleEngineOptions> = {
 
 /** The same, with its settings under `profile/home/.capsule` and no stored secrets. */
 export function profileEngine(profile: string, safeMode?: boolean): CapsuleEngine {
-  const engine = engineIn(profile, { configDir: path.join(profile, "home", ".capsule"), safeMode });
+  const engine = engineIn(profile, { configDir: path.join(profile, "home", ".capsule"), safeMode, skillsDir: path.resolve(import.meta.dirname, "../../../apps/desktop/skills") });
   for (const method of ["get", "set", "delete"] as const) vi.spyOn(engine.keychain, method).mockResolvedValue(undefined);
   return engine;
 }

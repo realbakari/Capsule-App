@@ -4,8 +4,8 @@ import { isRecord, type JsonSchema } from "@capsule/shared";
 /**
  * The subset of JSON Schema the settings registry uses: type, enum, const,
  * pattern, properties, additionalProperties, items, required, oneOf,
- * minimum, maximum and maxLength. Anything else in a fragment (format,
- * description) is documentation for editors and is not checked.
+ * minimum, maximum, maxLength and `format: "regex"`. Anything else in a
+ * fragment (other formats, description) is documentation for editors and is not checked.
  */
 
 export interface SchemaIssue {
@@ -37,6 +37,10 @@ export function pruneToSchema(schema: JsonSchema, value: unknown, at: string, is
   if (typeof value === "string") {
     if (typeof schema.maxLength === "number" && value.length > schema.maxLength) return fail(`must be at most ${schema.maxLength} characters`);
     if (typeof schema.pattern === "string" && !new RegExp(schema.pattern, "u").test(value)) return fail(`does not match ${schema.pattern}`);
+    if (schema.format === "regex") {
+      // Kept as it is, matching nothing: without it the entry would match everything.
+      try { new RegExp(value); } catch { issues.push({ at, message: "is not a valid pattern, so it matches nothing", severity: "error" }); }
+    }
   }
   if (typeof value === "number") {
     if (typeof schema.minimum === "number" && value < schema.minimum) return fail(`must be at least ${schema.minimum}`);

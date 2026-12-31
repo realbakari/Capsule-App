@@ -112,7 +112,7 @@ export function keepBlocker(group: ThreadGroup, candidate: CandidateSummary): st
   if (group.winnerSessionId === candidate.sessionId) return "Already kept.";
   if (group.winnerSessionId) return ANOTHER_KEPT;
   if (candidate.archived) return "Restore this conversation first.";
-  if (candidate.worktree !== "present") return "This candidate's worktree is missing.";
+  if (candidate.worktree !== "present") return "This candidate’s worktree is missing.";
   const phase = candidatePhase(candidate);
   if (phase === "starting" || phase === "running") return "Wait for this candidate to finish.";
   if (candidate.diff && "files" in candidate.diff && candidate.diff.files.length === 0) return "This candidate changed no files.";

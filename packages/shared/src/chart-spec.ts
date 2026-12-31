@@ -77,7 +77,7 @@ export function readChartSpec(text: string): { spec: ChartSpec } | { problem: st
     const entry = record(raw);
     const name = words(entry.name, CHART_LIMITS.label) ?? (input.series.length > 1 ? `Series ${index + 1}` : "Value");
     if (!Array.isArray(entry.values)) return { problem: `${name} has no values.` };
-    if (entry.values.length !== xValues.length) return { problem: `${name} has ${entry.values.length} values for ${xValues.length} x values.` };
+    if (entry.values.length !== xValues.length) return { problem: `${name} has ${entry.values.length} ${entry.values.length === 1 ? "value" : "values"} for ${xValues.length} on the x axis.` };
     if (!entry.values.every((value) => value === null || (typeof value === "number" && Number.isFinite(value)))) return { problem: `${name} has a value that is not a number.` };
     series.push({ name, values: entry.values as Array<number | null> });
   }

@@ -322,6 +322,8 @@ export interface AutomationConfig {
   command?: string;
   profile?: string;
   workspace?: "local" | "worktree";
+  /** Each run goes on in the conversation the last one used, instead of starting its own. */
+  continues?: boolean;
   enabled?: boolean;
 }
 

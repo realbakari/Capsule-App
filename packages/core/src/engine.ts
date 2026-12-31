@@ -62,6 +62,7 @@ import { worktreesDirectory, worktreeTop } from "./worktree-location.js";
 import { checkoutBusyMessage, checkoutUser, type FolderUser } from "./checkout-use.js";
 import { SetupWaits } from "./setup-wait.js";
 import { mkdirSync, existsSync, readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { prepareDirectPrompt, type ShrinkPicture } from "./direct-prompt.js";
 import { droppedSettings } from "./dropped-settings.js";
@@ -186,6 +187,7 @@ import {
   readPullRequestDetail,
   readCommitDiff,
   mergePullRequest as mergeGithubPullRequest,
+  openedPullRequest,
   mergePullRequestStack as mergeGithubPullRequestStack,
   changePullRequest,
   submitPullRequestReview,
@@ -283,6 +285,7 @@ import {
   type HarnessDoctorReport,
   type HarnessId,
   type HarnessPermissionProfile,
+  type ContextBreakdown,
   type HarnessLiveStatus,
   type HarnessOptionPatch,
   type HarnessStatus,
@@ -415,6 +418,8 @@ export interface CapsuleEngineOptions {
   shrinkPicture?: ShrinkPicture;
   /** How long opening waits for a Gateway that has not answered. Tests shorten it. */
   gatewayWaitMs?: number;
+  /** Opens a page in the person's own browser. */
+  openPage?: (url: string) => void;
   /** Moves a file or folder to the system Trash. Without it, a worktree with local files is kept. */
   moveToTrash?: MoveToTrash;
   /** Called when a conversation's worktree is about to leave the disk, so whatever runs in it can be stopped. */
@@ -449,7 +454,7 @@ const SNAPSHOT_RETRY_TIMEOUT_MS = 2 * 60_000;
 
 interface PrWatch { timer: ReturnType<typeof setInterval>; busy: boolean; projectId: string; cwd: string; ownerSessionId?: string; /** Where a fix is asked for: the owner, or a chat opened for it. */ fixSessionId?: string }
 /** `fixed` is the failure last acted on, `fixes` how many in a row were asked for, `merge` what auto-merge last did. */
-interface PrHistory { projectId: string; fixed?: string; fixes: number; merge?: string }
+interface PrHistory { projectId: string; /** The person opened it, so Capsule may act on it by itself. */ own?: boolean; fixed?: string; fixes: number; merge?: string }
 const PR_FIX_LIMIT = 3;
 const prWatchKey = (projectId: string, cwd: string) => `${projectId}:${cwd}`;
 
@@ -736,11 +741,7 @@ export class CapsuleEngine {
   private readonly afterTurnCheck = new AfterTurnCheck({
     session: (id) => this.repos.getSession(id),
     project: (id) => { const project = this.repos.getProject(id); return project && this.withProjectIcon(project); },
-    snapshot: async (run) => { if (run.workingDirectory) await this.checkpointPending.get(run.workingDirectory); },
-    changedFiles: async (run) => (await this.turnDiff(run.id)).files.length > 0,
-    busy: (run) => this.stopped || this.repos.listActiveRuns().some((item) => item.workingDirectory === run.workingDirectory),
     verify: (runId, actionId) => this.verifyRun(runId, actionId),
-    followUp: (sessionId, content) => { this.followUps.apply(sessionId, { type: "add", prompt: { content, attachments: [], automatic: true } }); },
     record: (runId, message, data) => { this.appendEvent(runId, "check.follow-up", message, data); },
     ...this.finishedTurns,
   }, this.followUpGuard);
@@ -804,7 +805,6 @@ export class CapsuleEngine {
   /** Installing plugins, their secret options, and the environment their programs get: plugins.ts. */
   private readonly pluginManager: PluginManager;
   private settingsWrite: Promise<unknown> = Promise.resolve();
-  private logs: string[] = [];
   private stopped = false;
   private stopping?: Promise<void>;
   /** True only for the in-process test double. Never in a shipped app. */
@@ -962,6 +962,7 @@ export class CapsuleEngine {
       refusal: (id) => this.usingMock ? undefined : this.harnessStartRefusal(undefined, id, this.useDirectMode(id)),
       agentName: (id) => (id ? presetFor(id)?.name ?? id : "Another agent"),
       isBusy: (id) => this.sessionBusy(id),
+      atWork: (id) => this.subagentsAtWork(id) > 0,
       baseOf: (session) => session.workspaceMode === "worktree" ? session.worktreeBaseRef ?? "the branch it started from" : undefined,
       send: (sessionId, content) => this.sendMessage({ sessionId, content }),
       announce: (runId) => { const run = this.repos.getRun(runId); if (run && !this.stopped) this.events.emit("run", run); },
@@ -1050,6 +1051,7 @@ export class CapsuleEngine {
     this.backgroundWork.recover();
     this.toolPictures.sweep((id) => Boolean(this.repos.getSession(id)));
     for (const run of this.repos.listRunsBeingChecked()) {
+      if (run.review?.state === "reading") this.repos.setRunReview(run.id, { ...run.review, state: "unfinished", note: "Capsule quit while it was reading." });
       if (!run.verification?.inProgress) continue;
       run.verification = { ...run.verification, inProgress: false, passed: false, status: "unverified", summary: "Check interrupted; not verified." };
       this.repos.updateRun(run);
@@ -1589,6 +1591,7 @@ export class CapsuleEngine {
     const preset = presetFor(harnessId);
     if (!preset) throw new Error(`Unknown harness: ${harnessId}`);
     this.repos.upsertAgent(harnessAgentRecord(preset));
+    const already = project.defaultAgentId === harnessId;
     project.defaultAgentId = harnessId;
     project.defaultMode = "code";
     project.updatedAt = nowIso();
@@ -2007,6 +2010,17 @@ export class CapsuleEngine {
     this.log("Closed the agent", { area: "agent", sessionId: session.id });
     this.events.emit("state", { command: "harness-updated" });
     return { session: saved, command: "/acp close", detail: "ACP session closed." };
+  }
+
+  /** What fills the agent's context. Nothing from an agent that cannot say, or that is not running. */
+  async contextBreakdown(sessionId: string): Promise<ContextBreakdown | undefined> {
+    const key = this.requireSession(sessionId).openclawSessionKey;
+    return this.usingMock || !isDirectSessionKey(key) ? undefined : this.direct.contextBreakdown(key!);
+  }
+
+  async stopBackgroundTask(sessionId: string, taskId: string): Promise<void> {
+    const key = this.requireSession(sessionId).openclawSessionKey;
+    if (!this.usingMock && isDirectSessionKey(key)) await this.direct.stopBackground(key!, taskId);
   }
 
   async harnessStatus(sessionId: string): Promise<HarnessLiveStatus> {
@@ -3616,6 +3630,19 @@ export class CapsuleEngine {
     return this.followUps.apply(sessionId, op);
   }
 
+  /**
+   * An answer typed into a notification. It joins the queue, which is saved
+   * before it is sent and keeps what could not be, and goes ahead of what a
+   * stopped turn left there. On a locked computer it waits: whoever typed it
+   * has not shown who they are. Returns whether it waits for the person.
+   */
+  replyFromNotification(sessionId: string, content: string, locked: boolean): boolean {
+    const { queue, held, orphaned } = this.updateFollowUps(sessionId, { type: "add", prompt: { content, attachments: [] } });
+    if (locked) this.followUps.holdForPerson(sessionId, "Paused because a message was typed while the computer was locked.");
+    else if (held && !orphaned) this.updateFollowUps(sessionId, { type: "release", id: queue.at(-1)!.id });
+    return locked || orphaned === true;
+  }
+
   /** Make a board card: a thread that starts with this prompt now, by hand, or when what it waits for is done. */
   createBoardCard(input: CreateBoardCardInput): Promise<Session> {
     this.assertWorkAllowed();
@@ -4146,7 +4173,7 @@ export class CapsuleEngine {
             if (currentRun) this.settlePrepared(currentRun);
             throw new Error("The turn stopped before it was sent.");
           }
-          return this.direct.send(key, blocks.length > 1 ? blocks : runtimeMessage.content, goal);
+          return this.direct.send(key, blocks.length > 1 ? blocks : runtimeMessage.content, goal, relaysOthers(input));
         })
         .then((result) => {
           // The turn went through; a note that could not be saved does not make it a failure.
@@ -5040,7 +5067,11 @@ export class CapsuleEngine {
     const project = entry.projectId ? this.requireProject(entry.projectId) : this.inbox();
     if (!project) throw new Error("There is no Inbox to put this automation's conversation in.");
     const when = at.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    const session = await this.createSession({
+    // One that is put away, or in use or waiting on something when the run is due, is left alone and a new one takes over.
+    const last = lastId ? this.repos.getSession(lastId) : undefined;
+    const free = last && last.projectId === project.id && last.state !== "archived" && !last.paused && !this.sessionBusy(last.id) && !this.followUps.pending(last.id)
+      && existsSync(this.cwdFor(last, project) || homedir());
+    const session = free ? last : await this.createSession({
       projectId: project.id,
       title: `${entry.automation.name} · ${when}`,
       ...(entry.automation.profile ? { profileId: entry.automation.profile } : {}),
@@ -6703,7 +6734,11 @@ export class CapsuleEngine {
     if (pullRequest.checks === "success") { done.fixes = 0; delete done.fixed; }
     // Running again: a failure after this is a new one, even on the same commit. It still counts towards the limit.
     if (pullRequest.checks === "pending") delete done.fixed;
-    if (policy.prWatchAndFix && pullRequest.checks === "failure") {
+    const acts = pullRequest.checks === "failure" ? policy.prWatchAndFix : pullRequest.checks === "success" && policy.prAutoMerge && done.merge !== "merged";
+    // Someone else's, checked out to look at, is theirs to fix and merge.
+    if (acts) done.own ??= await openedPullRequest(cwd, pullRequest);
+    if (!current()) return;
+    if (done.own && policy.prWatchAndFix && pullRequest.checks === "failure") {
       // The same check failing on a newer commit is a fix that did not work, not one already asked for.
       const failure = pullRequest.headCommit ?? pullRequest.checksSummary ?? "failed";
       if (done.fixed !== failure) {
@@ -6720,7 +6755,7 @@ export class CapsuleEngine {
         }
       }
     }
-    if (current() && policy.prAutoMerge) await this.autoMerge(cwd, policy, pullRequest, done);
+    if (current() && policy.prAutoMerge && (done.own || !acts)) await this.autoMerge(cwd, policy, pullRequest, done);
     this.events.emit("state", { command: "git-updated" });
   }
 
@@ -6791,7 +6826,7 @@ export class CapsuleEngine {
     const busy = this.repos.listRunOutlines(sessionId).some((run) =>
       ["running", "waiting", "approval_required"].includes(run.status),
     );
-    if (busy) return false;
+    if (busy || this.turnBlocker(sessionId)) return false;
     /*
      * The check names are somebody else's writing.
      *
@@ -7303,7 +7338,7 @@ export class CapsuleEngine {
       this.appendEvent(runId, "standing.instructions", !text ? "No standing instructions sent"
         : held ? "Standing instructions wait for the next message, because a command goes to the agent on its own" : "Standing instructions sent with the first turn", {
         style: styleId, ...(profile ? { profile: profile.id } : {}), ...(personal?.text ? { personal: personal.path } : {}),
-        skills: skills.map((skill) => skill.name), visuals, notes: Boolean(notes), problems, ...(held ? { held } : {}),
+        skills: skills.map((skill) => skill.name), visuals, guides, notes: Boolean(notes), problems, ...(held ? { held } : {}),
       });
     }
     return held ? undefined : text;

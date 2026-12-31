@@ -169,9 +169,12 @@ export function teamBrief(team: Team, sessionId: string): string | undefined {
 /** The first line of a wake from a team. */
 export const TEAM_WAKE_OPEN = "New on the team board:";
 
+/** Who wrote a message, as an agent should read it: "you" would be itself. */
+export const sender = (from: string): string => from === "you" ? "The person" : `@${from}`;
+
 /** Every line of a message is quoted, so no message can hold a line that names another author. */
 export function quoteMessage(message: TeamMessage, note = ""): string {
-  return `**${message.from === "you" ? "The person" : `@${message.from}`}**${note}:\n${message.text.split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/u).map((line) => `> ${line}`).join("\n")}`;
+  return `**${sender(message.from)}**${note}:\n${message.text.split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/u).map((line) => `> ${line}`).join("\n")}`;
 }
 
 /** The turn a mention starts: everything on the board this member has not seen. */

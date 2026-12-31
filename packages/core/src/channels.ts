@@ -1,5 +1,5 @@
 import {
-  channelRecipients, createId, isChannel, isChannelTurn, memberName, messagePreview, readMentions,
+  channelRecipients, createId, isChannel, isChannelTurn, memberName, messagePreview, readMentions, sender,
   CHANNEL_MEMBER_MAX, CHANNEL_PAGE, CHANNEL_PAGE_MAX, TEAM_MESSAGE_LIMIT,
   type Channel, type ChannelCandidate, type ChannelOp, type ChannelPage, type ChannelPost, type ChannelView,
   type CreateChannelInput, type TeamMember, type TeamMessage, type TeamTask,
@@ -235,4 +235,4 @@ const newTask = (mentions: readonly string[]): TeamTask => {
   return { state: "open", ...(owner ? { owner } : {}) };
 };
 
-const toolMessage = ({ seq, thread, from, text, createdAt, task }: TeamMessage) => ({ number: seq, ...(thread ? { thread } : {}), from, text, at: createdAt, ...(task ? { task } : {}) });
+const toolMessage = ({ seq, thread, from, text, createdAt, task }: TeamMessage) => ({ number: seq, ...(thread ? { thread } : {}), from: sender(from), text, at: createdAt, ...(task ? { task } : {}) });

@@ -71,7 +71,7 @@ export interface GoalRoute {
 export function goalUnavailable(route: GoalRoute): string | undefined {
   if (route.runtime === "mock") return undefined;
   const name = route.harnessName ?? "This agent";
-  if (!route.harnessId || !NATIVE.has(route.harnessId)) return `${name} doesn't keep goals. Claude Code and Codex do.`;
+  if (!route.harnessId || !NATIVE.has(route.harnessId)) return `${name} doesn’t keep goals. Claude Code and Codex do.`;
   if (route.runtime === "gateway") return `Goals work when ${name} runs on this computer, not through the Gateway.`;
   return undefined;
 }
@@ -81,7 +81,7 @@ export function goalRefusal(input: { objective: string; turnMode?: TurnMode; att
   if (!input.objective.trim()) return "Say what to reach, such as /goal the tests pass.";
   if (input.turnMode === "plan") return "A goal needs Act. Switch from Plan, then set it.";
   if (input.attachments > 0) return "A goal is text only. Send the files first, then set the goal.";
-  if (input.skill) return "A goal can't carry a skill. Remove the skill, or name it in the goal.";
+  if (input.skill) return "A goal can’t carry a skill. Remove the skill, or name it in the goal.";
   if (input.objective.length > GOAL_LIMIT) return `A goal can be up to ${GOAL_LIMIT.toLocaleString("en-US")} characters; this one is ${input.objective.length.toLocaleString("en-US")}. Put the details in a file and point to it.`;
   return undefined;
 }

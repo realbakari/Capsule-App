@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { CapsuleEngine } from "./engine.js";
 
 const openPr = { number: 1, url: "https://github.com/example/repo/pull/1", state: "OPEN" };
-const remote = vi.hoisted(() => ({ poll: vi.fn(), merge: vi.fn(), enrich: vi.fn() }));
+const remote = vi.hoisted(() => ({ poll: vi.fn(), merge: vi.fn(), enrich: vi.fn(), own: vi.fn(async (): Promise<boolean | undefined> => true) }));
 vi.mock("@capsule/filesystem", async (original) => ({
   ...await original<typeof import("@capsule/filesystem")>(),
   pollPullRequest: remote.poll,
@@ -14,6 +14,7 @@ vi.mock("@capsule/filesystem", async (original) => ({
   pushCurrentBranch: async () => ({ ok: true }),
   createPullRequest: async () => ({ ok: true, url: "https://github.com/example/repo/pull/1" }),
   mergePullRequest: remote.merge,
+  openedPullRequest: remote.own,
 }));
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); remote.poll.mockReset(); remote.merge.mockReset(); remote.enrich.mockReset(); });
@@ -167,6 +168,10 @@ it("auto-merges once checks pass, and never while none are reported", async () =
     expect(remote.merge).not.toHaveBeenCalled();
     expect(logs.mock.calls.filter(([message]) => message?.includes("reports no checks"))).toHaveLength(1);
     remote.poll.mockResolvedValue({ known: true, value: { ...openPr, checks: "success" } });
+    // Asked again while GitHub does not say whose it is.
+    remote.own.mockResolvedValueOnce(undefined);
+    await tick();
+    expect(remote.merge).not.toHaveBeenCalled();
     await tick(); await tick();
     expect(remote.merge).toHaveBeenCalledOnce();
   } finally { await fixture.dispose(); }
@@ -284,3 +289,31 @@ it("asks again when a check still fails on a newer commit, stops after three tri
     expect(send).toHaveBeenCalledTimes(6);
   } finally { await fixture.dispose(); }
 }, 20_000);
+
+it("counts a fix whose turn could not start as a try, instead of sending it again at every look", async () => {
+  const { engine, project, session, dispose } = await setup();
+  try {
+    remote.poll.mockResolvedValue({ known: true, value: { ...openPr, checks: "failure", headCommit: "a" } });
+    const send = vi.spyOn(engine, "sendMessage").mockRejectedValue(new Error("The agent did not start."));
+    await engine.gitCreatePullRequest(project.id, { sessionId: session.id });
+    await settled();
+    for (let look = 0; look < 3; look += 1) await (engine as unknown as { tickPrWatch(id: string): Promise<void> }).tickPrWatch(`${project.id}:${session.workingDirectory ?? project.workingDirectory}`);
+    expect(send).toHaveBeenCalledOnce();
+  } finally { await dispose(); }
+});
+
+it("neither merges nor fixes a pull request someone else opened", async () => {
+  const { engine, project, session, dispose } = await setup();
+  remote.own.mockResolvedValue(false);
+  try {
+    await engine.updateSettings({ prAutoMerge: true });
+    const send = vi.spyOn(engine, "sendMessage");
+    for (const checks of ["success", "failure"]) {
+      remote.poll.mockResolvedValue({ known: true, value: { ...openPr, checks, headCommit: "a" } });
+      await engine.gitCreatePullRequest(project.id, { sessionId: session.id });
+      await settled();
+      await (engine as unknown as { tickPrWatch(id: string): Promise<void> }).tickPrWatch(`${project.id}:${session.workingDirectory ?? project.workingDirectory}`);
+    }
+    expect([remote.merge.mock.calls.length, send.mock.calls.length]).toEqual([0, 0]);
+  } finally { remote.own.mockResolvedValue(true); await dispose(); }
+});

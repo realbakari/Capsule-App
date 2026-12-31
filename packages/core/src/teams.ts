@@ -1,5 +1,5 @@
 import {
-  channelBrief, channelNews, channelWakePrompt, createId, isChannel, memberName, readMentions, readWake, teamBrief, wakePrompt,
+  channelBrief, channelNews, channelWakePrompt, createId, isChannel, memberName, readMentions, readWake, sender, teamBrief, wakePrompt,
   TEAM_BOARD_PAGE, TEAM_MAX, TEAM_MESSAGE_LIMIT, TEAM_WAKE_LIMIT,
   type ChannelNews, type HarnessId, type Project, type Run, type Session, type StartTeamInput, type Team, type TeamCandidate,
   type TeamMember, type TeamMemberState, type TeamMessage, type TeamOp, type TeamTask, type TeamView, type ThreadOrigin,
@@ -170,7 +170,7 @@ export class Teams {
       // What it just read would only be sent to it again.
       this.host.dropWake(sessionId);
       return unread.length
-        ? { ok: true, detail: `${unread.length} new ${unread.length === 1 ? "message" : "messages"}.`, data: unread.map(({ from, text, createdAt }) => ({ from, text, at: createdAt })) }
+        ? { ok: true, detail: `${unread.length} new ${unread.length === 1 ? "message" : "messages"}.`, data: unread.map(({ from, text, createdAt }) => ({ from: sender(from), text, at: createdAt })) }
         : { ok: true, detail: "Nothing new on the board." };
     }
     if (name === "post_message") {

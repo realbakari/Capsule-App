@@ -115,6 +115,11 @@ describe("expandCommandTemplate", () => {
     );
   });
 
+  it("leaves an amount of money and an escaped dollar as they are", () => {
+    const { text } = expandCommandTemplate(template("Under $20, $4.50 or $1,000. First: $0. Literal: \\$1."), "a", { projectDir });
+    expect(text).toBe("Under $20, $4.50 or $1,000. First: a. Literal: $1.");
+  });
+
   it("fills in the project folder", () => {
     expect(expandCommandTemplate(template("cd ${CAPSULE_PROJECT_DIR}"), "", { projectDir }).text).toBe("cd /work/my app");
   });

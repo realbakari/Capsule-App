@@ -496,7 +496,7 @@ export function describeReadiness(input: {
   return {
     readiness: "missing_acpx",
     detail:
-      "The Gateway isn't set up to run coding agents yet. Open Agents to finish setup.",
+      "The Gateway isn’t set up to run coding agents yet. Open Agents to finish setup.",
   };
 }
 
@@ -632,7 +632,7 @@ export function localDoctorChecks(input: {
             // Doctor is where setup finishes, so the commands stay here and only here.
             detail: input.acpxEnabled
               ? "Ready. Coding agents run on the Gateway host."
-              : "The Gateway isn't set up to run coding agents yet. On the Gateway host, run openclaw plugins install @openclaw/acpx && openclaw config set plugins.entries.acpx.enabled true, then restart the Gateway. If plugins.allow is set, it must include acpx.",
+              : "The Gateway isn’t set up to run coding agents yet. On the Gateway host, run openclaw plugins install @openclaw/acpx && openclaw config set plugins.entries.acpx.enabled true, then restart the Gateway. If plugins.allow is set, it must include acpx.",
           },
         ]),
     ...(!input.direct && input.acpxEnabled
@@ -719,6 +719,7 @@ export function isLiveHarnessState(state: string | undefined): boolean {
 export {
   mergePath,
   readLoginShellEnvironment,
+  reachThisComputer,
   SHELL_FIRST,
 } from "./shell-env.js";
 export * from "./store/index.js";

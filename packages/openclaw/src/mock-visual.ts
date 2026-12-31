@@ -19,6 +19,8 @@ export const MOCK_VISUAL_REPLY = [
     { name: "TypeScript", values: [3, 6, 9, 15, 14, 24, 27, 39, 44, 55] }, { name: "CSS", values: [1, 2, 3, 4, 6, 6, 9, 11, 12, 16] },
   ] }),
   chart({ type: "bar", title: "Change in bundle size", x: { values: ["Core", "Shared", "Desktop", "Remote"] }, y: { unit: "%" }, series: [{ name: "This week", values: [-4.2, 1.1, -12, 3.4] }, { name: "Last week", values: [2.1, 0.4, 5.5, -1.2] }] }),
+  "Two ways to cut the rest.",
+  "```options\n# Split the packages (recommended)\nType checking runs once for each, side by side.\n+ Saves about 25 s\n+ Works with `pnpm` as it is\n- One more config file in each package\n# Check only what changed\nReads the last commit to pick the files.\n+ Saves about 35 s\n- Can miss a break in a file nobody touched\n```",
   "And a first look at the sign-in screen.",
   '```html preview height=300 title="Sign in"\n<style>\n  .card { max-width: 20rem; margin: 24px auto; padding: 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }\n  h1 { margin: 0 0 4px; font-size: 18px; } p { margin: 0 0 16px; color: var(--muted); }\n  .field { padding: 9px 12px; margin-bottom: 10px; border: 1px solid var(--border); border-radius: 8px; color: var(--muted); }\n  .button { padding: 9px 12px; border-radius: 8px; background: var(--accent); color: var(--accent-foreground); text-align: center; font-weight: 600; }\n</style>\n<div class="card"><h1>Welcome back</h1><p>Sign in to see your notes.</p><div class="field">Email</div><div class="field">Password</div><div class="button">Sign in</div></div>\n```',
   chart({ type: "bar", title: "One that is wrong", x: { values: ["A", "B"] }, series: [{ name: "Count", values: [1] }] }),

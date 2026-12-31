@@ -16,6 +16,7 @@ let user;
 let request;
 let hooks = [], hookRequest;
 let planning = false;
+let left = [];
 let turns = 0;
 let open = false;
 let steered;
@@ -145,10 +146,13 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       open = false;
     }
     else if (type === "get_context_usage" && scenario === "slow-window") reading = false;
+    else if (type === "get_context_usage" && scenario === "silent-window") return;
     else if (type === "get_context_usage" && scenario?.startsWith("small-window")) {
-      respond(message, { totalTokens: 0, maxTokens: model === "two" ? 150000 : 120000, rawMaxTokens: 200000, model, isAutoCompactEnabled: scenario !== "small-window-off" });
+      respond(message, { totalTokens: 0, maxTokens: model === "two" ? 150000 : 120000, rawMaxTokens: 200000, model, isAutoCompactEnabled: scenario !== "small-window-off",
+        categories: [{ name: "Memory files", tokens: 1200, kind: "used" }, { name: "Messages", tokens: 9000, kind: "used" }, { name: "Skills", tokens: 0, kind: "used" },
+          { name: "MCP tools", tokens: 4000, kind: "deferred" }, { name: "Free space", tokens: 105800, kind: "free" }], memoryFiles: [{ path: "/work/app/CLAUDE.md", type: "Project", tokens: 1200 }] });
     }
-    else if (type === "stop_task") { respond(message); system("background_tasks_changed", { tasks: [] }); }
+    else if (type === "stop_task") { respond(message); left = left.filter((task) => task.task_id !== message.request.task_id); system("background_tasks_changed", { tasks: left }); }
     else failure(message, "Unsupported control");
   } else if (message.type === "user") {
     if (scenario === "probe") throw new Error("Discovery sent a prompt");
@@ -243,7 +247,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       result({ user_message_uuid: user.uuid, is_error: true, result: "Overloaded" }); return;
     }
     if (scenario === "task") {
-      system("background_tasks_changed", { tasks: [{ task_id: "watch", task_type: "local_bash", description: "Watch the build" }, { task_id: "own", task_type: "local_bash", description: "Housekeeping", ambient: true }] });
+      left = [{ task_id: "watch", task_type: "local_bash", description: "Watch the build" }, { task_id: "own", task_type: "local_bash", description: "Housekeeping", ambient: true }];
+      if (JSON.stringify(user.message.content).includes("Start two")) left.push({ task_id: "serve", task_type: "local_bash", description: "Serve the docs" });
+      system("background_tasks_changed", { tasks: left });
       finish(); return;
     }
     if (scenario === "limited" || scenario === "limit-hit") {
@@ -298,7 +304,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     } else if (scenario.startsWith("push")) {
       // Its own review would allow this; only the hook's answer makes it ask.
       const { tool_name, input } = pushes();
-      const hook = hooks.find(({ matcher }) => new RegExp(`^(?:${matcher})$`, "u").test(tool_name));
+      const hook = hooks.find(({ matcher }) => matcher === undefined || new RegExp(`^(?:${matcher})$`, "u").test(tool_name));
       if (!hook) { finish(); return; }
       send({ type: "control_request", request_id: hookRequest = randomUUID(), request: { subtype: "hook_callback", callback_id: hook.hookCallbackIds[0], tool_use_id: "tool",
         input: { hook_event_name: "PreToolUse", session_id: sessionId, transcript_path: "", cwd: process.cwd(), tool_name, tool_use_id: "tool", tool_input: input } } });
@@ -346,6 +352,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     } else finish(scenario === "fail");
   } else if (message.type === "control_response" && hookRequest && message.response.request_id === hookRequest) {
     const answer = message.response.response?.hookSpecificOutput;
+    log({ hookAnswer: answer });
     if (answer?.permissionDecision !== "ask") { finish(); return; }
     request = randomUUID();
     send({ type: "control_request", request_id: request, request: { subtype: "can_use_tool", ...pushes(), decision_reason: answer.permissionDecisionReason, tool_use_id: "tool" } });

@@ -1,4 +1,4 @@
-import { unwrapShell } from "@capsule/shared";
+import { unwrapShell, type BackgroundTask } from "@capsule/shared";
 import { CodexRequestError, object, type CodexTransport } from "./transport.js";
 
 /** How often commands left running are looked at again. Codex does not say when one ends. */
@@ -21,7 +21,7 @@ export class BackgroundCommands {
   constructor(private readonly transport: CodexTransport, private readonly threads: () => string[],
     private readonly changed: () => void, private readonly everyMs = LOOK_AGAIN_MS) {}
 
-  get names(): string[] { return this.transport.running ? [...this.commands.values()].map(({ name }) => name) : []; }
+  get list(): BackgroundTask[] { return this.transport.running ? [...this.commands].map(([id, { name }]) => ({ id, name })) : []; }
 
   /** What runs now, once any reading under way is in. A turn's Stop leaves these alone: an earlier one started them. */
   async known(): Promise<ReadonlySet<string>> { await this.reading; return new Set(this.commands.keys()); }
@@ -33,10 +33,10 @@ export class BackgroundCommands {
     return this.reading;
   }
 
-  /** Ends each command except those named. Says so when one goes on. */
-  async stop(except: ReadonlySet<string> = new Set()): Promise<void> {
+  /** Ends each command, or those picked. Says so when one goes on. */
+  async stop(picked: (key: string) => boolean = () => true): Promise<void> {
     await this.read();
-    const ending = [...this.commands].filter(([key]) => !except.has(key));
+    const ending = [...this.commands].filter(([key]) => picked(key));
     if (!ending.length) return;
     for (const [, { threadId, processId }] of ending) {
       await this.transport.request("thread/backgroundTerminals/terminate", { threadId, processId }).catch(() => undefined);

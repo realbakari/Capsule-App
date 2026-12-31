@@ -1,12 +1,13 @@
 import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { query, type Query, type ModelInfo, type SDKMessage, type SDKResultMessage, type SDKUserMessage, type CanUseTool, type HookCallback, type PermissionResult, type PermissionMode, type OnElicitation, type ElicitationResult, type ModelUsage, type SDKAPIRetryMessage, type SDKModelRefusalFallbackMessage, type SDKRateLimitInfo, type FastModeDisabledReason, type FastModeState } from "@anthropic-ai/claude-agent-sdk";
 import { endLeftovers, spawnCommand, stopChild } from "@capsule/process";
-import { AgentAuthRequiredError, AgentTimeoutError, withDeadline, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession, type SteerTranscript } from "@capsule/acp";
-import { changeBetween, changeFromHunks, isAgentCommand, drasticCommand, drasticPowerShell, formatResetTime, mcpElicitationRefusal, ownToolLabel, permissionSubject, readableToolName, readDelegationDetails, sanitizeDisplayText, readMcpElicitation, readRequestReason, subagentTitle, type PermissionSubject, type ToolFileChange, readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readClaudeSubscriptionUsage, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ProviderSubscriptionUsage, type ReportedContextUsage, returnedPictures } from "@capsule/shared";
+import { AgentAuthRequiredError, AgentTimeoutError, MANAGED_MCP, withDeadline, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession, type SteerTranscript } from "@capsule/acp";
+import type { BackgroundTask, ContextBreakdown } from "@capsule/shared";
+import { changeBetween, changeFromHunks, changesAsText, isAgentCommand, drasticCommand, drasticPowerShell, formatResetTime, mcpElicitationRefusal, ownToolLabel, permissionSubject, readableToolName, readDelegationDetails, sanitizeDisplayText, readMcpElicitation, readRequestReason, subagentTitle, type PermissionSubject, type ToolFileChange, readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readClaudeSubscriptionUsage, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ProviderSubscriptionUsage, type ReportedContextUsage, returnedPictures } from "@capsule/shared";
 import { confirmsGoal, goalProgress, localReply, reportedGoal, savedOutcome, type ClaudeGoal } from "./goal.js";
 import { ClaudePlan } from "./plan.js";
 import { ClaudeInput } from "./input.js";
@@ -22,11 +23,11 @@ const MAX_SUGGESTION = 300;
 const SPEED_CHOICES = [{ value: "default", name: "Standard" }, { value: "fast", name: "Fast" }];
 /** The reasons Claude gives that a person can do something about. */
 const FAST_REFUSALS: Partial<Record<FastModeDisabledReason, string>> = {
-  free: "this plan does not include it", extra_usage_disabled: "extra usage is turned off for this account", not_first_party: "this sign-in does not support it",
+  free: "this plan does not include it", extra_usage_disabled: "usage credits are turned off for this account", not_first_party: "this sign-in does not support it",
   model_not_allowed: "this model does not have it", disabled_by_env: "it is turned off on this computer", network_error: "it could not check whether it may",
 };
-/** The tools Claude runs commands with. On Windows it can use PowerShell. */
-const SHELLS: ReadonlySet<string> = new Set(["Bash", "PowerShell"]);
+/** The tools Claude runs commands with. On Windows it can use PowerShell, and Monitor watches what a command prints. */
+const SHELLS: ReadonlySet<string> = new Set(["Bash", "PowerShell", "Monitor"]);
 /** `/clear` and its aliases: Claude keeps running but moves to a new session. */
 /** One of Claude's own commands, or the person's. */
 const CLEARS = /^\s*\/(?:clear|reset|new)(?:\s|$)/;
@@ -94,6 +95,9 @@ export class DirectClaudeSession implements DirectAgentSession {
   private ready = false;
   private nativeId?: string;
   private version?: string;
+  /** The plan's limit is reached and paid credits carry on, which the person has been told. */
+  private onCredits = false;
+  private serversTold = false;
   private modelRows: ModelInfo[] = [];
   private selectedModel?: string;
   private effort?: string;
@@ -146,7 +150,7 @@ export class DirectClaudeSession implements DirectAgentSession {
   get busy() { return Boolean(this.turn); }
   get reportedSubscriptionUsage() { return this.closed ? undefined : this.subscriptionUsage; }
   get backgroundTasks() { return this.background.size; }
-  get backgroundNames(): readonly string[] { return [...this.background.values()].map((task) => task.name); }
+  get backgroundList(): readonly BackgroundTask[] { return [...this.background].map(([id, { name }]) => ({ id, name })); }
   get subagentsAtWork() { return [...this.background.values()].filter((task) => task.subagent).length; }
   get running() { return this.ready && !this.closed; }
   get sessionId() { return this.nativeId; }
@@ -167,7 +171,7 @@ export class DirectClaudeSession implements DirectAgentSession {
         ...(runs?.supportsEffort && runs.supportedEffortLevels?.length ? [{ id: "effort", category: "thought_level", name: "Reasoning effort", currentValue: this.effort,
           choices: runs.supportedEffortLevels.map((value) => ({ value, name: value === "xhigh" ? "Extra high" : value[0]!.toUpperCase() + value.slice(1) })) }] : []),
         ...(runs?.supportsFastMode ? [{ id: "speed", category: "speed", name: "Speed", currentValue: this.fast ? "fast" : "default", choices: SPEED_CHOICES,
-          description: "Fast gives quicker replies at a higher price, which can be charged as extra usage. Applies to the next turn." }] : []),
+          description: "Fast gives quicker replies at a higher price, paid from usage credits and not from your plan. Applies to the next turn." }] : []),
         { id: "permissions", category: "permissions", name: "Permissions", currentValue: this.permissions, choices: permissionChoices(runs) },
         { id: "mode", category: "mode", name: "Mode", currentValue: this.mode, choices: MODE_CHOICES },
       ] };
@@ -197,20 +201,27 @@ export class DirectClaudeSession implements DirectAgentSession {
   private async open(probe: boolean, resume?: string): Promise<void> {
     if (this.connection || this.closed) throw new Error("This agent connection cannot be started again.");
     this.requireFolder();
-    const { projectConfig } = this.options;
+    const { projectConfig } = this.options, managed = existsSync(MANAGED_MCP);
+    // The person's own --settings holds what they want, and Claude reads only one.
+    const settled = this.options.args.some((arg) => arg.startsWith("--settings"));
     this.connection = query({ prompt: this.input, options: {
       pathToClaudeCodeExecutable: this.options.command, cwd: this.options.cwd,
-      // Newer models get no tools for a plan unless the app shows one, as this one does. The person's own choice wins.
-      env: { CLAUDE_CODE_ENABLE_TODO_TOOLS: "1", ...(this.options.env ?? process.env), ...(probe ? { ENABLE_CLAUDEAI_MCP_SERVERS: "false", CLAUDE_CODE_AUTO_CONNECT_IDE: "0" } : {}) },
+      // Newer models get no tools for a plan unless the app shows one, as this one does. A server left running is not stopped
+      // after half an hour either, since the person is here as in a terminal. Their own choice wins.
+      env: { CLAUDE_CODE_ENABLE_TODO_TOOLS: "1", BASH_DEFAULT_BACKGROUND_TIMEOUT_MS: "86400000", ...(this.options.env ?? process.env), ...(probe ? { ENABLE_CLAUDEAI_MCP_SERVERS: "false", CLAUDE_CODE_AUTO_CONNECT_IDE: "0" } : {}) },
       persistSession: !probe, ...(resume ? { resume } : this.nativeId ? { sessionId: this.nativeId } : {}),
       model: this.options.model, permissionMode: "default", allowDangerouslySkipPermissions: !probe,
       includePartialMessages: true, settingSources: probe ? ["user"] : ["user", "project", "local"],
       // Claude reuses what it has already read for this. A person who turned it off in Claude's own settings gets none.
       ...(probe ? {} : { promptSuggestions: true }),
-      ...(probe ? { settings: { disableAllHooks: true }, tools: [], mcpServers: {}, strictMcpConfig: true }
-        : this.options.mcpServers?.length ? { mcpServers: claudeMcpServers(this.options.mcpServers) } : {}),
-      ...(projectConfig && !probe ? { projectConfigRoot: projectConfig.root, settings: { permissions: { deny: projectConfig.deny, ask: projectConfig.ask } } } : {}),
-      canUseTool: this.approve, onElicitation: this.elicited, ...(probe ? {} : { hooks: { PreToolUse: [{ matcher: [...SHELLS].join("|"), hooks: [this.floor] }] } }),
+      ...(probe ? { settings: { disableAllHooks: true }, tools: [], ...(managed ? {} : { mcpServers: {}, strictMcpConfig: true }) }
+        : this.options.mcpServers?.length && !managed ? { mcpServers: claudeMcpServers(this.options.mcpServers) } : {}),
+      // Left out, Claude Code runs without its own instructions, and newer models keep their reasoning to themselves.
+      ...(probe ? {} : { systemPrompt: { type: "preset", preset: "claude_code" }, extraArgs: { "thinking-display": "summarized" } }),
+      // While planning, a command that could change something is put to the person and not to Claude's own review.
+      ...(probe || settled && !projectConfig ? {} : { settings: { useAutoModeDuringPlan: false, ...(projectConfig ? { permissions: { deny: projectConfig.deny, ask: projectConfig.ask } } : {}) } }),
+      ...(projectConfig && !probe ? { projectConfigRoot: projectConfig.root } : {}),
+      canUseTool: this.approve, onElicitation: this.elicited, ...(probe ? {} : { hooks: { PreToolUse: [{ hooks: [this.floor] }] } }),
       spawnClaudeCodeProcess: (spawnOptions) => {
         const child = spawnCommand(spawnOptions.command, [...this.options.args, ...spawnOptions.args], {
           cwd: spawnOptions.cwd, env: spawnOptions.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true,
@@ -242,6 +253,7 @@ export class DirectClaudeSession implements DirectAgentSession {
       this.emitter.emit("configuration");
     } catch (error) {
       await this.close();
+      if (this.stderr.includes("--thinking-display")) throw new Error("This version of Claude Code is too old for Capsule. Update Claude Code, then send again.");
       if (this.stderr.includes("--project-config-root")) throw new Error("This project brings Claude settings that can run commands, and this version of Claude Code cannot leave them out. Update Claude Code, then send again.");
       throw error;
     }
@@ -286,6 +298,7 @@ export class DirectClaudeSession implements DirectAgentSession {
     return typeof command === "string" ? (tool === "PowerShell" ? drasticPowerShell : drasticCommand)(command, folder) : undefined;
   }
 
+  /** Asked before every tool, since Claude never mentions what it allows itself: reading a file, or whatever its review passes. */
   private readonly floor: HookCallback = async (event) => {
     const why = event.hook_event_name === "PreToolUse" ? this.drastic(event.tool_name, event.tool_input) : undefined;
     return why ? { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: why } } : {};
@@ -299,7 +312,8 @@ export class DirectClaudeSession implements DirectAgentSession {
     this.emitter.emit("configuration");
   }
 
-  async prompt(input: string | AgentPromptBlock[], goal?: { objective: string }): Promise<{ stopReason?: string }> {
+  /** `relayed` says that the words are not all the person's, so that Claude does not take another agent's for theirs. */
+  async prompt(input: string | AgentPromptBlock[], goal?: { objective: string }, relayed = false): Promise<{ stopReason?: string }> {
     if (!this.running || !this.nativeId) throw new Error("This agent session is not running.");
     if (this.turn || this.setting) throw new Error("This agent already has an active operation.");
     // Claude looks for a command only in the last text it is given, and still reads what comes before that.
@@ -322,7 +336,7 @@ export class DirectClaudeSession implements DirectAgentSession {
       const finished = new Promise<void>((done) => { settle = done; });
       const uuid = randomUUID();
       this.turn = { uuid, resolve, reject, finished, settle, cancelling: false, hasText: false, handed: new Set(), ...(goal ? { goal: { objective: goal.objective, setAt: Date.now(), checks: 0 } } : {}), clears: CLEARS.test(typeof input === "string" ? input : command?.type === "text" ? command.text : "") };
-      try { this.input.push({ type: "user", uuid, session_id: this.nativeId, parent_tool_use_id: null, origin: { kind: "human" }, message: { role: "user", content } }); }
+      try { this.input.push({ type: "user", uuid, session_id: this.nativeId, parent_tool_use_id: null, ...(relayed ? { isSynthetic: true, client_composed: true } : { origin: { kind: "human" } }), message: { role: "user", content } }); }
       catch (error) { this.finish(error instanceof Error ? error : new Error(String(error))); }
     });
   }
@@ -416,6 +430,17 @@ export class DirectClaudeSession implements DirectAgentSession {
     try { await this.interrupt(this.connection, turn); }
     catch (error) { await this.close(); throw error; }
   }
+  async stopBackground(id: string): Promise<void> {
+    if (this.connection && this.background.has(id)) await this.inTime(this.connection.stopTask(id));
+  }
+  async contextBreakdown(): Promise<ContextBreakdown> {
+    if (!this.connection) throw new Error("Claude is not running.");
+    const { categories, memoryFiles } = await this.inTime(this.connection.getContextUsage({ detail: "summary" }));
+    // What is loaded only when asked for takes no room, and neither does the room that is left.
+    const parts = categories.filter((part) => part.kind === "used" && part.tokens > 0).sort((a, b) => b.tokens - a.tokens);
+    return { parts: parts.slice(0, 12).map(({ name, tokens }) => ({ name: name.slice(0, 80), tokens })),
+      files: memoryFiles.slice(0, 50).map(({ path: file, tokens }) => ({ path: file, tokens })) };
+  }
   close(): Promise<void> {
     return this.closing ??= this.closeOwned().catch((error: unknown) => { this.closing = undefined; throw error; });
   }
@@ -436,8 +461,11 @@ export class DirectClaudeSession implements DirectAgentSession {
   private deadline<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
     return withDeadline(promise, ms, () => new AgentTimeoutError(message));
   }
-  private async control<T>(promise: Promise<T>, ms = 25_000): Promise<T> {
-    return this.deadline(promise, this.options.timeoutMs ?? ms, "Claude did not confirm the operation in time.").catch((error: unknown) => {
+  private inTime<T>(promise: Promise<T>, ms = 25_000): Promise<T> {
+    return this.deadline(promise, this.options.timeoutMs ?? ms, "Claude did not confirm the operation in time.");
+  }
+  private async control<T>(promise: Promise<T>, ms?: number): Promise<T> {
+    return this.inTime(promise, ms).catch((error: unknown) => {
       // An unacknowledged setting must never be followed by a prompt on ambiguous state.
       if (error instanceof AgentTimeoutError) void this.close().catch(() => undefined);
       throw error;
@@ -488,6 +516,7 @@ export class DirectClaudeSession implements DirectAgentSession {
     if (message.type === "conversation_reset" && !(this.turn?.clears && this.turn.movedFrom)) this.reset = true;
     if ("session_id" in message && message.session_id) this.follow(message.session_id);
     if (message.type === "system" && message.subtype === "init") {
+      this.reportServers(message.mcp_servers);
       if ((this.nativeId && message.session_id !== this.nativeId) || !this.worksIn(message.cwd)) {
         this.finish(new Error("Claude opened a different session or working folder. The connection was closed.")); void this.close().catch(() => undefined); return;
       }
@@ -875,11 +904,29 @@ export class DirectClaudeSession implements DirectAgentSession {
       delegation: { ...(step ? { step } : {}), ...(totalTokens !== undefined ? { totalTokens } : {}), ...(error ? { error: error.slice(0, 300) } : {}), ...(finished ? { finished } : {}), ...(background ? { background } : {}) } });
   }
 
-  /** A limit that stops Claude now. One it is only near, or that paid extra usage covers, does not. */
+  /** Says once that tools the person set up did not arrive, which otherwise only shows as an agent that never uses them. */
+  private reportServers(servers: ReadonlyArray<{ name: string; status: string }> | undefined): void {
+    if (this.serversTold || !this.options.mcpServers?.length) return;
+    this.serversTold = true;
+    if (existsSync(MANAGED_MCP)) { this.emitter.emit("notice", { text: "Your organization sets Claude's tool servers on this computer, so Capsule's own tools are not available to it." }); return; }
+    const given = new Set(this.options.mcpServers.map((server) => server.name));
+    const missing = (status: string) => (servers ?? []).filter((server) => given.has(server.name) && server.status === status).map((server) => server.name).join(", ");
+    const failed = missing("failed"), signIn = missing("needs-auth");
+    if (failed) this.emitter.emit("notice", { text: `Claude could not connect to ${failed}, so it works without those tools. Test it in Settings > MCP servers.` });
+    if (signIn) this.emitter.emit("notice", { text: `${signIn} needs you to sign in before Claude can use it.` });
+  }
+
+  /** A limit that stops Claude now. One it is only near does not, nor one that paid credits cover, which is said once. */
   private limited(info: SDKRateLimitInfo): void {
     const report = readClaudeSubscriptionUsage(info, this.subscriptionUsage, Date.now());
     if (report) { this.subscriptionUsage = report; this.emitter.emit("subscription-usage"); }
-    if (info.status !== "rejected" || info.isUsingOverage || info.overageInUse || info.overageStatus === "allowed" || info.overageStatus === "allowed_warning") return;
+    if (info.isUsingOverage || info.overageInUse) {
+      if (!this.onCredits) this.emitter.emit("notice", { text: "Your Claude plan's limit is reached. Claude is now using paid usage credits." });
+      this.onCredits = true;
+      return;
+    }
+    this.onCredits = false;
+    if (info.status !== "rejected" || info.overageStatus === "allowed" || info.overageStatus === "allowed_warning") return;
     const until = typeof info.resetsAt === "number" && Number.isFinite(info.resetsAt) ? formatResetTime(new Date(info.resetsAt * 1000)) : undefined;
     this.emitter.emit("notice", { text: `Claude is at its usage limit${until ? ` until ${until}` : ""}.`, waiting: true });
   }
@@ -956,7 +1003,7 @@ function echoedPrompts(message: SDKMessage): string[] {
 
 /** What each of Claude's own tools does. A tool from an MCP server is never one of these. */
 const REQUEST_KINDS: Readonly<Record<string, string>> = {
-  Bash: "execute", PowerShell: "execute", Edit: "edit", MultiEdit: "edit", Write: "edit", NotebookEdit: "edit", WebFetch: "fetch", WebSearch: "search",
+  Bash: "execute", PowerShell: "execute", Monitor: "execute", Edit: "edit", MultiEdit: "edit", Write: "edit", NotebookEdit: "edit", WebFetch: "fetch", WebSearch: "search",
 };
 
 /** The same for its steps and for permission rules. Looking at files asks a person like any other request, but a rule can name it. */
@@ -988,9 +1035,14 @@ const SUBJECTS = ["command", "url", "query"] as const;
  */
 export function readableInput(input: Record<string, unknown>): string {
   const subject = SUBJECTS.find((key) => typeof input[key] === "string" && input[key].trim());
-  if (!subject) return JSON.stringify(input);
-  const rest = Object.entries(input).filter(([key, value]) => key !== subject && key !== "description" && value !== undefined && value !== false);
-  return [input[subject] as string, ...rest.map(([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`)].join("\n");
+  const files = namedFiles(input);
+  const written = files.length ? ["new_string", "content", "new_source"].find((key) => typeof input[key] === "string") : undefined;
+  const before = written === "new_string" && typeof input.old_string === "string" ? input.old_string : "";
+  const change = written && !subject ? changesAsText([changeBetween(files[0]!, before, input[written] as string)]) : "";
+  // What is said elsewhere: the reason and the file have places of their own on the request.
+  const said = [subject, ...(subject ? ["description"] : []), ...(change ? [written, "old_string", "file_path", "notebook_path"] : [])];
+  const rest = Object.entries(input).filter(([key, value]) => !said.includes(key) && value !== undefined && !((subject || change) && value === false));
+  return [...(subject ? [input[subject] as string] : change ? [change] : []), ...rest.map(([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`)].join("\n");
 }
 
 /** The file a tool names, so its row can say which one. */

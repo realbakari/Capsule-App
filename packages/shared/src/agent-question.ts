@@ -137,19 +137,19 @@ export function validateQuestionAnswers(questions: readonly AgentQuestion[], ans
  */
 export function readQuestionFiles(questions: readonly AgentQuestion[], value: unknown): AgentQuestionFiles {
   if (value === undefined || value === null) return {};
-  if (typeof value !== "object" || Array.isArray(value)) throw new Error("Those files couldn't be sent. Attach them again.");
+  if (typeof value !== "object" || Array.isArray(value)) throw new Error("Those files couldn’t be sent. Attach them again.");
   const out: AgentQuestionFiles = {};
   let count = 0;
   for (const [id, given] of Object.entries(value)) {
     const question = questions.find((item) => item.id === id);
-    if (!question || !Array.isArray(given)) throw new Error("Those files couldn't be sent. Attach them again.");
+    if (!question || !Array.isArray(given)) throw new Error("Those files couldn’t be sent. Attach them again.");
     if (!given.length) continue;
-    if (question.secret) throw new Error("A secret answer can't carry files.");
+    if (question.secret) throw new Error("A secret answer can’t carry files.");
     count += given.length;
     if (count > MAX_ANSWER_FILES) throw new Error(`An answer can carry up to ${MAX_ANSWER_FILES} files.`);
     out[id] = given.map((item) => {
       const file = item as Partial<MessageAttachment> | null;
-      if (typeof file?.path !== "string" || typeof file.name !== "string") throw new Error("Those files couldn't be sent. Attach them again.");
+      if (typeof file?.path !== "string" || typeof file.name !== "string") throw new Error("Those files couldn’t be sent. Attach them again.");
       return { name: file.name, path: file.path, size: 0 };
     });
   }

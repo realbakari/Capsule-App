@@ -38,6 +38,13 @@ const WANTED = [
 /** The shell's own answer, even over one already set: macOS hands every app a signing agent that a password manager's replaces. */
 export const SHELL_FIRST: ReadonlySet<string> = new Set(["SSH_AUTH_SOCK"]);
 
+/** Capsule serves its tools to agents on this computer, and a proxy cannot reach them there. */
+export function reachThisComputer(env: NodeJS.ProcessEnv): void {
+  if (!["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"].some((name) => env[name] || env[name.toLowerCase()])) return;
+  const listed = (env.NO_PROXY || env.no_proxy || "").split(",").map((item) => item.trim()).filter(Boolean);
+  env.NO_PROXY = env.no_proxy = [...new Set([...listed, "localhost", "127.0.0.1", "::1"])].join(",");
+}
+
 const PROBE_TIMEOUT_MS = 5_000;
 
 /**

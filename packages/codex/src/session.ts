@@ -3,12 +3,12 @@ import { EventEmitter } from "node:events";
 import path from "node:path";
 import { AgentBusyError, AgentElsewhereError, MAX_FRAME_BYTES, withDeadline, type AcpMcpServer, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
 import { mcpElicitationRefusal, readMcpElicitation, readRequestQuestions, requestAnswerPayload, subagentTitle, type AgentQuestionAnswers, type ReportedGoal, sanitizeDisplayText } from "@capsule/shared";
-import type { AcpModelCatalog, AgentCapabilityReport, ApprovalToolDetails, AgentPromptBlock, ProviderSubscriptionUsage, ReportedContextUsage, AgentCommand } from "@capsule/shared";
+import type { BackgroundTask, AcpModelCatalog, AgentCapabilityReport, ApprovalToolDetails, AgentPromptBlock, ProviderSubscriptionUsage, ReportedContextUsage, AgentCommand } from "@capsule/shared";
 import { readCodexSubscriptionUsage, readReportedTurnUsage, readRequestReason, readPlanEntries, permissionSubject, unwrapShell, holdMarker, replaceMarkers, ReportedAutomations, type PermissionSubject } from "@capsule/shared";
 import { BackgroundCommands } from "./background-commands.js";
 import { CodexRequestError, CodexTransport, object } from "./transport.js";
 import { GOALS_UNSUPPORTED, goalsUnsupported, readGoal } from "./goal.js";
-import { itemTitle, nativePictures, nativeToolDetails, toolTitle } from "./tool-details.js";
+import { itemTitle, nativePictures, nativeToolDetails, toolTitle, proposedChanges } from "./tool-details.js";
 import { clashingServers, codexMcpConfig } from "./mcp.js";
 import { modeOption, permissionOption, PLAN_TURN_PERMISSIONS, readModelSettings, speedOption, STANDARD_SPEED, turnPermissions, type CodexTurnMode, type ModelSettings, type NativePermissions } from "./configuration.js";
 
@@ -452,10 +452,14 @@ export class DirectCodexSession implements DirectAgentSession {
 
   /** Subagents that said they began and have not said they ended. */
   private get working(): Array<[string, Child]> { return this.running ? [...this.children].filter(([, child]) => child.turnId) : []; }
-  get backgroundTasks() { return this.backgroundNames.length; }
+  get backgroundTasks() { return this.backgroundList.length; }
   get subagentsAtWork() { return this.working.length; }
   get listsBackground() { return this.commands.listed; }
-  get backgroundNames(): readonly string[] { return [...this.working.map(([, child]) => child.name ?? "Subagent"), ...this.commands.names]; }
+  get backgroundList(): readonly BackgroundTask[] { return [...this.working.map(([id, child]) => ({ id, name: child.name ?? "Subagent" })), ...this.commands.list]; }
+  async stopBackground(id: string): Promise<void> {
+    if (this.children.has(id)) await this.stopChildren(id);
+    else await this.commands.stop((key) => key === id);
+  }
 
   async cancel(): Promise<void> {
     const turn = this.turn;
@@ -465,12 +469,12 @@ export class DirectCodexSession implements DirectAgentSession {
     await this.stopTurn(turn);
     // One that would not stop is still named as running, with a Stop of its own.
     await this.stopChildren().catch(() => undefined);
-    if (this.running) await this.commands.stop(await turn.running).catch(() => undefined);
+    if (this.running) { const earlier = await turn.running; await this.commands.stop((key) => !earlier.has(key)).catch(() => undefined); }
   }
 
   /** Stopping the reply leaves its subagents going, so each is told. */
-  private async stopChildren(): Promise<void> {
-    await Promise.all(this.working.map(async ([threadId, child]) => {
+  private async stopChildren(only?: string): Promise<void> {
+    await Promise.all(this.working.filter(([id]) => !only || id === only).map(async ([threadId, child]) => {
       const { turnId } = child;
       child.stopped = true;
       try { await this.transport.request("turn/interrupt", { threadId, turnId }); }
@@ -606,7 +610,7 @@ export class DirectCodexSession implements DirectAgentSession {
           const oldest = this.filePreviews.keys().next().value!;
           this.filePreviews.delete(oldest); this.fileChanges.delete(oldest);
         }
-        this.filePreviews.set(itemId, JSON.stringify(item.changes ?? []).slice(0, 8001));
+        this.filePreviews.set(itemId, proposedChanges(item.changes).slice(0, 8001));
         this.fileChanges.set(itemId, readFileChanges(item.changes));
       }
       if (item.type === "mcpToolCall" && completed) this.automations.note(item.tool, item.result);
@@ -818,7 +822,7 @@ export class DirectCodexSession implements DirectAgentSession {
     const parts = files ? changeSubjects(title, changes) : [permissionSubject({ kind: "execute", title, rawInput: { command: command ?? "" } })];
     this.ask(open, { title, canApproveOnce,
       details: { toolCallId: itemId, kind: !files ? "execute" : changes?.deleted.length ? "delete" : "edit", locations: files ? changes?.paths ?? [] : cwd,
-        ...(command !== undefined ? { command } : {}), subject: parts[0]!, ...(parts.length > 1 ? { parts } : {}),
+        ...(command !== undefined ? { command, ...(cwd[0] ? { folder: cwd[0] } : {}) } : {}), subject: parts[0]!, ...(parts.length > 1 ? { parts } : {}),
         insists: Boolean(params.networkApprovalContext || params.additionalPermissions || params.grantRoot || (files && !changes?.paths.length)), preview: preview.slice(0, 8000), truncated: preview.length > 8000, canApproveOnce, ...(reason ? { reason } : {}) },
       allow: { result: { decision: canApproveOnce ? "accept" : "decline" } }, deny: { result: { decision: "decline" } }, cancel: { result: { decision: "cancel" } } });
   }

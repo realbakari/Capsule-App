@@ -91,6 +91,15 @@ export function changeFromPatch(path: string, patch: string, status?: ToolFileCh
   };
 }
 
+/** Changes as a request shows them: each line after "+", "-" or a space, and the file's name where there are several. */
+export function changesAsText(changes: readonly ToolFileChange[]): string {
+  return changes.map(({ path, patch }) => [
+    changes.length > 1 ? path : "",
+    // Where the lines are is not known before the change is made, only that some are left out between two parts.
+    patch?.join("").replace(/^@@[^\n]*\n/u, "").replace(/^@@.*$/gmu, "…"),
+  ].filter(Boolean).join("\n")).filter(Boolean).join("\n\n");
+}
+
 /** Check and bound what a step reports, whether it comes from an agent or from a saved event. */
 export function readToolChanges(value: unknown, clean: (text: string) => string): { changes: ToolFileChange[]; more: boolean } | undefined {
   if (!Array.isArray(value)) return undefined;

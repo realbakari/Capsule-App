@@ -211,12 +211,29 @@ it("holds an update for what Claude still runs in the background, and stops it w
   const first = await engine.sendMessage({ sessionId: f.session.id, content: "Build it", agentId: "claude", mode: "chat" });
   await vi.waitFor(() => expect(engine.getRun(first.run.id)?.status).toBe("completed"));
   expect([engine.backgroundAgents(), engine.hasBackgroundTasks()]).toEqual([1, true]);
-  expect((await engine.harnessStatus(f.session.id)).parsed?.background).toEqual(["Watch the build"]);
-  await expect(engine.prepareForUpdate()).rejects.toThrow("background");
+  expect((await engine.harnessStatus(f.session.id)).parsed?.background).toEqual([{ id: "watch", name: "Watch the build" }]);
+  await expect(engine.prepareForUpdate()).rejects.toThrow("when your agents finish");
   await engine.cancelHarness(f.session.id);
   await vi.waitFor(async () => expect((await engine.harnessStatus(f.session.id)).parsed?.background).toBeUndefined());
   expect([engine.backgroundAgents(), engine.hasBackgroundTasks()]).toEqual([0, false]);
   await engine.prepareForUpdate();
+});
+
+it("stops one of the things Claude left running and leaves the other", async () => {
+  const f = await claudeFixture("task");
+  const { engine } = f.state;
+  await engine.sendMessage({ sessionId: f.session.id, content: "Start two", agentId: "claude", mode: "chat" });
+  const running = async () => (await engine.harnessStatus(f.session.id)).parsed?.background?.map((task) => task.name);
+  await vi.waitFor(async () => expect(await running()).toEqual(["Watch the build", "Serve the docs"]));
+  await engine.stopBackgroundTask(f.session.id, "watch");
+  await vi.waitFor(async () => expect(await running()).toEqual(["Serve the docs"]));
+});
+
+it("says what fills Claude's context, largest first, without the room that is left or tools it has not loaded", async () => {
+  const f = await claudeFixture("small-window");
+  expect(await f.state.engine.contextBreakdown(f.session.id)).toEqual({
+    parts: [{ name: "Messages", tokens: 9000 }, { name: "Memory files", tokens: 1200 }], files: [{ path: "/work/app/CLAUDE.md", tokens: 1200 }],
+  });
 });
 
 it("lists Claude's reported limits, and gives a turn that hit one its reset time", async () => {
@@ -401,7 +418,7 @@ it("keeps the saved Claude session when it is slow to reopen, and resumes the sa
   await vi.waitFor(() => expect(f.state.engine.getRun(next.run.id)?.status).toBe("completed"));
 });
 
-it("has Claude review its own actions under Auto, and ask again at once for Ask or a new rule", async () => {
+it("has Claude review its own actions under Auto, and ask again at once for Ask or a new hook", async () => {
   const directory = agentDirectory("capsule-review-flow-");
   useScriptedAgent("claude", "approval");
   const configDir = path.join(directory, "home", ".capsule");
@@ -429,6 +446,10 @@ it("has Claude review its own actions under Auto, and ask again at once for Ask 
   expect(await turn()).toBe("auto");
   const reported = () => engine.harnessStatus(session.id).then((status) => status.parsed?.reported?.configOptions?.find((option) => option.id === "permissions")?.currentValue);
   writeFileSync(path.join(configDir, "settings.json"), JSON.stringify({ permissions: { deny: ["execute(git push *)"] } }));
+  engine.reloadConfig();
+  // It holds each step against the rules first, so a rule takes nothing away.
+  expect(await turn()).toBe("auto");
+  writeFileSync(path.join(configDir, "settings.json"), JSON.stringify({ hooks: { PermissionRequest: [{ matcher: "^never$", hooks: [{ type: "command", command: "true" }] }] } }));
   engine.reloadConfig();
   await vi.waitFor(async () => expect(await reported()).toBe("default"));
   expect(await turn()).toBe("default");

@@ -42,7 +42,7 @@ const JUMP_COMMANDS: readonly KeyCommand[] = Array.from({ length: 9 }, (_, index
   id: `${JUMP_COMMAND_PREFIX}${index + 1}`,
   label: `Go to conversation ${index + 1}`,
   group: "Go to" as const,
-  ...(index === 0 ? { description: "The sidebar's conversations, top to bottom, through 9. Hold the key to see the numbers." } : {}),
+  ...(index === 0 ? { description: "The sidebar’s conversations, top to bottom, through 9. Hold the key to see the numbers." } : {}),
   context: "global" as const,
   keys: `cmd+${index + 1}`,
 }));

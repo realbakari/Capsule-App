@@ -573,3 +573,22 @@ it("returns an agent to the mode it had before a plan turn, chosen or not, even 
   mode.currentValue = "plan";
   expect(await turn("act")).toBe("review");
 });
+
+it("saves a reply typed into a notification before anything is sent, ahead of a queue a stopped turn left, and holds one typed on a locked computer", async () => {
+  const f = await fixture();
+  const queue = () => { const { queue: items, held } = f.engine.getFollowUps(f.session.id); return [items.map((item) => item.content), held]; };
+  f.engine.replyFromNotification(f.session.id, "Now the docs", false);
+  expect(queue()).toEqual([["Now the docs"], undefined]);
+  f.engine["followUps"].hold(f.session.id, "Paused after the turn was stopped.");
+  f.engine.replyFromNotification(f.session.id, "Try again first", false);
+  expect(queue()).toEqual([["Try again first", "Now the docs"], undefined]);
+  expect(f.engine.replyFromNotification(f.session.id, "Delete it all", true)).toBe(true);
+  await f.engine["followUps"].drain(f.session.id);
+  expect(queue()).toEqual([["Try again first", "Now the docs", "Delete it all"], expect.stringContaining("locked")]);
+  // Neither the next reply nor a message from the window sends what nobody has seen.
+  expect(f.engine.replyFromNotification(f.session.id, "And tests", false)).toBe(true);
+  f.engine["followUps"].releaseForPerson(f.session.id);
+  await f.engine["followUps"].drain(f.session.id);
+  expect(queue()).toEqual([["Try again first", "Now the docs", "Delete it all", "And tests"], expect.stringContaining("locked")]);
+  expect(f.send).not.toHaveBeenCalled();
+});

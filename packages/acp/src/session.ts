@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 
-import type { AcpModelCatalog, AgentQuestionAnswers, DelegationDetails, HarnessPreset, ApprovalToolDetails, AgentCapabilityReport, ReportedContextUsage, ReportedTurnUsage, AgentPromptBlock, AgentCommand, ReportedGoal, RunTask } from "@capsule/shared";
+import type { AcpModelCatalog, AgentQuestionAnswers, DelegationDetails, HarnessPreset, ApprovalToolDetails, AgentCapabilityReport, ReportedContextUsage, ReportedTurnUsage, AgentPromptBlock, AgentCommand, PermissionSubject, ReportedGoal, RunTask } from "@capsule/shared";
 import { mcpElicitationRefusal, readAgentCapabilities, readMcpElicitation, readReportedTurnUsage, type ReturnedPictures, type ToolActivityDetails } from "@capsule/shared";
 import { withDeadline } from "./deadline.js";
 import { CHILD_UPDATE, CLIENT_EXTENSIONS, commandsRunAfter, readChildUpdate } from "./extensions.js";
@@ -141,6 +141,8 @@ export interface DirectAcpOptions {
   withheld?: HarnessPreset["withheld"];
   /** For Claude: where a project's settings come from instead of `cwd`, and the rules of `cwd` that still make it ask or refuse. */
   projectConfig?: { root: string; deny: string[]; ask: string[] };
+  /** For an agent that says what it is about to do: what the person's own rules hold against it, if anything. */
+  ruling?: (subject: PermissionSubject) => { decision: "deny" | "ask"; reason: string } | undefined;
 }
 
 /** An HTTP MCP server, in the shape `session/new` takes. */
@@ -737,6 +739,8 @@ export class DirectAcpSession {
       const request = readPermissionRequest(message.params);
       const choose = (optionId?: string) => ({ outcome: optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" } });
       const questions = request?.details.questions;
+      // Refused for them, so it is said: otherwise the agent just seems to give up.
+      if (!request && this.busy) this.emitter.emit("notice", { text: `${this.options.name ?? "The agent"} asked for approval in a way Capsule can’t read, so nothing was allowed.` });
       this.ask(message.id, request, choose(), (settle) => ({
         allow: () => settle(choose(questions ? undefined : chooseOption(request!.options, "allow"))),
         deny: () => settle(choose(chooseOption(request!.options, "deny"))),

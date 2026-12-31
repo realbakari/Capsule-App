@@ -2,6 +2,7 @@ import type { CapsuleSettings } from "./runtime.js";
 import type { ApprovalRequest, Run } from "./types.js";
 import { reportsTarget, requestedTool, requestOperation } from "./request-operation.js";
 import { isChannelTurn } from "./channels.js";
+import { isTurnReview } from "./second-opinion.js";
 import { detectUsageLimit, formatResetTime } from "./usage-limit.js";
 
 /**
@@ -106,11 +107,11 @@ function firstLine(text: string | undefined): string | undefined {
   return line.length > DETAIL_LIMIT ? `${line.slice(0, DETAIL_LIMIT - 1)}…` : line;
 }
 
-/** What a settled run has to say, or nothing: stopping a turn yourself is not news, and a channel's turn ends in a message that is. */
+/** What a settled run has to say, or nothing: stopping a turn yourself is not news, a channel's turn ends in a message that is, and a turn's review shows on that turn. */
 export function runNotice(run: Pick<Run, "status" | "error"> & { prompt?: string; reply?: string }, now = new Date()): Pick<Notice, "kind" | "detail"> | undefined {
   switch (run.status) {
     case "completed":
-      return isChannelTurn(run.prompt) ? undefined : { kind: "finished", detail: firstLine(run.reply) };
+      return isChannelTurn(run.prompt) || isTurnReview(run.prompt) ? undefined : { kind: "finished", detail: firstLine(run.reply) };
     case "failed": {
       const limit = detectUsageLimit(run.error, now);
       if (limit.limited) return { kind: "usage-limit", detail: limit.resetsAt ? `Resets at ${formatResetTime(limit.resetsAt, now)}` : undefined };
@@ -160,7 +161,7 @@ export function desktopText(notice: Notice): { title: string; body: string } {
  * its latest notice, since an approval followed by a finish was answered, and
  * clicking opens the most urgent thread.
  */
-export function coalesceNotices(notices: readonly Notice[]): { title: string; body: string } & Pick<Notice, "sessionId" | "side" | "channel"> | undefined {
+export function coalesceNotices(notices: readonly Notice[]): { title: string; body: string } & Pick<Notice, "sessionId" | "side" | "channel"> & { reply?: true } | undefined {
   const byThread = new Map<string, Notice>();
   notices.forEach((notice, index) => {
     const key = notice.sessionId ? `${notice.sessionId}${notice.side ? ":side" : ""}` : `notice:${index}`;
@@ -171,7 +172,9 @@ export function coalesceNotices(notices: readonly Notice[]): { title: string; bo
   const [first] = ordered;
   if (!first) return undefined;
   const target = { sessionId: first.sessionId, ...(first.side ? { side: true } : {}), ...(first.channel ? { channel: first.channel } : {}) };
-  if (ordered.length === 1) return { ...desktopText(first), ...target };
+  // An answer can be typed into it only when one conversation is waiting for the next message.
+  const reply = first.sessionId && !first.side && (first.kind === "finished" || first.kind === "failed") ? { reply: true as const } : {};
+  if (ordered.length === 1) return { ...desktopText(first), ...target, ...reply };
   const needYou = ordered.filter((notice) => RULES[notice.kind].rank < 2).length;
   const woke = ordered.filter((notice) => notice.kind === "snooze-ended").length;
   const messages = ordered.filter((notice) => notice.kind === "message").length;

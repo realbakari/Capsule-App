@@ -43,7 +43,7 @@ it("rejects update restart during work and waits for saved checkpoints without c
   const now = new Date().toISOString();
   const run: Run = { id: "active-run", sessionId: session.id, projectId: project.id, agentId: "general", prompt: "Work", status: "running", createdAt: now, updatedAt: now };
   engine.repos.insertRun(run);
-  await expect(engine.prepareForUpdate()).rejects.toThrow("Finish or stop");
+  await expect(engine.prepareForUpdate()).rejects.toThrow("when your agents finish");
   expect(engine.getRun(run.id)?.status).toBe("running");
   engine.repos.updateRun({ ...run, status: "completed" });
   const internal = engine as unknown as { checkpointPending: Map<string, Promise<void>> };
@@ -62,7 +62,7 @@ it("includes Inspector commands in update readiness until completion, including 
   let reject!: (error: Error) => void;
   vi.spyOn(terminal, "runInDirectory").mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
   const command = engine.runComposerCommand(project.id, "fixture command", session.id);
-  await expect(engine.prepareForUpdate()).rejects.toThrow("Finish or stop");
+  await expect(engine.prepareForUpdate()).rejects.toThrow("when the running checks finish");
   const failed = expect(command).rejects.toThrow("Command failed");
   reject(new Error("Command failed"));
   await failed;
@@ -84,7 +84,7 @@ it("holds execution admission through staging and releases it idempotently on fa
   expect(() => engine.beginLocalCommand(directory)).toThrow("preparing to restart");
   secondRelease();
   const finish = engine.beginLocalCommand(directory);
-  await expect(engine.prepareForUpdate()).rejects.toThrow("Finish or stop");
+  await expect(engine.prepareForUpdate()).rejects.toThrow("when the running checks finish");
   finish();
   await expect(engine.prepareForUpdate()).resolves.toBeUndefined();
 });
@@ -93,10 +93,10 @@ it("counts restores and prompts still being admitted before any run is recorded"
   const { engine, directory, session } = await fixture();
   const internal = engine as unknown as { folderActivity: FolderActivity; admittingSessions: Set<string> };
   const finishRestore = internal.folderActivity.restore(directory);
-  await expect(engine.prepareForUpdate()).rejects.toThrow("Finish or stop");
+  await expect(engine.prepareForUpdate()).rejects.toThrow("when the running checks finish");
   finishRestore();
   internal.admittingSessions.add(session.id);
-  await expect(engine.prepareForUpdate()).rejects.toThrow("Finish or stop");
+  await expect(engine.prepareForUpdate()).rejects.toThrow("when your agents finish");
   internal.admittingSessions.delete(session.id);
   await expect(engine.prepareForUpdate()).resolves.toBeUndefined();
 });
@@ -109,12 +109,13 @@ it("keeps background pull-request operations inside restart admission", async ()
     number: 1, url: "https://example.test/pull/1", state: "OPEN", checks: "success",
   } } as Awaited<ReturnType<typeof filesystem.pollPullRequest>>);
   let finish!: () => void;
+  vi.spyOn(filesystem, "openedPullRequest").mockResolvedValue(true);
   vi.spyOn(filesystem, "mergePullRequest").mockImplementationOnce(() => new Promise((resolve) => {
     finish = () => resolve({ ok: true, detail: "Merged fixture" });
   }));
   internal.schedulePrWatch(project.id);
   await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
-  await expect(engine.prepareForUpdate()).rejects.toThrow("Finish or stop");
+  await expect(engine.prepareForUpdate()).rejects.toThrow("when the running checks finish");
   finish();
   await vi.waitFor(() => expect(engine.prepareForUpdate()).resolves.toBeUndefined());
   const release = engine.reserveForUpdate();

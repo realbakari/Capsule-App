@@ -237,7 +237,7 @@ export class CapsuleRepositories {
       .prepare(
         `INSERT INTO projects (
           id, workspace_id, name, description, working_directory, extra_folders, project_actions, icon_path, default_agent_id,
-          default_skill_ids, default_mode, default_workspace_mode, default_worktree_base_ref, created_at, updated_at
+          default_skill_ids, default_mode, default_workspace_mode, default_worktree_base_ref, checked_by, created_at, updated_at
         ) VALUES (
           @id, @workspaceId, @name, @description, @workingDirectory, @extraFolders, @actions, @iconPath, @defaultAgentId,
           @defaultSkillIds, @defaultMode, @defaultWorkspaceMode, @defaultWorktreeBaseRef, @checkedBy, @createdAt, @updatedAt
@@ -1083,14 +1083,14 @@ export class CapsuleRepositories {
              CASE WHEN prompt LIKE '>%' THEN prompt ELSE substr(prompt, 1, 512) END AS prompt, substr(error, 1, 2048) AS error,
              length(trim(result)) > 0 AS hasResult,
              openclaw_run_id AS openclawRunId, checkpoint_ref AS checkpointRef, turn_mode AS turnMode, model,
-             working_directory AS workingDirectory, revision, verification, pictures,
+             working_directory AS workingDirectory, revision, verification, pictures, review,
              created_at AS createdAt, updated_at AS updatedAt, completed_at AS completedAt
       FROM runs ${filters.length ? `WHERE ${filters.join(" AND ")}` : ""}
       ORDER BY created_at DESC, id DESC LIMIT ?
-    `).all(...values, limit + 1) as Array<Omit<Run, "revision" | "verification" | "hasResult" | "pictures"> & {
-      pictures: string | null; revision: string | null; verification: string | null; hasResult: number | null;
+    `).all(...values, limit + 1) as Array<Omit<Run, "revision" | "verification" | "hasResult" | "pictures" | "review"> & {
+      review: string | null; pictures: string | null; revision: string | null; verification: string | null; hasResult: number | null;
     }>;
-    const runs = rows.slice(0, limit).map((row) => ({ ...row, prompt: promptStart(row.prompt), hasResult: Boolean(row.hasResult), turnMode: runTurnMode(row.turnMode), model: row.model ?? undefined, pictures: row.pictures ? parseJson<Run["pictures"]>(row.pictures, undefined) : undefined,
+    const runs = rows.slice(0, limit).map((row) => ({ ...row, prompt: promptStart(row.prompt), hasResult: Boolean(row.hasResult), turnMode: runTurnMode(row.turnMode), model: row.model ?? undefined, pictures: row.pictures ? parseJson<Run["pictures"]>(row.pictures, undefined) : undefined, review: parseJson<Run["review"]>(row.review, undefined),
       revision: parseJson<Run["revision"]>(row.revision, undefined),
       verification: parseJson<Run["verification"]>(row.verification, undefined),
     }));
@@ -1152,7 +1152,7 @@ export class CapsuleRepositories {
     return this.selectRuns("WHERE status IN ('queued', 'running', 'waiting', 'approval_required')");
   }
 
-  /** Turns whose saved check was still running when it was last recorded. */
+  /** Turns whose saved check or review was still going when it was last recorded. */
   listRunsBeingChecked(): Run[] {
     return this.selectRuns("WHERE verification LIKE '%\"inProgress\":true%'");
   }
@@ -1161,11 +1161,11 @@ export class CapsuleRepositories {
     const rows = this.db.sqlite.prepare(`SELECT id, session_id AS sessionId, project_id AS projectId, agent_id AS agentId,
                 skill_id AS skillId, contract_id AS contractId, status, prompt, result, error,
                 openclaw_run_id AS openclawRunId, checkpoint_ref AS checkpointRef, turn_mode AS turnMode, model,
-                working_directory AS workingDirectory, revision, verification, pictures,
+                working_directory AS workingDirectory, revision, verification, pictures, review,
                 created_at AS createdAt, updated_at AS updatedAt,
                 completed_at AS completedAt FROM runs ${where} ORDER BY created_at DESC`)
-      .all(...values) as Array<Omit<Run, "revision" | "verification" | "pictures"> & { pictures: string | null; revision: string | null; verification: string | null; }>;
-    return rows.map((row) => ({ ...row, turnMode: runTurnMode(row.turnMode), model: row.model ?? undefined, pictures: row.pictures ? parseJson<Run["pictures"]>(row.pictures, undefined) : undefined, revision: parseJson<Run["revision"]>(row.revision, undefined), verification: parseJson<Run["verification"]>(row.verification, undefined) }));
+      .all(...values) as Array<Omit<Run, "revision" | "verification" | "pictures" | "review"> & { review: string | null; pictures: string | null; revision: string | null; verification: string | null; }>;
+    return rows.map((row) => ({ ...row, turnMode: runTurnMode(row.turnMode), model: row.model ?? undefined, pictures: row.pictures ? parseJson<Run["pictures"]>(row.pictures, undefined) : undefined, review: parseJson<Run["review"]>(row.review, undefined), revision: parseJson<Run["revision"]>(row.revision, undefined), verification: parseJson<Run["verification"]>(row.verification, undefined) }));
   }
 
   /**
@@ -1249,6 +1249,10 @@ export class CapsuleRepositories {
   /** Pictures a turn made. Kept apart from the rest of the turn, which is written over as it goes. */
   setRunPictures(runId: string, pictures: NonNullable<Run["pictures"]>): void {
     this.db.sqlite.prepare("UPDATE runs SET pictures = ? WHERE id = ?").run(JSON.stringify(pictures), runId);
+  }
+
+  setRunReview(runId: string, review: NonNullable<Run["review"]>): void {
+    this.db.sqlite.prepare("UPDATE runs SET review = ? WHERE id = ?").run(JSON.stringify(review), runId);
   }
 
   /** Turns of the conversations nothing has happened in since a moment. */

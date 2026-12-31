@@ -1,5 +1,21 @@
-import { changeBetween, changeFromPatch, formatResetTime, readToolActivityDetails, returnedPictures, structuredResult, type ReturnedPictures, type ToolActivityDetails } from "@capsule/shared";
+import { changeBetween, changeFromPatch, changesAsText, formatResetTime, readToolActivityDetails, returnedPictures, structuredResult, type ReturnedPictures, type ToolActivityDetails, type ToolFileChange } from "@capsule/shared";
 import { object } from "./transport.js";
+
+function fileChange({ path, diff, kind: given }: Record<string, unknown>): ToolFileChange | undefined {
+  if (typeof path !== "string" || typeof diff !== "string") return undefined;
+  const kind = object(given).type;
+  // A created or deleted file arrives as its whole text, a changed one as a patch.
+  if (kind === "add" && !/^@@ /mu.test(diff)) return changeBetween(path, "", diff);
+  if (kind === "delete" && !/^@@ /mu.test(diff)) return { ...changeBetween(path, diff, ""), status: "deleted" };
+  return changeFromPatch(path, diff, kind === "add" ? "added" : kind === "delete" ? "deleted" : undefined);
+}
+
+/** What a request to change files shows. A change that cannot be read as lines, such as a move, is shown as Codex sent it. */
+export function proposedChanges(value: unknown): string {
+  const changes = (Array.isArray(value) ? value : []).map((item) => fileChange(object(item)));
+  return changes.every((change): change is ToolFileChange => Boolean(change?.patch || change?.status))
+    ? changesAsText(changes) || changes.map(({ path }) => path).join("\n") : JSON.stringify(value);
+}
 
 /** Keep displayable operation facts; never stringify binary or opaque provider output. */
 export function nativeToolDetails(item: Record<string, unknown>): ToolActivityDetails {
@@ -10,14 +26,7 @@ export function nativeToolDetails(item: Record<string, unknown>): ToolActivityDe
     const changes = item.changes.slice(0, 8).map(object);
     return readToolActivityDetails({
       locations: changes,
-      changes: changes.flatMap((change) => {
-        if (typeof change.path !== "string" || typeof change.diff !== "string") return [];
-        const kind = object(change.kind).type;
-        // A created or deleted file arrives as its whole text, a changed one as a patch.
-        if (kind === "add" && !/^@@ /mu.test(change.diff)) return [changeBetween(change.path, "", change.diff)];
-        if (kind === "delete" && !/^@@ /mu.test(change.diff)) return [{ ...changeBetween(change.path, change.diff, ""), status: "deleted" as const }];
-        return [changeFromPatch(change.path, change.diff, kind === "add" ? "added" : kind === "delete" ? "deleted" : undefined)];
-      }),
+      changes: changes.flatMap((change) => fileChange(change) ?? []),
       payloadTruncated: item.changes.length > 8,
     });
   }

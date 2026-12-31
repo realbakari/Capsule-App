@@ -240,7 +240,8 @@ export function shellSpanCommands(body: string): string[] {
   return body.split(SHELL_SPAN).filter((_, i) => i % 2 === 1).map((span) => span.slice(2, -1));
 }
 
-const PLACEHOLDER = /\$\{CAPSULE_PROJECT_DIR\}|\$ARGUMENTS\b|\$(\d)|\$([A-Za-z_][A-Za-z0-9_]*)/g;
+/** An amount such as $20 or $4.50 is text, and so is anything after a backslash. */
+const PLACEHOLDER = /\\\$|\$\{CAPSULE_PROJECT_DIR\}|\$ARGUMENTS\b|\$(\d)(?![.,]?\d)|\$([A-Za-z_][A-Za-z0-9_]*)/g;
 
 /**
  * Arguments can come from a paired phone, so they are substituted only after
@@ -260,6 +261,8 @@ export function expandCommandTemplate(
   const substitute = (text: string, quoted: boolean): string =>
     text.replace(PLACEHOLDER, (match, digit: string | undefined, name: string | undefined) => {
       const wrap = (value: string) => (quoted ? shellQuote(value) : value);
+      // The shell reads its own backslashes.
+      if (match === "\\$") return quoted ? match : "$";
       if (match === "${CAPSULE_PROJECT_DIR}") return wrap(options.projectDir);
       if (match === "$ARGUMENTS") {
         used = true;

@@ -1,4 +1,4 @@
-import { listedInput, permissionParts, permissionSubject, readAgentCommands, readDelegationDetails, readPlanEntries, readReportedContextUsage, sanitizeUntrusted, unwrapShell, type AgentCommand, type AcpModelCatalog, type DelegationDetails, type ApprovalToolDetails, type ReportedContextUsage, type RunTask } from "@capsule/shared";
+import { changeBetween, changesAsText, listedInput, permissionParts, permissionSubject, readAgentCommands, readDelegationDetails, readPlanEntries, readReportedContextUsage, sanitizeUntrusted, unwrapShell, type AgentCommand, type AcpModelCatalog, type DelegationDetails, type ApprovalToolDetails, type ReportedContextUsage, type RunTask } from "@capsule/shared";
 import { readAgentCapabilities, readToolActivityDetails, returnedPictures, type ReturnedPicture, safeAgentEnv, type ToolActivityDetails, type AcpConfigOption } from "@capsule/shared";
 
 import { readSessionInfo, startedSession, type SessionInfo } from "./extensions.js";
@@ -283,7 +283,11 @@ export function readPermissionRequest(params: unknown): PermissionRequest | unde
   const locations = (Array.isArray(tool?.locations) ? tool.locations : []).slice(0, 16)
     .flatMap((value) => value && typeof value.path === "string" ? [sanitizeUntrusted(value.path.slice(0, 1024))] : []);
   const pieces = (Array.isArray(tool?.content) ? tool.content : []).slice(0, 8).flatMap((value) => {
-    if (value?.type === "diff") return [`${excerpt(value.path, 1024)}\nBefore:\n${excerpt(value.oldText, 8192)}\nAfter:\n${excerpt(value.newText, 8192)}`];
+    if (value?.type === "diff") {
+      const path = excerpt(value.path, 1024);
+      const lines = changesAsText([changeBetween(path, excerpt(value.oldText, 8192), excerpt(value.newText, 8192))]);
+      return [locations.length === 1 && locations[0] === path && lines ? lines : [path, lines].filter(Boolean).join("\n")];
+    }
     if (value?.type === "content" && value.content?.type === "text") return [excerpt(value.content.text, 8192)];
     return [];
   });
@@ -331,10 +335,12 @@ export function readPermissionRequest(params: unknown): PermissionRequest | unde
 }
 
 /** The command or address the agent will use, never its title, which may only describe it. */
-function exactOperation(rawInput: unknown): { command?: string; url?: string } {
+function exactOperation(rawInput: unknown): Pick<ApprovalToolDetails, "command" | "folder" | "url"> {
   const input = rawInput && typeof rawInput === "object" ? rawInput as Record<string, unknown> : {};
   const { command, url } = permissionSubject({ kind: "execute", rawInput });
-  return { ...(command && (input.command ?? input.cmd ?? input.commands) !== undefined ? { command: unwrapShell(command) } : {}), ...(url ? { url } : {}) };
+  // Only a folder the agent names is known to be where its command starts.
+  const folder = [input.cwd, input.workdir].find((value): value is string => typeof value === "string" && value.startsWith("/") && value.length <= 1024);
+  return { ...(command && (input.command ?? input.cmd ?? input.commands) !== undefined ? { command: unwrapShell(command), ...(folder ? { folder } : {}) } : {}), ...(url ? { url } : {}) };
 }
 
 /**

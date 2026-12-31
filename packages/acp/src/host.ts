@@ -1,3 +1,4 @@
+import type { BackgroundTask, ContextBreakdown } from "@capsule/shared";
 import { EventEmitter } from "node:events";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -26,7 +27,7 @@ export type DirectAgentSession = Pick<DirectAcpSession,
   "on" | "busy" | "running" | "sessionId" | "models" | "reportedCapabilities" |
   "reportedContext" | "reportedCommands" | "start" | "cancel" | "close" | "setConfig"> & {
     /** With a goal, the turn lasts until the agent is done with it, however many steps of its own that takes. */
-    prompt(input: string | AgentPromptBlock[], goal?: { objective: string }): Promise<{ stopReason?: string }>;
+    prompt(input: string | AgentPromptBlock[], goal?: { objective: string }, relayed?: boolean): Promise<{ stopReason?: string }>;
     /** Take back a goal the agent still holds, without a turn. Absent where the agent keeps none. With `keep`, one that can pause a goal does only that. */
     clearGoal?: (keep?: boolean) => Promise<void>;
     /** Put a message into the turn under way. Rejects when that turn cannot take it, and is absent where the agent never can. */
@@ -41,7 +42,11 @@ export type DirectAgentSession = Pick<DirectAcpSession,
     /** False while that number may leave something out: the agent has not been asked since its turn, or cannot say. */
     readonly listsBackground?: boolean;
     /** What each of those is, for the person. */
-    readonly backgroundNames?: readonly string[];
+    readonly backgroundList?: readonly BackgroundTask[];
+    /** End one of them and leave the rest. */
+    stopBackground?: (id: string) => Promise<void>;
+    /** What fills the context, where the agent can say. */
+    contextBreakdown?: () => Promise<ContextBreakdown>;
     /** How many of those are subagents, whose reports the agent still means to answer. */
     readonly subagentsAtWork?: number;
     discover?: () => Promise<void>;
@@ -91,6 +96,7 @@ export interface DirectSpawnInput {
   model?: string;
   resume?: DirectSessionIdentity;
   projectConfig?: DirectAcpOptions["projectConfig"];
+  ruling?: DirectAcpOptions["ruling"];
 }
 
 export type DirectMcpOffer = AcpMcpServer[] | ((input: DirectSpawnInput) => {
@@ -322,7 +328,9 @@ export class DirectAcpHost {
   /** How many tasks the agent says it still runs. Zero for one that does not say. */
   backgroundTasks(key: string): number { return this.sessions.get(key)?.backgroundTasks ?? 0; }
   subagentsAtWork(key: string): number { return this.sessions.get(key)?.subagentsAtWork ?? 0; }
-  backgroundNames(key: string): readonly string[] { return this.sessions.get(key)?.backgroundNames ?? []; }
+  backgroundNames(key: string): readonly string[] { return this.sessions.get(key)?.backgroundList?.map((task) => task.name) ?? []; }
+  async stopBackground(key: string, id: string): Promise<void> { await this.sessions.get(key)?.stopBackground?.(id); }
+  async contextBreakdown(key: string): Promise<ContextBreakdown | undefined> { return this.sessions.get(key)?.contextBreakdown?.(); }
   /** What an agent that does not say what it runs has put in the background. Any of it may be over. */
   launchedNames(key: string): readonly string[] {
     const open = this.openCalls.get(key);
@@ -428,6 +436,7 @@ export class DirectAcpHost {
       ...(offer.servers.length > 0 && !preset?.withheld?.servers ? { mcpServers: offer.servers } : {}),
       ...(preset?.withheld ? { withheld: preset.withheld } : {}),
       ...(input.projectConfig ? { projectConfig: input.projectConfig } : {}),
+      ...(input.ruling ? { ruling: input.ruling } : {}),
     };
     const session = native
       ? this.nativeSession!({ ...options, protocol: native.protocol, model: input.resume ? undefined : input.model })
@@ -504,13 +513,13 @@ export class DirectAcpHost {
    * Returns how the turn ended. The caller decides what that means for the
    * run: a prompt that resolves has not necessarily produced an answer.
    */
-  async send(sessionKey: string, prompt: string | AgentPromptBlock[], goal?: { objective: string }): Promise<{ stopReason?: string }> {
+  async send(sessionKey: string, prompt: string | AgentPromptBlock[], goal?: { objective: string }, relayed?: boolean): Promise<{ stopReason?: string }> {
     const session = this.sessions.get(sessionKey);
     if (!session) throw new Error("That agent is no longer running. Start it again.");
     if (session.busy) throw new Error("This agent already has an active turn. Stop it or wait before sending again.");
     if (goal && !session.clearGoal) throw new Error("This agent doesn't keep goals.");
     try {
-      return await session.prompt(typeof prompt === "string" ? wellFormed(prompt) : prompt.map((block) => block.type === "text" ? { ...block, text: wellFormed(block.text) } : block), goal && { objective: wellFormed(goal.objective) });
+      return await session.prompt(typeof prompt === "string" ? wellFormed(prompt) : prompt.map((block) => block.type === "text" ? { ...block, text: wellFormed(block.text) } : block), goal && { objective: wellFormed(goal.objective) }, relayed);
     } finally {
       this.emitter.emit("acp-reply", { sessionKey, done: true });
     }
@@ -589,7 +598,7 @@ export class DirectAcpHost {
         configOptions: session?.reportedCapabilities?.configOptions,
         contextUsage: session?.reportedContext,
         availableCommands: session?.reportedCommands,
-        ...(session?.backgroundNames?.length ? { background: [...session.backgroundNames] } : {}),
+        ...(session?.backgroundList?.length ? { background: [...session.backgroundList] } : {}),
         ...(session?.subagentsAtWork ? { subagentsAtWork: session.subagentsAtWork } : {}),
         ...(models ? { models, ...(models.currentModelId ? { model: models.currentModelId } : {}) } : {}),
       },

@@ -81,7 +81,7 @@ export const SETTINGS_SCHEMA: Record<FileSettingKey, SettingSpec> = {
   notifyRunComplete: bool("Notify when a turn finishes."),
   notifyApprovals: bool("Notify when an agent asks for approval."),
   agentSimulatorAccess: bool("Let direct agents use a simulator attached in the thread's panel."),
-  agentBrowserPage: bool("Let direct agents open a private browser page of their own without asking."),
+  agentBrowserPage: bool("Let direct agents open any website without asking, on a private page of their own. Off, they can open only what this computer serves."),
   autoResumeOnLimit: bool("Resume a turn stopped by a usage limit when the limit resets."),
   bounceDockOnAttention: bool("Bounce the Dock icon when a conversation needs you."),
   showMenuBarExtra: bool("Show Capsule in the menu bar."),
@@ -181,7 +181,7 @@ export const EXTENDED_SCHEMA: Record<ExtendedConfigKey, SettingSpec> = {
       additionalProperties: false,
       properties: Object.fromEntries(HOOK_EVENTS.map((event) => [event, {
         type: "array",
-        items: { type: "object", required: ["hooks"], properties: { matcher: { type: "string" }, hooks: { type: "array", items: commandOrHttp } } },
+        items: { type: "object", required: ["hooks"], properties: { matcher: { type: "string", format: "regex" }, hooks: { type: "array", items: commandOrHttp } } },
       }])),
     },
   },

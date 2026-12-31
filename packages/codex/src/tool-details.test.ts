@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { itemTitle, nativeToolDetails, toolTitle } from "./tool-details.js";
+import { itemTitle, nativeToolDetails, proposedChanges, toolTitle } from "./tool-details.js";
 
 it("keeps command input and bounded, literal output", () => {
   expect(nativeToolDetails({ type: "commandExecution", command: "printf '<div>'", aggregatedOutput: "\u001b[31m<div>" }))
@@ -39,4 +39,13 @@ it("says what a hosted service did instead of its stock answer", () => {
   const result = { content: [{ type: "text", text: "Action completed." }], structuredContent: { structuredContent: { message: "Automation created." } } };
   expect(nativeToolDetails({ type: "mcpToolCall", result })).toEqual({ output: "Automation created." });
   expect(nativeToolDetails({ type: "mcpToolCall", result: { ...result, structuredContent: null } })).toEqual({ output: "Action completed." });
+});
+
+it("shows what a request would change as lines, and never leaves out what it cannot read", () => {
+  const add = { path: "a.ts", kind: { type: "add" }, diff: "one\n" };
+  const update = { path: "b.ts", kind: { type: "update" }, diff: "@@ -1,2 +1,2 @@\n same\n-old\n+new\n@@ -9 +9 @@\n-x\n+y" };
+  expect(proposedChanges([add])).toBe("+one");
+  expect(proposedChanges([add, update])).toBe("a.ts\n+one\n\nb.ts\n same\n-old\n+new\n…\n-x\n+y");
+  const move = { path: "c.ts", kind: { type: "update", move_path: "d.ts" }, diff: "" };
+  expect(proposedChanges([move])).toBe(JSON.stringify([move]));
 });

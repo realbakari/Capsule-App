@@ -43,6 +43,16 @@ describe("desktop notifications", () => {
     expect(shown.map((entry) => [entry.body, entry.closed])).toEqual([["Finished", true], ["Failed: Tests failed", false]]);
   });
 
+  it("takes everything down when Capsule quits, since a reply would then reach nobody", () => {
+    const { notices, shown, flush } = harness();
+    notices.push({ kind: "finished", sessionId: "a", threadTitle: "Docs" }, true);
+    flush();
+    notices.push({ kind: "finished", sessionId: "b", threadTitle: "Login" }, true);
+    notices.clear();
+    flush();
+    expect(shown.map((entry) => [entry.title, entry.closed])).toEqual([["Docs", true]]);
+  });
+
   it("clears a notification once every thread it names has been opened since", () => {
     const { notices, shown, flush, at } = harness();
     notices.push({ kind: "finished", sessionId: "a", threadTitle: "Docs" }, true);

@@ -65,7 +65,7 @@ import {
 } from "electron";
 import type { CapsuleEngine } from "@capsule/core";
 import { isDirectSessionKey } from "@capsule/acp";
-import { mergePath, readLoginShellEnvironment, SHELL_FIRST } from "@capsule/harness";
+import { mergePath, presetFor, reachThisComputer, readLoginShellEnvironment, SHELL_FIRST } from "@capsule/harness";
 import electronUpdater from "electron-updater";
 import { watchPageMessages, type BrowserTarget } from "./browser-tools";
 import { emulateAppearance, emulateDevice, pageView } from "./browser-view";
@@ -311,6 +311,7 @@ async function augmentPath(): Promise<void> {
   for (const [name, value] of Object.entries(shellEnv)) {
     if (name !== "PATH" && (!process.env[name] || SHELL_FIRST.has(name))) process.env[name] = value;
   }
+  reachThisComputer(process.env);
 }
 
 /*
@@ -805,14 +806,10 @@ function createWindow(): BrowserWindow {
     browserCertificates.watch(contents);
     browserGuestIds.add(contents.id);
     ignoreHeldClose(contents);
-    // A focused page receives ⌘F itself; hand it to the browser's own find bar. ⌘R there means that page, not all of Capsule.
+    // A focused page receives ⌘F and ⌘L itself; hand them to the browser's own bars. ⌘R there means that page, not all of Capsule.
     contents.on("before-input-event", (event, input) => {
-      if (input.type === "keyDown" && input.key.toLowerCase() === "r" && (input.meta || input.control) && !input.shift && !input.alt) {
-        event.preventDefault();
-        contents.reload();
-        return;
-      }
-      if (input.type !== "keyDown" || input.key.toLowerCase() !== "f" || !(input.meta || input.control) || input.shift || input.alt) return;
+      const key = input.key.toLowerCase();
+      if (input.type !== "keyDown" || !["r", "f", "l"].includes(key) || !(input.meta || input.control) || input.shift || input.alt) return;
       event.preventDefault();
       if (key === "r") contents.reload();
       else desktopWindow.send(IPC_EVENTS.state, { command: key === "f" ? "browser-find" : "browser-address", webContentsId: contents.id });
@@ -838,7 +835,7 @@ function createWindow(): BrowserWindow {
     // On the window: a Mac runs one without a window in place, which would stop the agents it says are working.
     const { response } = await dialog.showMessageBox(window, {
       type: "warning", buttons: ["Reload window", "Wait"], defaultId: 0, cancelId: 1, signal,
-      message: "Capsule's window stopped responding.",
+      message: "Capsule’s window stopped responding.",
       detail: "Agents are still working. Reloading keeps your conversations but closes terminals in this window.",
     });
     return response === 0 && !signal.aborted;
@@ -866,7 +863,7 @@ function createWindow(): BrowserWindow {
       buttons: ["Reload", "Not now"],
       defaultId: 0,
       cancelId: 1,
-      message: "Capsule's window stopped working again.",
+      message: "Capsule’s window stopped working again.",
       detail: "Your conversations are saved, and agents keep running. Reload to continue, or use View > Reload later.",
     }).then(({ response }) => { if (response === 0) reloadWorkspace(window); }, () => undefined);
   });
@@ -1240,15 +1237,31 @@ function requestAttention(): void {
 }
 
 const desktopNotices = new DesktopNotices({
-  show: ({ title, body, silent, sessionId, side, channel }) => {
+  show: ({ title, body, silent, sessionId, side, channel, reply }) => {
     if (!Notification.isSupported()) return undefined;
-    const notification = new Notification({ title, body, silent });
+    const notification = new Notification({ title, body, silent, ...(reply ? { hasReply: true, replyPlaceholder: "Message the agent" } : {}) });
+    if (reply && sessionId) notification.on("reply", (event) => replyFromNotification(sessionId, event.reply));
     if (sessionId) notification.on("click", () => windowCommands.run(channel ? { command: "open-channel", ...channel } : { command: "open-session", sessionId, ...(side ? { side } : {}) }));
     notification.show();
     return notification;
   },
   schedule: (run, ms) => setTimeout(run, ms).unref?.(),
 });
+
+function replyFromNotification(sessionId: string, typed: string): void {
+  const text = typed.trim();
+  if (!text) return;
+  try {
+    if (requireEngine().replyFromNotification(sessionId, text, powerMonitor.getSystemIdleState(60) === "locked")) {
+      new Notification({ title: "Your message is waiting", body: "Open the conversation in Capsule to send it." }).show();
+    }
+  }
+  catch (error) {
+    // The notification is gone by now, and the words with it.
+    clipboard.writeText(text);
+    new Notification({ title: "Reply not sent", body: `It is on the clipboard. ${error instanceof Error ? error.message : ""}`.trim() }).show();
+  }
+}
 
 /*
  * Every notice goes through the shared policy: the open window shows its own
@@ -2359,6 +2372,8 @@ function registerIpc(): void {
   handle(IPC_CHANNELS.harnessStatus, (sessionId) =>
     requireEngine().harnessStatus(String(sessionId)),
   );
+  handle(IPC_CHANNELS.contextBreakdown, (sessionId) => requireEngine().contextBreakdown(String(sessionId)));
+  handle(IPC_CHANNELS.stopBackgroundTask, (sessionId, taskId) => requireEngine().stopBackgroundTask(String(sessionId), String(taskId)));
   handle(IPC_CHANNELS.setHarnessOption, (patch) =>
     requireEngine().setHarnessOption(patch as HarnessOptionPatch),
   );
@@ -3113,6 +3128,7 @@ async function startEngineOnce(): Promise<void> {
     safeMode,
     skillsDir: app.isPackaged ? path.join(process.resourcesPath, "skills") : path.join(__dirname, "../../skills"),
     onLog: writeLog,
+    openPage: (url) => void shell.openExternal(url).catch(() => undefined),
     moveToTrash: (item) => shell.trashItem(item),
     onWorktreeRemoving: (folder) => { stopTerminalsIn(folder, "Stopped because its conversation’s worktree was removed."); },
     shrinkPicture,
@@ -3369,7 +3385,6 @@ app.on("window-all-closed", () => {
  */
 let quitConfirmed = false;
 let quitAsking = false;
-let busyAtQuit: number | undefined;
 /** Arguments for the instance that starts once this one has quit, if any. */
 let pendingRelaunch: string[] | undefined;
 
@@ -3404,6 +3419,7 @@ const shutdown = new Shutdown(async () => {
   if (sampleTimer) clearInterval(sampleTimer);
   clearTimeout(updateTimer);
   runNotifications.stop();
+  desktopNotices.clear();
   stopAllTerminals();
   backgroundBrowsers.closeAll();
   const results = await Promise.allSettled([

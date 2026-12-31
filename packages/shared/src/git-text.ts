@@ -87,14 +87,14 @@ export function parseNewPullRequest(value: unknown): NewPullRequestInput {
   const text = (key: "title" | "body" | "sessionId" | "base", limit: number) => {
     const item = raw[key];
     if (item === undefined) return {};
-    if (typeof item !== "string") throw new Error(`A pull request's ${key} must be text.`);
+    if (typeof item !== "string") throw new Error(`A pull request’s ${key} must be text.`);
     if (item.length > limit) throw new Error(`Shorten the ${key === "body" ? "description" : key}: ${limit.toLocaleString("en-US")} characters at most.`);
     return { [key]: item };
   };
   const flag = (key: "draft" | "exact") => {
     const item = raw[key];
     if (item === undefined) return {};
-    if (typeof item !== "boolean") throw new Error(`A pull request's ${key} must be true or false.`);
+    if (typeof item !== "boolean") throw new Error(`A pull request’s ${key} must be true or false.`);
     return { [key]: item };
   };
   const exact = flag("exact");

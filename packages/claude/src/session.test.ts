@@ -4,13 +4,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, it, vi } from "vitest";
-import { AgentTimeoutError, type AcpMcpServer, type DirectAcpEvents } from "@capsule/acp";
+import { AgentTimeoutError, type AcpMcpServer, type DirectAcpEvents, type DirectAcpOptions } from "@capsule/acp";
 import { readToolStep, type ToolObservation } from "@capsule/shared";
 import { DirectClaudeSession, readableInput } from "./session.js";
 
 const fixture = fileURLToPath(new URL("./fixtures/agent.mjs", import.meta.url));
 afterEach(() => { vi.unstubAllEnvs(); });
-function setup(scenario = "normal", options: { mcpServers?: AcpMcpServer[]; projectConfig?: { root: string; deny: string[]; ask: string[] } } = {}) {
+function setup(scenario = "normal", options: { mcpServers?: AcpMcpServer[]; projectConfig?: { root: string; deny: string[]; ask: string[] }; timeoutMs?: number; ruling?: DirectAcpOptions["ruling"] } = {}) {
   const cwd = mkdtempSync(path.join(tmpdir(), "capsule-claude-test-"));
   const log = path.join(cwd, "wire.jsonl");
   const session = new DirectClaudeSession({ command: process.execPath, args: [fixture, scenario], cwd,
@@ -138,6 +138,15 @@ it("never holds up the first message, or the first after a model change, to ask 
       expect(f.session.reportedContext).toEqual({ source: "agent", used: 1235, size: 200000 });
     } finally { await f.cleanup(); }
   }
+});
+
+it("keeps the turn going when Claude does not say what fills the context", async () => {
+  const f = setup("silent-window");
+  try {
+    await f.session.start();
+    await expect(f.session.contextBreakdown()).rejects.toThrow("in time");
+    await f.session.prompt("Still here");
+  } finally { await f.cleanup(); }
 });
 
 it("takes an effort for the model it starts with, before any model is chosen", async () => {
@@ -482,7 +491,15 @@ it.each([["approval", "Bash"], ["approval-powershell", "PowerShell"]])("shows th
   } finally { await f.cleanup(); }
   expect(readableInput({ command: "rm -rf build", description: "Clean up", run_in_background: false, dangerouslyDisableSandbox: true })).toBe("rm -rf build\ndangerouslyDisableSandbox: true");
   expect(readableInput({ url: "https://example.com", prompt: "Summarize" })).toBe("https://example.com\nprompt: Summarize");
-  expect(readableInput({ file_path: "a.ts", content: "x" })).toBe('{"file_path":"a.ts","content":"x"}');
+  expect(readableInput({ title: "Broken link", description: "On the home page", public: false })).toBe("title: Broken link\ndescription: On the home page\npublic: false");
+});
+
+it("shows a change to a file as its lines, with whatever else was asked", () => {
+  expect(readableInput({ file_path: "a.ts", content: "x\ny\n" })).toBe("+x\n+y");
+  expect(readableInput({ file_path: "a.ts", old_string: "a\nb\nc", new_string: "a\nB\nc", replace_all: false })).toBe(" a\n-b\n+B\n c");
+  expect(readableInput({ file_path: "a.ts", old_string: "a", new_string: "b", replace_all: true })).toBe("-a\n+b\nreplace_all: true");
+  // Nothing to compare still says what was asked.
+  expect(readableInput({ file_path: "a.ts", old_string: "a", new_string: "a\n" })).toBe("file_path: a.ts\nold_string: a\nnew_string: a\n");
 });
 
 it("puts a message into the turn under way, and ends the turn once Claude has read both", async () => {
@@ -758,13 +775,49 @@ it("puts a push to the person while Claude reviews its own actions, and leaves i
   const f = setup("push");
   try {
     const asked: Array<string | undefined> = [];
-    f.session.on("permission", (item) => { asked.push(item.details?.reason); expect(item.details?.insists).toBe(true); item.allow(); });
+    f.session.on("permission", (item) => { asked.push(item.details?.reason); expect(item.details).toMatchObject({ insists: true, folder: expect.stringContaining("/") }); item.allow(); });
     await f.session.start();
     await f.session.prompt("Work");
     expect(asked).toEqual([]);
     await f.session.setConfig("permissions", "auto");
     await f.session.prompt("Work");
     expect(asked).toEqual(["It pushes commits to a remote."]);
+  } finally { await f.cleanup(); }
+});
+
+it("holds every step against the person's rules, whoever would have allowed it", async () => {
+  for (const [decision, asks] of [["deny", 0], ["ask", 1]] as const) {
+    const seen: string[] = [], asked: string[] = [];
+    const f = setup("push", { ruling: (subject) => { seen.push(`${subject.kind}: ${subject.command}`); return { decision, reason: "Denied by execute(git push *)" }; } });
+    try {
+      f.session.on("permission", (item) => { asked.push(item.title); item.allow(); });
+      await f.session.start(); await f.session.prompt("Work");
+      expect(seen).toEqual([expect.stringContaining("execute: git push")]);
+      expect(asked).toHaveLength(asks);
+      expect(f.wire()).toContain(`"permissionDecision":"${decision}"`);
+    } finally { await f.cleanup(); }
+  }
+  // Rules that cannot be read stop the step rather than let it through.
+  const f = setup("push", { ruling: () => { throw new Error("broken"); } });
+  f.session.on("permission", (item) => item.allow());
+  try { await f.session.start(); await f.session.prompt("Work"); expect(f.wire()).toContain('"permissionDecision":"ask"'); } finally { await f.cleanup(); }
+});
+
+it("keeps Claude Code's own instructions, asks while planning, and tells Claude whose words a message holds", async () => {
+  const f = setup();
+  try {
+    await f.session.start();
+    // An app that sets nothing sends an empty prompt in place of Claude Code's own.
+    expect(f.wire()).toContain('"subtype":"initialize"');
+    expect(f.wire()).not.toContain('"systemPrompt"');
+    expect(f.wire()).toContain("useAutoModeDuringPlan");
+    expect(f.wire()).toMatch(/thinking-display[=", ]+summarized/u);
+    await f.session.prompt("Mine");
+    await f.session.prompt("Another agent's", undefined, true);
+    const sent = f.wire().split("\n").filter((line) => line.includes('"type":"user"')).map((line) => JSON.parse(line) as { origin?: object; isSynthetic?: boolean; client_composed?: boolean });
+    expect(sent[0]).toMatchObject({ origin: { kind: "human" } });
+    expect(sent[1]).toMatchObject({ isSynthetic: true, client_composed: true });
+    expect(sent[1]).not.toHaveProperty("origin");
   } finally { await f.cleanup(); }
 });
 
@@ -905,7 +958,7 @@ it("offers fast mode only for a model that has it, off until chosen, and never c
 
 it.each([
   ["fast-paused", ["Fast mode is paused after a rate limit. Claude replies at standard speed until it is back.", "Fast mode is paused after a rate limit. Claude replies at standard speed until it is back."]],
-  ["fast-refused", ["Claude did not use fast mode, because extra usage is turned off for this account. It replied at standard speed."]],
+  ["fast-refused", ["Claude did not use fast mode, because usage credits are turned off for this account. It replied at standard speed."]],
   ["fast", []],
 ])("says once when fast mode was asked for and not used (%s)", async (scenario, expected) => {
   const f = setup(scenario);

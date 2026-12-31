@@ -1,8 +1,8 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
 import { MockAgentRuntime } from "@capsule/openclaw";
-import { STANDING_OPEN } from "@capsule/shared";
+import { GUIDES, STANDING_OPEN } from "@capsule/shared";
 import { cleanups, profileEngine, temp, write } from "./test-fixture.js";
 
 async function fixture() {
@@ -62,20 +62,28 @@ it("reads outputDetail as a style, lets style replace it, and adds personal inst
   const verbose = await f.send(plain.id, "Hello");
   expect(verbose.received?.content).toContain("## Response style: Explanatory");
   expect(verbose.received?.content).toContain("## Personal instructions\nI use pnpm.");
-  f.settings({ outputDetail: "verbose", style: "standard", visualReplies: false });
+  f.settings({ outputDetail: "verbose", style: "standard", visualReplies: false, builtInGuides: false });
   const standard = await f.engine.createSession({ projectId: f.project.id, agentId: "general", mode: "chat" });
   expect((await f.send(standard.id, "Hello")).received?.content.startsWith("Hello")).toBe(true);
 });
 
-it("tells an agent once that a reply can show charts, unless that is turned off", async () => {
+it("tells an agent about the project's other folders with its first message", async () => {
+  const f = await fixture();
+  const session = await f.engine.createSession({ projectId: f.project.id, agentId: "general", mode: "chat" });
+  f.engine.updateProject(f.project.id, { extraFolders: ["/work/docs"] });
+  expect((await f.send(session.id, "Hello")).received?.content).toContain("## Other folders in this project\nYou may read these too:\n- /work/docs\n");
+});
+
+it("tells an agent once what a reply can show and how to build an interface, unless that is turned off", async () => {
   const f = await fixture();
   const session = await f.engine.createSession({ projectId: f.project.id, agentId: "general", mode: "chat" });
   const first = await f.send(session.id, "Hello");
   expect(first.received?.content).toContain("## Charts, diagrams and mockups");
+  expect(first.received?.content).toMatch(/## Guides\nFor anything larger than a small edit[^]*For work on something people see:/);
   expect(first.userMessage.content).toBe("Hello");
   expect(first.events.find((event) => event.type === "standing.instructions")?.data).toMatchObject({ visuals: true });
   expect((await f.send(session.id, "Again")).received?.content).not.toContain(STANDING_OPEN);
-  f.settings({ visualReplies: false });
+  f.settings({ visualReplies: false, builtInGuides: false });
   const quiet = await f.engine.createSession({ projectId: f.project.id, agentId: "general", mode: "chat" });
   expect((await f.send(quiet.id, "Hello")).received?.content.startsWith("Hello")).toBe(true);
 });
@@ -210,3 +218,19 @@ it("lets a command loosen a conversation only for the person at this computer, i
   f.engine.trustProject(f.project.id, true);
   expect(await start("/theirs now")).toBe("approve-all");
 }, 40_000);
+
+it("gives an agent each guide that comes with Capsule when it asks, and none once the person turns them off", async () => {
+  const f = await fixture();
+  const session = await f.engine.createSession({ projectId: f.project.id, agentId: "general", mode: "chat" });
+  const read = (name?: string) => f.engine.callTeamTool(session.id, "read_guide", { name });
+  const texts = await Promise.all(Object.keys(GUIDES).map(read));
+  expect(texts.every((text) => text.ok && text.detail.length > 1_000)).toBe(true);
+  expect(new Set(texts.map((text) => text.detail)).size).toBe(texts.length);
+  // Nothing shipped is out of an agent's reach.
+  const shipped = readdirSync(path.resolve(import.meta.dirname, "../../../apps/desktop/skills"), { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".md")).map((file) => file.replace(/\/SKILL\.md$|\.md$/, ""));
+  expect(shipped.sort()).toEqual(Object.keys(GUIDES).sort());
+  expect(await read()).toMatchObject({ ok: false });
+  expect(await read("../../package")).toMatchObject({ ok: false });
+  f.settings({ builtInGuides: false });
+  expect(await read("write-tests")).toMatchObject({ ok: false, detail: "The person turned the built-in guides off." });
+});

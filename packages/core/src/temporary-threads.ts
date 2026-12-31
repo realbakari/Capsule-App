@@ -103,6 +103,7 @@ const ROUTES: Partial<Record<Method, Router>> = {
   listLatestRunStates: merge,
   insertRunEvent: byRun(field("runId")),
   setRunPictures: byRun(first),
+  setRunReview: byRun(first),
   listRunEvents: byRun(first),
   listRunEventPage: byRun(first),
   insertContract: byRun(field("runId")),
@@ -185,18 +186,23 @@ export class TemporaryThreads {
     const messageIds = [...split.before.messageIds, ...split.after.messageIds];
     const runIds = [...split.before.runIds, ...split.after.runIds];
     const rows = this.memory.parkTranscript(messageIds, runIds);
-    this.persistent.insertSession(session);
-    // Kept in columns of their own, which a new row does not carry.
-    if (session.tags?.length) this.persistent.setSessionTags(sessionId, session.tags);
-    if (session.goal) this.persistent.setSessionGoal(sessionId, session.goal);
-    this.persistent.updateSessionTriage(session);
-    this.persistent.unparkTranscript(rows);
-    for (const key of this.memory.listSettingKeys("")) {
-      if (key.split(":").pop() !== sessionId) continue;
-      const value = this.memory.getSetting(key);
-      if (value !== undefined) this.persistent.setSetting(key, value);
-      this.memory.deleteSetting(key);
+    const settings = this.memory.listSettingKeys("").filter((key) => key.split(":").pop() === sessionId);
+    try {
+      this.persistent.transaction(() => {
+        this.persistent.insertSession(session);
+        // Kept in columns of their own, which a new row does not carry.
+        if (session.tags?.length) this.persistent.setSessionTags(sessionId, session.tags);
+        if (session.goal) this.persistent.setSessionGoal(sessionId, session.goal);
+        this.persistent.updateSessionTriage(session);
+        this.persistent.unparkTranscript(rows);
+        for (const key of settings) this.persistent.setSetting(key, this.memory.getSetting(key)!);
+      });
+    } catch (error) {
+      // Not saved, on a full disk for one: it is still the temporary conversation it was.
+      this.memory.unparkTranscript(rows);
+      throw error;
     }
+    for (const key of settings) this.memory.deleteSetting(key);
     this.memory.deleteSession(sessionId);
     this.ids.sessions.delete(sessionId);
     for (const id of messageIds) this.ids.messages.delete(id);

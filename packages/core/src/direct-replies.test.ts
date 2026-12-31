@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -233,6 +233,18 @@ it("answers a request the approval preset covers without asking, and asks for th
   expect(f.engine.listRunEvents(f.run.id).some((event) => event.type === "approval.auto" && event.message === "Allowed under Auto: Edit notes")).toBe(true);
   f.permission("fixture", { title: "Run tests", kind: "execute" });
   expect(f.engine.listApprovals("pending")).toHaveLength(1);
+});
+
+it("reads the project's other folders without asking, but not through a link that leaves them or hides a secret", async () => {
+  const f = await fixture();
+  const extra = mkdtempSync(path.join(tmpdir(), "capsule-extra-")), away = mkdtempSync(path.join(tmpdir(), "capsule-away-"));
+  disposals.push(async () => { for (const folder of [extra, away]) rmSync(folder, { recursive: true, force: true }); });
+  f.engine.updateProject(f.engine.getRun(f.run.id)!.projectId, { extraFolders: [extra] });
+  symlinkSync(away, path.join(extra, "away"));
+  writeFileSync(path.join(extra, ".env"), "TOKEN=x");
+  symlinkSync(path.join(extra, ".env"), path.join(extra, "harmless.md"));
+  const read = (file: string) => { f.permission("fixture", { title: "Read notes", kind: "read", locations: [{ path: file }] }); return f.engine.listApprovals("pending").length; };
+  expect([read(path.join(extra, "notes.md")), read(path.join(extra, "away", "notes.md")), read(path.join(extra, "harmless.md"))]).toEqual([0, 1, 2]);
 });
 
 it("runs an everyday command under Auto without asking, and asks about a risky one or one it only describes", async () => {

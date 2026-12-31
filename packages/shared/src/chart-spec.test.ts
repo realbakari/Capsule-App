@@ -26,7 +26,7 @@ describe("reading a chart", () => {
     expect(problem({ type: "pie" })).toContain("bar, line, area or scatter");
     expect(problem({ x: { values: [] } })).toContain("no x values");
     expect(problem({ series: [] })).toContain("no series");
-    expect(problem({ series: [{ name: "Passed", values: [4] }] })).toBe("Passed has 1 values for 2 x values.");
+    expect(problem({ series: [{ name: "Passed", values: [4] }] })).toBe("Passed has 1 value for 2 on the x axis.");
     expect(problem({ series: [{ name: "Passed", values: [4, "6"] }] })).toContain("not a number");
     expect(problem({ series: [{ name: "Passed", values: [null, null] }] })).toContain("empty");
     expect(problem({ type: "scatter" })).toContain("numbers or dates");

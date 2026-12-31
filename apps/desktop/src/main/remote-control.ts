@@ -109,7 +109,7 @@ export function remoteControlArgs(channel: string, args: unknown[], { transport,
   if (channel !== "createSession" && channel !== "sendMessage") {
     // A control channel with no rebuilder here is refused, not passed through:
     // adding one to the scope table must come with its argument rules.
-    if ((CONTROL_CHANNELS as readonly string[]).includes(channel)) throw new Error("That isn't available from a paired device. Use Capsule on the computer.");
+    if ((CONTROL_CHANNELS as readonly string[]).includes(channel)) throw new Error("That isn’t available from a paired device. Use Capsule on the computer.");
     return args;
   }
   const input = args[0];
@@ -149,7 +149,7 @@ function modelName(value: unknown, channel: string, index: number): string {
  * shape and size bounded and drops anything else the device sent.
  */
 function questionAnswers(value: unknown): AgentQuestionAnswers {
-  const invalid = () => new Error("Those answers couldn't be sent. Answer each question and try again.");
+  const invalid = () => new Error("Those answers couldn’t be sent. Answer each question and try again.");
   if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid();
   const entries = Object.entries(value);
   if (entries.length > 8) throw invalid();

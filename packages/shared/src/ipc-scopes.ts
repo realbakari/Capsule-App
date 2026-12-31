@@ -73,6 +73,8 @@ const READ_CHANNELS: ChannelName[] = [
   "listLocalServers",
   "listHarnesses",
   "harnessStatus",
+  // Token counts and the names of the files the agent read on its own; never what is in them.
+  "contextBreakdown",
   "listHarnessSessions",
   "processMetrics",
   "processHistory",

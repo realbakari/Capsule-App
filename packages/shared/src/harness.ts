@@ -198,9 +198,18 @@ export interface AcpConfigOption {
   choices: AcpConfigChoice[];
 }
 
+/** Something an agent left running. The id is the agent's own, and says which one to stop. */
+export interface BackgroundTask { id: string; name: string }
+
+/** What an agent says fills its context: each part, largest first, and the instruction and memory files it read. */
+export interface ContextBreakdown {
+  parts: Array<{ name: string; tokens: number }>;
+  files: Array<{ path: string; tokens: number }>;
+}
+
 export interface AcpStatusSnapshot {
   /** What the agent still runs after its turn, where it says so. */
-  background?: string[];
+  background?: BackgroundTask[];
   /** How many of those are subagents. The agent answers again once they report. */
   subagentsAtWork?: number;
   availableCommands?: import("./agent-commands.js").AgentCommand[];
@@ -289,7 +298,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "claude",
     "Claude Code",
-    "Anthropic's coding agent.",
+    "Anthropic’s coding agent.",
     ["claude"],
     "Install and sign in to Claude Code on this computer. New direct conversations use the installed CLI through its SDK.",
     "https://claude.ai/code",
@@ -307,7 +316,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "codex",
     "Codex",
-    "OpenAI's coding agent.",
+    "OpenAI’s coding agent.",
     ["codex"],
     "Install and sign in to the Codex CLI on the computer running the agent. New direct conversations use its built-in app-server.",
     "https://developers.openai.com/codex/cli",
@@ -336,7 +345,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
     },
   ),
   preset(
-    "muse", "Muse Code", "Meta's coding agent.",
+    "muse", "Muse Code", "Meta’s coding agent.",
     ["muse"], "Install Muse Code, sign in in a terminal, and use a build that supports `muse serve`.",
     "https://dev.meta.ai/docs/muse-code", undefined,
     { featured: true, account: "Needs a Meta account with a plan or pay-as-you-go",
@@ -346,7 +355,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "copilot",
     "GitHub Copilot",
-    "GitHub's coding agent for the terminal.",
+    "GitHub’s coding agent for the terminal.",
     ["copilot"],
     "Install and sign in to Copilot CLI on the computer running the agent. Direct mode uses its built-in ACP server.",
     "https://docs.github.com/en/copilot/concepts/agents/copilot-cli/about-copilot-cli",
@@ -358,7 +367,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "cursor",
     "Cursor",
-    "Cursor's coding agent for the terminal.",
+    "Cursor’s coding agent for the terminal.",
     ["cursor-agent", "cursor"],
     "Install and sign in to Cursor CLI on the computer running the agent.",
     "https://cursor.com/docs/cli/acp",
@@ -369,7 +378,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "droid",
     "Factory Droid",
-    "Factory's coding agent.",
+    "Factory’s coding agent.",
     ["droid", "factory-droid"],
     "Authenticate Factory/Droid or set FACTORY_API_KEY on the Gateway host.",
     "https://www.factory.ai",
@@ -377,7 +386,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "antigravity",
     "Antigravity CLI",
-    "Google's coding agent.",
+    "Google’s coding agent.",
     ["agy"],
     "Install and sign in to Antigravity CLI on the computer running the agent.",
     "https://antigravity.google/product/antigravity-cli/",
@@ -409,7 +418,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "gemini",
     "Gemini CLI",
-    "Google's earlier coding agent, for API keys and Code Assist licenses.",
+    "Google’s earlier coding agent, for API keys and Code Assist licenses.",
     ["gemini"],
     "Install Gemini CLI on the Gateway host and give it a key: GEMINI_API_KEY, or Vertex AI. Personal Google accounts, Pro and Ultra included, use Antigravity CLI instead.",
     "https://github.com/google-gemini/gemini-cli",
@@ -456,7 +465,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "qwen",
     "Qwen Code",
-    "The Qwen team's coding agent.",
+    "The Qwen team’s coding agent.",
     ["qwen"],
     "Install and authenticate Qwen Code on the computer running the agent.",
     "https://github.com/QwenLM/qwen-code",
@@ -466,7 +475,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "kimi",
     "Kimi",
-    "Moonshot AI's coding agent.",
+    "Moonshot AI’s coding agent.",
     ["kimi"],
     "Install Kimi Code and run kimi login on the computer running the agent.",
     "https://github.com/MoonshotAI/kimi-cli",
@@ -476,7 +485,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "kilocode",
     "Kilo Code",
-    "Kilo's coding agent for the terminal.",
+    "Kilo’s coding agent for the terminal.",
     ["kilo", "kilocode"],
     "Install and authenticate the current Kilo Code CLI on the computer running the agent.",
     "https://kilocode.ai",
@@ -486,7 +495,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "kiro",
     "Kiro",
-    "Kiro's coding agent for the terminal.",
+    "Kiro’s coding agent for the terminal.",
     ["kiro-cli", "kiro"],
     "Install and sign in to Kiro CLI on the computer running the agent. Direct mode requires its current ACP interface.",
     "https://kiro.dev",
@@ -504,7 +513,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "mux",
     "Mux",
-    "Coder's agent for the terminal.",
+    "Coder’s agent for the terminal.",
     ["mux"],
     "Install Mux CLI or let acpx fetch the adapter on first spawn.",
     "https://mux.coder.com",
@@ -512,7 +521,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "qoder",
     "Qoder",
-    "Qoder's coding agent for the terminal.",
+    "Qoder’s coding agent for the terminal.",
     ["qoder"],
     "Install Qoder CLI and run qoder login on the computer running the agent.",
     "https://docs.qoder.com/cli/acp",
@@ -522,7 +531,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "trae",
     "Trae",
-    "Trae's coding agent for the terminal.",
+    "Trae’s coding agent for the terminal.",
     ["trae"],
     "Install Trae CLI on the Gateway host.",
     "https://docs.trae.cn/cli",

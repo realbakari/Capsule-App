@@ -16,3 +16,4 @@ export {
   type DirectActivity,
 } from "./host.js";
 export type { OneShotRequest } from "./one-shot.js";
+export { MANAGED_MCP } from "./one-shot.js";

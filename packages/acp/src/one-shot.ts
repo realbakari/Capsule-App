@@ -31,7 +31,7 @@ const TIMEOUT = 120_000;
 const OUTPUT_LIMIT = 4 * 1024 * 1024;
 
 /** Where an organization pins Claude's MCP servers; Claude then refuses the flag that turns them off. */
-const MANAGED_MCP = process.platform === "darwin" ? "/Library/Application Support/ClaudeCode/managed-mcp.json"
+export const MANAGED_MCP = process.platform === "darwin" ? "/Library/Application Support/ClaudeCode/managed-mcp.json"
   : process.platform === "win32" ? "C:\\Program Files\\ClaudeCode\\managed-mcp.json" : "/etc/claude-code/managed-mcp.json";
 
 export function claudeOneShotArgs(schema: object, managedMcp = existsSync(MANAGED_MCP)): string[] {

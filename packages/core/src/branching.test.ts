@@ -115,6 +115,17 @@ describe("restoring a turn", () => {
     expect(notes()).toBe("two");
   });
 
+  it("refuses to restore over a temporary conversation's work, which has no snapshot", async () => {
+    const { repo, engine, project, turn, notes } = await setup();
+    const first = await turn("one");
+    const aside = await engine.createSession({ projectId: project.id, title: "Scratch", mode: "chat", agentId: "general", temporary: true });
+    during(() => writeFileSync(path.join(repo, "notes.txt"), "scratch work\n"));
+    const { run } = await engine.sendMessage({ sessionId: aside.id, content: "Try it" });
+    await vi.waitFor(() => expect(engine.getRun(run.id)?.completedAt).toBeTruthy(), { timeout: 5000 });
+    expect(await engine.restoreToTurn({ runId: first, scope: "files" })).toMatchObject({ ok: false, detail: expect.stringContaining('"Scratch" changed this folder') });
+    expect(notes()).toBe("scratch work");
+  });
+
   it("keeps edits made after a restore when Redo replaces them", async () => {
     const { engine, session, repo, turn, notes } = await setup();
     const first = await turn("one");

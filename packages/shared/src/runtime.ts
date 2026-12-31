@@ -152,6 +152,7 @@ export const DEFAULT_CAPSULE_SETTINGS: CapsuleSettings = {
   continueAfterRestart: false,
   archiveInactiveAfter: "never",
   visualReplies: true,
+  builtInGuides: true,
   gitForceWithLease: false,
   prDraft: false,
   prMergeMethod: "squash",
@@ -251,6 +252,7 @@ export const SETTINGS_SECTION_KEYS: Record<string, ReadonlyArray<keyof CapsuleSe
     "worktreesDirectory",
     "branchPrefix",
     "visualReplies",
+    "builtInGuides",
     "gitForceWithLease",
     "prDraft",
     "prMergeMethod",
@@ -335,7 +337,7 @@ export interface CapsuleSettings {
   longCommandSeconds: number;
   /** Direct agents may use a simulator the user attached in that thread's panel. */
   agentSimulatorAccess: boolean;
-  /** Direct agents may open a private browser page of their own without asking. It has none of the person's sign-ins. */
+  /** Direct agents may open any website in a hidden page of their own. Pages this computer serves need no setting. */
   agentBrowserPage: boolean;
   /** When a turn stops on a usage limit that names a reset time, resume it then without asking. */
   autoResumeOnLimit: boolean;
@@ -360,6 +362,8 @@ export interface CapsuleSettings {
   worktreesDirectory: string;
   /** Tell agents that a reply can show charts, diagrams and mockups. */
   visualReplies: boolean;
+  /** Tell agents how to build interfaces with care, and mark signs of careless design in Review. */
+  builtInGuides: boolean;
   gitForceWithLease: boolean;
   prDraft: boolean;
   prMergeMethod: PrMergeMethod;
@@ -647,6 +651,7 @@ export function normalizeCapsuleSettings(input: Partial<CapsuleSettings> = {}): 
     branchPrefix: normalizeBranchPrefix(input.branchPrefix),
     worktreesDirectory: typeof input.worktreesDirectory === "string" ? input.worktreesDirectory.trim() : "",
     visualReplies: flag(input.visualReplies, DEFAULT_CAPSULE_SETTINGS.visualReplies),
+    builtInGuides: flag(input.builtInGuides, DEFAULT_CAPSULE_SETTINGS.builtInGuides),
     gitForceWithLease: flag(input.gitForceWithLease, DEFAULT_CAPSULE_SETTINGS.gitForceWithLease),
     prDraft: flag(input.prDraft, DEFAULT_CAPSULE_SETTINGS.prDraft),
     prMergeMethod: pick(input.prMergeMethod, PR_MERGE, DEFAULT_CAPSULE_SETTINGS.prMergeMethod),

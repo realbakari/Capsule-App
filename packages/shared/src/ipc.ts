@@ -172,6 +172,8 @@ export const IPC_CHANNELS = {
   steerHarness: "capsule:steerHarness",
   closeHarness: "capsule:closeHarness",
   harnessStatus: "capsule:harnessStatus",
+  contextBreakdown: "capsule:contextBreakdown",
+  stopBackgroundTask: "capsule:stopBackgroundTask",
   setHarnessOption: "capsule:setHarnessOption",
   setHarnessConfig: "capsule:setHarnessConfig",
   listHarnessSessions: "capsule:listHarnessSessions",

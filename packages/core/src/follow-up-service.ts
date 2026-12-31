@@ -2,6 +2,7 @@ import {
   applyFollowUpOp, queuedPrompt,
   detectUsageLimit,
   goalCommand,
+  isTurnReview,
   readFollowUps,
   type FollowUpOp,
   type FollowUpPrompt,
@@ -121,6 +122,11 @@ export class FollowUpService {
   hold(sessionId: string, reason: string): void {
     const state = this.get(sessionId);
     if (state.queue.length > 0 && !state.held) this.save(sessionId, { ...state, held: reason });
+  }
+
+  /** Holds everything here until the person lets it go themselves: their next message does not. */
+  holdForPerson(sessionId: string, reason: string): void {
+    this.save(sessionId, { ...this.get(sessionId), held: reason, orphaned: true });
   }
 
   /** Resume sending everything left from the last run of the app. */
@@ -372,8 +378,9 @@ export class FollowUpService {
     this.schedule(sessionId, this.options.retryMs ?? 30_000);
   }
 
+  /* A turn's review is left out: that turn already says it could not be read, and a later answer would reach nobody. */
   private considerAutoResume(run: Run): void {
-    if (!this.host.autoResume() || !run.prompt || goalCommand(run.prompt) || this.handledLimits.has(run.id)) return;
+    if (!this.host.autoResume() || !run.prompt || goalCommand(run.prompt) || isTurnReview(run.prompt) || this.handledLimits.has(run.id)) return;
     const limit = detectUsageLimit(run.error);
     if (!limit.limited || !limit.resetsAt) return;
     this.handledLimits.add(run.id);

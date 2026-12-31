@@ -52,6 +52,13 @@ it("never writes a temporary thread to the database file, and Keep moves it ther
     expect(rowsInFile(databasePath, dropped.id)).toEqual(none);
 
     const messages = engine.listMessages(kept.id).length;
+    // A disk that fills up partway through leaves it the temporary conversation it was.
+    const { persistent } = (engine as unknown as { temporary: { persistent: { unparkTranscript(rows: unknown): void } } }).temporary;
+    vi.spyOn(persistent, "unparkTranscript").mockImplementationOnce(() => { throw new Error("database or disk is full"); });
+    expect(() => engine.keepSession(kept.id)).toThrow("full");
+    expect(rowsInFile(databasePath, kept.id)).toEqual(none);
+    expect(engine.listMessages(kept.id)).toHaveLength(messages);
+
     const saved = engine.keepSession(kept.id);
     expect(saved.temporary).toBeUndefined();
     expect(saved.title).toBe("Worth keeping");

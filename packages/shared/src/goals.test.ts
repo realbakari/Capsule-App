@@ -18,7 +18,7 @@ it("reads /goal, its actions and what to reach, and nothing that only starts lik
 it("says why an agent or a message can't take a goal", () => {
   expect(goalUnavailable({ harnessId: "codex", harnessName: "Codex", runtime: "direct" })).toBeUndefined();
   expect(goalUnavailable({ harnessId: "codex", harnessName: "Codex", runtime: "gateway" })).toContain("not through the Gateway");
-  expect(goalUnavailable({ harnessId: "opencode", harnessName: "OpenCode", runtime: "direct" })).toContain("OpenCode doesn't keep goals");
+  expect(goalUnavailable({ harnessId: "opencode", harnessName: "OpenCode", runtime: "direct" })).toContain("OpenCode doesn’t keep goals");
   expect(goalUnavailable({ runtime: "gateway" })).toContain("This agent");
   const fine = { objective: "the tests pass", attachments: 0, skill: false };
   expect(goalRefusal(fine)).toBeUndefined();

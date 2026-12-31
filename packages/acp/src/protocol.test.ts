@@ -178,6 +178,12 @@ describe("readPermissionRequest", () => {
       toolCall: { kind: "execute", title: "Run", rawInput: { command } } });
     expect(long?.details.subject?.command).toBeUndefined();
   });
+  it("says which folder a command starts in only when the agent names it", () => {
+    const folder = (rawInput: unknown) => readPermissionRequest({ options: [{ optionId: "a", kind: "allow_once" }], toolCall: { kind: "execute", title: "Run", rawInput } })?.details.folder;
+    expect(folder({ command: "rm -rf build", cwd: "/work/app" })).toBe("/work/app");
+    expect(folder({ command: "rm -rf build", workdir: "web" })).toBeUndefined();
+    expect(folder({ command: "rm -rf build" })).toBeUndefined();
+  });
   it("shows every command of a request that runs several, and has each one judged", () => {
     const details = readPermissionRequest({ options: [{ optionId: "a", name: "Allow", kind: "allow_once" }],
       toolCall: { toolCallId: "t", kind: "execute", title: "run_commands: ls", rawInput: { commands: ["ls", "git push"] } } })?.details;

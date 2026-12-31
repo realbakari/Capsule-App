@@ -291,7 +291,7 @@
     },
     "agentBrowserPage": {
       "type": "boolean",
-      "description": "Let direct agents open a private browser page of their own without asking. User settings only."
+      "description": "Let direct agents open any website without asking, on a private page of their own. Off, they can open only what this computer serves. User settings only."
     },
     "autoResumeOnLimit": {
       "type": "boolean",
@@ -334,6 +334,10 @@
     "visualReplies": {
       "type": "boolean",
       "description": "Tell agents that a reply can show charts, diagrams and mockups."
+    },
+    "builtInGuides": {
+      "type": "boolean",
+      "description": "Tell agents about the guides that come with Capsule, and mark signs of careless design in Review."
     },
     "gitForceWithLease": {
       "type": "boolean",
@@ -636,7 +640,8 @@
             ],
             "properties": {
               "matcher": {
-                "type": "string"
+                "type": "string",
+                "format": "regex"
               },
               "hooks": {
                 "type": "array",
@@ -702,7 +707,8 @@
             ],
             "properties": {
               "matcher": {
-                "type": "string"
+                "type": "string",
+                "format": "regex"
               },
               "hooks": {
                 "type": "array",
@@ -768,7 +774,8 @@
             ],
             "properties": {
               "matcher": {
-                "type": "string"
+                "type": "string",
+                "format": "regex"
               },
               "hooks": {
                 "type": "array",
@@ -834,7 +841,8 @@
             ],
             "properties": {
               "matcher": {
-                "type": "string"
+                "type": "string",
+                "format": "regex"
               },
               "hooks": {
                 "type": "array",
@@ -1162,6 +1170,9 @@
               "local",
               "worktree"
             ]
+          },
+          "continues": {
+            "type": "boolean"
           },
           "enabled": {
             "type": "boolean"

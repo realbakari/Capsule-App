@@ -51,7 +51,7 @@ export interface FollowUps {
    * turn. Only the person's own send or a release lets it go.
    */
   held?: string;
-  /** The turn these were written for is gone, so a new prompt does not let them go; only a release does. */
+  /** The turn these were written for is gone, or one was typed on a locked computer, so a new prompt does not let them go; only a release does. */
   orphaned?: boolean;
 }
 

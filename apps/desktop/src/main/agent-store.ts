@@ -38,7 +38,7 @@ const RECHECK_INTERVAL_MS = 20_000;
 
 function harnessIdArg(value: unknown): HarnessId {
   if (typeof value === "string" && isHarnessId(value)) return value;
-  throw new Error("Capsule doesn't know that agent.");
+  throw new Error("Capsule doesn’t know that agent.");
 }
 
 export function registerAgentStore(host: AgentStoreHost): void {

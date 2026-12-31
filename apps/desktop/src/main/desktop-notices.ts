@@ -5,7 +5,7 @@ export interface ShownNotice {
 }
 
 export interface DesktopNoticeHost {
-  show(notice: { title: string; body: string; silent: boolean } & Pick<Notice, "sessionId" | "side" | "channel">): ShownNotice | undefined;
+  show(notice: { title: string; body: string; silent: boolean; reply?: true } & Pick<Notice, "sessionId" | "side" | "channel">): ShownNotice | undefined;
   schedule(run: () => void, ms: number): unknown;
 }
 
@@ -63,6 +63,12 @@ export class DesktopNotices {
       entry.unread.delete(sessionId);
       if (entry.unread.size === 0) this.close(entry);
     }
+  }
+
+  /** Capsule is quitting, and what is typed into a notification after that reaches nobody. */
+  clear(): void {
+    this.pending = [];
+    for (const entry of this.delivered) this.close(entry);
   }
 
   private flush(): void {

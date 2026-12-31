@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { mergePath, parseShellEnvironment, readLoginShellEnvironment } from "./shell-env.js";
+import { mergePath, parseShellEnvironment, reachThisComputer, readLoginShellEnvironment } from "./shell-env.js";
 
 describe("parseShellEnvironment", () => {
   it("takes the variables it asked for", () => {
@@ -52,6 +52,16 @@ describe("mergePath", () => {
   it("ignores stray separators", () => {
     expect(mergePath("/a::/b:")).toBe("/a:/b");
   });
+});
+
+it("keeps this computer out of a proxy, and adds nothing without one", () => {
+  const env: NodeJS.ProcessEnv = { https_proxy: "http://proxy:8080", NO_PROXY: "example.com, localhost" };
+  reachThisComputer(env);
+  expect(env.NO_PROXY).toBe("example.com,localhost,127.0.0.1,::1");
+  expect(env.no_proxy).toBe(env.NO_PROXY);
+  const plain: NodeJS.ProcessEnv = {};
+  reachThisComputer(plain);
+  expect(plain).toEqual({});
 });
 
 describe("readLoginShellEnvironment", () => {

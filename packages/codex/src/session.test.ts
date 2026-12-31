@@ -15,6 +15,8 @@ function create(scenario = "normal", model?: string, cwd = process.cwd()) {
 }
 afterEach(async () => { await Promise.all(sessions.splice(0).map((session) => session.close())); });
 
+const names = (session: DirectCodexSession) => session.backgroundList.map((task) => task.name);
+
 it("discovers model-specific controls without creating a thread or sending a prompt", async () => {
   const session = create("discovery");
   const output: string[] = []; session.on("text", (event) => output.push(event.text));
@@ -567,7 +569,7 @@ it("names the subagents still working after the reply, and stops them", async ()
   const session = create("helpers-stay"); const changed = vi.fn();
   session.on("configuration", changed);
   await session.start(); await session.prompt("Look into it");
-  expect([session.busy, session.backgroundTasks, session.subagentsAtWork, session.backgroundNames]).toEqual([false, 1, 1, ["Euler"]]);
+  expect([session.busy, session.backgroundTasks, session.subagentsAtWork, names(session)]).toEqual([false, 1, 1, ["Euler"]]);
   changed.mockClear();
   await session.cancel();
   await vi.waitFor(() => expect(session.backgroundTasks).toBe(0));
@@ -627,14 +629,24 @@ it("names the commands left running after a reply, stops only a stopped turn's o
   const session = create("commands"); const changed = vi.fn();
   await session.start(); session.on("configuration", changed);
   await session.prompt("Start the server");
-  await vi.waitFor(() => expect(session.backgroundNames).toEqual(["pnpm dev --port 1", "pnpm watch"]));
+  await vi.waitFor(() => expect(names(session)).toEqual(["pnpm dev --port 1", "pnpm watch"]));
   expect(changed).toHaveBeenCalled();
   const second = session.prompt("Start another");
   await session.cancel();
   expect(await second).toEqual({ stopReason: "cancelled" });
-  expect(session.backgroundNames).toEqual(["pnpm dev --port 1", "pnpm watch"]);
+  expect(names(session)).toEqual(["pnpm dev --port 1", "pnpm watch"]);
   await session.cancel();
   expect([session.backgroundTasks, session.running]).toEqual([0, true]);
+});
+
+it("stops one thing left running and leaves the rest", async () => {
+  const session = create("commands");
+  await session.start(); await session.prompt("Start the server");
+  await vi.waitFor(() => expect(session.backgroundTasks).toBe(2));
+  await session.stopBackground(session.backgroundList[0]!.id);
+  expect(names(session)).toEqual(["pnpm watch"]);
+  await session.stopBackground("gone");
+  expect(names(session)).toEqual(["pnpm watch"]);
 });
 
 it("says when a command left running would not stop", async () => {

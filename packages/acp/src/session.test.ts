@@ -1105,6 +1105,7 @@ describe("what an agent can do beyond a plain turn", () => {
         if (text === "log") { say(log.join(" ")); end(); return; }
         if (text === "question") { send({ id: 7, method: "elicitation/create", params: { mode: "form", sessionId: "s", message: "Questions", requestedSchema: { type: "object", properties: {
           q0: { type: "string", title: "Runtime", description: "Which runtime?", oneOf: [{ const: "bun", title: "Bun" }] }, q0_custom: { type: "string", title: "Other" } } } } }); return; }
+        if (text === "unreadable") { send({ id: 7, method: "session/request_permission", params: { sessionId: "s", toolCall: { title: "Push" }, options: [] } }); return; }
         if (text === "page") { send({ id: 7, method: "elicitation/create", params: { mode: "url", sessionId: "s", url: "https://example.com/a", message: "Open" } }); return; }
         const goal = (state) => update({ sessionUpdate: "session_info_update", _meta: { "opencode/goal": state } });
         const objective = "every test passes";
@@ -1159,6 +1160,15 @@ describe("what an agent can do beyond a plain turn", () => {
       await session.steer!("use tabs");
       await turn;
       expect(heard).toEqual(["Heard: use tabs"]);
+    } finally { await session.close(); }
+  });
+
+  it("says when it refused a request it could not read, instead of leaving the agent to seem to give up", async () => {
+    const { session, heard, notices } = await open();
+    try {
+      await session.prompt("unreadable");
+      expect(heard).toEqual([JSON.stringify({ outcome: { outcome: "cancelled" } })]);
+      expect(notices).toEqual([{ text: "Fixture asked for approval in a way Capsule can’t read, so nothing was allowed." }]);
     } finally { await session.close(); }
   });
 

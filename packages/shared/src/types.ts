@@ -325,6 +325,10 @@ export interface BackgroundBrowserView {
   image?: string;
   error?: string;
   capturedAt?: number;
+  /** The agent opened it for itself. */
+  own?: boolean;
+  /** Where the agent last pointed, as a share of the page, and how many times it has. */
+  pointer?: { x: number; y: number; count: number };
 }
 
 export interface UpdateProjectInput {
@@ -1122,6 +1126,8 @@ export interface Run {
   verification?: VerificationResult;
   /** Pictures the turn was asked to make, shown with its answer. */
   pictures?: import("./tool-pictures.js").ToolPicture[];
+  /** What the project's checking agent made of this turn. */
+  review?: import("./second-opinion.js").TurnReview;
   /** The mode the turn ran in, so a plan turn can be acted on later. */
   turnMode?: import("./plan-mode.js").TurnMode;
   /** The model chosen for the turn, empty for the agent's own. Turns from before it was recorded have none. */
@@ -1195,6 +1201,8 @@ export interface AgentMessage {
   outside?: true;
   /** Nobody wrote it: Capsule or a hook did, such as after a failed check. */
   automatic?: true;
+  /** Automatic, but in the person's own words, as an automation is. */
+  scheduled?: true;
   /** Set by the engine for the runtime: a plan turn on the demo runtime replies with a plan. */
   turnMode?: import("./plan-mode.js").TurnMode;
 }

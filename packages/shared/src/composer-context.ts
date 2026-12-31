@@ -19,9 +19,9 @@ export interface ContextSourceSpec {
 }
 
 export const CONTEXT_SOURCES: readonly ContextSourceSpec[] = [
-  { kind: "thread", keyword: "thread", label: "Conversation", detail: "Attach another conversation's prompts and replies" },
+  { kind: "thread", keyword: "thread", label: "Conversation", detail: "Attach another conversation’s prompts and replies" },
   { kind: "diff", keyword: "diff", label: "Diff", detail: "Attach the branch diff or uncommitted changes" },
-  { kind: "diagnostics", keyword: "diagnostics", label: "Diagnostics", detail: "Run the project's check command and attach what fails" },
+  { kind: "diagnostics", keyword: "diagnostics", label: "Diagnostics", detail: "Run the project’s check command and attach what fails" },
   { kind: "url", keyword: "url", label: "Web page", detail: "Fetch a page and attach its readable text" },
   { kind: "selection", label: "Selection", detail: "Quote selected text from the terminal, a file or the browser" },
   { kind: "command", label: "Command output", detail: "Run a shell command and attach its output" },
@@ -302,6 +302,8 @@ export function initPrompt(existing: readonly string[]): string {
     "- The exact commands to install, build, test, lint and typecheck, taken from the project's own scripts and config. Run them if they are quick, and say which ones you confirmed.",
     "- Conventions a newcomer would get wrong: naming, module boundaries, error handling, test style, commit messages.",
     "- Anything that must not be done, and why.",
+    "",
+    "Claude Code reads a CLAUDE.md in place of AGENTS.md. If the project has one, make sure that it holds the line `@AGENTS.md`, so that every agent works from the same file.",
     "",
     "Keep it under 200 lines. Prefer concrete commands and paths to general advice. Do not restate what the code already makes obvious. When you are done, summarize what you added or changed.",
   ].join("\n");
