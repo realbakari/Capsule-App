@@ -26,12 +26,6 @@ export function giveUpTo(member: TeamMember, seq: number): Given {
   return joined([...givenTo(member), [0, seq]]);
 }
 
-/** The new `given`, without these message numbers: they were sent, and the member never took them. */
-export function takeBack(member: TeamMember, seqs: readonly number[]): Given {
-  return seqs.reduce<Given>((ranges, seq) => ranges.flatMap(([from, to]): Given =>
-    seq < from || seq > to ? [[from, to]] : [...(from < seq ? [[from, seq - 1] as [number, number]] : []), ...(seq < to ? [[seq + 1, to] as [number, number]] : [])]), givenTo(member));
-}
-
 function joined(ranges: Given): Given {
   const result: Given = [];
   for (const [from, to] of [...ranges].sort((a, b) => a[0] - b[0])) {

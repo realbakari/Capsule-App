@@ -30,11 +30,25 @@ that [teams](./harness.md#teams-project-notes-and-second-opinions) already have.
   asks for per-thread `channel_post` replies. If one thread remains unanswered at turn end,
   the turn's reply is posted there; if two or more remain unanswered, Capsule posts a note
   in each so missing answers stay visible rather than copying one reply across threads.
-  Posting in another thread does not suppress an answer in the tagged thread. On Stop,
+  Posting in another thread does not suppress an answer in the tagged thread.
+- **Reaching a busy agent:** when the person tags a channel member whose live direct
+  session can steer (`DirectAcpHost.canSteer`) and `followUpBehavior` is `"steer"`,
+  `Teams.wake` sends only that message through `steerHarness` with the active `runId`
+  persisted on the `kind: "steer"` message. Another agent's tag never interrupts and stays
+  untouched in `waiting` and the queue; if steering is unavailable, off, or rejected (or
+  the run ends before answering), the tag falls back to the queue. Acceptance is tracked
+  separately from reading (`keepUnread` marks confirmed reads via `Teams.markDelivered`),
+  and unread steers returned on Stop or Quit (`returnUnread` / `recoverUnread`) go back
+  to `waiting` via `Teams.returned` without erasing an independent `channel_read` or
+  misclassifying ordinary steers that lack a `runId`. When a tag joins an ordinary
+  non-channel turn, its private final reply is never copied into the channel; an explicit
+  `channel_post` is required or the thread is marked unanswered. Joining adds no
+  permissions.
+- On Stop,
   failure, a usage limit, or an active-turn restart, only unanswered tags from the wake
-  turn are recovered so Continue (or automatic restart continuation, keeping the wake
-  header first and never looping on a second quit) answers what remains without repeating
-  already-answered threads. An answer posted by
+  turn (and any tags joined to that run) are recovered so Continue (or automatic restart
+  continuation, keeping the wake header first and never looping on a second quit) answers
+  what remains without repeating already-answered threads. An answer posted by
   Capsule does not ask for another, so two agents cannot keep each other going by answering.
 - `TEAM_WAKE_LIMIT` is 20 turns between messages from the person.
 - **Stop pauses the channel, drops waiting turns and stops running ones.** Continue gives

@@ -40,6 +40,20 @@ export interface TeamHost {
   queueWake(sessionId: string, content: string, /** The person is behind it, so a queue held after a failure goes too. */ release: boolean): boolean;
   dropWake(sessionId: string): void;
   wakeWaiting(sessionId: string): boolean;
+  /** Whether a person's channel message may join this conversation's running turn right now. */
+  canSteer?(sessionId: string): boolean;
+  /** Send a channel wake into the running turn; undefined if the turn could not take it. */
+  steerWake?(sessionId: string, content: string): Promise<{ runId: string; read: boolean } | undefined>;
+  /** Channel wake prompts persisted on `kind: "steer"` messages for `runId`. */
+  steeredWakes?(sessionId: string, runId: string): string[];
+  /** Message numbers currently in flight or accepted as channel steers on the active turn. */
+  activeSteerSeqs?(sessionId: string): number[];
+  /** Channel steer message numbers already settled by an explicit or seen reply/task finish. */
+  settledSteers?(sessionId: string): number[];
+  saveSettledSteers?(sessionId: string, seqs: readonly number[]): void;
+  /** Hold this conversation's follow-up queue after a stopped or interrupted turn. */
+  holdWake?(sessionId: string, reason: string): void;
+  run?(runId: string): Run | undefined;
   /** When the person last wrote in this conversation themselves. */
   personWroteAt(sessionId: string): string | undefined;
   /** Capsule is closing, and the database with it. */
@@ -64,8 +78,16 @@ const NO_TEAM: ToolResult = { ok: false, detail: "This conversation is not on a 
 export class Teams {
   /** A finished turn is announced again when its snapshot lands; only the first counts. */
   private readonly ended = new Set<string>();
+  /** In-flight mid-turn channel steers so `updateChannel` can settle before returning its view. */
+  private readonly steers = new Set<Promise<void>>();
 
   constructor(private readonly host: TeamHost) {}
+
+  async flushSteers(): Promise<boolean> {
+    if (!this.steers.size) return false;
+    await Promise.allSettled([...this.steers]);
+    return true;
+  }
 
   list(): TeamView[] {
     return this.host.list().filter((team) => !isChannel(team)).map((team) => this.view(team));
@@ -225,6 +247,8 @@ export class Teams {
         this.post(team.id, "capsule", `@${lead.name} @${me.name} stopped before finishing${run.error ? `: ${excerpt(run.error)}` : "."}`, [lead.name]);
       }
     }
+    const latest = this.memberOf(run.sessionId);
+    if (latest?.member.turnTags?.length) this.saveMember(latest.team, latest.member, { turnTags: undefined });
     this.host.emit();
   }
 
@@ -241,19 +265,26 @@ export class Teams {
           ? team.members.filter((member) => member.name === tag.from).map((member) => member.name) : [],
       ))];
       if (run.status === "completed") {
-        if (unanswered.length > 1) this.post(team.id, "capsule", `@${me.name} finished without answering this thread.`, waiting, place);
+        // Never copy a private non-channel turn's final reply into the channel.
+        if (unanswered.length > 1 || !readWake(run.prompt)) this.post(team.id, "capsule", `@${me.name} finished without answering this thread.`, waiting, place);
         else this.post(team.id, me.name, reply ? excerpt(reply, TEAM_MESSAGE_LIMIT - 1) : "I finished, with nothing to report.", waiting, { ...place, runId: run.id });
       } else if (run.status !== "cancelled") {
-        this.post(team.id, "capsule", `@${me.name} stopped before finishing${run.error ? `: ${excerpt(run.error)}` : "."}`, waiting, place);
+        // Keep private non-channel failure/blocked details in the conversation.
+        const detail = readWake(run.prompt) && run.error ? `: ${excerpt(run.error)}` : ".";
+        this.post(team.id, "capsule", `@${me.name} stopped before finishing${detail}`, waiting, place);
       } else this.note(team.id, `@${me.name} was stopped before finishing.`, place.thread);
     }
   }
 
-  /** Wake tags from `run` that were not already answered during `run`. */
+  /** Wake and joined tags from `run` that were not already answered during `run`. */
   private unansweredTags(team: Team, me: TeamMember, run: WakeRun): TeamMessage[] {
-    if (!readWake(run.prompt)) return [];
-    const promptSeqs = isChannel(team) ? wakeMessageSeqs(run.prompt) : [];
-    const seqs = promptSeqs.length ? promptSeqs : (me.turnTags ?? []);
+    const isWake = Boolean(readWake(run.prompt));
+    const steeredSeqs = isChannel(team) && this.host.steeredWakes ? this.host.steeredWakes(me.sessionId, run.id).flatMap(wakeMessageSeqs) : [];
+    if (!isWake && !steeredSeqs.length) return [];
+    const promptSeqs = isWake && isChannel(team) ? wakeMessageSeqs(run.prompt) : [];
+    // In a channel only the wake prompt's numbers and tags joined to this run count; keep fallbacks for team boards.
+    const seqs = isChannel(team) ? uniqueSorted([...promptSeqs, ...steeredSeqs]) : (me.turnTags ?? []);
+    if (isChannel(team) && !seqs.length) return [];
     const tags = seqs.length ? this.messagesAt(team.id, seqs).filter((m) => m.from !== me.name && m.mentions.includes(me.name))
       : me.turnFrom !== undefined ? this.host.messages(team.id, me.turnFrom).filter((m) => m.from !== me.name && m.mentions.includes(me.name))
       : this.host.messages(team.id).filter((m) => m.seq <= (me.wakeFrom ?? me.readTo) && m.mentions.includes(me.name)).slice(-1);
@@ -264,9 +295,13 @@ export class Teams {
     }
     const answered = new Set<number>();
     for (const [root, group] of groupByThread(tags)) {
-      if (this.host.messages(team.id, group.at(-1)!.seq).some((m) => m.from === me.name && (m.thread ?? m.seq) === root && (m.runId ? m.runId === run.id : m.createdAt >= run.createdAt))) answered.add(root);
+      if (this.threadAnsweredInRun(team.id, me.name, run.id, run.createdAt, root, group.at(-1)!.seq)) answered.add(root);
     }
     return tags.filter((tag) => !answered.has(tag.thread ?? tag.seq));
+  }
+
+  private threadAnsweredInRun(teamId: string, name: string, runId: string, createdAt: string | undefined, root: number, afterSeq: number): boolean {
+    return this.host.messages(teamId, afterSeq).some((m) => m.from === name && (m.thread ?? m.seq) === root && (m.runId ? m.runId === runId : Boolean(createdAt && m.createdAt >= createdAt)));
   }
 
   /** Rebuilt wake prompt for unanswered tags of an interrupted wake turn, or undefined if settled, paused, or ended. */
@@ -279,21 +314,24 @@ export class Teams {
     return this.wakeText(team, member, tags);
   }
 
-  /** Capsule quit during this member's turn and it is not being sent again. Unanswered wake tags stay in `waiting` for Continue. */
-  interrupted(run: WakeRun): void {
+  /** Capsule quit during this member's turn. Unanswered wake and joined tags stay in `waiting` for Continue. */
+  interrupted(run: WakeRun, joinedOnly = false): void {
     const found = this.memberOf(run.sessionId);
     if (!found) return;
     let { team, member: me } = found;
-    if (readWake(run.prompt)) {
-      const restored = this.restoreUnanswered(team, me, run, true);
-      if (!restored) return;
+    const hasWake = Boolean(readWake(run.prompt));
+    const restored = this.restoreUnanswered(team, me, run, true, joinedOnly);
+    if (restored) {
       ({ team, member: me } = restored);
+      if (me.turnTags?.length) ({ team, member: me } = this.saveMember(team, me, { turnTags: undefined }));
       if (isChannel(team)) {
         for (const root of groupByThread(restored.tags).keys()) this.note(team.id, `@${me.name} was interrupted when Capsule quit, before finishing.`, root);
         return;
       }
-    } else if (isChannel(team)) {
-      return this.note(team.id, `@${me.name} was interrupted when Capsule quit, before finishing.`);
+    } else {
+      if (me.turnTags?.length) ({ team, member: me } = this.saveMember(team, me, { turnTags: undefined }));
+      if (joinedOnly || hasWake) return;
+      if (isChannel(team)) return this.note(team.id, `@${me.name} was interrupted when Capsule quit, before finishing.`);
     }
     const lead = team.members[0];
     if (!lead || me.sessionId === lead.sessionId) return;
@@ -333,7 +371,7 @@ export class Teams {
 
   post(teamId: string, from: string, text: string, mentions: string[], place: MessagePlace = {}): { message: TeamMessage; stuck: Stuck[] } {
     const message = this.host.append({ teamId, from, text, mentions, createdAt: this.host.now(), ...place });
-    const stuck = this.wake(teamId, mentions.filter((name) => name !== "you"), from === "you", message.seq);
+    const stuck = this.wake(teamId, mentions.filter((name) => name !== "you"), from === "you", message.seq, place.thread);
     this.tell(teamId, stuck, place.thread);
     this.host.emit(channelNews(this.host.list().find((team) => team.id === teamId), message));
     return { message, stuck };
@@ -351,34 +389,115 @@ export class Teams {
   }
 
   /** Start a turn for each, and return those whose turn cannot start. */
-  private wake(teamId: string, names: readonly string[], byPerson = false, tagSeq?: number): Stuck[] {
+  private wake(teamId: string, names: readonly string[], byPerson = false, tagSeq?: number, thread?: number): Stuck[] {
     const stuck: Stuck[] = [];
     for (const name of names) {
       const team = this.require(teamId);
       const member = team.members.find((item) => item.name === name);
       if (!member || team.endedAt) continue;
-      const next = uniqueSorted([...this.pendingTags(team, member), ...(tagSeq !== undefined ? [tagSeq] : [])]);
-      const patch = { waiting: next.length ? next : undefined, wakeFrom: undefined };
-      const waiting = this.host.wakeWaiting(member.sessionId);
-      if (!waiting && !byPerson && (team.paused || team.wakes >= TEAM_WAKE_LIMIT)) {
-        const paused = team.paused ?? `The ${isChannel(team) ? "agents here" : "team"} started ${TEAM_WAKE_LIMIT} turns on ${isChannel(team) ? "their own and now wait" : "its own and now waits"} for the person.`;
-        this.saveMember({ ...team, paused }, member, patch);
-        continue;
+      // Only a person's channel tag may join an active turn; another agent's tag always waits.
+      if (isChannel(team) && byPerson && tagSeq !== undefined && this.host.canSteer?.(member.sessionId) && this.host.steerWake) {
+        const target = this.messageAt(team.id, tagSeq);
+        if (target) {
+          const prompt = this.wakeText(team, member, [target]);
+          const attempt = this.host.steerWake(member.sessionId, prompt).then((result) => {
+            if (result) this.joined(member.sessionId, result.runId, prompt, result.read, thread);
+            else this.queueTags(teamId, member.name, [tagSeq], thread, true);
+          }).finally(() => { this.steers.delete(attempt); });
+          this.steers.add(attempt);
+          continue;
+        }
       }
-      const updated = { ...member, ...patch };
-      const messages = this.wakeContent(team, updated);
-      if (!messages.length) continue;
-      try {
-        if (!this.host.queueWake(member.sessionId, this.wakeText(team, updated, messages), byPerson)) stuck.push({ name, why: "its last turn did not finish, so its messages wait until the person writes to it" });
-      } catch (error) {
-        this.host.log(`Could not wake ${member.name}: ${String(error)}`);
-        this.saveMember(team, member, patch);
-        stuck.push({ name, why: "its conversation cannot take another message yet" });
-        continue;
-      }
-      this.saveMember({ ...team, wakes: team.wakes + (waiting || byPerson ? 0 : 1) }, member, patch);
+      const problem = this.enqueueMember(team, member, tagSeq !== undefined ? [tagSeq] : [], byPerson, byPerson);
+      if (problem) stuck.push(problem);
     }
     return stuck;
+  }
+
+  /** A person's channel message was accepted into a running turn. Leaves `waiting` and queued agent tags untouched. */
+  joined(sessionId: string, runId: string, content: string, read: boolean, thread?: number): void {
+    const found = this.memberOf(sessionId);
+    const seqs = wakeMessageSeqs(content);
+    if (!found || !seqs.length) return;
+    const { team, member: me } = found;
+    const run = this.host.run?.(runId);
+    if (this.ended.has(runId) || run?.completedAt) {
+      const unanswered = this.unsettled(team, me, seqs);
+      const answered = seqs.filter((seq) => !unanswered.includes(seq));
+      if (read && answered.length) this.markDelivered(sessionId, answered);
+      if (unanswered.length) this.queueTags(team.id, me.name, unanswered, thread, run?.status === "completed");
+      return;
+    }
+    this.saveMember(team, me, { turnTags: uniqueSorted([...(me.turnTags ?? []), ...seqs]), ...(read ? { given: give(me, seqs) } : {}) });
+  }
+
+  /** Record confirmed read of channel messages delivered mid-turn without advancing `readTo` over other threads. */
+  markDelivered(sessionId: string, seqs: readonly number[]): void {
+    const found = this.memberOf(sessionId);
+    if (!found || !seqs.length) return;
+    this.saveMember(found.team, found.member, { given: give(found.member, seqs) });
+  }
+
+  /** Steered channel wakes that were never read before Stop or Quit go back to `waiting` unless already settled or done. */
+  returned(sessionId: string, wakes: readonly string[], held: string): void {
+    const found = this.memberOf(sessionId);
+    const seqs = uniqueSorted(wakes.flatMap(wakeMessageSeqs));
+    if (!found || !seqs.length) return;
+    const { team, member: me } = found;
+    const returnedSet = new Set(seqs);
+    const turnTags = me.turnTags?.filter((seq) => !returnedSet.has(seq));
+    const pending = this.unsettled(team, me, seqs);
+    const waiting = uniqueSorted([...this.pendingTags(team, me), ...pending]);
+    const saved = this.saveMember(team, me, { waiting: waiting.length ? waiting : undefined, turnTags: turnTags?.length ? turnTags : undefined, wakeFrom: undefined });
+    if (pending.length && !saved.team.endedAt && !saved.team.stopped && !saved.team.paused) {
+      this.refreshWake(saved.team, saved.member, true);
+      this.host.holdWake?.(sessionId, held);
+    }
+  }
+
+  private queueTags(teamId: string, name: string, seqs: readonly number[], thread: number | undefined, release: boolean): void {
+    const team = this.host.list().find((item) => item.id === teamId);
+    const member = team?.members.find((item) => item.name === name);
+    if (!team || team.endedAt || !member || !seqs.length) return;
+    const pending = this.unsettled(team, member, seqs);
+    if (!pending.length) return;
+    if (team.stopped) { this.saveMember(team, member, { waiting: uniqueSorted([...this.pendingTags(team, member), ...pending]), wakeFrom: undefined }); return; }
+    const problem = this.enqueueMember(team, member, pending, true, release);
+    if (problem) this.tell(team.id, [problem], thread);
+  }
+
+  /** Channel tags still unsettled by an explicit/seen reply or finished task. */
+  private unsettled(team: Team, me: TeamMember, seqs: readonly number[]): number[] {
+    const settled = new Set(this.host.settledSteers?.(me.sessionId) ?? []);
+    return this.messagesAt(team.id, seqs)
+      .filter((tag) => !settled.has(tag.seq) && tag.task?.state !== "done")
+      .map((tag) => tag.seq);
+  }
+
+  private enqueueMember(team: Team, member: TeamMember, addSeqs: readonly number[], byPerson: boolean, release: boolean): Stuck | undefined {
+    const next = uniqueSorted([...this.pendingTags(team, member), ...addSeqs]);
+    const patch = { waiting: next.length ? next : undefined, wakeFrom: undefined };
+    const waiting = this.host.wakeWaiting(member.sessionId);
+    if (!waiting && !byPerson && (team.paused || team.wakes >= TEAM_WAKE_LIMIT)) {
+      const paused = team.paused ?? `The ${isChannel(team) ? "agents here" : "team"} started ${TEAM_WAKE_LIMIT} turns on ${isChannel(team) ? "their own and now wait" : "its own and now waits"} for the person.`;
+      this.saveMember({ ...team, paused }, member, patch);
+      return undefined;
+    }
+    const updated = { ...member, ...patch };
+    const messages = this.wakeContent(team, updated);
+    if (!messages.length) return undefined;
+    let problem: Stuck | undefined;
+    try {
+      if (!this.host.queueWake(member.sessionId, this.wakeText(team, updated, messages), release)) {
+        problem = { name: member.name, why: "its last turn did not finish, so its messages wait until the person writes to it" };
+      }
+    } catch (error) {
+      this.host.log(`Could not wake ${member.name}: ${String(error)}`);
+      this.saveMember(team, member, patch);
+      return { name: member.name, why: "its conversation cannot take another message yet" };
+    }
+    this.saveMember({ ...team, wakes: team.wakes + (waiting || byPerson ? 0 : 1) }, member, patch);
+    return problem;
   }
 
   /** The turn that was waiting began, so its messages have been read. Until then the person can still remove it. */
@@ -407,18 +526,25 @@ export class Teams {
     if (found && (found.member.waiting?.length || found.member.wakeFrom !== undefined)) this.saveMember(found.team, found.member, { waiting: undefined, wakeFrom: undefined });
   }
 
-  /** Settle waiting tags this member just answered, and drop or shorten its queued wake. */
+  /** Settle waiting and active/pending steered tags this member just answered, and drop or shorten its queued wake. */
   settle(teamId: string, sessionId: string, thread?: number, upTo?: number): void {
     const team = this.require(teamId);
     const me = team.members.find((item) => item.sessionId === sessionId);
-    const waiting = me ? this.pendingTags(team, me) : [];
-    if (!me || !waiting.length) return;
-    const remaining = waiting.filter((seq) => {
+    if (!me) return;
+    const isSettled = (seq: number): boolean => {
       const message = this.messageAt(team.id, seq);
-      if (!message) return false;
-      if (isChannel(team)) return thread === undefined || (message.thread ?? message.seq) !== thread || !((upTo !== undefined && seq <= upTo) || isSeen(team, me, seq));
-      return !isSeen(team, me, seq);
-    });
+      if (!message) return true;
+      if (isChannel(team)) return thread !== undefined && (message.thread ?? message.seq) === thread && ((upTo !== undefined && seq <= upTo) || isSeen(team, me, seq));
+      return isSeen(team, me, seq);
+    };
+    if (isChannel(team) && this.host.saveSettledSteers) {
+      const active = uniqueSorted([...(me.turnTags ?? []), ...(this.host.activeSteerSeqs?.(sessionId) ?? [])]);
+      const newlySettled = active.filter((seq) => Boolean(this.messageAt(team.id, seq)) && isSettled(seq));
+      if (newlySettled.length) this.host.saveSettledSteers(sessionId, uniqueSorted([...(this.host.settledSteers?.(sessionId) ?? []), ...newlySettled]).slice(-200));
+    }
+    const waiting = this.pendingTags(team, me);
+    if (!waiting.length) return;
+    const remaining = waiting.filter((seq) => !isSettled(seq));
     if (remaining.length === waiting.length) return;
     const saved = this.saveMember(team, me, { waiting: remaining.length ? remaining : undefined, wakeFrom: undefined });
     if (!remaining.length) this.host.dropWake(sessionId);
@@ -459,11 +585,11 @@ export class Teams {
     this.refreshWake(saved.team, saved.member);
   }
 
-  private restoreUnanswered(team: Team, me: TeamMember, run: WakeRun, refresh: boolean): { team: Team; member: TeamMember; tags: TeamMessage[] } | undefined {
+  private restoreUnanswered(team: Team, me: TeamMember, run: WakeRun, refresh: boolean, requeue = false): { team: Team; member: TeamMember; tags: TeamMessage[] } | undefined {
     const tags = this.unansweredTags(team, me, run);
     if (!tags.length) return undefined;
     const saved = this.saveMember(team, me, { waiting: uniqueSorted([...this.pendingTags(team, me), ...tags.map((tag) => tag.seq)]), wakeFrom: undefined });
-    if (refresh) this.refreshWake(saved.team, saved.member);
+    if (refresh) this.refreshWake(saved.team, saved.member, requeue);
     return { ...saved, tags };
   }
 
