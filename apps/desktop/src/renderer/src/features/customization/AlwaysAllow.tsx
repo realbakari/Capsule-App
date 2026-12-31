@@ -16,10 +16,10 @@ export function useWiderAnswers({ approval, projectId }: {
   const projectReason = !projectId || !project ? "Open this project to save a rule for it."
     : !project.trusted ? "Trust this project first." : undefined;
   // A rule cannot answer a request that only a person may, so saving one would change nothing.
-  const offerRules = rules.length > 0 && !approval.details?.insists && approval.details?.canApproveOnce !== false;
+  const offerRules = rules.length > 0 && !approval.details?.insists && !approval.details?.runsHeldGit && approval.details?.canApproveOnce !== false;
   const canSave = offerRules && !config?.safeMode;
 
-  const forSession = approval.details?.canApproveSession !== false;
+  const forSession = approval.details?.canApproveSession !== false && !approval.details?.runsHeldGit;
 
   const items: ActionMenuItem[] = [
     ...(!forSession ? [] : [{ id: "session", label: "Allow for this conversation" }]),

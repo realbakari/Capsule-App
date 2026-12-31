@@ -807,6 +807,8 @@ nonisolated enum QuickAnswer {
         let summary = summary ?? RequestSummary(approval)
         return !approval.isQuestion && approval.canApproveOnce && summary.code != nil && summary.body == nil && summary.risks.isEmpty
             && approval.details?["truncated"]?.bool != true && approval.details?["insists"]?.bool != true
+            // Its sentence leaves out the program that Git would start.
+            && approval.details?["runsHeldGit"]?.bool != true
     }
 }
 

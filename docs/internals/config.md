@@ -177,6 +177,12 @@ asks it: `git`, `gitExcerpt`, `gitWaiting`, `runAsync` in `github.ts`, and the d
 - Revoking takes back every program in the folder, whether or not it is still there.
 - Repositories inside another are found in its index and checked the same way.
 - Settings that cannot be read hold Git back. Nothing is remembered, so the next command asks again.
+- An agent's own Git is read in `packages/core/src/agent-git.ts`, for each request and each step Claude
+  announces (`standingRule`). It checks the folder the command starts in and each one it may reach by `cd`
+  or `git -C`; a folder that is missing or cannot be told counts as held. Such a request carries `runsHeldGit`, so allow
+  rules, a hook's yes, Auto and Full cannot answer it, while a deny rule or a hook can still refuse. It is
+  allowed once only, on both routes. Codex does not report a command it runs inside its sandbox, and an
+  agent under Full may report none, so nothing is checked there.
 - The reads that find this out (`rev-parse`, `config --list`, and `ls-files` with
   `core.fsmonitor=false`) start nothing themselves.
 - A change is noticed by the time and size of the files, so a warm check starts no process.

@@ -307,7 +307,7 @@ export class DirectClaudeSession implements DirectAgentSession {
     const say = (permissionDecision: "deny" | "ask", permissionDecisionReason: string) => ({ hookSpecificOutput: { hookEventName: "PreToolUse" as const, permissionDecision, permissionDecisionReason } });
     try {
       const input = (event.tool_input ?? {}) as Record<string, unknown>;
-      const ruling = this.options.ruling?.(ruleSubject(event.tool_name, input, undefined));
+      const ruling = await this.options.ruling?.(ruleSubject(event.tool_name, input, undefined), event.cwd);
       if (ruling) return say(ruling.decision, ruling.reason);
       const why = this.drastic(event.tool_name, input);
       return why ? say("ask", why) : {};

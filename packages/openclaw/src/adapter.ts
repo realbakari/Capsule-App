@@ -1164,6 +1164,8 @@ export class OpenClawAdapter implements AgentRuntime {
     const record = asRecord(row);
     const fields = readAcpPermissionRequest(record);
     const subject = readAcpPermissionSubject(record);
+    const input = asRecord(asRecord(asRecord(record.params).toolCall ?? record.toolCall).rawInput);
+    const folder = [record.cwd, asRecord(record.request).cwd, input.cwd, input.workdir].find((value) => typeof value === "string" && value.startsWith("/")) as string | undefined;
     const tool = fields.tool ?? asString(record.tool);
     // The Gateway names its own run. The run listening for this has Capsule's id.
     const runId =
@@ -1183,7 +1185,7 @@ export class OpenClawAdapter implements AgentRuntime {
       ),
       status: "pending",
       createdAt: nowIso(),
-      ...(subject ? { details: { kind: subject.kind, locations: subject.paths.slice(0, 16), truncated: false, canApproveOnce: true, subject } } : {}),
+      ...(subject ? { details: { kind: subject.kind, locations: subject.paths.slice(0, 16), truncated: false, canApproveOnce: true, subject, ...(folder ? { folder } : {}) } } : {}),
     };
   }
 }

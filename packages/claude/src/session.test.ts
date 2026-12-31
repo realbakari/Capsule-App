@@ -788,7 +788,7 @@ it("puts a push to the person while Claude reviews its own actions, and leaves i
 it("holds every step against the person's rules, whoever would have allowed it", async () => {
   for (const [decision, asks] of [["deny", 0], ["ask", 1]] as const) {
     const seen: string[] = [], asked: string[] = [];
-    const f = setup("push", { ruling: (subject) => { seen.push(`${subject.kind}: ${subject.command}`); return { decision, reason: "Denied by execute(git push *)" }; } });
+    const f = setup("push", { ruling: async (subject, folder) => { expect(folder).toMatch(/^\//u); seen.push(`${subject.kind}: ${subject.command}`); return { decision, reason: "Denied by execute(git push *)" }; } });
     try {
       f.session.on("permission", (item) => { asked.push(item.title); item.allow(); });
       await f.session.start(); await f.session.prompt("Work");

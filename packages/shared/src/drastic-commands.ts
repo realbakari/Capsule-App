@@ -75,7 +75,7 @@ export function drastic(list: readonly string[], reading: Reading): string | und
 }
 
 /** Text handed to a program that is not a shell is what it reads, not what runs. */
-const withoutDocuments = (command: string) => command.replace(/^(.*?)<<-?\s*(['"]?)(\w+)\2([^\n]*)\n[\s\S]*?\n\s*\3(?=\s|\)|$)/gmu,
+export const withoutDocuments = (command: string) => command.replace(/^(.*?)<<-?\s*(['"]?)(\w+)\2([^\n]*)\n[\s\S]*?\n\s*\3(?=\s|\)|$)/gmu,
   (whole, before: string, _quote, _name, after: string) => /\b(?:ba|z|da)?sh\b|\beval\b/u.test(before) ? whole : `${before} ${after}`);
 
 function read(command: string, start: Reading, judge = drastic): string | undefined {

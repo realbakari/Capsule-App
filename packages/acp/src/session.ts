@@ -122,6 +122,8 @@ const MAX_PROMPT_BYTES = 4 * 1024 * 1024;
 // with this count limit, cached string payloads stay below 768 KiB of UTF-8.
 export const MAX_CACHED_TOOL_TITLES = 256;
 
+interface Ruling { decision: "deny" | "ask"; reason: string }
+
 export interface DirectAcpOptions {
   command: string;
   /** What the person calls this agent, for errors they read. */
@@ -144,7 +146,7 @@ export interface DirectAcpOptions {
   /** For Claude: where a project's settings come from instead of `cwd`, and the rules of `cwd` that still make it ask or refuse. */
   projectConfig?: { root: string; deny: string[]; ask: string[] };
   /** For an agent that says what it is about to do: what the person's own rules hold against it, if anything. */
-  ruling?: (subject: PermissionSubject) => { decision: "deny" | "ask"; reason: string } | undefined;
+  ruling?: (subject: PermissionSubject, folder?: string) => Ruling | undefined | Promise<Ruling | undefined>;
 }
 
 /** An HTTP MCP server, in the shape `session/new` takes. */

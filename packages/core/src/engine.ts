@@ -77,6 +77,7 @@ import { cliLoginArgv, type AgentSignInMethod, type AgentSignInOptions } from "@
 import { findCommandCall, prepareCommand, readInvocation, runCommandShell, summarizeCommand, type CommandCall, type CommandShellContext } from "./commands.js";
 import { FollowUpLoopGuard, followUpsFrom, HookRunner, hookSource, PromptBlockedError, promptVerdict, type HookPayload } from "./hooks.js";
 import { AfterTurnCheck, type FinishedTurnHost } from "./after-turn-check.js";
+import { agentGitHeld, startsGit } from "./agent-git.js";
 import { decideRequest, rulingFor, type PermissionAnswer, type RequestContext } from "./request-policy.js";
 import { expandMcpUrl, mcpServerViews, offeredMcpServers, type McpContext } from "./mcp-servers.js";
 import { probeMcpServer } from "./mcp-probe.js";
@@ -103,7 +104,10 @@ import {
 } from "@capsule/shared";
 
 /** A permission request's answer, and a hook's reason for asking when the person decides. */
-type Settled = { decision: PermissionAnswer["decision"]; note?: string; undecided?: boolean };
+/** `runsHeldGit` says that Git would start a program here nobody has allowed, so only the person may answer. */
+type Settled = { decision: PermissionAnswer["decision"]; note?: string; undecided?: boolean; runsHeldGit?: boolean };
+/** One yes is for one command: the program Git starts can change before the next. */
+const HELD_GIT = { runsHeldGit: true, canApproveSession: false } as const;
 import { DirectMuseSession } from "@capsule/muse";
 import { DirectCodexSession } from "@capsule/codex";
 import { DirectClaudeSession } from "@capsule/claude";
@@ -1843,7 +1847,7 @@ export class CapsuleEngine {
         model: input.model,
         resume: from,
         ...(harnessId === "claude" && cwd ? { projectConfig: this.claudeProjectConfig(cwd, project) } : {}),
-        ruling: (subject) => this.standingRule(session.id, subject),
+        ruling: (subject, folder) => this.standingRule(session.id, subject, folder),
       });
       /*
        * A saved session the agent can no longer open (deleted, moved, from
@@ -4562,7 +4566,7 @@ export class CapsuleEngine {
     const approval = approvals.find((item) => item.id === approvalId);
     if (!approval) throw new Error("That request is no longer waiting. The agent may have moved on.");
     const direct = this.directApprovals.get(approvalId);
-    if (direct && decision === "approved_session") throw new Error("This agent can only be allowed once here, not for the whole conversation.");
+    if ((direct || approval.details?.canApproveSession === false) && decision === "approved_session") throw new Error("This request can only be allowed once, not for the whole conversation.");
     if (decision !== "denied" && approval.details?.unreadable) throw new Error("Capsule can't read what this request asked for. Deny it, then ask the agent to try again.");
     if (decision === "approved_once" && (direct?.canApproveOnce === false || approval.details?.canApproveOnce === false)) {
       throw new Error("This agent did not offer approval once. Deny this request or change the agent's settings outside Capsule.");
@@ -5510,7 +5514,8 @@ export class CapsuleEngine {
       const request = payload.request;
       // A question is the agent asking for an answer, not for permission: no rule, hook or preset answers it.
       if (!session || request.details?.questions?.length) { this.openDirectApproval(session, run, request); return; }
-      const apply = ({ decision, note, undecided }: Settled, late: boolean) => {
+      const apply = ({ decision, note, undecided, runsHeldGit }: Settled, late: boolean) => {
+        if (runsHeldGit && request.details) Object.assign(request.details, HELD_GIT);
         if (decision === "allow") request.allow();
         else if (decision === "deny") request.deny();
         else if (undecided && this.presetAllows(session, run, request)) return;
@@ -5526,7 +5531,7 @@ export class CapsuleEngine {
       const subject = request.details?.subject;
       if (!subject) { apply({ decision: "ask", undecided: true }, false); return; }
       const decision = this.decidePermissionRequest(session, run, request.details?.parts ?? subject, "direct",
-        request.canApproveOnce === false || request.details?.insists === true);
+        request.canApproveOnce === false || request.details?.insists === true, request.details?.folder);
       if (decision instanceof Promise) void decision.then((settled) => apply(settled, true));
       else apply(decision, false);
       // An approval that could not be recorded can never be answered, so the agent is not left waiting on it.
@@ -5844,11 +5849,33 @@ export class CapsuleEngine {
   /**
    * An agent's permission request, by rules then hooks. An automatic answer
    * is written to the run's work log; "ask" leaves it to the person.
-   * Synchronous unless a hook runs.
+   * Synchronous unless a hook runs or
+   * the command names Git, whose settings are then read.
    */
-  private decidePermissionRequest(session: Session, run: Run, asked: PermissionSubject | readonly PermissionSubject[], route: "direct" | "gateway", personOnly = false): Settled | Promise<Settled> {
+  private decidePermissionRequest(session: Session, run: Run, asked: PermissionSubject | readonly PermissionSubject[], route: "direct" | "gateway", personOnly = false, folder?: string): Settled | Promise<Settled> {
     const project = this.requireProject(session.projectId);
     const parts = "kind" in asked ? [asked] : asked;
+    const held = this.agentGitHeld(session, project, parts, folder);
+    if (held) return held.then((why) => why === undefined ? this.settlePermission(session, project, run, parts, route, personOnly) : this.settleHeldGit(session, project, run, parts, route, why));
+    return this.settlePermission(session, project, run, parts, route, personOnly);
+  }
+
+  /** Rules and hooks may still refuse it, and nothing but the person may allow it. */
+  private async settleHeldGit(session: Session, project: Project, run: Run, parts: readonly PermissionSubject[], route: "direct" | "gateway", why: string): Promise<Settled> {
+    const { decision, note } = await this.settlePermission(session, project, run, parts, route, true);
+    return decision === "deny" ? { decision } : { decision: "ask", note: note ? `${note} ${why}` : why, runsHeldGit: true };
+  }
+
+  /** Undefined when no part could start Git, so that a request without it is answered at once. */
+  private agentGitHeld(session: Session, project: Project, parts: readonly PermissionSubject[], folder?: string): Promise<string | undefined> | undefined {
+    const cwd = folder ?? this.workingDirectoryFor(project, session.id);
+    // A command that was not reported in full may still be named in the title.
+    const commands = parts.flatMap(({ kind, title, command = kind === "execute" ? title : "" }) => startsGit(command) ? [command] : []);
+    if (!commands.length) return undefined;
+    return Promise.all(commands.map((command) => agentGitHeld(command, cwd))).then((held) => held.find((why) => why !== undefined));
+  }
+
+  private settlePermission(session: Session, project: Project, run: Run, parts: readonly PermissionSubject[], route: "direct" | "gateway", personOnly: boolean): Settled | Promise<Settled> {
     const subject = parts[0]!;
     const answer = decideRequest(parts, this.config.extended(project.workingDirectory), this.hooks, { ...this.requestContext(session, project, route), personOnly: personOnly || changesPlanned(run, parts) });
     const record = (settled: PermissionAnswer): Settled => {
@@ -5887,10 +5914,13 @@ export class CapsuleEngine {
   }
 
   /** What the person's deny and ask rules say about a step an agent is about to take, which it may never have asked about. */
-  private standingRule(sessionId: string, subject: PermissionSubject): { decision: "deny" | "ask"; reason: string } | undefined {
+  private async standingRule(sessionId: string, subject: PermissionSubject, folder?: string): Promise<{ decision: "deny" | "ask"; reason: string } | undefined> {
     const session = this.requireSession(sessionId), project = this.requireProject(session.projectId);
     const ruling = rulingFor([subject], this.config.extended(project.workingDirectory), this.requestContext(session, project, "direct"));
-    if (ruling.decision !== "deny" && ruling.decision !== "ask") return undefined;
+    if (ruling.decision !== "deny" && ruling.decision !== "ask") {
+      const reason = await this.agentGitHeld(session, project, [subject], folder);
+      return reason === undefined ? undefined : { decision: "ask", reason };
+    }
     const reason = describeDecision(ruling, homedir());
     const run = ruling.decision === "deny" ? this.repos.listActiveRuns().find((item) => item.sessionId === sessionId) : undefined;
     if (run) this.appendEvent(run.id, "approval.auto", reason, { decision: "deny", request: subject.title, kind: subject.kind });
@@ -6192,7 +6222,8 @@ export class CapsuleEngine {
     if (event.type === "approval.requested" && event.data?.approval) {
       const approval = event.data.approval as ApprovalRequest;
       if (approval.details?.subject) {
-        const { decision, note } = await this.decidePermissionRequest(session, run, approval.details.subject, "gateway");
+        const { decision, note, runsHeldGit } = await this.decidePermissionRequest(session, run, approval.details.parts ?? approval.details.subject, "gateway", false, approval.details.folder);
+        if (runsHeldGit) Object.assign(approval.details, HELD_GIT);
         if (note) approval.reason = note;
         if (decision !== "ask") {
           try {
@@ -6611,9 +6642,9 @@ export class CapsuleEngine {
   /** Rules answer the requests already waiting too, so saving one does not leave the same question open in other conversations. */
   private settleAllowedApprovals(): void {
     for (const approval of this.repos.listApprovals("pending")) {
-      const { subject, parts, questions, insists, unreadable } = approval.details ?? {};
+      const { subject, parts, questions, insists, runsHeldGit, unreadable } = approval.details ?? {};
       const session = this.repos.getSession(this.repos.getRun(approval.runId)?.sessionId ?? "");
-      if (!session || !subject || questions?.length || insists || unreadable || approval.details?.canApproveOnce === false) continue;
+      if (!session || !subject || questions?.length || insists || runsHeldGit || unreadable || approval.details?.canApproveOnce === false) continue;
       const direct = Boolean(session.openclawSessionKey?.startsWith("direct:"));
       // Nothing is left to hear the answer to a request from before a restart.
       if (direct && !this.directApprovals.has(approval.id)) continue;

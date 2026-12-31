@@ -82,6 +82,12 @@ To allow the same kind of command from now on, add an `allow`
 Claude Code stops at a command that could delete a whole project, your home folder
 or a disk, and Capsule passes the question on to you, also under **Full**.
 
+Capsule also asks before a command an agent shows it runs Git in a folder whose own
+Git settings start a program you have not allowed, or in a folder it cannot tell from
+the command. [Trust the project](settings-files.md#trusting-a-project) to allow the
+programs in its list. An agent under **Full** may run commands without showing them
+to Capsule, and those are not checked.
+
 ## Plan before changing files
 
 Press `⇧Tab` or type `/plan`. The agent investigates and replies with a plan
