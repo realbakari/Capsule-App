@@ -156,6 +156,8 @@ describe.skipIf(process.platform === "win32")("a folder whose own Git settings n
     const { root, spy, ran } = repository();
     writeFileSync(path.join(root, ".git", "hooks", "pre-commit"), readFileSync(spy), { mode: 0o755 });
     run(root, "add", ".");
+    // Capsule commits as the person, and a build machine has no name set.
+    run(root, "config", "user.name", "A"); run(root, "config", "user.email", "a@localhost");
     expect(await commitChanges(root, "second", { staged: true })).toMatchObject({ ok: false });
     expect(ran()).toBe(false);
     expect(run(root, "log", "--format=%s").trim()).toBe("first");
@@ -204,13 +206,14 @@ describe.skipIf(process.platform === "win32")("a folder whose own Git settings n
 
   it("lets large file storage from the person's own settings work without a question", async () => {
     const { base, root, spy, ran } = repository();
-    const own = path.join(base, "own"), before = process.env.GIT_CONFIG_GLOBAL;
+    const own = path.join(base, "own"), { GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM } = process.env;
     writeFileSync(own, `[filter "lfs"]\n\tclean = ${spy}\n`);
     writeFileSync(path.join(root, ".gitattributes"), "* filter=lfs\n");
     // As written by git-lfs 3.x (lfs/hook.go).
     const hook = (name: string, more = "") => writeFileSync(path.join(root, ".git", "hooks", name), `#!/bin/sh\ncommand -v git-lfs >/dev/null 2>&1 || { printf >&2 "\\n%s\\n\\n" "This repository is configured for Git LFS but 'git-lfs' was not found on your path. If you no longer wish to use Git LFS, remove this hook by deleting the '${name}' file in the hooks directory (set by 'core.hookspath'; usually '.git/hooks')."; exit 2; }\n${more}git lfs ${name} "$@"\n`, { mode: 0o755 });
     for (const name of ["pre-push", "post-checkout", "post-commit", "post-merge"]) hook(name);
-    process.env.GIT_CONFIG_GLOBAL = own;
+    // A computer with git-lfs installed for everyone sets `process`, which Git starts instead of `clean`.
+    Object.assign(process.env, { GIT_CONFIG_GLOBAL: own, GIT_CONFIG_SYSTEM: "/dev/null" });
     try {
       expect((await readGitStatus(root)).isRepo).toBe(true);
       expect(ran()).toBe(true);
@@ -218,7 +221,7 @@ describe.skipIf(process.platform === "win32")("a folder whose own Git settings n
       hook("pre-push", `${spy}\n`);
       await expect(readGitStatus(root)).rejects.toThrow("the pre-push hook");
     } finally {
-      if (before === undefined) delete process.env.GIT_CONFIG_GLOBAL; else process.env.GIT_CONFIG_GLOBAL = before;
+      for (const [name, before] of Object.entries({ GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM })) if (before === undefined) delete process.env[name]; else process.env[name] = before;
     }
   });
 
