@@ -139,7 +139,7 @@ its place. An attached skill travels as prompt text on both routes.
   permission request with no turn open starts a wake turn, which the engine
   records as its own run with an empty prompt (`recordWake`).
 - `background_tasks_changed` names what still runs. Stop in that state stops each
-  task. Keep awake and the update install use `hasBackgroundTasks`. The quit
+  task, and a row's own Stop sends one task's id. Keep awake and the update install use `hasBackgroundTasks`. The quit
   question uses the wider `working`.
 - A background subagent's permission request outlives its turn, so it is asked
   again in a wake, through the same rules. A request is never allowed because a
@@ -152,7 +152,8 @@ its place. An attached skill travels as prompt text on both routes.
   is the smaller of that and `autoCompactWindow`. It is read once for each model,
   after a turn has ended. Claude reads no other message until it has answered, so
   asking at the start would hold up the first one. A Claude that cannot answer
-  leaves the model's window.
+  leaves the model's window. The context card asks the same question when it is
+  opened. No answer leaves the card as it was and never closes the session.
 - A compaction that does not report its size hides the context meter, because the
   old reading would be wrong.
 - **A command is read only at the start of the last text in a message.** A
@@ -185,6 +186,18 @@ its place. An attached skill travels as prompt text on both routes.
   follows, it is kept. Codex does the same after an `error` with `willRetry`.
 - Bash and PowerShell are both shells: rules, the exact command and the exit code
   read them alike.
+- **Capsule keeps Claude's own instructions** (`systemPrompt`, the `claude_code`
+  preset) and adds to them. Without the preset the agent SDK leaves them out.
+- **What other people or agents wrote is not marked as the person's.** Claude's
+  review trusts the person's words, so a teammate's message, a failed check and a
+  scheduled run go in as `isSynthetic` with no human origin (`relaysOthers`).
+- A managed MCP file on the computer decides which servers Claude may use. Capsule
+  then adds none of its own and says so once.
+- A command in the background may run for 24 hours
+  (`BASH_DEFAULT_BACKGROUND_TIMEOUT_MS`), because Claude would otherwise end a dev
+  server early. The person's own value wins.
+- A server that failed or needs a sign-in is named in one notice, and so is the
+  moment that usage credits take over from the plan.
 - MCP elicitations become questions or approvals. A request to open a page, or
   one that cannot be read, is declined with a notice.
 
@@ -206,7 +219,8 @@ its place. An attached skill travels as prompt text on both routes.
 - **Interrupting a turn does not end the commands it started.**
   `BackgroundCommands` reads them from `thread/backgroundTerminals/list`, which
   needs the `experimentalApi` capability, and ends them with `terminate`. Stop
-  during a turn ends that turn's commands. Stop between turns ends them all. An
+  during a turn ends that turn's commands. Stop between turns ends them all, and
+  a row's own Stop ends one. An
   older Codex refuses the call and is treated as having none. The calls it left
   open count as its work instead, until it reports the same call as ended, in
   that turn or a later one (`call-ended`).
@@ -420,7 +434,9 @@ Main offers each direct session an authenticated MCP server on loopback HTTP:
 and, for a session on a team or in a channel, `capsule-team` or `capsule-channel`. Each process
 gets its own revocable token, which resolves only its thread and ends with the
 process. The transport checks the token, Host, Origin, method, path and body
-type. The Gateway route gets none of them.
+type. Calls to one server run in order, with at most eight waiting, because agents send
+several at once and a page or a simulator can do only one thing at a time. The Gateway
+route gets none of them.
 
 ### Embedded browser tools
 
@@ -437,9 +453,18 @@ type. The Gateway route gets none of them.
   and Ask, since every call already needs the grant. Actions still ask while
   planning, and a call the agent insists on asking about still asks. Only
   Capsule's own server counts: a server that takes its name is treated as unknown.
-- With `agentBrowserPage` on (off by default), a thread with no granted page gets a
-  hidden one of its own. It counts towards the four. When there is no room, the
-  oldest such page that nobody shares makes way. Turning it off closes them.
+- **A page this computer serves needs no question.** `browser_navigate` to a local
+  address opens a hidden page of the thread's own (`openOwn`). Everything that page
+  asks of another site is refused: links, redirects, requests, pictures and WebRTC.
+  So a script on it cannot send the project anywhere, and web fonts do not load.
+  The tool's answer says so. `isLocalAddress` is the one rule for what is local.
+- With `agentBrowserPage` on (off by default), that hidden page may open any
+  website. Changing the setting closes pages opened under the other rule
+  (`followSetting`). They count towards the four. When there is no room, the oldest
+  such page that nobody shares makes way.
+- The person sees that page in the reply. `AgentPage` asks `inspect` for a picture
+  every second while the agent works, and draws where it last acted (`pointer`).
+  Paired devices do not get it.
 - An action needs the latest snapshot and a live element. Removed, covered,
   disabled and credential fields fail.
 - `openPage` is the one way an agent's page opens. It follows a page that sends
@@ -524,7 +549,8 @@ a message. The standing block goes with the next one.
 ## Permission rules and hooks on both routes
 
 Rules and hooks act on what an agent asks Capsule, so an agent in a mode that
-never asks gets none.
+never asks gets none. Claude Code on the direct route is the exception. A `PreToolUse`
+callback puts every step to the person's `deny` and `ask` rules first (`standingRule`).
 
 | Point | Direct | Gateway |
 | --- | --- | --- |
@@ -541,6 +567,11 @@ never asks gets none.
 - `insists`, or no allow-once option, leaves allowing to a person. A deny rule
   still answers.
 - An automatic answer leaves an `approval.auto` event and no approval row.
+- **A wildcard never answers for the form of a command that loses work.**
+  `outgrowsRule` names those forms for Git and `find`: a rule saved from
+  `git push origin feature` says nothing about `git push --force`. A rule without a
+  wildcard, one that names the form, or `*` still does. The cards take their "Discards
+  Git work" warning from the same list (`losesGitWork`).
 
 ## Approval presets
 
@@ -567,12 +598,14 @@ request.
   makes Claude ask before a command no checkpoint can undo, because its review
   allows what the person's own words seem to request. The list is not complete and
   need not be: what it misses is still reviewed. Codex needs none, because its
-  sandbox stops these. `/tmp` counts as inside for both.
+  sandbox stops these. `/tmp` counts as inside for both. For Claude so does the
+  temporary folder a Mac gives each person, by its path as well as by `$TMPDIR`.
   `drasticPowerShell` does the same for the PowerShell tool, whose quoting, paths
   and delete commands differ. Both read relative paths from the folder Claude
   works in now, which can be a worktree of its own.
-- **Actions an agent allows itself never reach Capsule.** So a deny or ask rule,
-  or a `PermissionRequest` hook, turns the review off for that conversation.
+- **Actions an agent allows itself never reach Capsule.** So a `PermissionRequest`
+  hook turns the review off for that conversation, and so does a deny or ask rule
+  for an agent that does not check them before each step (`heedsRules`).
 - Claude can also stop a step by itself, and says so with `permission_denied`. That
   marks the step with `details.blocked`, the reason. The step reads as **Blocked**,
   not **Denied**, because nobody was asked. It is sent as `failed`, so a phone that
@@ -588,7 +621,7 @@ request.
   path, or a change asked for during a plan turn.
 - It also allows the team board and project notes (`capsule-team`,
   `capsule-notes`), which change nothing outside Capsule. Reading them goes ahead
-  under Ask too. Only a server Capsule gave that conversation counts, because a
+  under Ask too, and so does reading a built-in guide. Only a server Capsule gave that conversation counts, because a
   project can name one of its own the same.
 - Talking in a channel (`capsule-channel`) never asks, under any preset. See
   [Tools](./channels.md#tools).
@@ -866,12 +899,35 @@ shows it, with invisible characters removed. A temporary conversation cannot
 suggest a note.
 
 **Second opinion** (`packages/core/src/second-opinion.ts`). The reviewer is a
-session with `permissionProfile: "strict"` and `turnMode: "plan"` in the same
-folder. Its prompt holds what the person asked and the scope of the change, and
+session with `turnMode: "plan"` in the same folder. It runs under Auto, which lets
+a planning turn run commands that only print, or under Ask when the author's
+conversation does. Its prompt holds what the person asked and the scope of the change, and
 leaves out the author's explanation, so the review is of the change. Plan mode is
 there to stop it changing files, so its prompt leaves out the instruction to write
 a plan: with it, Codex planned the review and stopped. Its last reply goes back as
 a follow-up. It is temporary when the conversation it reads is.
+
+**Every turn checked** (`Project.checkedBy`). `turnStands` starts a review once the
+after-turn check has nothing against the turn, and `reviewerEnded` acts on it. The
+engine then settles the reviewer's conversation, because the turn shows its answer.
+
+- **A folder is looked over once it is quiet** (`lookOver`). Turns that end while
+  another agent still works there wait in `unchecked`. Then one check and one reader
+  cover all of it, and the answer goes to a turn that is known to have edited. Each
+  turn is looked over once, though its run is announced again whenever a result is saved.
+- The reviewer sorts what it finds into must fix, small, and there before this change.
+  Only the first asks for another try, because a remark would use one up.
+- The prompt asks for a last line, `Verdict: fix` or `Verdict: clear`. An answer
+  without one is never acted on.
+- The same reviewer conversation goes on for the next turn, so it knows what it
+  said. Only then is it shown the author's reply.
+- The result is kept on the turn (`Run.review`), written on its own like pictures.
+  A turn left at `reading` by a quit becomes `unfinished` at the next start.
+- An answer is dropped when the author's conversation or folder has moved on. A turn
+  that ends while the reviewer reads is read next.
+- **Hooks, the project's check and the reviewer share one `FollowUpLoopGuard`.**
+  With a guard each, every message one queued looked like the person's to the
+  others and reset their count, so two of them could keep an agent going for ever.
 
 ## Checking a change
 

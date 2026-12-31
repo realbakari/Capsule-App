@@ -43,7 +43,8 @@ header.
 
 The list draws 10 files at a time and 160 rows per file, inside a first budget
 of 640 lines. Pages and folds are keyed by path, status and occurrence, so a
-refresh keeps the reader's place.
+refresh keeps the reader's place. A lock file (`isLockFile`) starts folded when the
+list holds other files, since nobody reads one ahead of the change that caused it.
 
 ### Viewed marks and notes
 
@@ -53,6 +54,23 @@ refresh keeps the reader's place.
 - Line notes (`lib/review-comments.ts`) appear only where the path, side, line
   number and text all match. A note on a line that moved is not shown against
   other code.
+
+### Design notes
+
+- `designNotes` (`packages/shared/src/design-notes.ts`) reads the added lines of
+  stylesheets and components. It runs no agent and costs nothing. It reports each
+  kind of sign once per file.
+- **It holds only what a pattern can tell for certain.** Hierarchy, spacing and
+  missing states need judgment, so they are in the reviewer's prompt
+  (`second-opinion.ts`) and in `DESIGN_GUIDE`, sent with the first message.
+- **The depth is read, not sent.** `read_guide` on `capsule-notes` returns one
+  built-in skill, or one chapter of a longer one, by its name in `GUIDES`. A
+  conversation pays only for the list of names until the work needs one. A test
+  fails when a shipped file has no name there. A tool also works where a
+  file path would ask for approval. The Gateway route has no Capsule tools and gets
+  the short guide alone.
+- Every note says what to do instead, because a bare ban plants what it bans.
+- A note is folded away and never blocks a commit. The person may have meant it.
 
 ### Acting on part of a file
 
@@ -157,6 +175,10 @@ and stores no GitHub token.
 
 ### Acting
 
+- **Capsule fixes and merges by itself only what the signed-in person opened**
+  (`viewerDidAuthor`). A pull request checked out to look at is watched and left
+  alone. While GitHub does not say whose it is, nothing is done.
+- A fix whose turn could not start counts as one of the three tries.
 - **Every action names what was on screen.** `gitPullRequestAction` (merge,
   ready, close, rerun) carries the URL, number and head commit, reads them again
   first, and merges with `--match-head-commit`.
@@ -171,6 +193,10 @@ and stores no GitHub token.
   commit and is available on the desktop only.
 - Review threads are read over GraphQL. Capsule does not reply to or resolve
   them.
+- The description starts with the checks that passed on the commit's own tree
+  (`checkedLine` in `core/git-text.ts`). A check counts when the tree it ran on,
+  before and after, is the tree of `HEAD`, and Git recorded every file. The writer
+  is never shown the line, and `withChecked` puts it back once.
 - The new pull request form sends the text exactly as shown. Project writing
   instructions (`prInstructions`) guide the draft and never go into the body.
 - Prompts for failed checks or review comments are built from sanitised text,

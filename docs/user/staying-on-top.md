@@ -57,6 +57,12 @@ it, because the conversation goes on by itself.
 - **When I'm needed** notifies you only when an agent waits on you.
 - **Only in the app** turns off desktop notifications and the Dock badge.
 
+To answer without opening Capsule, choose **Reply** on the notification of a
+finished or failed turn. Your message goes to that conversation. If it cannot go
+yet, it waits above the message box. Anything typed while your computer is
+locked waits there too, until you send it. A notification that covers several
+conversations has no reply, because it could not say which one you mean.
+
 A notification quotes the reply, the request or the error. If others can see your
 screen, turn off **Show what was said**, and it names only the conversation.
 
@@ -89,7 +95,8 @@ in the taskbar opens that menu. To hide the icon, turn off **Menu bar** in
 
 Claude Code can leave a server or a subagent running after its reply, and Codex
 can leave subagents working. A line above the message box says so. **Stop** ends
-everything that conversation left running.
+everything that conversation left running. To stop one thing and keep the rest,
+open the **Subagents** panel, which lists each one with its own **Stop**.
 
 When a Codex subagent finishes after the reply, its answer appears as a new
 reply. If the agent closes before the work is done, the conversation says what

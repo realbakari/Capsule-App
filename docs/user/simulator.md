@@ -49,6 +49,12 @@ Home, open URLs, and list and launch your apps on the attached device. These
 tools cannot start, shut down or switch devices. Avoid tapping while the panel
 says that the agent is using the device.
 
+Attach the device, open your app on it, then ask:
+
+```prompt
+Build the app and open it on the attached simulator. Go to Settings, turn on large text, and show me every screen where a word is cut off.
+```
+
 To end its access, choose **Detach simulator** or turn off **Agent simulator
 access**.
 

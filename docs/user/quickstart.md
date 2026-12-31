@@ -20,12 +20,22 @@ The first conversation in a project suggests a few things to ask, above the mess
 
 In a project with files, **Suggest three small fixes** is a good start: the agent waits for you to pick one before it edits anything. When it asks for approval, read the file or command, then choose **Approve once** or **Deny**.
 
+<!-- figure: approval -->
+
+To ask in your own words, say what you want and how you will know that it worked:
+
+```prompt
+Find one place where an error is hidden from the person using the app. Show me the lines and explain what they would see. Then fix it with the smallest change you can.
+```
+
 ## Review and commit
 
 Open **Details** in the title bar. The first line says what changed. Choose it, and **Review** opens with the diff. Keep or reject each change, then write a message and commit there. For code changes, [run a check](verification.md) first.
 
 ## Next
 
+- [Ask for the right work](asking.md) shows what to put in a message, with examples.
+- [Recipes](recipes.md) has messages to copy for common jobs.
 - [Your first conversation](getting-started.md) covers setup choices, the terminal and the sidebar.
 - [Restore a turn](checkpoints.md) if you want the files back as they were.
 - [Pair a phone](mobile-app.md) to follow work away from your desk.

@@ -8,15 +8,18 @@ a paired device.
 Add hooks under `"hooks"` in a [settings file](./settings-files.md). **Open user
 settings** in the command palette opens yours.
 
-```jsonc
+```jsonc title="~/.capsule/settings.json"
 {
   "hooks": {
-    "PromptSubmit": [
-      { "hooks": [{ "type": "command", "command": "sh ~/.capsule/hooks/no-secrets.sh" }] }
-    ],
-    "TurnEnd": [
-      { "hooks": [{ "type": "command", "command": "pnpm format", "timeout": 60 }] }
-    ]
+    "PromptSubmit": [{
+      "hooks": [{
+        "type": "command",
+        "command": "sh ~/.capsule/hooks/no-secrets.sh"
+      }]
+    }],
+    "TurnEnd": [{
+      "hooks": [{ "type": "command", "command": "pnpm format", "timeout": 60 }]
+    }]
   }
 }
 ```
@@ -34,7 +37,8 @@ settings** in the command palette opens yours.
 
 To stop a tool before it runs, use a `PermissionRequest` hook or a
 [permission rule](./settings-files.md#permission-rules). That works only when
-the agent asks first, which depends on its permission mode.
+the agent asks first, which depends on its permission mode. Claude Code on this
+computer is the exception: it checks every step against your `deny` and `ask` rules.
 
 ## What a hook receives
 
@@ -49,7 +53,12 @@ conversation's folder, with `CAPSULE_PROJECT_DIR` set to the project folder.
   "cwd": "/Users/you/code/app",
   "harness": "codex",
   "route": "direct",
-  "permission": { "kind": "execute", "title": "Run tests", "command": "pnpm test", "paths": [] }
+  "permission": {
+    "kind": "execute",
+    "title": "Run tests",
+    "command": "pnpm test",
+    "paths": []
+  }
 }
 ```
 
@@ -107,12 +116,25 @@ picks which tools it runs for. It is tested against the tool's kind
 - Anything else is a regular expression, such as `"^Run "`.
 - No matcher, or `"*"`, matches every tool.
 
+| Matcher | Runs for | Not for |
+| --- | --- | --- |
+| `"execute"` | Every command | Edits and reads |
+| `"edit\|delete"` | Changing or deleting a file | Commands that do the same, such as `rm` |
+| `"^Run "` | Steps whose title starts with “Run” | A step called “Tests” |
+
+A pattern with a mistake in it matches nothing, and **Problems** in **Settings →
+Diagnostics** names it.
+
 ## HTTP hooks
 
 A hook can POST its JSON to a URL instead, and answer with the same JSON:
 
 ```jsonc
-{ "type": "http", "url": "http://127.0.0.1:8787/hook", "headers": { "authorization": "Bearer …" } }
+{
+  "type": "http",
+  "url": "http://127.0.0.1:8787/hook",
+  "headers": { "authorization": "Bearer …" }
+}
 ```
 
 HTTP hooks are yours alone: Capsule ignores them in a project's files.
@@ -129,13 +151,24 @@ mode runs no hooks.
 **Settings → Diagnostics → Customization** lists each hook. **Recent runs** shows
 exit codes and what each run printed on standard error.
 
+## When a hook does not run
+
+1. Look in **Recent runs**. If the hook is there, it ran, and its exit code and errors
+   are beside it.
+2. If it is not, look under **Problems** for a mistake in the file, and under
+   **Trust** if it belongs to a project.
+3. Take the matcher out for a moment. If the hook runs now, the matcher was wrong.
+4. Try the script by itself. It should print what you expect:
+
+```sh
+echo '{"event":"PermissionRequest","permission":{"kind":"execute","command":"rm -rf build"}}' | sh ~/.capsule/hooks/approval-gate.sh
+```
+
 ## Examples
 
 ### Block a prompt that holds a secret
 
-`~/.capsule/hooks/no-secrets.sh`:
-
-```sh
+```sh title="~/.capsule/hooks/no-secrets.sh"
 #!/bin/sh
 input=$(cat)
 if printf '%s' "$input" | grep -Eq '(sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY)'; then
@@ -146,13 +179,20 @@ exit 0
 ```
 
 ```jsonc
-"PromptSubmit": [{ "hooks": [{ "type": "command", "command": "sh ~/.capsule/hooks/no-secrets.sh" }] }]
+"PromptSubmit": [{
+  "hooks": [{
+    "type": "command",
+    "command": "sh ~/.capsule/hooks/no-secrets.sh"
+  }]
+}]
 ```
 
 ### Format the code after every turn
 
 ```jsonc
-"TurnEnd": [{ "hooks": [{ "type": "command", "command": "pnpm format", "timeout": 60 }] }]
+"TurnEnd": [{
+  "hooks": [{ "type": "command", "command": "pnpm format", "timeout": 60 }]
+}]
 ```
 
 Put it in the project's `.capsule/settings.json` to share it with the team.
@@ -162,7 +202,12 @@ Put it in the project's `.capsule/settings.json` to share it with the team.
 On macOS:
 
 ```jsonc
-"TurnEnd": [{ "hooks": [{ "type": "command", "command": "osascript -e 'display notification \"A turn finished\" with title \"Capsule\"'" }] }]
+"TurnEnd": [{
+  "hooks": [{
+    "type": "command",
+    "command": "osascript -e 'display notification \"A turn finished\"'"
+  }]
+}]
 ```
 
 ### Ask before a recursive delete or a force push
@@ -170,9 +215,7 @@ On macOS:
 This hook makes sure that you decide when an agent asks to delete recursively
 or force-push, even if another hook would allow it.
 
-`~/.capsule/hooks/approval-gate.sh`:
-
-```sh
+```sh title="~/.capsule/hooks/approval-gate.sh"
 #!/bin/sh
 # Ask before recursive deletes and force pushes. Allows nothing by itself.
 request=$(cat | tr -d '\n')
@@ -183,9 +226,13 @@ exit 0
 ```
 
 ```jsonc
-"PermissionRequest": [
-  { "matcher": "execute", "hooks": [{ "type": "command", "command": "sh ~/.capsule/hooks/approval-gate.sh" }] }
-]
+"PermissionRequest": [{
+  "matcher": "execute",
+  "hooks": [{
+    "type": "command",
+    "command": "sh ~/.capsule/hooks/approval-gate.sh"
+  }]
+}]
 ```
 
 Rules answer before hooks, so an allow rule such as `execute(git push *)`

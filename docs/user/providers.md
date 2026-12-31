@@ -65,7 +65,7 @@ Select the agent in **Settings → Agents**.
 - **Launch options** changes how Capsule starts it:
   - **Binary path** runs a different copy. If nothing is there, the agent reports it.
   - **Extra arguments** go after the ones Capsule passes.
-  - **Environment** takes one `NAME=value` per line, such as a config folder for a second account. Capsule saves it as plain text, so keep passwords and keys out of it.
+  - **Environment** takes one `NAME=value` per line, such as a config folder for [a second account](#use-a-second-account). Capsule saves it as plain text, so keep passwords and keys out of it.
 
 These options are saved as `agentOverrides` in your own settings file. A project's file cannot set them, and agents that run through a Gateway do not use them.
 
@@ -121,6 +121,10 @@ Select it in **Settings → Agents** and choose **Check this agent**. The list s
 - **It reports an unsupported version, model or method.** Update the agent.
 - **It reports an account problem.** Fix it with the agent's own tool. Capsule passes on the error and cannot change your account.
 - **It says the conversation is open somewhere else.** Quit Codex in the other window or terminal, then send again. Capsule keeps the session and does not start another.
+- **A new model is missing.** Update the agent, then start a new conversation.
+- **It is overloaded.** That is the provider being busy, not your limit. Wait a minute and send again, or pick another model.
+- **Its answers got worse.** Look at the ring beside Send. In a long conversation, early instructions count for less. Start a new one, or type `/compact`.
+- **It fails with a certificate error.** Your network checks traffic with a certificate of its own. See [Behind a proxy](#behind-a-proxy).
 - **A model or setting is gone.** The agent no longer offers it. The turn names what was dropped.
 - **It started a new session.** The agent could not reopen the saved one, so Capsule started another and passed the conversation along. Your history in Capsule is unchanged.
 
@@ -132,7 +136,20 @@ If saving settings fails, Capsule keeps the previous ones. If it says that it co
 
 ## Use an API key instead of a subscription
 
-Capsule has no field for provider keys. Set the key in the agent's own configuration, or in the environment that starts Capsule. For agents on a Gateway, set it where the Gateway starts:
+Capsule has no field for provider keys. Set the key in the agent's own configuration. A variable in your shell profile does not reach an app that you open from the Dock.
+
+For Claude Code, that is the `env` part of its own settings:
+
+```json title="~/.claude/settings.json"
+{
+  "env": { "ANTHROPIC_API_KEY": "your key" }
+}
+```
+
+> [!WARNING]
+> A key wins over a subscription. If one is set, Claude Code bills the key, even when you are signed in with a plan.
+
+For agents on a Gateway, set it where the Gateway starts:
 
 ```bash
 OPENAI_API_KEY=… ANTHROPIC_API_KEY=… XAI_API_KEY=… openclaw gateway run
@@ -148,3 +165,29 @@ OPENAI_API_KEY=… ANTHROPIC_API_KEY=… XAI_API_KEY=… openclaw gateway run
 | Antigravity CLI | `GEMINI_API_KEY`, with `"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json` |
 
 A Gateway that runs as a background service does not read variables you export in a terminal.
+
+## Use your company's gateway or cloud
+
+If your company gives you Claude through its own address, Amazon Bedrock or Google Vertex AI, put its values in the same `env` part. Your company tells you which ones:
+
+| Through | Values |
+| --- | --- |
+| A gateway | `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN` |
+| Amazon Bedrock | `CLAUDE_CODE_USE_BEDROCK`, `AWS_REGION` and your AWS profile |
+| Google Vertex AI | `CLAUDE_CODE_USE_VERTEX`, `CLOUD_ML_REGION` and `ANTHROPIC_VERTEX_PROJECT_ID` |
+
+An organization can also take away **Full** or **Auto**, or decide which tool servers Claude may use. Capsule then says that its own tools are not available to Claude.
+
+### Behind a proxy
+
+Capsule reads `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, `NODE_EXTRA_CA_CERTS` and `SSL_CERT_FILE` from your shell profile and gives them to agents. It adds this computer to `NO_PROXY`, because its own tools run here. After you change your profile, quit and open Capsule again.
+
+## Use a second account
+
+Give the agent another folder for its settings and sign-in. Under **Launch options**, add this to **Environment**:
+
+```sh
+CLAUDE_CONFIG_DIR=/Users/you/.claude-work
+```
+
+Write the whole path, because Claude Code does not read `~` there. For Codex the name is `CODEX_HOME`. The new folder starts empty, so sign in again, and add `@~/.claude/CLAUDE.md` to its `CLAUDE.md` if you want your usual instructions there too.

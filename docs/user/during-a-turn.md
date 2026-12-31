@@ -89,6 +89,10 @@ you. It stops after three limits in a row.
 Ask for a chart, a diagram or a mockup in your own words. Turn off **Settings >
 Agents > Charts and mockups** to stop telling agents that replies can show them.
 
+When an agent offers you options, they appear side by side with what each gains
+and costs. **Choose** writes your answer in the message box, and you send it. The
+iPhone app shows the options as plain text.
+
 HTML previews run offline with scripts off. Turn on **Run scripts** only for
 code you trust. Images from the web do not load inside replies. **Open** shows
 one in the browser panel.
@@ -107,13 +111,23 @@ Type `/goal` and what must be true at the end, such as
 until the goal is met. Claude Code, Codex and OpenCode on this computer support
 goals.
 
-- A goal uses your plan for as long as it runs. Name a result that is easy to
-  check.
+- A goal uses your plan for as long as it runs. Say how to check the result, and
+  when to give up.
 - Use **Stop**, **Resume** or **Edit** above the message box. **✕** clears the
   goal and stops a running turn.
-- **Goal met** is the agent's own verdict, so [check the work](verification.md).
+- **Goal met** is the agent's side of the story. Claude Code has a smaller model
+  judge it from the conversation, and that model runs nothing itself. So [check the
+  work](verification.md).
 - If Capsule quits, the goal pauses.
 - A goal is text only, up to 4,000 characters, and does not run in Plan mode.
+
+```prompt title="Vague"
+/goal make the app faster
+```
+
+```prompt title="Clear"
+/goal The orders page opens in under one second with 10,000 orders, measured with `pnpm bench:orders`, and `pnpm test` passes. Change nothing outside web/orders. Stop after five attempts and tell me what you tried.
+```
 
 ## Ask beside a conversation
 
@@ -125,7 +139,8 @@ agent, model and folder.
   full access.
 - Capsule does not save it. It goes when you quit Capsule or delete the conversation,
   unless you choose **Keep**. Your agent may still list it in its own history.
-- It uses your plan and takes text only.
+- It uses your plan and takes text only. On a Mac you can
+  [dictate](composer.md#dictate-a-prompt) the question.
 - A device that can only read cannot ask, and the iPhone app does not show side
   chats.
 
@@ -133,9 +148,13 @@ agent, model and folder.
 
 The ring beside Send shows how much of the agent's context is in use. After you
 switch agents it is hidden until the new agent reports its own use. If you set
-Claude Code to compact earlier, the ring measures against that limit. For the
-same task, choose **Compact conversation** or type `/compact`. For unrelated
-work, start a new conversation. **Compact conversation** is unavailable when the
+Claude Code to compact earlier, the ring measures against that limit. With Claude
+Code, opening the ring also lists what fills the context and which instruction
+files it read. For the
+same task, choose **Compact conversation** or type `/compact`. With Claude Code you can
+say what to keep, as in `/compact keep the API decisions and the failing test`. Pictures
+you sent earlier are gone afterwards, so attach one again if the agent still needs it.
+For unrelated work, start a new conversation. **Compact conversation** is unavailable when the
 agent does not support it. In a Claude Code or Codex conversation that you
 reopened or imported, you can compact before you send a message. Another agent
 has to be running first, because only then does it say which commands it has.

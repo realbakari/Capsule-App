@@ -5,6 +5,8 @@ waiting, working and finished. Choose **Board** in the sidebar's **Group
 conversations** menu or in the command palette. **All projects** in its top bar
 shows every project.
 
+<!-- figure: board -->
+
 | Column | What it holds |
 | --- | --- |
 | **Draft** | A prompt written but not sent |
@@ -32,6 +34,10 @@ A chained card starts by itself only after you choose **Mark done** on every
 card it waits for. The agent finishing is not enough. If you remove a card from
 **Depends on** and the rest are done, the waiting card starts then. To start it by hand
 instead, turn off **Start on its own**.
+
+For example, make a card for the database table, then two that depend on it, for the
+page that shows orders and the one that exports them. When you mark the table done,
+both start at once, each with its own agent.
 
 A card in its own worktree starts from its base branch as it is at that moment,
 so it has whatever was merged while it waited. Work that is done but not merged

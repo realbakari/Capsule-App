@@ -39,6 +39,11 @@ Drag the panel's left edge to give the code more room. From the keyboard, `Tab`
 to the edge and press `←` to widen the panel, `→` to narrow it, or `Home` and
 `End` for its limits. Double-click the edge to reset it.
 
+Every file is in one list, and more load as you scroll. The pencil in a file's
+heading opens it in **Files** at the first change, where you can edit it.
+
+Lock files start folded beside other changes. Click one to open it.
+
 Tick **Viewed** on a file to fold it. If the file changes again, it opens and the
 tick goes. Files you folded and your View choices are still there when you come
 back from another panel, until you quit Capsule.
@@ -55,11 +60,51 @@ list before you commit.
 After a turn finishes, choose **Second opinion** at the foot of Review and pick
 an agent. It reads the changes in a conversation of its own. It is told what you
 asked for, but not how the first agent explained its work. It works in Plan and
-asks before it changes anything. A review of a temporary conversation is temporary
-too.
+can look at files and history without asking. A review of a temporary conversation
+is temporary too.
 
 When it finishes, choose **Send findings to** the first agent. That agent checks
 each point, fixes the ones that are right and says which it leaves.
+
+What it writes looks like this:
+
+```markdown
+**A refund can be larger than the order.** `api/refunds.ts:48`
+The limit is checked before the lock is taken. Two requests at the same moment both
+pass, and the shop pays back twice.
+Fix: check the limit inside the transaction.
+```
+
+The first agent then answers each point, such as “Fixed, with a test that sends two
+requests at once” or “Left as it is: the database already refuses this”.
+
+To have your own rules checked each time, put them in [`AGENTS.md`](customizing.md#write-agentsmd):
+
+```markdown title="AGENTS.md"
+## In a review, look for
+
+- A price that is not in whole cents
+- A page without an empty state
+- A new query without an index
+```
+
+### Have every turn checked
+
+Choose **Second opinion**, then **Check every turn…**, and pick an agent. You can
+also set it on the project's page.
+
+After each turn that changes files, that agent reads the changes. If your project
+[runs a check after each turn](verification.md#let-the-agent-fix-a-failed-check),
+the check has to pass first. What the agent finds goes back to be fixed, and it
+reads the work again. This ends when it finds nothing more, or after three tries.
+A line under the turn says how it went and opens what the agent wrote. The review's
+own conversation then moves to [Settled](staying-on-top.md#settle), out of your list.
+
+It is off until you turn it on, on this computer, because each check uses that
+agent's own plan or account. A project's own file cannot turn it on. Capsule does
+not check temporary conversations, side chats or agents you are comparing. If you
+send a message while a turn is being checked, what is found is not sent back. The
+line says so, and you can still open it.
 
 ## Keep or reject changes
 
@@ -82,7 +127,25 @@ diff**.
 From the keyboard, `Tab` to a block's heading. Then use `j` for the next block,
 `k` to keep, `u` to unstage and `x` to reject.
 
+## See what a designer would send back
+
+When a change touches an interface, Review looks for signs that nobody decided how
+it should look: a colored stripe on a card, a purple gradient, an emoji used as an
+icon, text too small to read, a hidden keyboard focus. If it finds any, **design
+notes** appears above the files. Open it to see each line and what to do instead.
+**Add to my notes** puts them on their lines, where you can edit them, remove them
+or send them to the agent.
+
+Capsule also helps the agent before it starts. Each conversation begins with a short
+guide to building interfaces, and the agent can read a longer one on
+[what it is making](./skills.md#skills-that-come-with-capsule). A reviewing agent
+judges an interface as its designer would. You do not need to ask for any of this.
+
+To turn it all off, use **Settings > Agents > Built-in guides**.
+
 ## Leave notes for the agent
+
+<!-- figure: review -->
 
 Point at a line and choose **+** to write a note. To cover several lines, hold
 `⇧` and choose **+** on another line while the note is open. **Add to message** puts all
@@ -148,6 +211,17 @@ request** in Review, check the title, description and target branch, then choose
 **Open pull request**. This pushes the branch and opens the pull request on
 GitHub. Uncommitted files stay out.
 
+When a [check](verification.md) passed on exactly the files you committed, the description
+ends with a line that says so:
+
+```text
+Checked: `pnpm test` passed at a1b2c3d.
+```
+
+Capsule adds it from the result it recorded, never from what an agent says. A
+check that failed, or that ran on other files, is left out. You can delete the
+line before you open the pull request.
+
 If the project is on a host that `gh` is not signed in to, you can still commit
 and push, and Capsule does not offer to open a pull request.
 
@@ -193,7 +267,7 @@ merge. An agent cannot do any of these through Capsule.
 
 **Settings > Source control > Pull requests** sets the merge method. It can also
 have Capsule ask the agent to fix failing checks and push, or merge when checks
-pass. Each worktree's pull request is watched on its own, and **Stop** ends the
+pass. It does either only for pull requests you opened. Each worktree's pull request is watched on its own, and **Stop** ends the
 watch for that conversation only. When a fix does not work, Capsule asks again,
 up to three times, then says it has stopped. A check that is run again and fails
 again on the same commit counts as one of those times. It starts again after the checks

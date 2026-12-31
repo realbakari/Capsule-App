@@ -217,6 +217,9 @@ Colours, type, corners, control heights, layers and motion all come from
 - Quit, Reload and closing the window ask first when turns or busy terminals would
   end (`main/quit-prompt.ts`). Windows cannot tell whether a terminal is busy, so it
   does not ask about those.
+- A question from main always sits on a window, and quitting opens one for it. The
+  synchronous dialog, and on macOS any dialog without a window, freezes main and with
+  it every agent for as long as nobody answers.
 - Cleanup has 12 seconds and refuses new IPC while it runs. The final quit comes
   from a later task, because macOS records a second quit inside `before-quit` as
   cancelled. The process exits 5 seconds later if it is still alive. SIGTERM takes
@@ -230,9 +233,10 @@ Delivery is in [updating.md](./updating.md). The interface keeps these rules:
 - **Main owns the checks**, every 6 hours, or 15 minutes after a failure, and on waking
   when one is overdue. With an update ready, a check is silent and replaces it only with
   a newer one. If the downloaded file has gone, the download is offered again.
-- **A restart always needs a yes, and waits for work.** `installWhenQuiet` tries
-  again a few seconds after a run ends, because a queued message can start right
-  behind it. Turns, checks, terminals and writes all count as work.
+- **One press on Restart is the yes.** It never needs a second one: it restarts, or
+  waits for turns, checks and writes and says what for. Pressing again offers
+  Restart now, Don't restart or Keep waiting, and never takes the first press back.
+  It asks only about a program in a terminal or a file that could not be saved.
 - `update-install.json` tells the next launch that an update did not apply.
 - `UpdateButton` appears only when there is something to decide. It is hidden on
   paired devices, where it would act on someone else's computer.
@@ -316,7 +320,8 @@ group by recent, project, status or tag.
   height, and gives way when the reader scrolls.
 - Find covers only messages that are loaded, and says so. `thread-find.ts` walks
   the same tokens as `MarkdownBody`, and a parity test holds them together.
-- Review searches the parsed diff, because most of it is not on the page.
+- Review searches the parsed diff, because most of it is not on the page. Ten files are
+  drawn at first and ten more each time the end comes near, which `MoreFiles` watches.
 - Find holds the chosen match, not its number, since older messages can load in front.
 - Changed words come from `changedWords` in `packages/shared/src/diff-words.ts`, for
   the lines the side-by-side view pairs. They get a bar, not a stronger fill: a fill
@@ -478,6 +483,10 @@ Everything an agent writes is untrusted.
 - `readChartSpec` accepts 64 KB, 6 series (3 for scatter), 60 bars and 500 points.
   Bars start at zero, and a missing value breaks a line. Colours follow series order,
   never rank, and some are under 3:1, which is why the values are also printed or listed.
+  A series named for an outcome (Passed, Failed, Skipped) takes that outcome's colour.
+- An `options` fence (`readOptions`) is plain lines, not JSON, so it is drawn while it
+  is written and still reads well where nothing draws it. **Choosing an option never
+  sends.** A read-only viewer sees the options without the buttons.
 - A mockup is 120 to 640px tall and has no scripts. Its links lose their address, since
   the window refuses the navigation and would leave a blank frame.
 
@@ -487,6 +496,11 @@ The row under the text holds the agent and model picker, with Plan beside it whi
 the next turn is a plan. The row under the composer holds the workspace and, at its
 end, permissions.
 
+- **No box inside the box.** What the composer has to say is a `composer-note`: a
+  line in `composer-notes`, above the message, with one divider under them all. It
+  has no fill or frame, its actions are words, and a dot marks a warning or an error.
+  Queued messages, files and skills sit on the same surface. Only pictures, Send and
+  Stop have a shape of their own.
 - **There is one primary button** (`composerPrimaryAction`): Send, then Queue or
   Steer while a turn runs and there is text, then Stop when the composer is empty.
   A draft that starts with `!` makes it Run command.
@@ -539,6 +553,8 @@ time. Its helper is a packaged Swift binary, so only a full build includes it.
 
 - `DictationRow` covers the composer's controls instead of adding a bar, so the message
   does not move when dictation starts. **Done** sits where **Send** was, and Stop stays.
+- The shortcut dictates into the message, unless the focused field is marked
+  `data-dictates`, as the side chat's is.
 - The loudness is a ref that `VoiceTrace` reads as it draws. As state it rendered the whole
   composer eight times a second.
 - `followVoice` measures against the speaker's recent peak, so a quiet voice still shows.
@@ -620,6 +636,18 @@ and [harness.md](./harness.md#approval-presets).
   something else cannot approve it. Each card starts its own wait.
 - After an answer, focus goes to the next card and not to its button, for the same
   reason.
+- **A command that takes files away says how many** (`reachText`). `commandLoss` in
+  `shared` reads the command and gives nothing unless all of it is certain.
+  `commandReach` in `filesystem` counts inside the project for at most a second,
+  with only `git status`, `git diff` and `git clean -n`. The card asks for it over
+  `approvalReach` and never waits. The count moves the buttons when it arrives, so
+  it starts the 600 ms again. The Gateway route has none, because its files can be
+  on another computer.
+- **What would happen is laid out to be read.** `commandRows` puts each step of a
+  command on its own row and leaves out only spacing. The row `requestRisks` warns
+  about is the only one tinted. A proposed change is shown as its lines
+  (`changesAsText`), never as the data the agent sent. The sidebar shows the row to
+  look twice at, and how many more there are.
 - **`requestRisks` only warns. No copy may call a request safe.** The phone app has
   the same list.
 - Control characters and bidirectional marks are made visible, so a command cannot
@@ -675,6 +703,11 @@ toast half. Both use the same table, so no event is announced twice.
 - A snoozed or settled conversation announces only a decision it needs.
 - Stopping a turn announces nothing.
 - Desktop notifications within 900 ms become one (`BURST_MS`).
+- One finished or failed conversation can be answered from its notification. The text
+  joins the follow-up queue, which is on disk before anything is sent. If the queue
+  refuses it, it goes to the clipboard. Text typed on a locked computer is held, and
+  only a release from the queue lets it go: a later message does not.
+  Quitting clears the notifications, since a later answer would reach nobody.
 - No notification preset is stored. The select shows whichever preset the switches
   match.
 
@@ -709,6 +742,7 @@ own.
   someone presses Start.
 - Links that would make a loop are refused. A card whose links are all deleted waits
   for a person.
+- A finished card shows **Mark done** on hover or focus, and always on a touch screen.
 - **An empty column is narrow**, so the ones with cards fit. A board with no cards
   keeps equal columns.
 - **Cards cannot be dragged between columns.** The column follows the
@@ -812,6 +846,8 @@ app.
 
 - It uses its own partition, `persist:capsule-browser`. The preload is removed, there
   is no Node, and only http and https load.
+- A focused page takes the keyboard, so main hands `⌘F` and `⌘L` to the panel's find
+  bar and address, and keeps `⌘R` for the page.
 - Downloads are blocked. A visible page may write text to the clipboard and go full
   screen, which fills the panel (`browser-security.ts`). Everything else is refused,
   and the person is told. A background page is given nothing, so an agent cannot
@@ -822,7 +858,8 @@ app.
   (`awaited-server.ts`). No other page is asked for again.
 - Local servers are read while an empty tab shows. Each listener is asked once per process
   and port, and one that is not a site at most five times, because every question is a
-  line in someone's log. A list that could not be read says so.
+  line in someone's log. A list that could not be read says so. Actions whose preview
+  port nobody answers on follow, and always open their page when started there.
 - A page may open one popup for signing in, and it keeps `window.opener`. The
   `allowpopups` attribute must be a string, or React leaves it out.
 - At most 20 tabs open from links.
@@ -973,7 +1010,9 @@ Installed agents are the first section of Settings, Agents
 - The Subagents panel lists only tasks the agent reported, up to 100 a turn, grouped by
   the turn that started them. Turns without any are left out. It reads the last ten
   earlier turns by itself, and further back when asked. A value that was not reported is
-  left out. "Started in the background" does not mean finished.
+  left out. "Started in the background" does not mean finished. What
+  the agent still runs after a reply is listed first, each with a Stop that names it by
+  the agent's own id.
 
 ## Skills and customization
 
@@ -982,6 +1021,8 @@ are covered in [config.md](./config.md). All of their writes are off on paired
 devices.
 
 - **Only an explicit `skillId` attaches a skill.** A skill mentioned in text does not.
+- An agent may read a built-in skill by itself through `read_guide` ([review.md](review.md)).
+  Nothing is attached, and the `builtInGuides` setting turns it off.
 - A skill is sent as text, `[Active Skill: name]`, on both routes, so it works with
   every agent.
 - The same skill found in two folders is listed once, by canonical path.
@@ -1083,7 +1124,13 @@ Server rules are in
   stay reachable.
 - A notice that work is lost is worse than a slow answer. When a read fails, the last
   good state stays and the failure is named.
-- Log lines leave this computer only through `shareableLines`, which removes secrets and
+- The log is `LogEntry` lines in columns: when, how bad, what about, what happened, which
+  conversation, why. `ActivityLog` writes turns, approvals, updates, devices and requests
+  that failed as sentences, without what was asked, answered or run. A last line other
+  than “Capsule closed” means a crash, and the next start says so.
+- Settings → Diagnostics shows it newest first, by day. Only the area of a problem takes
+  a colour, repeats are counted, and a conversation's name opens it.
+- Log entries leave this computer only through `shareableLog`, which removes secrets and
   writes the home folder as `~`. That covers a paired device and a failed start too.
 - Diagnostics keeps the 200 most recent and 20 slowest timings, with no paths or
   prompts. Resource use is sampled every 5 seconds for 15 minutes.

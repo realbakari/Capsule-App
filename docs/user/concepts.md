@@ -15,7 +15,18 @@ way to show what they changed.
 | **Worktree** | A separate copy of a Git project on its own branch, so agents don't edit the same files. |
 | **Checkpoint** | The state of the files after a turn, which you can go back to. |
 
+You meet these later:
+
+| Word | Meaning |
+| --- | --- |
+| **Skill** | Instructions for one kind of work, which an agent opens when it needs them. [Skills](skills.md) |
+| **Goal** | Something that must be true before the agent stops by itself. [Set a goal](during-a-turn.md#set-a-goal) |
+| **Profile** | An agent, a model and permissions, saved under one name. [Profiles](profiles.md) |
+| **Hook** | A command of yours that Capsule runs at a certain moment. [Hooks](hooks.md) |
+
 ## What happens in a turn
+
+<!-- figure: turn -->
 
 1. You send a message. The agent gets it with any files you attached.
 2. The agent reads, edits and runs commands in the conversation's folder. Your

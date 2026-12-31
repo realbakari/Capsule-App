@@ -4,11 +4,14 @@ In a Git project, every turn saves a checkpoint of the project folder when it
 ends, even if it failed or you stopped it. You can return the files, the
 conversation or both to that point. Projects without Git have no checkpoints.
 
+<!-- figure: checkpoints -->
+
 ## Restore a turn
 
-**Restoring files replaces everything changed since that turn, by the agent and
-by you.** Capsule asks first and keeps a copy for [Redo](#redo-a-restore) only
-until your next message.
+> [!WARNING]
+> Restoring files replaces everything changed since that turn, by the agent and by
+> you. Capsule asks first and keeps a copy for [Redo](#redo-a-restore) only until
+> your next message.
 
 A restore covers files in this folder only. It does not undo what a command did
 elsewhere, such as in a database, in another folder or online.

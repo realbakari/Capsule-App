@@ -2,7 +2,7 @@
 
 Put `capsule.json` at the root of a project to give everyone who opens it the same actions, prompts, icon and default workspace.
 
-```json
+```json title="capsule.json"
 {
   "iconPath": "assets/logo.svg",
   "defaultWorkspaceMode": "worktree",
@@ -48,7 +48,7 @@ Shared actions are commands that someone else wrote, so Capsule runs them only a
 
 A new worktree has only the files that Git tracks. To bring files that Git ignores, such as `.env.local`, name them in a `.worktreeinclude` file at the top of the repository. It is written like `.gitignore`:
 
-```
+```text title=".worktreeinclude"
 .env.local
 config/*.local.json
 ```

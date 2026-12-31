@@ -15,17 +15,31 @@ Each agent gets its own conversation, worktree and branch, and uses its own plan
 or account. If one fails or asks for approval, the others carry on. You cannot
 pick an agent that is not ready.
 
+| A good task to compare | A poor one |
+| --- | --- |
+| Make this page load in under a second | Rename this function |
+| Design the empty state of the projects page | Fix a typing mistake |
+| Find a way to split this file | Upgrade every dependency |
+
+Compare when several answers could be right, and you can tell which one is better.
+
 ## Compare the results
 
 **Compare** opens beside the conversation. To reopen it, use **Compare** on the
 comparison's row in the sidebar, or **Compare candidates** in the command
 palette.
 
+<!-- figure: compare -->
+
 Each card shows the agent's status, time, changed files and lines, check
 results, reported tokens or cost, and the start of its reply.
 
 - **View diff** opens Review on that agent's worktree.
 - **Same file** shows how each agent changed one file.
+
+Both of these passed the checks, and they are not the same. The first changed what was
+asked. The second also moved code that nobody mentioned, so there is more to review
+and more that can break. Compare the size of the change with the size of the task.
 
 ## Keep one
 

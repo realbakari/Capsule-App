@@ -7,6 +7,8 @@
 - [Quickstart](./user/quickstart.md)
 - [Your first conversation](./user/getting-started.md)
 - [How Capsule works](./user/concepts.md)
+- [Ask for the right work](./user/asking.md)
+- [Recipes](./user/recipes.md)
 - [Set up your agents](./user/providers.md)
 - [Import sessions from a terminal](./user/importing-sessions.md)
 - [Windows preview](./user/windows.md)
@@ -47,6 +49,7 @@
 
 **Customize**
 
+- [Choose where a rule goes](./user/customizing.md)
 - [Skills](./user/skills.md)
 - [Commands](./user/commands.md)
 - [Profiles](./user/profiles.md)

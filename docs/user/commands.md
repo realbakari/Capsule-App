@@ -20,7 +20,7 @@ problem with their files. A saved edit takes effect at once.
 
 ## Write a command
 
-```markdown
+```markdown title=".capsule/commands/review-pr.md"
 ---
 description: Review a pull request
 argument-hint: <number> [focus]
@@ -33,6 +33,9 @@ The diff:
 
 Our review checklist is in @docs/review.md.
 ```
+
+Type `/review-pr 123 security`, and the agent receives “Review pull request #123. Pay
+most attention to security.”, the diff itself and your checklist.
 
 The block between the `---` lines is optional.
 
@@ -58,6 +61,9 @@ The block between the `---` lines is optional.
 If the text uses none of these, Capsule adds what you typed on a last line that
 starts with `ARGUMENTS:`.
 
+An amount such as `$20` stays as it is. To write any other dollar sign, put a
+backslash before it, as in `\$1`.
+
 ## Shell output
 
 Capsule replaces `` !`command` `` with what that command prints. The command
@@ -77,6 +83,35 @@ always run.
 
 `@path` attaches a file from the conversation's folder. A path that leads
 outside it is not attached. A message holds up to eight files.
+
+## More examples
+
+### A review your whole team can run
+
+```markdown title=".capsule/commands/review.md"
+---
+description: Look for real problems in this branch
+mode: plan
+---
+Review what this branch changes compared with main:
+!`git diff main...HEAD`
+
+List only real problems, the worst first. Give the file, the line and what
+would go wrong for the person using the app. If there are none, say so.
+```
+
+### Release notes from the commits
+
+```markdown title="~/.capsule/commands/notes.md"
+---
+description: Release notes since a version
+argument-hint: <tag>
+---
+Write release notes for the people who use the app. Group them as New, Better
+and Fixed, and leave out what they would never notice.
+
+!`git log --oneline $0..HEAD`
+```
 
 ## Commands with the same name
 

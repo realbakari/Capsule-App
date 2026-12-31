@@ -26,6 +26,18 @@ To give a project another name or icon, open it in **Settings > Projects**.
 **Inbox** is the name for conversations that have no project, so a folder called
 Inbox is added as **Inbox 2**.
 
+## Work with more than one folder
+
+In the project's settings, **Add folder** adds another folder, such as a shared
+library or your docs. New conversations are told about it, and under **Auto** the
+agent reads it without asking. Changing a file there still asks, unless Claude
+Code's own review lets it go ahead. Conversations keep working in the first
+folder.
+
+Review, checkpoints, worktrees and pull requests cover the first folder only. When
+an agent changes a file in an added folder, look at it and commit it there
+yourself.
+
 ## When a project's folder has moved
 
 If a project's folder was moved or renamed, or its drive is not connected, the
@@ -43,11 +55,17 @@ message:
   agents can work without changing each other's files. The repository needs at
   least one commit.
 
-The choice is fixed after the first message. Set the default in **Settings >
+The choice is fixed after the first message. To move work you have started into a
+worktree, choose [**Fork into a new
+worktree**](checkpoints.md#fork-a-conversation) in the last turn's menu. The new
+conversation starts with the files as that turn left them, and the project folder
+keeps its own copy. Set the default in **Settings >
 Agents > New conversations > Workspace**.
 
 If the folder is not a Git repository, open **Details** in the title bar and
 choose **Start Git in this folder**.
+
+<!-- figure: worktrees -->
 
 ### Pick the branch a worktree starts from
 
@@ -114,6 +132,6 @@ Text and the JetBrains editors.
 
 ## Write instructions for agents
 
-Project settings list the instruction files that agents read on every turn, such
-as `AGENTS.md` and `CLAUDE.md`. Capsule marks files over 200 lines **worth
+Project settings list the instruction files in the project, such as `AGENTS.md`
+and `CLAUDE.md`. [Each agent reads its own](customizing.md#write-agentsmd). Capsule marks files over 200 lines **worth
 trimming**, because every line uses context on every turn.

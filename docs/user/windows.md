@@ -19,4 +19,4 @@ Download the `.exe` installer from the [release page](https://github.com/realbak
 
 If an agent is working, a device can connect or an automation is due, closing the window hides it. Click Capsule's icon in the taskbar to bring it back, or choose **Quit** there to stop everything. Otherwise, closing the window quits Capsule.
 
-Updates ask before they restart. They are unsigned too. See [Update Capsule](updating.md).
+An update restarts Capsule only when you press the button. Updates are unsigned too. See [Update Capsule](updating.md).

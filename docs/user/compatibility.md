@@ -24,10 +24,31 @@ What works depends on the agent, its version and where it runs. To see what Caps
 | Attachments | Up to eight files per message | On this computer, 2 MiB per file and about 3 MiB in total with the text. Larger pictures are sent as smaller copies. File types depend on the agent. |
 | Subagents | Capsule shows what the agent reports. | You cannot control a subagent on its own. Missing usage is unknown, not zero. |
 
+## What Capsule gives an agent
+
+An agent on this computer gets a few tools from Capsule beside its own. You can ask for
+any of them in plain words.
+
+| Tool | Ask for it like this | When it is there |
+| --- | --- | --- |
+| Browser | “Open the page and try the form with an empty email” | A page is open and **Allow agent control** is on |
+| Simulator | “Run the app and check the settings screen” | A Mac with Xcode, and a [simulator](simulator.md) is attached |
+| Tasks | “Put what is left on the board” | Always |
+| Project notes | “Remember that the test database is on port 5433” | Always. You approve each note. |
+| Built-in guides | “Read the guide on tests first” | Always |
+| Team and channel messages | “Ask the others who owns the API” | The agent is on a team or in a channel |
+
+- **Claude Code and Codex** get all of them, and your own [MCP
+  servers](settings-files.md#mcp-servers).
+- **Muse Code and Cline** get none of them.
+- **Other agents** get them if they support HTTP tool servers. Servers that start with a
+  command reach all of these.
+- **Through a Gateway,** an agent uses the tools that are set up on the Gateway.
+
 ## Workspace
 
 - **Changes and checks.** Checkpoints and saved diffs need a Git project. A finished turn does not prove that a fix works. [Run a check](verification.md).
-- **Browser.** An agent on this computer can use the open page if it supports HTTP tool servers and you turn on **Allow agent control**. Leaving the panel or switching conversations ends that. Pages in Capsule's browser share cookies across conversations. Embedded frames and rich-text editors are not fully supported. Agents cannot upload files or run their own scripts in a page.
+- **Browser.** An agent on this computer can use the open page if it supports HTTP tool servers and you turn on **Allow agent control**. Leaving the panel or switching conversations ends that. Pages in Capsule's browser share cookies across conversations. Embedded frames and rich-text editors are not fully supported. Agents cannot upload files, and run their own scripts only in pages on this computer.
 - **Background pages.** Up to four can run, for up to 30 minutes each.
 - **Simulator.** You need a Mac with Xcode. See [iOS Simulator](simulator.md).
 - **Paired devices.** They start read-only and cannot operate the browser. See [Another browser](reading-from-another-device.md).

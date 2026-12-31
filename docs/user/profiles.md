@@ -17,7 +17,7 @@ A command that names a profile can give a conversation more freedom only when yo
 
 Put a Markdown file in `~/.capsule/profiles/`, or in a project's `.capsule/profiles/` to share it. A project's profile wins over yours of the same name. **New profile** in Settings writes one from a template, and **Duplicate** copies one.
 
-```markdown
+```markdown title="~/.capsule/profiles/reviewer.md"
 ---
 name: Reviewer
 description: Reads before it writes, risks first
@@ -48,6 +48,18 @@ Lead with risks, then style.
 | `skills` | Installed skills whose instructions join the first message. |
 | `mcp` | Only these [MCP servers](./settings-files.md#mcp-servers). Leave it out for every enabled server. `[]` gives none. |
 | `color` | The dot beside the profile's name. |
+
+A profile can be much smaller. This one only makes quick questions cheap and safe:
+
+```markdown title="~/.capsule/profiles/quick-question.md"
+---
+name: Quick question
+harness: claude
+effort: low
+permission: strict
+---
+Answer in a few sentences. Don’t change any files.
+```
 
 Capsule sends the text below the frontmatter once, before your first message. The agent reads it as advice. Capsule does not enforce it.
 

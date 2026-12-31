@@ -3,6 +3,19 @@
 Write in the message box and press `Enter` to send. Press `⇧Enter` for a new
 line. To send with `⌘Enter` only, change **Send key** in **Settings > General**.
 
+<!-- figure: message-box -->
+
+1. Attach files.
+2. Name a file, a conversation, a diff or a web page.
+3. Run a command, a skill or a saved prompt.
+4. Choose the agent, the model and how hard it thinks.
+5. Choose where it works: your current checkout or a worktree.
+6. Give the message to several agents.
+7. Set what it asks about first.
+
+The last three sit under the box in a new conversation. [Ask for the right
+work](asking.md) covers what to write in it.
+
 Capsule keeps an unfinished draft, with its attachments, for each conversation
 on this computer. If a send fails, your text and files come back. If Capsule
 warns that it cannot save a draft, copy the text before you quit.
@@ -33,13 +46,39 @@ favorites, and press `⌥⌘M` to move to the next favorite.
   which also ends anything it left running. To start clean with a short summary instead,
   [hand off](during-a-turn.md#hand-off-to-a-new-conversation).
 - Some models offer a faster **Speed** below the effort. It can use more of your
-  plan or cost extra, so it stays on **Standard** until you change it. The
+  plan or cost extra. With Claude Code it is paid from usage credits, never from your
+  plan. It stays on **Standard** until you change it. The
   control names the speed while a faster one is on. A model without one goes back
   to Standard.
 - Capsule lists only what the agent reports. Through the Gateway, effort is not
   adjustable.
 - If an agent cannot run, open **…**, then **Manage agents**. This opens
   **Settings > Agents**, where you install, sign in to and update agents.
+
+### Which effort to pick
+
+| Effort | Good for |
+| --- | --- |
+| Low | Work you can judge at a glance: a rename, a text change, a question about one file |
+| Medium | Most work: a small feature, a bug you can repeat |
+| High | Work that is hard in cases nobody listed: two people who save the same booking at once |
+| Above High | Long work you will not watch, such as moving the whole app to another date library |
+
+Higher effort takes longer and uses more of your plan. When an answer is wrong, try
+these in order:
+
+1. Tell the agent what it did not know. More effort does not fix that.
+2. Give it [a way to check itself](asking.md#give-it-a-way-to-check).
+3. Raise the effort.
+4. Change the model.
+
+### What a change of model costs
+
+An agent rereads the whole conversation with every message, and most of that is
+cheap because the model has just read it. A different model has not, so its first
+turn in a long conversation uses more of your plan. The same is true after a long
+break, and when tool servers were added or removed. For new work, a new conversation costs less than a
+change of model late in an old one.
 
 ## Attach local files
 

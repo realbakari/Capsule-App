@@ -12,6 +12,17 @@ Claude Code, Codex and Muse Code report limits while they work on this computer.
 
 When a limit stops a turn, the conversation offers **Resume at reset**, **Retry now** and **Continue with another agent**.
 
+## What uses the most
+
+An agent reads the whole conversation again with every message. The provider charges
+much less for what it has just read, but a long conversation still uses more with
+each message than a short one. Coming back after a long break uses more too, because
+all of it is then read as new.
+
+- Start a new conversation for new work.
+- Attach the part of a log that matters, not all of it.
+- Pick a lower effort for small edits.
+
 ## Tokens
 
 Token figures come from the Claude Code and Codex transcripts on this computer. They include sessions you ran outside Capsule. Capsule does not read other agents' transcripts.
@@ -19,6 +30,8 @@ Token figures come from the Claude Code and Codex transcripts on this computer. 
 These are token counts, not a bill, and Capsule shows no cost. Totals include input, cache reads, cache writes, output and reasoning. Cache reads are usually the largest part.
 
 **By project** counts sessions by their folder. Work outside your projects is under **Other folders**. **Daily figures** shows each day as a table.
+
+Claude Code deletes its transcripts after 30 days, so its figures for **90 days** cover less than that. To keep them longer, set `cleanupPeriodDays` in `~/.claude/settings.json`.
 
 If a transcript cannot be read, the page marks its totals as possibly incomplete. See [Diagnostics](./diagnostics.md#usage-coverage) for custom agent folders and skipped entries.
 

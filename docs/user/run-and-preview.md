@@ -26,7 +26,8 @@ that address and waits up to a minute for the server to answer.
 ## Preview a local app
 
 Open **Browser** in the panel (`⇧⌘B`). It lists the web servers running on this
-computer. Select one, or type an address. For an iOS app, use the [iOS
+computer, then this project's actions with a preview URL, which start when you
+select them. Select one, or type an address. For an iOS app, use the [iOS
 Simulator](simulator.md).
 
 - **Device size** switches between **Responsive**, **iPhone**, **iPad** and
@@ -38,6 +39,7 @@ Simulator](simulator.md).
 - **Capture screenshot** copies the page as an image. Choose **Attach to
   message** in the notice to add it to your message.
 - `⌘F` finds text on the page.
+- `⌘L` goes to the address.
 - A page can copy text from its own buttons, and full screen fills the panel.
   Downloads, reading the clipboard, and the camera, microphone and location are
   blocked. Use **Open in system browser** when a page needs them.
@@ -47,6 +49,27 @@ Simulator](simulator.md).
 
 All browser pages in Capsule share cookies. **Clear cookies and site data** in
 **More options** can sign you out of every site.
+
+### Work with a page that is wrong
+
+Start the server, open the page, then say what you see:
+
+```prompt
+Open localhost:3000/orders, add a filter and reload. The filter is gone. Find out why, fix it, and show me the page after a reload.
+```
+
+| You see | Try |
+| --- | --- |
+| The page does not load | Look at the action's terminal tab. The server may have stopped, or use another port. |
+| Another project's page opens | Two projects use the same port. Stop one, or give one another port. |
+| An old version of the page | Choose **More options → Hard reload**. |
+| The page is blank | Ask the agent to read the page's errors. It can see its console and failed requests. |
+
+### Two servers at once
+
+Give each its own action, such as **Web** and **API**, with its own preview URL. In
+worktrees, let each copy choose a free port, so that two agents can run the app at the
+same time.
 
 ### Let an agent use the page
 
@@ -65,10 +88,19 @@ in to. Access ends when you turn it off, switch conversations or close or hide
 the browser. Agents cannot enter passwords, card numbers or one-time codes,
 upload or download files, or answer a page's alerts.
 
-To let agents work without your page, turn on **Agents use their own browser
-page** in **Settings › General**. Each conversation then gets a hidden page with
-none of your sign-ins, and nothing to allow first. It is off until you turn it
-on.
+### Watch the agent check its work
+
+An agent can open a page that runs on your computer, such as
+`localhost:3000`, without asking. It gets a private page with none of your
+sign-ins, and that page cannot load or send anything to other websites. Fonts or
+pictures from another site are missing there.
+
+You see the page live in the conversation, with a pointer where the agent clicks
+and types. Select the picture to enlarge it, or open the same address in your own
+Browser panel.
+
+To let agents open other websites this way too, turn on **Agents open any
+website** in **Settings › General**. It is off until you turn it on.
 
 Gateway agents do not get these tools. Their browser access depends on the
 Gateway.

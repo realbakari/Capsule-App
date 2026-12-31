@@ -46,7 +46,15 @@ web app is copied from the desktop renderer, so the whole script runs after
 - The guides come from `docs/user/*.md`, in the order given by
   `scripts/user-guides.mjs`. **The build fails when a guide is in no group**, so
   a new file cannot go missing from the site.
-- HTML inside a guide is disabled.
+- HTML inside a guide is disabled. A guide has four parts of its own instead: a
+  `title="…"` on a code block, a `prompt` block with a Copy button, `> [!NOTE]`,
+  `[!TIP]` and `[!WARNING]`, and `<!-- figure: name -->`, a drawing from
+  `Figures.tsx`. An unknown figure fails the build.
+- A sample prompt has no button that opens Capsule, because an App link can never
+  write or send.
+- Each guide is also written as `/docs/<guide>.md`, which is what **Copy page** copies.
+- **`guide-examples.test.ts` reads every settings, rule, schedule and command example
+  with Capsule's own readers**, so one that no longer works fails the tests.
 - Each page's content policy allows its own scripts and the theme script by hash.
   An inline script added anywhere else does not run. The home page also allows
   Google Tag Manager and Analytics. A Custom HTML tag or Custom JavaScript variable

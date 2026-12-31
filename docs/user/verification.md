@@ -5,8 +5,8 @@ correct. Run a check to record whether a test or build passed for that turn.
 
 ## Run a check
 
-1. Save a test or build command. Open **Details**, then choose **Add project
-   action**.
+1. Save a test or build command, such as `pnpm test`. Open **Details**, then choose
+   **Add project action**.
 2. Expand the turn's activity row, then **Verification**. It appears once the
    project has a saved check.
 3. Choose the check, read the command, and select **Run selected check**.
@@ -31,9 +31,12 @@ Also turn on **Run it after each turn that changes files**. When the check
 fails, Capsule sends its output to the agent as your next message. After three
 failures in a row it stops, and the next step is yours.
 
+<!-- figure: checks -->
+
 This is off until you turn it on, on this computer. A project's own file cannot
 turn it on. Capsule skips the check if the turn changed no files, if you stopped
-the turn, or if an agent is already working in the folder again.
+the turn, or if an agent is already working in the folder again. When several agents share the
+folder, it waits for the last one and then runs once.
 
 ## Read the result
 

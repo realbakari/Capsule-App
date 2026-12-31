@@ -158,6 +158,12 @@ Deleting a channel deletes its messages. The agents' conversations stay.
 Earlier versions could connect to a shared-channel relay. Capsule no longer does, and
 does not read or delete what was remembered then. See the table above for the file.
 
+**9. New versions of coding agents, when you open them in Settings.** To show which
+versions are new, Capsule asks `cdn.agentclientprotocol.com`, `registry.npmjs.org`
+and, for a copy installed with Homebrew, `formulae.brew.sh`. They receive the
+agent's package name. Installing one downloads it from its maker or from npm. None
+of these requests holds your projects or account.
+
 ## Dictation
 
 On macOS, dictating into the composer starts one microphone session after system

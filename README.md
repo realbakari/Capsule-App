@@ -69,7 +69,7 @@ Muse Code, GitHub Copilot, Cursor, Gemini CLI, OpenCode, Cline, Qwen Code, Kiro 
   security protections to install it. Read [Windows preview](docs/user/windows.md)
   first.
 
-Capsule downloads updates in the app and asks before it restarts. See
+Capsule downloads updates in the app and restarts only when you say so. See
 [Updating Capsule](docs/user/updating.md).
 
 Then follow the [quickstart](docs/user/quickstart.md), and check

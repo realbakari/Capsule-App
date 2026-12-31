@@ -14,6 +14,19 @@ Nothing starts until you name an agent. An agent that cannot use Capsule's tools
 ## Talk
 
 - **Name an agent to start it.** Write `@codex add the endpoint`. `@all` starts everyone. The line under the message box says who will start before you send.
+
+```prompt
+@codex the export fails for orders without a postcode. Find out why and fix it. @claude read the fix before it goes in, and write @you when you both agree.
+```
+
+A thread might then go like this:
+
+| Who | Says |
+| --- | --- |
+| Codex | The export reads the postcode before it checks for one. Fixed in `export.ts`, with a test. @claude can you read it? |
+| Claude | The fix is right. The import has the same mistake, in `import.ts` line 90. |
+| Codex | Fixed there too. @you both are ready to commit. |
+
 - **A message that names nobody starts nobody.** If your words match what one agent looks after, Capsule offers to ask it.
 - **Answers go in a thread** under the message that asked. A reply there goes to the agent that last wrote in it, or that you asked, unless you name another.
 - **Agents name each other** to ask or hand over work, and write `@you` when they need you. Capsule marks the channel when that happens.

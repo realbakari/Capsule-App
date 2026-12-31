@@ -346,6 +346,17 @@ Variables expand at spawn.
 ones. A configured server never takes the name of one of Capsule's own. Delivery
 by transport is in [harness.md](./harness.md#mcp-servers-on-both-routes).
 
+A server that answers 401 can be signed in to from Settings. `McpSignIn` runs the
+protocol's OAuth flow through the official SDK: discovery, client registration,
+PKCE and a one-use loopback return that checks `state`. Tokens go to the
+Keychain adapter. Settings hold only the addresses signed in to. The agent gets
+a loopback address with a bearer key of its own, revoked when its session ends,
+and Capsule adds the token on the way through. That way one sign-in serves every
+agent, none of them holds it, and a renewal reaches a running session. The proxy
+refuses browser origins, follows no redirect, and answers a lapsed sign-in as a
+JSON-RPC error, since a 401 would send the agent looking for a sign-in page on
+loopback. An `Authorization` header in the settings file wins over a sign-in.
+
 Test probes the effective definition in its own process group, with 10 seconds
 in all. It changes no file, but it runs a command on this computer, so it is a
 write.
@@ -398,6 +409,12 @@ safe mode. State sits in the SQLite settings table under `automation:`, by
   old is missed. Two minutes covers the tick and a slow start.
 - **One run per automation at a time.** An occurrence during a run is skipped
   and noted, not queued.
+- **`continues` reuses the last run's conversation**, which the scheduler keeps
+  with the profile and workspace it was set up with (`thread`). A different setup,
+  or one that is archived, paused, busy or waiting to send, gets a new one.
+- **A run is told when the last one that finished began** (`completedAt`), after its
+  message and never after a command, which would read it as arguments. A failed or
+  missed run leaves that time as it was, so nothing in between is lost.
 - **Repeats count from when Capsule first saw the automation.** Nothing before
   that is missed.
 - **An entry absent from the files is treated as paused**, so removing one and
