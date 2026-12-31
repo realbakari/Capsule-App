@@ -211,4 +211,393 @@ describe("channels", { timeout: 60_000 }, () => {
     expect((await engine.callTeamTool(outsider, "channel_read", {})).data).toEqual([]);
     expect(await engine.callTeamTool(claude, "post_message", { text: "hi" })).toMatchObject({ ok: false });
   });
+
+  it("keeps a waiting tag when a busy agent reads the channel, and sends only its number and one line", async () => {
+    const { engine, claude, codex, say, posts, thread } = await open();
+    await say("@claude [long] draft the page");
+    await vi.waitFor(() => expect(engine.listRuns(claude)[0]?.status).toBe("running"), { timeout: 15_000 });
+    await say("@claude you are needed here\nSecond line details that must not repeat");
+    const asked = posts().at(-1)!;
+    const read = await engine.callTeamTool(claude, "channel_read", {});
+    expect(read.ok).toBe(true);
+    expect(engine.getFollowUps(claude).queue).toHaveLength(1);
+    await vi.waitFor(() => expect(thread(asked.seq)).toHaveLength(2), { timeout: 20_000 });
+    await quiet(engine, [claude, codex]);
+    expect(thread(asked.seq)[1]).toMatchObject({ from: "claude", thread: asked.seq });
+    const runs = engine.listRuns(claude).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    expect(runs).toHaveLength(2);
+    expect(runs[1]!.prompt).toContain(`message ${asked.seq}`);
+    expect(runs[1]!.prompt).toContain("@claude you are needed here");
+    expect(runs[1]!.prompt).not.toContain("Second line details that must not repeat");
+  });
+
+  it("still answers a tag when the agent posts in another thread", async () => {
+    const { engine, claude, codex, say, posts, thread } = await open();
+    await say("@claude [long] work on thread one");
+    const first = posts().at(-1)!;
+    await vi.waitFor(() => expect(engine.listRuns(claude)[0]?.status).toBe("running"), { timeout: 15_000 });
+    await say("@claude [long] check the build");
+    const second = posts().at(-1)!;
+    await engine.callTeamTool(claude, "channel_post", { reply_to: first.seq, text: "Progress on thread one" });
+    expect(engine.getFollowUps(claude).queue).toHaveLength(1);
+    await vi.waitFor(() => expect(engine.listRuns(claude)).toHaveLength(2), { timeout: 20_000 });
+    const secondRun = engine.listRuns(claude).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[1]!;
+    await vi.waitFor(() => expect(engine.repos.getRun(secondRun.id)?.status).toBe("running"), { timeout: 15_000 });
+    await engine.callTeamTool(claude, "channel_post", { reply_to: first.seq, text: "Another note in thread one" });
+    await quiet(engine, [claude, codex]);
+    expect(thread(second.seq)).toHaveLength(2);
+    expect(thread(second.seq)[1]).toMatchObject({ from: "claude", thread: second.seq });
+  });
+
+  it("answers two waiting tags in two threads distinctly from one turn, and flags missing answers when neither is posted", async () => {
+    const { engine, claude, codex, say, posts, thread } = await open();
+    await engine.sendMessage({ sessionId: claude, content: "Own work [long]" });
+    await vi.waitFor(() => expect(engine.listRuns(claude)[0]?.status).toBe("running"), { timeout: 15_000 });
+    await say("@claude [long] which port?");
+    const first = posts().at(-1)!;
+    await say("@claude which database?");
+    const second = posts().at(-1)!;
+    expect(engine.getFollowUps(claude).queue).toHaveLength(1);
+    const queuedPrompt = engine.getFollowUps(claude).queue[0]!.content;
+    expect(queuedPrompt).toContain("which port?");
+    expect(queuedPrompt).toContain("which database?");
+    expect(queuedPrompt).toContain("reply_to");
+    await vi.waitFor(() => expect(engine.listRuns(claude)).toHaveLength(2), { timeout: 20_000 });
+    const batched = engine.listRuns(claude).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[1]!;
+    await vi.waitFor(() => expect(engine.repos.getRun(batched.id)?.status).toBe("running"), { timeout: 15_000 });
+    await engine.callTeamTool(claude, "channel_post", { reply_to: first.seq, text: "Port 8080." });
+    await quiet(engine, [claude, codex]);
+    expect(engine.listRuns(claude)).toHaveLength(2);
+    expect(thread(first.seq)).toHaveLength(2);
+    expect(thread(first.seq)[1]).toMatchObject({ from: "claude", thread: first.seq, text: "Port 8080." });
+    expect(thread(second.seq)).toHaveLength(2);
+    expect(thread(second.seq)[1]).toMatchObject({ from: "claude", thread: second.seq });
+    expect(thread(second.seq)[1]!.text).not.toBe("Port 8080.");
+
+    // When a batched wake ends with 2+ threads still unanswered, keep missing answers visible instead of copying one reply to all.
+    await engine.sendMessage({ sessionId: claude, content: "Own work again [long]" });
+    await vi.waitFor(() => expect(engine.listRuns(claude).filter((r) => r.status === "running")).toHaveLength(1), { timeout: 15_000 });
+    const before = engine.listRuns(claude).length;
+    await say("@claude check auth");
+    const third = posts().at(-1)!;
+    await say("@claude check billing");
+    const fourth = posts().at(-1)!;
+    await vi.waitFor(() => expect(engine.listRuns(claude)).toHaveLength(before + 1), { timeout: 20_000 });
+    await quiet(engine, [claude, codex]);
+    expect(engine.listRuns(claude)).toHaveLength(before + 1);
+    expect(thread(third.seq)[1]).toMatchObject({ from: "capsule", thread: third.seq, text: expect.stringContaining("without answering") });
+    expect(thread(fourth.seq)[1]).toMatchObject({ from: "capsule", thread: fourth.seq, text: expect.stringContaining("without answering") });
+  });
+
+  it("delivers all 41 queued tags in one wake without dropping or stranding any", async () => {
+    const { engine, channel, claude, codex, say } = await open();
+    await engine.sendMessage({ sessionId: claude, content: "Own work [long]" });
+    await vi.waitFor(() => expect(engine.listRuns(claude)[0]?.status).toBe("running"), { timeout: 15_000 });
+    for (let index = 1; index <= 41; index += 1) await say(`@claude tag-${String(index).padStart(2, "0")}`);
+    const queued = engine.getFollowUps(claude).queue;
+    expect(queued).toHaveLength(1);
+    expect(queued[0]!.content).toContain("tag-01");
+    expect(queued[0]!.content).toContain("tag-41");
+    await vi.waitFor(() => expect(engine.listRuns(claude)).toHaveLength(2), { timeout: 20_000 });
+    const wakeRun = engine.listRuns(claude).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[1]!;
+    expect(wakeRun.prompt).toContain("tag-01");
+    expect(wakeRun.prompt).toContain("tag-41");
+    await quiet(engine, [claude, codex]);
+    const member = engine.listChannels().find((view) => view.channel.id === channel.id)!.channel.members.find((m) => m.sessionId === claude)!;
+    expect(member.waiting).toBeUndefined();
+  });
+
+  it("recovers unanswered tags once on Continue after a failed or usage-limited wake, and skips answered threads after Stop", async () => {
+    const { engine, channel, claude, codex, say, posts, thread } = await open();
+    // 1) Actual wake fails naturally on line 2 [fail]; Continue recovers once with 1-line seen prompt and succeeds.
+    await say("@claude recover after failure\nTrigger first failure [fail]");
+    const failedPost = posts().at(-1)!;
+    await vi.waitFor(() => expect(engine.listRuns(claude)[0]?.status).toBe("failed"), { timeout: 15_000 });
+    expect(thread(failedPost.seq).at(-1)).toMatchObject({ from: "capsule", text: expect.stringContaining("stopped before finishing") });
+    await engine.updateChannel(channel.id, { type: "continue" });
+    await vi.waitFor(() => expect(thread(failedPost.seq).at(-1)?.from).toBe("claude"), { timeout: 20_000 });
+    await quiet(engine, [claude, codex]);
+    expect(engine.listRuns(claude)).toHaveLength(2);
+    // A second Continue does not send the recovered tag again.
+    await engine.updateChannel(channel.id, { type: "continue" });
+    await quiet(engine, [claude, codex]);
+    expect(engine.listRuns(claude)).toHaveLength(2);
+
+    // 2) Actual wake hits a usage limit; Continue recovers once.
+    await say("@claude [long] recover after limit");
+    const limitedPost = posts().at(-1)!;
+    await vi.waitFor(() => expect(engine.listRuns(claude)).toHaveLength(3), { timeout: 15_000 });
+    const limitedRun = engine.listRuns(claude).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[2]!;
+    await vi.waitFor(() => expect(engine.repos.getRun(limitedRun.id)?.status).toBe("running"), { timeout: 15_000 });
+    const hit = { ...engine.repos.getRun(limitedRun.id)!, status: "failed" as const, error: "You have hit your usage limit. Resets in 2 hours.", completedAt: new Date().toISOString() };
+    engine.repos.updateRun(hit);
+    engine.events.emit("run", hit);
+    await engine.updateChannel(channel.id, { type: "continue" });
+    await vi.waitFor(() => expect(thread(limitedPost.seq).at(-1)?.from).toBe("claude"), { timeout: 20_000 });
+    await quiet(engine, [claude, codex]);
+    const afterLimit = engine.listRuns(claude).length;
+    await engine.updateChannel(channel.id, { type: "continue" });
+    await quiet(engine, [claude, codex]);
+    expect(engine.listRuns(claude)).toHaveLength(afterLimit);
+
+    // 3) Batched wake: agent answers 1 of 2 threads before Stop; Continue retries only the unanswered thread.
+    await engine.sendMessage({ sessionId: claude, content: "Own work [long]" });
+    await vi.waitFor(() => expect(engine.listRuns(claude).filter((r) => r.status === "running")).toHaveLength(1), { timeout: 15_000 });
+    const beforeBatch = engine.listRuns(claude).length;
+    await say("@claude [long] check auth");
+    const authPost = posts().at(-1)!;
+    await say("@claude check billing");
+    const billingPost = posts().at(-1)!;
+    await vi.waitFor(() => expect(engine.listRuns(claude)).toHaveLength(beforeBatch + 1), { timeout: 20_000 });
+    const batchRun = engine.listRuns(claude).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1)!;
+    await vi.waitFor(() => expect(engine.repos.getRun(batchRun.id)?.status).toBe("running"), { timeout: 15_000 });
+    await engine.callTeamTool(claude, "channel_post", { reply_to: authPost.seq, text: "Auth uses Ed25519." });
+    await engine.updateChannel(channel.id, { type: "stop" });
+    await quiet(engine, [claude, codex]);
+    expect(thread(authPost.seq)).toHaveLength(2);
+    expect(thread(billingPost.seq).at(-1)).toMatchObject({ from: "capsule", text: "@claude was stopped before finishing." });
+    await engine.updateChannel(channel.id, { type: "continue" });
+    await vi.waitFor(() => expect(thread(billingPost.seq).at(-1)?.from).toBe("claude"), { timeout: 20_000 });
+    await quiet(engine, [claude, codex]);
+    const resumedRun = engine.listRuns(claude).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1)!;
+    expect(resumedRun.prompt).toContain("check billing");
+    expect(resumedRun.prompt).not.toContain("check auth");
+    expect(thread(authPost.seq)).toHaveLength(2);
+  });
+
+  it("settles a waiting tag when answered in that thread or finished as a task during the running turn", async () => {
+    const { engine, claude, codex, say, posts } = await open();
+    await engine.sendMessage({ sessionId: claude, content: "Own work [long]" });
+    await vi.waitFor(() => expect(engine.listRuns(claude)[0]?.status).toBe("running"), { timeout: 15_000 });
+    await say("@claude quick question");
+    const first = posts().at(-1)!;
+    await say("@claude ship the fix", { task: true });
+    const task = posts().at(-1)!;
+    expect(engine.getFollowUps(claude).queue).toHaveLength(1);
+    await engine.callTeamTool(claude, "channel_post", { reply_to: first.seq, text: "Quick answer" });
+    expect(engine.getFollowUps(claude).queue).toHaveLength(1);
+    expect(engine.getFollowUps(claude).queue[0]!.content).not.toContain("quick question");
+    expect(engine.getFollowUps(claude).queue[0]!.content).toContain("ship the fix");
+    await engine.callTeamTool(claude, "channel_finish_task", { task: task.seq, result: "Shipped." });
+    expect(engine.getFollowUps(claude).queue).toHaveLength(0);
+    await quiet(engine, [claude, codex]);
+    expect(engine.listRuns(claude)).toHaveLength(1);
+  });
+
+  it("keeps a tag from another agent across channel_read, and drops it if answered during the turn", async () => {
+    const { engine, claude, codex, posts, thread } = await open();
+    await engine.sendMessage({ sessionId: codex, content: "Busy [long]" });
+    await vi.waitFor(() => expect(engine.listRuns(codex)[0]?.status).toBe("running"), { timeout: 15_000 });
+    await engine.callTeamTool(claude, "channel_post", { text: "@codex review this\nLong detail line" });
+    const asked = posts().at(-1)!;
+    await engine.callTeamTool(codex, "channel_read", {});
+    expect(engine.getFollowUps(codex).queue).toHaveLength(1);
+    await vi.waitFor(() => expect(thread(asked.seq).some((m) => m.from === "codex")).toBe(true), { timeout: 20_000 });
+    await quiet(engine, [claude, codex]);
+    const runs = engine.listRuns(codex).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    expect(runs).toHaveLength(2);
+    expect(runs[1]!.prompt).toContain(`message ${asked.seq}`);
+    expect(runs[1]!.prompt).not.toContain("Long detail line");
+
+    await engine.sendMessage({ sessionId: codex, content: "Busy again [long]" });
+    await vi.waitFor(() => expect(engine.listRuns(codex).filter((r) => r.status === "running")).toHaveLength(1), { timeout: 15_000 });
+    const before = engine.listRuns(codex).length;
+    await engine.callTeamTool(claude, "channel_post", { text: "@codex quick check" });
+    const quick = posts().at(-1)!;
+    await engine.callTeamTool(codex, "channel_post", { reply_to: quick.seq, text: "Looks good" });
+    expect(engine.getFollowUps(codex).queue).toHaveLength(0);
+    await quiet(engine, [claude, codex]);
+    expect(engine.listRuns(codex)).toHaveLength(before);
+  });
+
+  it("keeps a waiting tag across restart, failure and usage limit, and drops it when the person removes it", async () => {
+    const { engine, channel, claude, codex, say, posts, reopen } = await open();
+    // Restart while a tag is waiting in the queue: delivered once, never lost or duplicated.
+    await say("@claude survive restart");
+    const first = posts().at(-1)!;
+    expect(engine.getFollowUps(claude).queue).toHaveLength(1);
+    const next = await reopen();
+    await vi.waitFor(() => expect(next.readChannelThread(channel.id, first.seq)).toHaveLength(2), { timeout: 20_000 });
+    await quiet(next, [claude, codex]);
+    expect(next.listRuns(claude)).toHaveLength(1);
+
+    // Failed turn while a tag is waiting: tag survives and runs on Continue.
+    const { run: failing } = await next.sendMessage({ sessionId: claude, content: "Break [fail]" });
+    await next.updateChannel(channel.id, { type: "post", text: "@claude survive failure" });
+    const second = next.readChannel(channel.id).posts.at(-1)!;
+    await vi.waitFor(() => expect(next.repos.getRun(failing.id)?.status).toBe("failed"), { timeout: 15_000 });
+    expect(next.getFollowUps(claude).queue).toHaveLength(1);
+    expect(next.getFollowUps(claude).held).toContain("failed");
+    await next.updateChannel(channel.id, { type: "continue" });
+    await vi.waitFor(() => expect(next.readChannelThread(channel.id, second.seq)).toHaveLength(2), { timeout: 20_000 });
+    await quiet(next, [claude, codex]);
+
+    // Usage limit while a tag is waiting: tag survives held and runs on Continue.
+    const { run: limited } = await next.sendMessage({ sessionId: claude, content: "Work [long]" });
+    await vi.waitFor(() => expect(next.repos.getRun(limited.id)?.status).toBe("running"), { timeout: 15_000 });
+    await next.updateChannel(channel.id, { type: "post", text: "@claude survive limit" });
+    const third = next.readChannel(channel.id).posts.at(-1)!;
+    const hit = { ...next.repos.getRun(limited.id)!, status: "failed" as const, error: "You have hit your usage limit. Resets in 2 hours.", completedAt: new Date().toISOString() };
+    next.repos.updateRun(hit);
+    next.events.emit("run", hit);
+    expect(next.getFollowUps(claude).queue).toHaveLength(1);
+    expect(next.getFollowUps(claude).held).toContain("usage limit");
+    await next.updateChannel(channel.id, { type: "continue" });
+    await vi.waitFor(() => expect(next.readChannelThread(channel.id, third.seq)).toHaveLength(2), { timeout: 20_000 });
+    await quiet(next, [claude, codex]);
+
+    // Removing the queued wake settles the tag so it does not return on the next tag.
+    await next.sendMessage({ sessionId: claude, content: "Busy [long]" });
+    await vi.waitFor(() => expect(next.listRuns(claude).filter((r) => r.status === "running")).toHaveLength(1), { timeout: 15_000 });
+    const before = next.listRuns(claude).length;
+    await next.updateChannel(channel.id, { type: "post", text: "@claude cancel this" });
+    const queued = next.getFollowUps(claude).queue[0]!;
+    next.updateFollowUps(claude, { type: "remove", id: queued.id });
+    await quiet(next, [claude, codex]);
+    expect(next.listRuns(claude)).toHaveLength(before);
+    await next.updateChannel(channel.id, { type: "post", text: "@claude fresh ask" });
+    const fresh = next.readChannel(channel.id).posts.at(-1)!;
+    await vi.waitFor(() => expect(next.readChannelThread(channel.id, fresh.seq)).toHaveLength(2), { timeout: 20_000 });
+    await quiet(next, [claude, codex]);
+    const latestRun = next.listRuns(claude).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1)!;
+    expect(latestRun.prompt).toContain("fresh ask");
+    expect(latestRun.prompt).not.toContain("cancel this");
+  });
+
+  it("keeps a read waiting tag across Stop and Continue, and compacts it after a thread read", async () => {
+    const { engine, channel, claude, codex, say, posts, thread } = await open();
+    await engine.sendMessage({ sessionId: claude, content: "Own work [long]" });
+    await vi.waitFor(() => expect(engine.listRuns(claude)[0]?.status).toBe("running"), { timeout: 15_000 });
+    await say("@claude check after stop\nExtra detail line");
+    const asked = posts().at(-1)!;
+    await engine.callTeamTool(claude, "channel_read", { thread: asked.seq });
+    expect(engine.getFollowUps(claude).queue).toHaveLength(1);
+    expect(engine.getFollowUps(claude).queue[0]!.content).toContain(`message ${asked.seq}, already read`);
+    expect(engine.getFollowUps(claude).queue[0]!.content).not.toContain("Extra detail line");
+    await engine.updateChannel(channel.id, { type: "stop" });
+    await quiet(engine, [claude, codex]);
+    await engine.updateChannel(channel.id, { type: "continue" });
+    await vi.waitFor(() => expect(thread(asked.seq)).toHaveLength(2), { timeout: 20_000 });
+    await quiet(engine, [claude, codex]);
+    expect(thread(asked.seq)[1]).toMatchObject({ from: "claude", thread: asked.seq });
+  });
+
+  it("recovers only the unanswered thread on Continue after an active-turn restart with auto-continue off", async () => {
+    const { engine, channel, claude, codex, say, posts, reopen } = await open();
+    await engine.sendMessage({ sessionId: claude, content: "Own work [long]" });
+    await vi.waitFor(() => expect(engine.listRuns(claude)[0]?.status).toBe("running"), { timeout: 15_000 });
+    await say("@claude [long] check auth");
+    const authPost = posts().at(-1)!;
+    await say("@claude check billing");
+    const billingPost = posts().at(-1)!;
+    await vi.waitFor(() => expect(engine.listRuns(claude)).toHaveLength(2), { timeout: 20_000 });
+    const batchRun = engine.listRuns(claude).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[1]!;
+    await vi.waitFor(() => expect(engine.repos.getRun(batchRun.id)?.status).toBe("running"), { timeout: 15_000 });
+    await engine.callTeamTool(claude, "channel_post", { reply_to: authPost.seq, text: "Auth uses Ed25519." });
+
+    // Quit mid-turn with continueAfterRestart off: no auto-run, only billing marked interrupted.
+    const next = await reopen();
+    await quiet(next, [claude, codex]);
+    expect(next.listRuns(claude)).toHaveLength(2);
+    expect(next.readChannelThread(channel.id, authPost.seq)).toHaveLength(2);
+    expect(next.readChannelThread(channel.id, billingPost.seq).at(-1)).toMatchObject({ from: "capsule", text: expect.stringContaining("interrupted") });
+
+    // Continue recovers only billing once, without repeating auth.
+    await next.updateChannel(channel.id, { type: "continue" });
+    await vi.waitFor(() => expect(next.readChannelThread(channel.id, billingPost.seq).at(-1)?.from).toBe("claude"), { timeout: 20_000 });
+    await quiet(next, [claude, codex]);
+    expect(next.listRuns(claude)).toHaveLength(3);
+    const resumed = next.listRuns(claude).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[2]!;
+    expect(resumed.prompt).toContain("check billing");
+    expect(resumed.prompt).not.toContain("check auth");
+    expect(next.readChannelThread(channel.id, authPost.seq)).toHaveLength(2);
+
+    // A second Continue does not send billing again.
+    await next.updateChannel(channel.id, { type: "continue" });
+    await quiet(next, [claude, codex]);
+    expect(next.listRuns(claude)).toHaveLength(3);
+  });
+
+  it("auto-continues only the unanswered thread after an active-turn restart without looping on a second quit, and respects the 20-turn limit", async () => {
+    const { dir, repository } = repositoryFixture("capsule-channels-restart-");
+    let current = engineIn(dir);
+    await current.start();
+    await current.updateSettings({ continueAfterRestart: true });
+    const site = current.createProject({ name: "Site", workingDirectory: repository });
+    const api = current.createProject({ name: "Service" });
+    const { channel } = await current.createChannel({ name: "launch", topic: "Ship", members: [{ projectId: site.id, harnessId: "claude" }, { projectId: api.id, harnessId: "codex" }] });
+    const [claude, codex] = channel.members.map((member) => member.sessionId) as [string, string];
+    const reopen = async () => {
+      // Real channel members always run on the direct route; mark active mock runs direct before quit so restart continuation exercises the real direct path.
+      for (const run of current.repos.listActiveRuns()) {
+        const session = current.repos.getSession(run.sessionId);
+        if (session) current.repos.updateSession({ ...session, harnessState: "running", openclawSessionKey: `direct:${session.harnessId ?? "claude"}:${session.id}` });
+      }
+      await current.stop();
+      current = engineIn(dir);
+      await current.start();
+      return current;
+    };
+
+    await current.sendMessage({ sessionId: claude, content: "Own work [long]" });
+    await vi.waitFor(() => expect(current.listRuns(claude)[0]?.status).toBe("running"), { timeout: 15_000 });
+    await current.updateChannel(channel.id, { type: "post", text: "@claude [long] check auth" });
+    const authPost = current.readChannel(channel.id).posts.at(-1)!;
+    await current.updateChannel(channel.id, { type: "post", text: "@claude check billing" });
+    const billingPost = current.readChannel(channel.id).posts.at(-1)!;
+    await vi.waitFor(() => expect(current.listRuns(claude)).toHaveLength(2), { timeout: 20_000 });
+    const batchRun = current.listRuns(claude).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[1]!;
+    await vi.waitFor(() => expect(current.repos.getRun(batchRun.id)?.status).toBe("running"), { timeout: 15_000 });
+    await current.callTeamTool(claude, "channel_post", { reply_to: authPost.seq, text: "Auth uses Ed25519." });
+
+    // Restart 1 with continueAfterRestart on: auto-continues only billing and posts its answer in billing's thread.
+    await reopen();
+    await vi.waitFor(() => expect(current.readChannelThread(channel.id, billingPost.seq).at(-1)?.from).toBe("claude"), { timeout: 20_000 });
+    await quiet(current, [claude, codex]);
+    expect(current.listRuns(claude)).toHaveLength(3);
+    const continued = current.listRuns(claude).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[2]!;
+    expect(continued.prompt.startsWith("New in the channel #launch:")).toBe(true);
+    expect(continued.prompt).toContain("check billing");
+    expect(continued.prompt).not.toContain("check auth");
+    expect(current.readChannelThread(channel.id, authPost.seq)).toHaveLength(2);
+
+    // Second restart during an auto-continued turn must not loop; manual Continue still recovers once.
+    await current.updateChannel(channel.id, { type: "post", text: "@claude [long] double quit test" });
+    const loopPost = current.readChannel(channel.id).posts.at(-1)!;
+    await vi.waitFor(() => expect(current.listRuns(claude)).toHaveLength(4), { timeout: 15_000 });
+    const firstLoopRun = current.listRuns(claude).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[3]!;
+    await vi.waitFor(() => expect(current.repos.getRun(firstLoopRun.id)?.status).toBe("running"), { timeout: 15_000 });
+    await reopen();
+    await vi.waitFor(() => expect(current.listRuns(claude)).toHaveLength(5), { timeout: 15_000 });
+    const secondLoopRun = current.listRuns(claude).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[4]!;
+    await vi.waitFor(() => expect(current.repos.getRun(secondLoopRun.id)?.status).toBe("running"), { timeout: 15_000 });
+    await reopen();
+    await quiet(current, [claude, codex]);
+    expect(current.listRuns(claude)).toHaveLength(5);
+    expect(current.readChannelThread(channel.id, loopPost.seq).at(-1)).toMatchObject({ from: "capsule", text: expect.stringContaining("interrupted") });
+    await current.updateChannel(channel.id, { type: "continue" });
+    await vi.waitFor(() => expect(current.readChannelThread(channel.id, loopPost.seq).at(-1)?.from).toBe("claude"), { timeout: 20_000 });
+    await quiet(current, [claude, codex]);
+    expect(current.listRuns(claude)).toHaveLength(6);
+
+    // Respects the 20-turn limit: a paused channel at TEAM_WAKE_LIMIT does not auto-continue a real unanswered tag on restart, and manual Continue recovers it once.
+    await current.updateChannel(channel.id, { type: "post", text: "@codex [long] paused at limit" });
+    const pausedPost = current.readChannel(channel.id).posts.at(-1)!;
+    await vi.waitFor(() => expect(current.listRuns(codex)).toHaveLength(1), { timeout: 15_000 });
+    const pausedRun = current.listRuns(codex)[0]!;
+    await vi.waitFor(() => expect(current.repos.getRun(pausedRun.id)?.status).toBe("running"), { timeout: 15_000 });
+    const latestChannel = current.listChannels().find((view) => view.channel.id === channel.id)!.channel;
+    current.repos.saveTeam({ ...latestChannel, wakes: TEAM_WAKE_LIMIT, paused: "The agents here started 20 turns on their own and now wait for the person." });
+    await reopen();
+    await quiet(current, [claude, codex]);
+    expect(current.listRuns(codex)).toHaveLength(1);
+    expect(current.readChannelThread(channel.id, pausedPost.seq).at(-1)).toMatchObject({ from: "capsule", text: expect.stringContaining("interrupted") });
+    await current.updateChannel(channel.id, { type: "continue" });
+    await vi.waitFor(() => expect(current.readChannelThread(channel.id, pausedPost.seq).at(-1)?.from).toBe("codex"), { timeout: 20_000 });
+    await quiet(current, [claude, codex]);
+    expect(current.listRuns(codex)).toHaveLength(2);
+    await current.updateChannel(channel.id, { type: "continue" });
+    await quiet(current, [claude, codex]);
+    expect(current.listRuns(codex)).toHaveLength(2);
+  });
 });

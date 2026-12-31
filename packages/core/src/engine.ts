@@ -38,7 +38,7 @@ import { handoffContext, isSideChat, isTurnReview, type HandoffInput, type Impor
 import type { CommandResult, DiagnosticsResult, UsageSummary } from "@capsule/shared";
 import { COMPOSER_COMMAND_TIMEOUT_MS, DIAGNOSTICS_TIMEOUT_MS, findCheckCommand, runContextCommand } from "./context-commands.js";
 import { ThreadTriage } from "./thread-triage.js";
-import { continuationsAfterRestart, INTERRUPTED_ERROR, type InterruptedTurn } from "./restart-continuation.js";
+import { continuationsAfterRestart, INTERRUPTED_ERROR, RESTART_PREAMBLE, type InterruptedTurn } from "./restart-continuation.js";
 import { parseGitRefName, pullRequestDraft, type GitRefName, type StartPullRequestInput, type WorktreeBases } from "@capsule/shared";
 
 /** How a new worktree conversation's branch starts, when not from the defaults. */
@@ -660,7 +660,7 @@ export class CapsuleEngine {
     sessionExists: (sessionId) => Boolean(this.repos.getSession(sessionId)),
     isBusy: (sessionId) => this.sessionBusy(sessionId),
     send: async (sessionId, prompt, recorded) => {
-      await this.sendMessage({ sessionId, ...prompt }, "automatic", () => { recorded(); if (readWake(prompt.content)) this.teams.received(sessionId); });
+      await this.sendMessage({ sessionId, ...prompt }, "automatic", () => { recorded(); if (readWake(prompt.content)) this.teams.received(sessionId, prompt.content); });
     },
     blocker: (sessionId) => this.turnBlocker(sessionId),
     emit: (sessionId, followUps) => this.events.emit("state", { command: "follow-ups-updated", sessionId, followUps }),
@@ -3635,7 +3635,10 @@ export class CapsuleEngine {
 
   updateFollowUps(sessionId: string, op: FollowUpOp): FollowUps {
     this.assertWorkAllowed();
-    return this.followUps.apply(sessionId, op);
+    const removed = op.type === "remove" ? this.followUps.get(sessionId).queue.find((item) => item.id === op.id) : undefined;
+    const next = this.followUps.apply(sessionId, op);
+    if (removed && readWake(removed.content)) this.teams.wakeRemoved(sessionId);
+    return next;
   }
 
   /**
@@ -6432,7 +6435,12 @@ export class CapsuleEngine {
     this.interruptedTurns = [];
     if (turns.length === 0) return;
     const continued = new Set<string>();
-    const plan = !this.settings.continueAfterRestart ? [] : continuationsAfterRestart(turns.map((turn) => ({ ...turn, ...this.interruptedCommand(turn.run) })), this.repos.listSessions(), (runId) =>
+    const eligible = !this.settings.continueAfterRestart ? [] : turns.flatMap((turn) => {
+      if (!readWake(turn.run.prompt)) return [{ ...turn, ...this.interruptedCommand(turn.run) }];
+      const prompt = turn.run.prompt.includes(RESTART_PREAMBLE) ? undefined : this.teams.restartWake(turn.run);
+      return prompt ? [{ ...turn, run: { ...turn.run, prompt } }] : [];
+    });
+    const plan = continuationsAfterRestart(eligible, this.repos.listSessions(), (runId) =>
       this.repos.listMessages(this.repos.getRun(runId)?.sessionId ?? "").find((message) => message.runId === runId && message.role === "user")?.attachments ?? []);
     for (const item of plan) {
       try {

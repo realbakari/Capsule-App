@@ -1,11 +1,11 @@
 import { ownWords } from "./quotes.js";
 import {
-  quoteMessage, readMentions, readTeamCandidate, readTeamText, TEAM_MESSAGE_LIMIT,
+  messagePreview, quoteMessage, readMentions, readTeamCandidate, readTeamText, TEAM_MESSAGE_LIMIT,
   type Team, type TeamCandidate, type TeamMemberState, type TeamMessage, type TeamTask,
 } from "./teams.js";
+export { messagePreview };
 import type { HarnessId } from "./harness.js";
 import { readFindings } from "./second-opinion.js";
-import { sanitizeUntrusted } from "./untrusted.js";
 
 /**
  * A channel is a board that stays. It has a name, agents from any of the
@@ -42,12 +42,6 @@ export interface ChannelPage { posts: ChannelPost[]; /** Older ones are stored a
 
 /** What an agent just wrote, sent with the change it made so whoever is elsewhere can be told in its own words. */
 export interface ChannelNews { channelId: string; channel: string; /** The thread it is in. */ thread?: number; from: string; sessionId: string; harnessId: HarnessId; text: string; /** It names the person. */ asks: boolean }
-
-/** How a message begins, on one line and without its Markdown signs. */
-export function messagePreview(text: string, limit: number): string {
-  const line = sanitizeUntrusted(text.slice(0, limit * 4).replace(/```[\w-]*|[*`]+|^#+\s/gm, ""), { singleLine: true });
-  return line.length > limit ? `${line.slice(0, limit - 1).trimEnd()}…` : line;
-}
 
 /** Undefined for a team's own board, and for what the person or Capsule wrote. */
 export function channelNews(team: Team | undefined, { from, mentions, text, thread }: TeamMessage): ChannelNews | undefined {
@@ -144,9 +138,21 @@ export function channelBrief(channel: Channel, sessionId: string, projectName: (
 const CHANNEL_WAKE_OPEN = "New in the channel #";
 
 /** The turn a mention in a channel starts. Each message carries its number, so an answer can go to its thread. */
-export function channelWakePrompt(channel: Channel, messages: readonly TeamMessage[]): string {
-  return [`${CHANNEL_WAKE_OPEN}${channel.name}:`, ...messages.map((message) =>
-    quoteMessage(message, ` (${message.task ? "task" : "message"} ${message.seq}${message.thread ? `, in thread ${message.thread}` : ""})`))].join("\n\n");
+export function channelWakePrompt(channel: Channel, messages: readonly TeamMessage[], seen?: ReadonlySet<number>): string {
+  const threads = new Set(messages.map((message) => message.thread ?? message.seq));
+  return [
+    `${CHANNEL_WAKE_OPEN}${channel.name}:`,
+    ...messages.map((message) => {
+      const read = Boolean(seen?.has(message.seq));
+      return quoteMessage(message, ` (${message.task ? "task" : "message"} ${message.seq}${message.thread ? `, in thread ${message.thread}` : ""}${read ? ", already read" : ""})`, read);
+    }),
+    ...(threads.size > 1 ? ["Answer each thread separately with `channel_post` using `reply_to`."] : []),
+  ].join("\n\n");
+}
+
+/** Message numbers named on author headers of a wake prompt. Body lines are quoted, so message text cannot forge one. */
+export function wakeMessageSeqs(content: string): number[] {
+  return readWake(content) ? [...content.matchAll(/^\*\*(?:The person|@[^*\n]+)\*\* \((?:message|task) (\d+)\b/gmu)].map((match) => Number(match[1])) : [];
 }
 
 /** A turn a channel started. Its answer is posted there, which is the news. */
