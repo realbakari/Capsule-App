@@ -40,6 +40,8 @@ const READ_CHANNELS: ChannelName[] = [
   "listRunEventPage",
   "listArtifacts",
   "listApprovals",
+  // Counts the files a waiting command would delete. Runs nothing but `git status`, `git diff` and a listing.
+  "approvalReach",
   "readFile",
   "previewFile",
   "listFiles",

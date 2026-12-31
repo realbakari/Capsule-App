@@ -59,6 +59,8 @@ export interface ApprovalToolDetails {
   parts?: PermissionSubject[];
   /** The whole command or address, as the agent will use it. Absent when it was not reported, or not in full. */
   command?: string;
+  /** The folder the command starts in, when the agent says. */
+  folder?: string;
   url?: string;
   /** The agent asked to go past its sandbox, its own settings say a person must answer, or it did not say what it would change. */
   insists?: boolean;

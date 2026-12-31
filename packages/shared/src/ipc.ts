@@ -39,6 +39,7 @@ export const IPC_CHANNELS = {
   cancelVerification: "capsule:cancelVerification",
   listArtifacts: "capsule:listArtifacts",
   listApprovals: "capsule:listApprovals",
+  approvalReach: "capsule:approvalReach",
   resolveApproval: "capsule:resolveApproval",
   readFile: "capsule:readFile",
   previewFile: "capsule:previewFile",

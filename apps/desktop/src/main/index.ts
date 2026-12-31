@@ -1831,6 +1831,7 @@ function registerIpc(): void {
   handle(IPC_CHANNELS.listApprovals, (status) =>
     requireEngine().listApprovals(status as never),
   );
+  handleArgs(IPC_CHANNELS.approvalReach, [id], (approvalId: string) => requireEngine().approvalReach(approvalId));
   handle(IPC_CHANNELS.resolveApproval, (id, decision) =>
     requireEngine().resolveApproval(String(id), decision as never),
   );

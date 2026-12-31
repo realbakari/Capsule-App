@@ -9,6 +9,7 @@ import { readBoundedFileSync } from "./bounded-read.js";
 export { isPathContained } from "./contained-path.js";
 export { readBoundedFile, readBoundedFileSync, readFileStart, FileTooLargeError } from "./bounded-read.js";
 export { pictureShape, type PictureShape } from "./picture-shape.js";
+export { commandReach } from "./command-reach.js";
 export { previewCheckpoint } from "./checkpoint-preview.js";
 export { applyHunk, checkHunks, readScopedDiff } from "./git-hunks.js";
 export { readBranchPatch, readGitDiff, readReviewTargets } from "./review-diff.js";

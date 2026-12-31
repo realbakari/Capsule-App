@@ -132,3 +132,82 @@ export const outgrowsRule = (command: string): boolean => loses(command, (args) 
 export function drasticCommand(command: string, root: string): string | undefined {
   return read(command, { folder: root, scratch: new Set(["TMPDIR"]), depth: 0 });
 }
+
+/** What a command would take away, for counting before it runs. Paths are absolute, or start at `folder`. */
+export type CommandLoss =
+  | { kind: "delete"; recursive: boolean; targets: Array<{ path: string; glob: boolean }> }
+  /** `git clean`, as the same command that only lists. */
+  | { kind: "clean"; folder: string; list: string[] }
+  /** Changes put back to the saved version: what `git diff` is asked for. */
+  | { kind: "discard"; folder: string; diff: string[] };
+
+/** How much a command would take away, counted just before it is asked about. `over` means there are more files than were counted. */
+export interface CommandReach { kind: "delete" | "discard"; files: number; bytes?: number; over?: true; uncommitted?: number }
+
+/** Steps that leave the files as they are, so a count made now is still right after them. */
+const LEAVES_FILES = new Set(["echo", "printf", "ls", "pwd", "true", "set", "exit"]);
+
+function gitWouldLose(args: readonly string[], folder: string): CommandLoss | undefined {
+  const [, verb, ...rest] = args;
+  const discard = (...diff: string[]): CommandLoss => ({ kind: "discard", folder, diff });
+  const split = rest.indexOf("--");
+  const paths = split < 0 ? rest.filter((arg) => !arg.startsWith("-")) : rest.slice(split + 1);
+  const options = (split < 0 ? rest : rest.slice(0, split)).filter((arg) => arg.startsWith("-") && arg !== "-q" && arg !== "--quiet");
+  const only = (...known: string[]) => options.every((option) => known.includes(option));
+  if (verb === "reset") return options.join() === "--hard" ? discard("HEAD") : undefined;
+  if (verb === "switch" || (verb === "checkout" && options.length)) return options.length === 1 && only("-f", "--force", "--discard-changes") && split < 0 ? discard("HEAD") : undefined;
+  if (verb === "checkout") {
+    // Without `--`, a word can be a branch as well as a file.
+    const from = split < 0 ? [] : rest.slice(0, split);
+    if (!paths.length || from.some((arg) => arg !== "HEAD") || (split < 0 && !paths.every((path) => path === "." || path.startsWith("./")))) return undefined;
+    return discard(...from, "--", ...paths);
+  }
+  if (verb === "restore" && paths.length && only("-W", "--worktree", "-S", "--staged", "-SW", "-WS")) {
+    const staged = options.some((option) => option.includes("S") || option === "--staged");
+    return staged && options.join() !== "-SW" && options.join() !== "-WS" && options.length < 2 ? undefined : discard(...(staged ? ["HEAD"] : []), "--", ...paths);
+  }
+  const letters = options.map((option) => option === "--force" ? "f" : /^-[fdxX]+$/u.test(option) ? option.slice(1) : "?").join("");
+  // A second `f` also takes other repositories, which the listing below would leave out.
+  if (verb === "clean" && !letters.includes("?") && letters.split("f").length === 2) return { kind: "clean", folder, list: ["clean", `-${letters.replace("f", "n")}`, "--", ...paths] };
+  return undefined;
+}
+
+/**
+ * The files a command would delete or put back, when all of it can be read with
+ * certainty. A count that could be wrong is worse than none, so a variable, a
+ * script, or a step before it that changes files gives nothing.
+ */
+export function commandLoss(command: string, start?: string): CommandLoss | undefined {
+  const { segments, opaque } = splitCommand(command.replace(/\\\n/gu, ""));
+  if (opaque) return undefined;
+  let folder = start;
+  let found: CommandLoss | undefined;
+  for (const segment of segments) {
+    if (segment.startsWith("#")) continue;
+    const list = words(segment.replace(/(?<=\s)(?:\d*>&\d+|\d*>\s*\/dev\/null)(?=\s|$)/gu, ""));
+    if (!list?.length) return undefined;
+    const administrator = list[0]!.text === "sudo";
+    const read = administrator ? list.slice(1) : list;
+    const args = read.map((word) => word.text);
+    const program = programName(args[0]);
+    if (LEAVES_FILES.has(program)) continue;
+    const plain = read.every((word) => !word.variables.length && (word.quoted || !/^~|[{}]/u.test(word.text)));
+    const at = (path: string) => path.startsWith("/") ? path : folder && `${folder}/${path}`;
+    if (program === "cd") { folder = plain && args.length === 2 && args[1] !== "-" ? at(args[1]!) : undefined; continue; }
+    let loss: CommandLoss | undefined;
+    if (plain && program === "rm") {
+      const split = args.indexOf("--");
+      const named = read.slice(1).filter((word, index) => word.text !== "--" && (!word.text.startsWith("-") || (split >= 0 && index + 1 > split)));
+      const targets = named.flatMap((word) => { const path = at(word.text); return path ? [{ path, glob: !word.quoted && /[*?[]/u.test(word.text) }] : []; });
+      if (targets.length && targets.length === named.length) loss = { kind: "delete", recursive: args.slice(1).some((arg) => arg === "--recursive" || /^-[A-Za-z]*[rR]/u.test(arg)), targets };
+    } else if (plain && program === "git" && folder && !administrator && read.every((word) => word.quoted || !/[*?[]/u.test(word.text))) loss = gitWouldLose(args, folder);
+    if (!loss) {
+      if (!found || DELETE.has(program) || outgrowsRule(segment) || drasticCommand(segment, folder ?? "/")) return undefined;
+      continue;
+    }
+    if (!found) found = loss;
+    else if (found.kind === "delete" && loss.kind === "delete" && found.recursive === loss.recursive) found.targets.push(...loss.targets);
+    else return undefined;
+  }
+  return found;
+}

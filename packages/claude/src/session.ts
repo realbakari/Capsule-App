@@ -140,6 +140,8 @@ export class DirectClaudeSession implements DirectAgentSession {
   private readonly plan = new ClaudePlan();
   /** Where Claude last said it works. */
   private folder?: string;
+  /** Where the next command starts. Claude keeps a `cd` from one command to the next. */
+  private shellFolder?: string;
   /** The message whose text is arriving and has not been confirmed whole. */
   private speaking?: string;
 
@@ -300,8 +302,16 @@ export class DirectClaudeSession implements DirectAgentSession {
 
   /** Asked before every tool, since Claude never mentions what it allows itself: reading a file, or whatever its review passes. */
   private readonly floor: HookCallback = async (event) => {
-    const why = event.hook_event_name === "PreToolUse" ? this.drastic(event.tool_name, event.tool_input) : undefined;
-    return why ? { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: why } } : {};
+    if (event.hook_event_name !== "PreToolUse") return {};
+    this.shellFolder = event.cwd;
+    const say = (permissionDecision: "deny" | "ask", permissionDecisionReason: string) => ({ hookSpecificOutput: { hookEventName: "PreToolUse" as const, permissionDecision, permissionDecisionReason } });
+    try {
+      const input = (event.tool_input ?? {}) as Record<string, unknown>;
+      const ruling = this.options.ruling?.(ruleSubject(event.tool_name, input, undefined));
+      if (ruling) return say(ruling.decision, ruling.reason);
+      const why = this.drastic(event.tool_name, input);
+      return why ? say("ask", why) : {};
+    } catch { return say("ask", "Capsule could not check this against your rules."); }
   };
 
   /** Stop judging actions alone, even in the middle of a turn: from here every one is asked about. */
@@ -855,7 +865,7 @@ export class DirectClaudeSession implements DirectAgentSession {
       const drastic = this.drastic(name, input);
       const reason = drastic ?? readRequestReason(input.description);
       present({ title: asks(options.title ?? `Allow ${name}?`), canApproveOnce: true,
-        details: { toolCallId: options.toolUseID, kind: REQUEST_KINDS[name] ?? "other", locations: [...new Set([...(options.blockedPath ? [options.blockedPath] : []), ...namedFiles(input)])], ...exactOperation(name, input), subject: ruleSubject(name, input, options.blockedPath), insists: Boolean(drastic) || mustAsk(input, options), preview: preview.slice(0, 8000), truncated: preview.length > 8000, canApproveOnce: true, ...(reason ? { reason } : {}) },
+        details: { toolCallId: options.toolUseID, kind: REQUEST_KINDS[name] ?? "other", locations: [...new Set([...(options.blockedPath ? [options.blockedPath] : []), ...namedFiles(input)])], ...exactOperation(name, input), ...(SHELLS.has(name) && this.shellFolder ? { folder: this.shellFolder } : {}), subject: ruleSubject(name, input, options.blockedPath), insists: Boolean(drastic) || mustAsk(input, options), ...(this.permissions === "bypassPermissions" && this.mode !== "plan" && SHELLS.has(name) && !options.matchedAskRule && !input.dangerouslyDisableSandbox ? { wipes: true } : {}), preview: preview.slice(0, 8000), truncated: preview.length > 8000, canApproveOnce: true, ...(reason ? { reason } : {}) },
         allow: () => answer(true), deny: () => answer(false),
       });
     });

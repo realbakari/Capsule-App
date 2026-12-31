@@ -286,6 +286,7 @@ export function createDemoBridge(): CapsuleApi {
     listSkills: () => ok([]),
     listArtifacts: () => ok([]),
     listApprovals: () => ok([]),
+    approvalReach: () => ok(undefined),
     listProjectActionRuns: () => ok([]),
     listFiles: () => ok([]),
     listLocalServers: () => ok([]),

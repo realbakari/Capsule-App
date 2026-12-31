@@ -168,6 +168,7 @@ const api = {
   cancelVerification: (runId: string) => ipcRenderer.invoke(IPC_CHANNELS.cancelVerification, runId),
   listArtifacts: (runId?: string) => ipcRenderer.invoke(IPC_CHANNELS.listArtifacts, runId),
   listApprovals: (status?: string) => ipcRenderer.invoke(IPC_CHANNELS.listApprovals, status),
+  approvalReach: (approvalId: string): Promise<import("@capsule/shared").CommandReach | undefined> => ipcRenderer.invoke(IPC_CHANNELS.approvalReach, approvalId),
   resolveApproval: (id: string, decision: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.resolveApproval, id, decision),
   readFile: (projectId: string, relative: string, root?: string) =>

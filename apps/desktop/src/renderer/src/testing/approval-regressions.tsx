@@ -16,8 +16,10 @@ export async function runApprovalRegressions(host: HTMLElement) {
   const resolved: string[] = [];
   const answered: Array<[string, unknown]> = [];
   let extra: unknown;
+  let reach: Promise<unknown> = Promise.resolve(undefined);
   const listed = (requests: ApprovalRequest[]) => {
     window.testWorkspace = workspace({ approvals: requests }, {
+      approvalReach: () => reach,
       resolveApproval: async (id: string, decision: string) => { resolved.push(`${id}:${decision}`); },
       answerAgentQuestion: async (id: string, answers: unknown, extras?: unknown) => { answered.push([id, answers]); extra = extras; },
       pickFiles: async () => ["/shots/notes.txt"], saveImageAttachment: async () => "/shots/Pasted image.png", saveClipboardImage: async () => { throw new Error("The clipboard was read for a picture that came with the event"); }, getPathForFile: () => "",
@@ -95,10 +97,31 @@ export async function runApprovalRegressions(host: HTMLElement) {
     const run = (id: string, command: string) => ({ ...request(id, command, 1), details: { kind: "execute", locations: [], truncated: false, canApproveOnce: true, subject: { kind: "execute", title: command, command, paths: [] } } }) as ApprovalRequest;
     await show([run("calm", "pnpm test"), run("risky", "rm -rf build")], "risk");
     const [calm, risky] = Array.from(cards());
-    assert(calm!.querySelector(".approval-heading")?.textContent === "Run pnpm test" && !calm!.classList.contains("risky"), "A routine request is not one plain sentence");
+    assert(calm!.querySelector(".approval-heading strong")?.textContent === "Run pnpm test" && !calm!.classList.contains("risky"), "A routine request is not one plain sentence");
     assert(risky!.classList.contains("risky") && risky!.querySelector(".approval-risk")?.textContent === "Deletes files", "A deletion is not marked");
     const face = (card: HTMLElement) => getComputedStyle(card.querySelector(".approval-once")!).backgroundColor;
     assert(face(calm!) !== face(risky!), "Approving a deletion looks like approving a routine command");
+
+    /* A count that arrives after the card moves its answers, so a click already on its way is dropped. */
+    let counted!: (reach: unknown) => void;
+    reach = new Promise((resolve) => { counted = resolve; });
+    const wipe = { ...run("counted", "rm -rf build"), details: { ...run("counted", "rm -rf build").details!, command: "rm -rf build" } };
+    await show([wipe], "reach");
+    await pause(700);
+    assert(!container.querySelector(".approval-reach"), "A count was shown before there was one");
+    counted({ kind: "delete", files: 1204, bytes: 1_153_434, uncommitted: 3 });
+    await until(() => container.querySelector(".approval-reach"), "The count never arrived");
+    assert(container.querySelector(".approval-reach")?.textContent === "Deletes 1,204 files, 1.1 MB. 3 are not committed.", `The count reads wrong: ${container.querySelector(".approval-reach")?.textContent}`);
+    button(container, "Approve once")!.click(); await settle();
+    assert(!resolved.includes("counted:approved_once"), "A click landed as the count moved the answers");
+
+    /* A long request is read step by step, and a change as its lines. */
+    const change = { ...request("change", "", 1), details: { kind: "edit", locations: ["/app/a.ts"], truncated: false, canApproveOnce: true, preview: " same\n-old\n+new" } } as ApprovalRequest;
+    await show([run("steps", "pnpm build --filter site --filter docs --filter app --mode production; ls dist && rm -rf dist"), change], "rows");
+    const rows = (card: HTMLElement, kind: string) => Array.from(card.querySelectorAll(`.request-row${kind}`), (row) => row.textContent).join("|");
+    const [steps, edited] = Array.from(cards());
+    assert(rows(steps!, "") === "pnpm build --filter site --filter docs --filter app --mode production;|ls dist &&|rm -rf dist" && rows(steps!, "[data-risky]") === "rm -rf dist", `A command's steps are not apart: ${rows(steps!, "")}`);
+    assert(rows(edited!, '[data-change="-"]') === "-old" && rows(edited!, '[data-change="+"]') === "+new", `A change is not shown as its lines: ${rows(edited!, "")}`);
 
     await show([long], "viewer", true);
     assert(!button(container, "Approve once") && container.textContent?.includes("can only read"), "A read-only device can answer");
@@ -148,7 +171,7 @@ export async function runApprovalRegressions(host: HTMLElement) {
     await until(() => answered.length === 1, "The answers were not sent");
     await settle();
     assert(JSON.stringify(answered[0]) === '["q1",{"db":["SQLite"],"parts":["API","CLI"],"why":["It is small"]}]', `Wrong answers: ${JSON.stringify(answered[0])}`);
-    assert(button(container, "Don't answer")!.disabled, "An answered question can be declined");
+    assert(button(container, "Don’t answer")!.disabled, "An answered question can be declined");
     assert(extra === undefined, "Answers without files carried something else");
 
     /* The numbers on a question work from an empty message box too, but never take a character out of a message. */

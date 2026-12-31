@@ -4,12 +4,12 @@ import { isDeepStrictEqual } from "node:util";
 import { checkRun } from "./run-verification.js";
 import { checkedLine } from "./git-text.js";
 import { FolderActivity, folderKey, foldersOverlap } from "./folder-activity.js";
-import { directAttachmentProblem, isAgentCommand, trimMessage, mcpDelivery, notesForAgent, ownToolKind, ownToolQuestion, isChannel, readableToolName, readWake, type ChannelOp, type ChannelPage, type ChannelView, type CreateChannelInput, type TeamMessage, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type ToolStatus, type VerificationResult, withoutApostrophes } from "@capsule/shared";
-import { ACTIVE_RUN_STATUSES, describeDecision, ENDED_RUN_STATUSES, requestedTool, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
-import { cleanReply, localTimings, TextBudget, OUTPUT_LIMIT_ERROR, foldText, searchSessionTitles, searchTerms } from "@capsule/shared";
+import { directAttachmentProblem, isAgentCommand, trimMessage, mcpDelivery, notesForAgent, ownToolKind, ownToolQuestion, isChannel, readableToolName, readWake, type ChannelOp, type ChannelPage, type ChannelView, type CreateChannelInput, type TeamMessage, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type ToolStatus, type VerificationResult, type LogNote, withoutApostrophes } from "@capsule/shared";
+import { ACTIVE_RUN_STATUSES, commandLoss, type CommandReach, describeDecision, ENDED_RUN_STATUSES, requestedTool, relaysOthers, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
+import { cleanReply, failureText, localTimings, TextBudget, OUTPUT_LIMIT_ERROR, foldText, searchSessionTitles, searchTerms } from "@capsule/shared";
 import type { FollowUpOp, FollowUps } from "@capsule/shared";
 import type { ApplyResult, WorktreeApplyStatus } from "@capsule/shared";
-import { applyUndoRef, applyWorktreeChanges, checkoutBlocker, deleteApplyRecords, latestApplyRecord, readWorktreeChangeCount, undoWorktreeApply } from "@capsule/filesystem";
+import { applyUndoRef, applyWorktreeChanges, commandReach, lastCommitTree, checkoutBlocker, deleteApplyRecords, latestApplyRecord, readWorktreeChangeCount, undoWorktreeApply } from "@capsule/filesystem";
 import { FollowUpService, INTERRUPTED_HOLD } from "./follow-up-service.js";
 import { BoardService } from "./board-service.js";
 import { BestOfNService } from "./best-of-n.js";
@@ -4504,6 +4504,17 @@ export class CapsuleEngine {
       const sessionId = this.repos.getRun(item.runId)?.sessionId;
       return sessionId ? { ...item, sessionId } : item;
     });
+  }
+
+  /** How many files a waiting command would delete or put back. Direct only: another computer's files are not here to count. */
+  async approvalReach(approvalId: string): Promise<CommandReach | undefined> {
+    const approval = this.directApprovals.has(approvalId) ? this.repos.listApprovals("pending").find((item) => item.id === approvalId) : undefined;
+    const loss = approval?.details?.command ? commandLoss(approval.details.command, approval.details.folder) : undefined;
+    const run = loss && this.repos.getRun(approval!.runId);
+    const project = run && this.repos.getProject(run.projectId);
+    if (!project) return undefined;
+    const roots = [project.workingDirectory, this.workingDirectoryFor(project, run.sessionId)].flatMap((folder) => folder ? [folder] : []);
+    return roots.length ? commandReach(loss!, roots) : undefined;
   }
 
   /**
