@@ -1024,14 +1024,15 @@ describe("what an agent says after its turn", () => {
   const LATE = `
     const update = (update) => send({ method: "session/update", params: { sessionId: "s", update } });
     const say = (text) => update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
-    let asked;
+    let asked, greeting;
     function handle(message) {
       if (message.method === "initialize") send({ id: message.id, result: { protocolVersion: 1 } });
-      if (message.method === "session/new") { send({ id: message.id, result: { sessionId: "s" } }); setTimeout(() => { say("Welcome"); update({ sessionUpdate: "plan", entries: [{ content: "Greeted", status: "completed", priority: "low" }] }); }, 5); }
+      if (message.method === "session/new") { send({ id: message.id, result: { sessionId: "s" } }); say("Welcome"); greeting = setInterval(() => update({ sessionUpdate: "plan", entries: [{ content: "Greeted", status: "completed", priority: "low" }] }), 5); }
       if (message.method === "session/cancel") { send({ id: asked, result: { stopReason: "cancelled" } }); setTimeout(() => say("still here"), 20); }
       if (message.method === "session/prompt") {
         const text = message.params.prompt[0].text;
         asked = message.id;
+        clearInterval(greeting);
         if (text === "wait") return;
         if (text === "report, slow to go") process.on("SIGTERM", () => setTimeout(() => process.exit(0), 400));
         say("Started.");
@@ -1046,7 +1047,8 @@ describe("what an agent says after its turn", () => {
     const heard: string[] = []; const wakes: Array<Promise<{ stopReason?: string }>> = [];
     session.on("text", ({ text }) => heard.push(text)); session.on("message-end", () => heard.push("|"));
     session.on("wake", ({ finished }) => { heard.push("wake:"); wakes.push(finished); });
-    // The plan comes right behind the greeting, so the greeting is over too, however slow the machine.
+    // A plan comes behind the greeting, so the greeting is over too. It is sent until the first prompt, because one read
+    // together with the reply that opens the session comes before the session is known, and is dropped.
     const greeted = new Promise((resolve) => session.on("plan", resolve));
     await session.start();
     await greeted;
