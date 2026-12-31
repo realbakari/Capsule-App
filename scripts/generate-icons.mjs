@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /*
  * Draws every copy of Capsule's mark from the shapes below, so that all of them
- * stay one drawing. Run with: pnpm icons
+ * stay one drawing, and the Mac installer's window, which opens the mark out.
+ * Run with: pnpm icons
  *
  * Its lines are fine, so it is drawn twice: in full, and with fewer, heavier
  * lines for a menu bar or a tab, where the full one turns to grey.
@@ -45,6 +46,37 @@ const icon = (size, { inset = 0, ground = "tile", share = size <= 64 ? 0.72 : 0.
 /** Apple's grid: the tile is 824 of 1024, so it is as large as its neighbours in the Dock. */
 const mac = (size) => icon(size, { inset: Math.round(size * (100 / 1024)) });
 const bare = (size, share, ink = "#000") => icon(size, { ground: "none", share, ink });
+
+/**
+ * The Mac installer's window: the mark on its side, its tie between the app and
+ * the folder. `app`, `folder` and `y` are the icons' places in
+ * electron-builder.yml, so move them together. The ground is light because
+ * Finder writes the names in black over a picture, in dark mode too, and it is
+ * larger than the window because Finder may open it at a size of its own.
+ */
+function installer({ width, height, app, folder, y }) {
+  const [middle, dark] = [width / 2, "#1a1a18"];
+  const ends = [-500, -362, -254, -170, -106, -58, -24, 24, 58, 106, 170, 254, 362, 500];
+  const folds = [-1, 1].map((side) => ends.map((end, at) => {
+    const tie = y + (at - (ends.length - 1) / 2) * 1.3;
+    const points = [[13, tie], [middle * 0.24, tie], [middle * 0.52, y + end * 0.56], [middle + 30, y + end], [middle * 2.5, y + end * 2.16]];
+    return points.map(([x, down]) => `${middle + side * x} ${down}`);
+  }));
+  const out = ([a, b, c, d, e]) => `M${a}C${b} ${c} ${d}L${e}`;
+  const back = ([a, b, c, d, e]) => `L${e}L${d}C${c} ${b} ${a}Z`;
+  const fade = (id, stops) => `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${middle}" cy="${y}" r="${middle}">${stops.map(([at, opacity]) => `<stop offset="${at}" stop-color="${dark}" stop-opacity="${opacity}"/>`).join("")}</radialGradient>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width * BLEED} ${height * BLEED}"><defs>
+    <linearGradient id="ground" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="0" y2="${height}"><stop stop-color="#f6f5f1"/><stop offset="1" stop-color="#e4e3db"/></linearGradient>
+    ${fade("fold", [[0, 0.17], [0.12, 0.17], [0.45, 0.07], [1, 0.027]])}${fade("line", [[0, 0.5], [0.35, 0.28], [1, 0.125]])}
+    <radialGradient id="quiet"><stop offset="0.3" stop-opacity="0.85"/><stop offset="1" stop-opacity="0"/></radialGradient>
+    <mask id="names"><rect width="100%" height="100%" fill="#fff"/>${[app, folder].map((x) => `<ellipse cx="${x}" cy="${y + 64}" rx="110" ry="46" fill="url(#quiet)"/>`).join("")}</mask></defs>
+    <rect width="100%" height="100%" fill="url(#ground)"/>
+    <g fill="url(#fold)">${folds.map((side) => side.slice(1).map((edge, at) => at % 2 ? "" : `<path d="${out(side[at])}${back(edge)}"/>`).join("")).join("")}</g>
+    <g fill="none" stroke="url(#line)" mask="url(#names)">${folds.flat().map((edge) => `<path d="${out(edge)}"/>`).join("")}</g>
+    <g fill="none" stroke="${dark}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M${app + 78} ${y}H${folder - 82}m-10 -9l10 9l-10 9"/><rect x="${middle - 13}" y="${y - 11}" width="26" height="22" rx="2" fill="#f1f0eb"/></g>
+    <text x="${middle}" y="348" text-anchor="middle" font-family="-apple-system, system-ui" font-size="17" font-weight="600" letter-spacing="-0.2" fill="${dark}">Drag Capsule into Applications</text></svg>`;
+}
+const BLEED = 1.4;
 
 /** The App Store refuses an icon that could be see-through, and a canvas always writes one that could be. */
 function opaquePng(size, pixels) {
@@ -116,10 +148,23 @@ async function drawAll(app, BrowserWindow) {
   ];
   for (const [file, picture] of pictures) await draw(file, picture);
 
+  const place = { width: 920, height: 436, app: 262, folder: 658, y: 186 };
+  for (const scale of [1, 2]) {
+    const [width, height] = [place.width, place.height].map((side) => Math.round(side * BLEED) * scale);
+    const drawn = await window.webContents.executeJavaScript(`(async () => {
+      const [canvas, image] = [document.createElement("canvas"), new Image(${width}, ${height})];
+      canvas.width = ${width}; canvas.height = ${height};
+      image.src = "data:image/svg+xml," + encodeURIComponent(${JSON.stringify(installer(place))}); await image.decode();
+      canvas.getContext("2d").drawImage(image, 0, 0, ${width}, ${height});
+      return canvas.toDataURL("image/png").split(",")[1];
+    })()`);
+    writeFileSync(path.join(build, `dmg-background${scale === 2 ? "@2x" : ""}.png`), Buffer.from(drawn, "base64"));
+  }
+
   const iconset = path.join(app.getPath("userData"), "Capsule.iconset");
   mkdirSync(iconset);
   for (const size of [16, 32, 128, 256, 512]) for (const scale of [1, 2]) await draw(path.join(iconset, `icon_${size}x${size}${scale === 2 ? "@2x" : ""}.png`), mac(size * scale));
   execFileSync("iconutil", ["-c", "icns", "-o", path.join(build, "icon.icns"), iconset]);
-  console.log(`Drew ${pictures.length} pictures, two drawings and icon.icns.`);
+  console.log(`Drew ${pictures.length} pictures, two drawings, the installer window and icon.icns.`);
   app.exit(0);
 }
