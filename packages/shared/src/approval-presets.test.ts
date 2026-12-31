@@ -59,7 +59,7 @@ describe("approval presets", () => {
   it("does not claim the demo runtime carries a preset", () => {
     expect(approvalCarrier("approve-all", { route: "mock" }).carry).toBe("not-carried");
     expect(approvalOptionDetail("approve-all", { route: "mock" })).toMatch(/^Nothing asks\..*Not carried here:/);
-    expect(approvalOptionDetail("strict", { route: "direct", harnessId: "grok" })).toMatch(/^Every edit and command asks first\. The agent's own mode decides/);
+    expect(approvalOptionDetail("strict", { route: "direct", harnessId: "grok" })).toMatch(/^Every edit and command asks first\. The agent’s own mode decides/);
   });
 
   it("keeps an enforced row to the summary, without the agent's mode id", () => {
@@ -75,6 +75,8 @@ describe("direct approval decisions", () => {
     expect(directApprovalDecision("strict", { kind: "read", locations: ["/work/app/a.ts"] }, root)).toBe("ask");
     expect(directApprovalDecision("approve-all", { kind: "execute", locations: [] }, root)).toBe("allow");
     expect(directApprovalDecision("approve-all", { locations: ["/etc/hosts"] }, undefined)).toBe("allow");
+    // The agent itself stopped at this one, though it was told to ask nothing.
+    expect(directApprovalDecision("approve-all", { kind: "execute", locations: [], wipes: true }, root)).toBe("ask");
   });
 
   it("allows reads and edits inside the workspace under Auto", () => {
@@ -85,6 +87,15 @@ describe("direct approval decisions", () => {
     expect(directApprovalDecision("default", { kind: "think", locations: [] }, root)).toBe("allow");
     expect(directApprovalDecision("default", { kind: "edit", locations: ["/work/app/src/a.ts", "src/b.ts"] }, root)).toBe("allow");
     expect(directApprovalDecision("default", { kind: "move", locations: ["/work/app/a", "/work/app/b"] }, root)).toBe("allow");
+  });
+
+  it("reads the project's other folders under Auto, and asks before changing them", () => {
+    const answer = (kind: string, ...locations: string[]) => directApprovalDecision("default", { kind, locations }, root, ["/work/docs"]);
+    expect(["read", "search"].map((kind) => answer(kind, "/work/docs/a.md", "src/b.ts"))).toEqual(["allow", "allow"]);
+    for (const [kind, location] of [["edit", "/work/docs/a.md"], ["delete", "/work/docs/a.md"], ["read", "/work/docs/.env"], ["read", "/work/docs/../other/a.md"], ["read", "/work/docs-old/a.md"]] as const) expect(answer(kind, location), `${kind} ${location}`).toBe("ask");
+    expect(directApprovalDecision("strict", { kind: "read", locations: ["/work/docs/a.md"] }, root, ["/work/docs"])).toBe("ask");
+    // A relative path is the agent's own folder's: this one is /work/docs/a.md, not /data/docs/a.md.
+    expect(directApprovalDecision("default", { kind: "read", locations: ["../docs/a.md"] }, root, ["/data/docs"])).toBe("ask");
   });
 
   it("asks under Auto for commands, fetches, unknown kinds and anything outside the workspace", () => {
@@ -112,11 +123,14 @@ describe("direct approval decisions", () => {
     expect(decide({ planning: true })).toBe("ask");
     expect(decide({ insists: true })).toBe("ask");
     expect(decide({ kind: "read", planning: true })).toBe("allow");
+    // Looking at the work is what planning and reviewing are; running it is not.
+    const run = (command: string) => decide({ kind: "execute", locations: [], command, planning: true });
+    expect([run("git diff HEAD~1"), run("rg total src"), run("pnpm test"), run("cat ../other/a.ts"), run("touch a")]).toEqual(["allow", "allow", "ask", "ask", "ask"]);
   });
 
   it("uses Capsule's own board and notes without asking, and no other server's tools", () => {
     const tool = (profile: string, ownTool: string, more = {}) => directApprovalDecision(profile, { kind: "other", locations: [], ownTool, ...more }, root);
-    for (const read of ["capsule-team/list_team", "capsule-team/read_messages", "capsule-notes/read_notes"]) expect([tool("default", read), tool("strict", read)]).toEqual(["allow", "allow"]);
+    for (const read of ["capsule-team/list_team", "capsule-team/read_messages", "capsule-notes/read_notes", "capsule-notes/read_guide"]) expect([tool("default", read), tool("strict", read)]).toEqual(["allow", "allow"]);
     for (const write of ["capsule-team/post_message", "capsule-notes/remember"]) expect([tool("default", write, { planning: true }), tool("strict", write)]).toEqual(["allow", "ask"]);
     // Talking in a channel is not an action on the computer, so it never waits. Only Capsule's own server counts.
     expect(["channel_post", "channel_finish_task"].map((name) => tool("strict", `capsule-channel/${name}`))).toEqual(["allow", "allow"]);

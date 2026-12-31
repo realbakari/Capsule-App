@@ -16,8 +16,8 @@ const DISK = new Set(["dd", "diskutil", "fdisk", "parted", "shutdown", "reboot",
 const DELETE = new Set(["rm", "rmdir", "unlink", "shred", "srm", "trash"]);
 const PUBLISHERS = new Set(["npm", "pnpm", "yarn", "bun", "cargo", "gem", "twine", "poetry", "uv", "pod", "docker", "podman"]);
 
-/** Where everyone keeps scratch files. */
-const SCRATCH = ["/tmp", "/private/tmp"];
+/** Where everyone keeps scratch files. A Mac gives each person a folder of their own, and `$TMPDIR` is its other name. */
+const SCRATCH = /^(?:\/private)?(?:\/tmp|\/var\/folders\/[^/]+\/[^/]+\/T)(?=\/)/u;
 
 /** What a command needs to know as it is read: where relative paths start, when that is known, and which variables name a scratch folder. */
 export interface Reading { folder?: string; scratch: ReadonlySet<string>; depth: number }
@@ -27,7 +27,8 @@ export function deletesOutside(target: string, { folder, scratch }: Reading): bo
   if (variable && scratch.has(variable[1] ?? variable[2]!) && !target.includes("..")) return false;
   if (!folder) return true;
   if (/[$`~]/u.test(target) || (/[*?[]/u.test(target) && target.includes(".."))) return true;
-  if (SCRATCH.some((root) => target.startsWith(`${root}/`) && isInsideFolder(target, root) && !isInsideFolder(root, target))) return false;
+  const root = SCRATCH.exec(target)?.[0];
+  if (root && isInsideFolder(target, root) && !isInsideFolder(root, target)) return false;
   const path = target.replace(/\/\*?$/u, "") || "/";
   // The folder itself, or its Git history, takes everything with it.
   return !isInsideFolder(path, folder) || isInsideFolder(folder, path.startsWith("/") ? path : `${folder}/${path}`) || /(?:^|\/)\.git$/u.test(path);
@@ -77,7 +78,7 @@ export function drastic(list: readonly string[], reading: Reading): string | und
 const withoutDocuments = (command: string) => command.replace(/^(.*?)<<-?\s*(['"]?)(\w+)\2([^\n]*)\n[\s\S]*?\n\s*\3(?=\s|\)|$)/gmu,
   (whole, before: string, _quote, _name, after: string) => /\b(?:ba|z|da)?sh\b|\beval\b/u.test(before) ? whole : `${before} ${after}`);
 
-function read(command: string, start: Reading): string | undefined {
+function read(command: string, start: Reading, judge = drastic): string | undefined {
   if (start.depth > 3) return "Capsule could not read all of it.";
   let { folder } = start;
   const scratch = new Set([...start.scratch, ...[...command.matchAll(/(?:^|[\s;&|(])([A-Za-z_]\w*)="?\$\(mktemp\b/gu)].map((match) => match[1]!)]);
@@ -87,7 +88,7 @@ function read(command: string, start: Reading): string | undefined {
     // What cannot be read exactly is cut at anything a shell acts on, so a command inside a substitution is still seen.
     const lists = exact ? [exact.map((word) => word.text)] : segment.split(/[$`(){}]+/u).map((part) => part.replace(/["']/gu, "").split(/\s+/u).filter(Boolean));
     for (const list of lists) {
-      const why = drastic(list, { folder: exact ? folder : undefined, scratch, depth: start.depth });
+      const why = judge(list, { folder: exact ? folder : undefined, scratch, depth: start.depth });
       if (why) return why;
     }
     if (exact && ["cd", "pushd"].includes(exact[0]?.text ?? "")) {
@@ -98,6 +99,34 @@ function read(command: string, start: Reading): string | undefined {
   }
   return undefined;
 }
+
+/** A step of Git that can lose work here or on the remote: what `git` above names, a push that overwrites or removes, a branch deleted unmerged or moved. */
+function gitLoss(args: readonly string[]): string | undefined {
+  const [verb, ...options] = gitArguments(args);
+  const lost = verb === "filter-branch"
+    || (verb === "push" && options.some((option) => /^(?:--force|--delete$|--mirror$|--prune$|-[A-Za-z]*[fd]|[+:].)/u.test(option)))
+    || (verb === "branch" && options.some((option) => /^-[A-Za-z]*[Df]/u.test(option) || option === "--force"))
+    || (verb !== "push" && options.length > 0 && Boolean(git(args)));
+  return lost ? "It can lose work in Git." : undefined;
+}
+
+/** What a command runs in the end, past its wrappers and inside `sh -c`. */
+const inside = (judge: (args: readonly string[]) => string | undefined) => function look(list: readonly string[], reading: Reading): string | undefined {
+  let args = list;
+  for (let next: readonly string[] | undefined = list; next; next = unwrapOnce(next)) args = next;
+  const script = innerScript(args);
+  return script ? read(script, { ...reading, depth: reading.depth + 1 }, look) : judge(args);
+};
+const loses = (command: string, judge: (args: readonly string[]) => string | undefined) => Boolean(read(command, { scratch: new Set(), depth: 0 }, inside(judge)));
+
+export const losesGitWork = (command: string): boolean => loses(command, (args) => programName(args[0]) === "git" ? gitLoss(args) : undefined);
+
+/** Whether a command that starts like a harmless one loses work or runs another, so that a rule for the harmless one never answers for it. */
+export const outgrowsRule = (command: string): boolean => loses(command, (args) => {
+  const program = programName(args[0]);
+  if (program === "find") return args.some((arg) => /^-(?:delete|exec|execdir|ok|okdir)$/u.test(arg)) ? "It changes what it finds." : undefined;
+  return program === "git" ? gitLoss(args) : undefined;
+});
 
 /** Why a person has to answer for this command, or undefined when the agent's own review is enough. */
 export function drasticCommand(command: string, root: string): string | undefined {

@@ -1,3 +1,4 @@
+import { outgrowsRule } from "./drastic-commands.js";
 import { onlyLooks } from "./everyday-commands.js";
 import { normalizePath } from "./paths.js";
 import { ADMIN, collapseSpaces, commandReadings, programName, SHELLS, splitCommand, unwrapOnce } from "./shell-words.js";
@@ -187,7 +188,9 @@ function ruleMatches(rule: PermissionRule, subject: PermissionSubject, context: 
       if (subject.command === undefined) return false;
       const pattern = commandPattern(target.pattern);
       const split = splitCommand(subject.command);
-      if (mode === "all") return !split.opaque && split.segments.length > 0 && split.segments.every((s) => pattern.test(s));
+      // A wildcard stands for more of the same, never for a form that loses work, unless the rule names that form.
+      const named = /^\*+$|^[^*]*$/u.test(target.pattern) || outgrowsRule(target.pattern.replace(/[\s*]+$/u, ""));
+      if (mode === "all") return !split.opaque && split.segments.length > 0 && split.segments.every((s) => pattern.test(s) && (named || !outgrowsRule(s)));
       const commands = [...split.segments, ...split.grouped];
       return [collapseSpaces(subject.command), ...commands, ...commands.flatMap((command) => commandReadings(command))].some((s) => pattern.test(s));
     }
@@ -438,7 +441,8 @@ function commandRule(command: string): string | undefined {
   const named = list.slice(0, grouped ? 3 : 2);
   const program = programName(list[0]);
   const whole = named.slice(1).some((word) => word.startsWith("-")) || (list.length === 1 && RUNS_ANYTHING.has(program)) || (grouped && list.length < 3)
-    || DELETES.has(program) || ADMIN.has(program) || unwrapOnce(list) !== undefined;
+    // The word after it can be a branch, or a file whose changes are thrown away.
+    || named.join(" ") === "git checkout" || outgrowsRule(command) || DELETES.has(program) || ADMIN.has(program) || unwrapOnce(list) !== undefined;
   const text = whole ? command : `${named.join(" ")} *`;
   return /[*()]/u.test(whole ? command : named.join(" ")) ? undefined : `execute(${text})`;
 }

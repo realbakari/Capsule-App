@@ -365,7 +365,7 @@ import { verifyContract } from "@capsule/verification";
 import { claudeProjectConfig, ConfigService, createTrustStore, migrateDatabaseSettings, SAFE_MODE_WRITE_ERROR } from "@capsule/config";
 import { commitWithSecrets, type SecretChange } from "./settings-secrets.js";
 import { LongCommandWatch } from "./long-commands.js";
-import { approvalPreset, directApprovalDecision, OWN_REVIEW, stricterPermission } from "@capsule/shared";
+import { approvalPreset, conversationFolderRoots, directApprovalDecision, isSecretPath, OWN_REVIEW, stricterPermission } from "@capsule/shared";
 import {
   CAPSULE_KEYCHAIN_SERVICE,
   GATEWAY_TOKEN_ACCOUNT,
@@ -1813,6 +1813,7 @@ export class CapsuleEngine {
         model: input.model,
         resume: from,
         ...(harnessId === "claude" && cwd ? { projectConfig: this.claudeProjectConfig(cwd, project) } : {}),
+        ruling: (subject) => this.standingRule(session.id, subject),
       });
       /*
        * A saved session the agent can no longer open (deleted, moved, from
@@ -5648,17 +5649,20 @@ export class CapsuleEngine {
     const profile = (this.repos.getSession(session.id) ?? session).permissionProfile ?? this.settings.defaultPermission;
     const project = this.repos.getProject(session.projectId);
     const workspace = project ? this.workingDirectoryFor(project, session.id) : undefined;
-    const { kind, command, url, insists, subject, parts } = request.details ?? {};
+    const { kind, command, url, insists, wipes, subject, parts } = request.details ?? {};
     const commands = kind === "execute" && parts ? parts.map((part) => part.command) : [command];
     // A link inside the project can lead out of it, so what counts is where each path really ends.
+    const [, ...readable] = project && workspace ? conversationFolderRoots(project, workspace) : [];
     const locations = [...new Set([...request.details?.locations ?? [], ...subject?.paths ?? []])].map((location) => {
       const target = workspace && path.resolve(workspace, location);
-      return target && isPathContained(workspace, target) && !isPathContained(folderKey(workspace), folderKey(target)) ? folderKey(target) : location;
+      const root = target && [workspace, ...readable].find((folder) => isPathContained(folder, target));
+      const end = root && folderKey(target);
+      return end && (!isPathContained(folderKey(root), end) || isSecretPath(end)) ? end : location;
     });
     const own = this.ownTool(session, subject?.mcp);
     const ownTool = own && `${own.server}/${own.tool}`;
-    const ask = { kind, locations, url, insists, planning: run.turnMode === "plan", ownTool };
-    if (request.canApproveOnce === false || commands.some((command) => directApprovalDecision(profile, { ...ask, command }, workspace) !== "allow")) return false;
+    const ask = { kind, locations, url, insists, wipes, planning: run.turnMode === "plan", ownTool };
+    if (request.canApproveOnce === false || commands.some((command) => directApprovalDecision(profile, { ...ask, command }, workspace, readable) !== "allow")) return false;
     this.appendEvent(run.id, "approval.auto", `Allowed under ${approvalPreset(profile).label}: ${ownToolQuestion(own) ?? request.title}`, {
       preset: approvalPreset(profile).id, kind, locations, ...(command ? { command } : {}),
     });

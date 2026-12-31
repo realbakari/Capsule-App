@@ -54,7 +54,7 @@ const AGENT_MODES: Readonly<Record<string, Record<HarnessPermissionProfile, stri
 };
 
 /** An agent's `permissions` setting: the value that asks about everything, and the one that asks only about risk. */
-export interface OwnReview { asks: string; reviews: string }
+export interface OwnReview { asks: string; reviews: string; /** It checks each step against Capsule's rules, so it may judge the rest itself. */ heedsRules?: true }
 
 /**
  * Agents that can tell routine work from risk better than a list of commands
@@ -62,7 +62,7 @@ export interface OwnReview { asks: string; reviews: string }
  * asks to leave it. Auto hands the judging to them. The rest ask Capsule.
  */
 export const OWN_REVIEW: Readonly<Record<string, OwnReview>> = {
-  claude: { asks: "default", reviews: "auto" },
+  claude: { asks: "default", reviews: "auto", heedsRules: true },
   codex: { asks: "supervised", reviews: "auto" },
 };
 
@@ -85,7 +85,7 @@ export function approvalCarrier(
   const withMode = (carrier: ApprovalCarrier): ApprovalCarrier => (agentMode ? { ...carrier, agentMode } : carrier);
   if (preset === "approve-all") return withMode({ carry: "enforced", detail: "Capsule allows every request the agent makes." });
   if (target.harnessId === "claude") {
-    return withMode({ carry: "enforced", detail: preset === "strict" ? "Capsule shows you every request the agent makes." : "Claude reviews each action and asks you about the risky ones." });
+    return withMode({ carry: "enforced", detail: preset === "strict" ? "Capsule shows you every request the agent makes." : "Claude reviews each action, stops what it finds risky, and asks you about the most serious ones." });
   }
   if (target.harnessId === "codex") {
     return withMode({
@@ -93,7 +93,7 @@ export function approvalCarrier(
       detail: preset === "strict" ? "Codex works read-only and asks to do more." : "Codex works in a sandbox around the folder and asks to go beyond it.",
     });
   }
-  return withMode({ carry: "approximated", detail: "The agent's own mode decides what it asks about, so some actions may not reach you." });
+  return withMode({ carry: "approximated", detail: "The agent’s own mode decides what it asks about, so some actions may not reach you." });
 }
 
 /**
@@ -118,6 +118,8 @@ export interface PermissionAsk {
   url?: string;
   /** The agent asked to go past its sandbox, or its own settings say a person must answer. */
   insists?: boolean;
+  /** The agent runs without asking and stopped at this all the same: it could delete a whole project, home folder or disk. */
+  wipes?: boolean;
   /** The turn is only planning, so nothing should change yet. */
   planning?: boolean;
   /** An MCP tool as `server/tool`, when its server is one Capsule itself gave the agent. */
@@ -125,7 +127,7 @@ export interface PermissionAsk {
 }
 
 /** Capsule's own tools that change nothing outside Capsule: the team board, channels, and notes a person still has to keep. */
-const OWN_READS = new Set(["capsule-team/list_team", "capsule-team/read_messages", "capsule-notes/read_notes"]);
+const OWN_READS = new Set(["capsule-team/list_team", "capsule-team/read_messages", "capsule-notes/read_notes", "capsule-notes/read_guide"]);
 const OWN_WRITES = new Set(["capsule-team/post_message", "capsule-notes/remember"]);
 /**
  * The person put the agent in the channel to talk there, and these tools reach nothing else.
@@ -145,8 +147,9 @@ const BROWSER_ACTIONS = new Set(["click", "type", "select", "press", "drag", "ev
 const READ_KINDS = new Set(["read", "search", "think"]);
 const EDIT_KINDS = new Set(["edit", "move"]);
 
-/** Full allows everything, except that a turn which only plans may not change anything unasked. */
+/** Full allows everything, except deleting a whole folder the person lives in, and a change by a turn which only plans. */
 function allowedByFull(ask: PermissionAsk, workspaceRoot: string | undefined): boolean {
+  if (ask.wipes) return false;
   if (!ask.planning || ask.kind === "fetch" || READ_KINDS.has(ask.kind ?? "")) return true;
   return ask.kind === "execute" && Boolean(ask.command && workspaceRoot && changesNothing(ask.command, workspaceRoot));
 }
@@ -162,6 +165,8 @@ export function directApprovalDecision(
   profile: string | undefined,
   ask: PermissionAsk,
   workspaceRoot: string | undefined,
+  /** The project's other folders, which the agent may read but not change. */
+  readable: readonly string[] = [],
 ): "allow" | "ask" {
   const preset = approvalPreset(profile).id;
   if (preset === "approve-all" && allowedByFull(ask, workspaceRoot)) return "allow";
@@ -176,9 +181,9 @@ export function directApprovalDecision(
   if (ask.locations.some(isSecretPath)) return "ask";
   // A read that does not say which file could be of any file.
   if (ask.kind === "read" && !ask.locations.length) return "ask";
-  if (READ_KINDS.has(ask.kind)) return inside ? "allow" : "ask";
+  if (READ_KINDS.has(ask.kind)) return ask.locations.every((location) => [workspaceRoot, ...readable].some((root) => isInsideFolder(location.startsWith("/") ? location : `${workspaceRoot}/${location}`, root))) ? "allow" : "ask";
   if (ask.kind === "fetch") return ask.url && isPlainPage(ask.url) ? "allow" : "ask";
-  if (ask.planning) return "ask";
+  if (ask.planning) return ask.kind === "execute" && inside && ask.command && changesNothing(ask.command, workspaceRoot) ? "allow" : "ask";
   if (EDIT_KINDS.has(ask.kind)) return ask.locations.length > 0 && inside && !ask.locations.some((location) => isProtectedPath(location, workspaceRoot)) ? "allow" : "ask";
   if (ask.kind === "execute") return inside && ask.command && isEverydayCommand(ask.command, workspaceRoot) ? "allow" : "ask";
   return "ask";

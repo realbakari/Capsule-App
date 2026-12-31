@@ -333,6 +333,23 @@ describe("suggestAllowRules", () => {
     expect(decide(suggested.map((rule) => ["allow", rule]), run(command))).toBe("allow");
   });
 
+  it("never lets a rule saved for one command answer for the form of it that loses work", () => {
+    for (const [approved, worse] of [["git checkout main", "git checkout ."], ["git push origin feature", "git push --force origin main"], ["git push origin feature", "git push origin +main"], ["git push origin feature", "git push origin --delete main"],
+      ["git reset HEAD a.txt", "git reset --hard"], ["git restore --staged a", "git restore ."], ["git clean -n", "git clean -fdx"], ["git branch feature", "git branch -D main"], ["git branch feature", "git branch -f main old"], ["git stash list", "git stash drop"],
+      ["find . -name x", "find . -delete"], ["find . -name x", "find . -exec rm {} +"], ["git push origin feature", "git push origin a && git push -f"]] as const) {
+      const rules = suggestAllowRules(run(approved), context.root).map((rule): ["allow", string] => ["allow", rule]);
+      expect(rules, approved).toHaveLength(1);
+      expect(decide([...rules], run(approved)), approved).toBe("allow");
+      expect(decide([...rules], run(worse)), worse).toBe("none");
+    }
+    // The person saw this one in full, so it can be allowed as it is.
+    expect(suggestAllowRules(run("git push --force origin main"))).toEqual(["execute(git push --force origin main)"]);
+    // A rule that names the form means it.
+    expect(decide([["allow", "execute(git push --force *)"]], run("git push --force origin main"))).toBe("allow");
+    expect(decide([["allow", "execute(*)"]], run("git reset --hard"))).toBe("allow");
+    expect(decide([["deny", "execute(git push *)"]], run("git push --force"))).toBe("deny");
+  });
+
   it("writes one exact path, a host or a tool", () => {
     expect(suggestAllowRules(edit("/work/app/src/a.ts"))).toEqual(["edit(/work/app/src/a.ts)"]);
     expect(suggestAllowRules(fetchUrl("https://Docs.Example.com/a?b=1"))).toEqual(["fetch(domain:docs.example.com)"]);

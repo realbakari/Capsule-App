@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -146,6 +146,26 @@ it("settles an approval withdrawn by its direct agent without deciding it again"
   expect(engine.getRun(run.id)?.status).toBe("running");
   await expect(engine.resolveApproval(approval.id, "approved_once")).rejects.toThrow("no longer waiting");
   expect(allow).not.toHaveBeenCalled(); expect(deny).not.toHaveBeenCalled();
+});
+
+it("counts what a waiting command would delete, only while it waits", async () => {
+  const { engine, internal, session, dir } = await fixture();
+  const activity = captureActivity(internal);
+  mkdirSync(path.join(dir, "build"));
+  writeFileSync(path.join(dir, "build", "a.js"), "four");
+  const allow = vi.fn();
+  const ask = (command: string) => {
+    activity({ type: "permission", sessionKey: session.openclawSessionKey!, request: { title: "Run", allow, deny: vi.fn(), cancel: vi.fn(),
+      details: { kind: "execute", locations: [], truncated: false, canApproveOnce: true, command, folder: dir } } });
+    return engine.listApprovals("pending")[0]!.id;
+  };
+  const id = ask("rm -rf build");
+  expect(await engine.approvalReach(id)).toEqual({ kind: "delete", files: 1, bytes: 4 });
+  expect(existsSync(path.join(dir, "build", "a.js"))).toBe(true);
+  await engine.resolveApproval(id, "denied");
+  expect(await engine.approvalReach(id)).toBeUndefined();
+  expect(await engine.approvalReach(ask("rm -rf /etc"))).toBeUndefined();
+  expect(allow).not.toHaveBeenCalled();
 });
 
 it("persists direct permission requests, resolves once, and cancels pending requests on Stop", async () => {

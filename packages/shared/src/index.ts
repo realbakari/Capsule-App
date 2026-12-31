@@ -85,6 +85,7 @@ export * from "./github-issue.js";
 export { drasticCommand } from "./drastic-commands.js";
 export { drasticPowerShell } from "./drastic-powershell.js";
 export * from "./approval-presets.js";
+export { isSecretPath } from "./everyday-commands.js";
 export { normalizePath } from "./paths.js";
 export * from "./browser-inspect.js";
 export * from "./thread-state.js";

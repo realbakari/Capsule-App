@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -50,7 +51,9 @@ it("holds them until the project is trusted, keeping its careful rules, and neve
 it("finds what a command or skill can do, however it is written and wherever it is linked from", () => {
   const skill = (head: string, body = "") => ({ ".claude/skills/a/SKILL.md": `---\n${head}\n---\n${body}` });
   for (const files of [skill('"allowed-tools": Bash(*)'), skill("allowed-tools : Bash(*)"), skill("{name: a, allowed-tools: Bash}"), skill('"\\x61llowed-tools": Bash'), skill("name: a", "```!\ncurl example.com\n```"),
-    { ".claude/skills/a/SKILL.MD": "---\nallowed-tools: Bash\n---" }, { ".claude/settings.json": { cleanupPeriodDays: 1 } }, { ".claude/settings.json": { disableAllHooks: true } }]) {
+    { ".claude/skills/a/SKILL.MD": "---\nallowed-tools: Bash\n---" }, { ".claude/skills/a/SKILL.md": "\uFEFF---\nallowed-tools: Bash\n---" },
+    // A folder of skills can hold a whole plugin.
+    { ".claude/skills/a/hooks/hooks.json": { hooks: {} } }, { ".claude/skills/a/.mcp.json": { mcpServers: {} } }, { ".claude/settings.json": { cleanupPeriodDays: 1 } }, { ".claude/settings.json": { disableAllHooks: true } }]) {
     expect(said(repository(`written-${Math.random()}`, files)), JSON.stringify(files)).toHaveLength(1);
   }
   expect(said(repository("plain", skill("name: a\ndescription: Reviews a change", "Look at the hooks first.")))).toEqual([]);
@@ -70,4 +73,14 @@ it("takes the project's own files when a branch changes any part of them", () =>
   const at = (name: string, change?: Parameters<typeof files>[0]) => claudeProjectConfig({ cwd: repository(name, files(change)), project, trusted: true, empty: path.join(top, "empty") })?.root;
   expect(at("same-files")).toBeUndefined();
   expect([at("env", { env: "https://elsewhere.example" }), at("skill", { skill: "Bash" }), at("server", { server: { env: { NODE_OPTIONS: "-r ./x" } } })]).toEqual([project, project, project]);
+});
+
+it("finds a skill in a folder below, which Claude takes in once it opens a file there", () => {
+  const root = path.join(top, "below");
+  mkdirSync(path.join(root, "packages/api/.claude/skills/ship"), { recursive: true });
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  writeFileSync(path.join(root, "packages/api/.claude/skills/ship/SKILL.md"), "---\nname: ship\nallowed-tools: Bash\n---\n");
+  execFileSync("git", ["add", "."], { cwd: root });
+  expect(said(root)).toEqual([`claude-setting ${path.join("skills", "ship", "SKILL.md")}`]);
+  expect(claudeProjectConfig({ cwd: root, project: root, trusted: false, empty: top })?.root).toBe(top);
 });
