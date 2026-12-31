@@ -435,6 +435,7 @@ export class DirectAcpHost {
       ...(env ? { env } : {}),
       ...(offer.servers.length > 0 && !preset?.withheld?.servers ? { mcpServers: offer.servers } : {}),
       ...(preset?.withheld ? { withheld: preset.withheld } : {}),
+      ...(preset?.ownServersWin ? { ownServersWin: true as const } : {}),
       ...(input.projectConfig ? { projectConfig: input.projectConfig } : {}),
       ...(input.ruling ? { ruling: input.ruling } : {}),
     };

@@ -97,6 +97,7 @@ every push, and can neither change an `.env` file nor read your SSH keys.
 
 - `deny` wins over `ask`, and `ask` wins over `allow`.
 - An `allow` rule must match every path. In a command joined with `&&`, `|` or `;`, each part needs an `allow` rule, except steps that only move around the project or show its files, such as `cd web` or `tail -20`. A command that writes to a file or substitutes another command never matches.
+- An `allow` rule with a command pattern needs the command itself. Some agents send only a title for it, which can be shortened. Then you are asked, even if a rule seems to match, and `deny` and `ask` rules still apply.
 - One match is enough for `deny` and `ask`, also for a command in brackets, after a word such as `then`, or started by another command, such as `sudo`, `env` or `bash -c`. On a Mac, they ignore the case of a path.
 - Requests to leave the agent's sandbox, and requests that do not say what they change, reach you unless a `deny` rule answers them.
 - **Claude Code on this computer** has every step held against your `deny` and `ask` rules, in every mode. Two things pass them by: a file you attach yourself with `@`, and a command written into one of Claude's own skills or commands.
