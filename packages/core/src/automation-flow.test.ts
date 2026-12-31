@@ -37,6 +37,40 @@ it("runs an automation into a new unread Inbox thread, sending its command throu
   expect(unread()).toBe(false);
 });
 
+it("continues the last run's conversation when asked to, unless that is archived, paused, waiting or set up another way", async () => {
+  const f = await fixture({ automations: [{ id: "watch", name: "Watch", schedule: "RRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=0", prompt: "Look again", continues: true }] });
+  expect(f.engine.getConfigSnapshot().automations[0]).toMatchObject({ continues: true });
+  const run = async (times: number) => {
+    await f.engine.runAutomationNow({ key: "user:watch" });
+    await vi.waitFor(() => expect(f.engine.getConfigDiagnostics().runs.filter((item) => item.outcome === "completed")).toHaveLength(times), { timeout: 10_000 });
+    return f.engine.getConfigSnapshot().automations[0]!.lastRun!.sessionId!;
+  };
+  const first = await run(1);
+  expect(await run(2)).toBe(first);
+  expect(f.engine.listRuns(first)).toHaveLength(2);
+  f.engine.archiveSession(first);
+  const second = await run(3);
+  expect(second).not.toBe(first);
+  f.engine.repos.setSessionPaused(second, { pausedAt: new Date().toISOString() } as never);
+  const third = await run(4);
+  expect(third).not.toBe(second);
+  const pending = vi.spyOn(f.engine["followUps"], "pending").mockImplementation((id) => id === third);
+  const fourth = await run(5);
+  expect(fourth).not.toBe(third);
+  pending.mockRestore();
+  expect(await run(6)).toBe(fourth);
+  const settings = path.join(f.configDir, "settings.json"), saved = JSON.parse(readFileSync(settings, "utf8"));
+  write(settings, JSON.stringify({ automations: [{ ...saved.automations[0], workspace: "local" }] }));
+  f.engine.reloadConfig();
+  const fifth = await run(7);
+  expect(fifth).not.toBe(fourth);
+  // One added later under the same name starts with no history.
+  f.engine.removeAutomation({ key: "user:watch" });
+  write(settings, JSON.stringify(saved));
+  f.engine.reloadConfig();
+  expect(await run(8)).not.toBe(fifth);
+});
+
 it("pauses by writing enabled to the file that defines it, and adds one written in Settings, on", async () => {
   const f = await fixture({ automations: [{ id: "beat", name: "Beat", schedule: "RRULE:FREQ=MINUTELY;INTERVAL=5", prompt: "Tick" }] });
   f.engine.setAutomationEnabled({ key: "user:beat", enabled: false });

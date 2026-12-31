@@ -241,7 +241,7 @@ export const EXTENDED_SCHEMA: Record<ExtendedConfigKey, SettingSpec> = {
         properties: {
           id: { type: "string", pattern: "^[a-z0-9][a-z0-9-]*$" }, name: { type: "string" }, schedule: { type: "string", pattern: "^RRULE:" },
           prompt: { type: "string" }, command: { type: "string" }, profile: { type: "string" },
-          workspace: { enum: ["local", "worktree"] }, enabled: { type: "boolean" },
+          workspace: { enum: ["local", "worktree"] }, continues: { type: "boolean" }, enabled: { type: "boolean" },
         },
       },
     },

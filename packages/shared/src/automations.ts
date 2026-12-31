@@ -36,6 +36,7 @@ export interface AutomationView {
   command?: string;
   profile?: string;
   workspace?: "local" | "worktree";
+  continues?: boolean;
   enabled: boolean;
   source: Provenance;
   /** Where its threads go. Absent for yours, which run in the Inbox. */
@@ -61,8 +62,10 @@ export function readAutomation(automation: AutomationConfig): { ok: true; rule: 
 }
 
 /** What a run sends: the prompt, or the command as the person would type it. */
-export function automationMessage(automation: AutomationConfig): string {
-  if (automation.prompt?.trim()) return automation.prompt.trim();
+export function automationMessage(automation: AutomationConfig, since?: string): string {
+  const prompt = automation.prompt?.trim();
+  // Days off, a failed run and a computer that was asleep all make "since yesterday" wrong.
+  if (prompt) return since ? `${prompt}\n\nThe last run of this that finished began ${new Date(since).toLocaleString(undefined, { dateStyle: "full", timeStyle: "short" })}. If you are asked for what is new, start from there.` : prompt;
   const command = (automation.command ?? "").trim();
   return command.startsWith("/") ? command : `/${command}`;
 }
@@ -76,6 +79,8 @@ export interface AutomationDraft {
   prompt: string;
   /** Only for a project's automation; the Inbox has no repository. */
   workspace?: "worktree";
+  /** Go on in the last run's conversation. */
+  continues?: true;
 }
 
 export interface AutomationCreateInput {
@@ -92,7 +97,7 @@ export function automationFromDraft(draft: AutomationDraft): { ok: true; automat
   const prompt = draft.prompt.trim();
   if (!prompt) return { ok: false, message: "Write what it should send." };
   const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "automation";
-  const automation: AutomationConfig = { id, name, schedule: draft.schedule.trim(), prompt, ...(draft.workspace ? { workspace: draft.workspace } : {}), enabled: true };
+  const automation: AutomationConfig = { id, name, schedule: draft.schedule.trim(), prompt, ...(draft.workspace ? { workspace: draft.workspace } : {}), ...(draft.continues ? { continues: true } : {}), enabled: true };
   const read = readAutomation(automation);
   return read.ok ? { ok: true, automation } : { ok: false, message: read.message };
 }
@@ -135,6 +140,8 @@ export function scheduleChoice(schedule: string): ScheduleChoice | undefined {
 export interface AutomationChange extends Partial<Pick<AutomationDraft, "name" | "schedule" | "prompt">> {
   /** Whether each run gets its own worktree. */
   worktree?: boolean;
+  /** Whether each run goes on in the last one's conversation. */
+  continues?: boolean;
 }
 
 /** What the form changes about an automation already in a settings file. Everything else in its entry is kept. */

@@ -209,6 +209,7 @@ function timesOn(rule: RRule, day: Date, anchor: Date): Date[] {
   const hours = rule.byHour.length > 0 ? rule.byHour : sub ? range(24) : [anchor.getHours()];
   const minutes = rule.byMinute.length > 0 ? rule.byMinute : rule.freq === "MINUTELY" ? range(60) : [anchor.getMinutes()];
   const dayDiff = utcDays(day) - utcDays(anchor);
+  const frequent = sub && rule.byHour.length === 0 && rule.interval <= (rule.freq === "HOURLY" ? 1 : 60);
   const out: Date[] = [];
   for (const hour of hours) {
     if (rule.freq === "HOURLY" && (dayDiff * 24 + hour - anchor.getHours()) % rule.interval !== 0) continue;
@@ -221,9 +222,12 @@ function timesOn(rule: RRule, day: Date, anchor: Date): Date[] {
       // A wall-clock time skipped by a daylight-saving change does not occur.
       if (time.getHours() !== hour || time.getMinutes() !== minute) continue;
       out.push(time);
+      // The hour the clocks go back over comes twice, and a rule that counts minutes or every hour goes on through it.
+      const again = new Date(time.getTime() + 60 * 60_000);
+      if (frequent && again.getHours() === hour) out.push(again);
     }
   }
-  return out;
+  return frequent ? out.sort((a, b) => a.getTime() - b.getTime()) : out;
 }
 
 function range(n: number): number[] {

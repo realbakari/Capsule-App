@@ -141,6 +141,13 @@ describe("daylight saving", () => {
     expect(nextOccurrence(nightly, at(3, 7, 3))).toEqual(at(3, 9, 2, 30));
   });
 
+  it("goes on through the hour that comes twice, but gives a daily time once", () => {
+    const first = at(11, 1, 1, 55);
+    expect(nextOccurrence(rule("FREQ=MINUTELY;INTERVAL=5"), first)!.getTime() - first.getTime()).toBe(5 * 60_000);
+    expect(occurrencesBetween(rule("FREQ=HOURLY;BYMINUTE=0"), at(11, 1, 0, 30), at(11, 1, 3, 30), 10)).toHaveLength(4);
+    expect(occurrencesBetween(rule("FREQ=DAILY;BYHOUR=1;BYMINUTE=30"), at(11, 1, 0), at(11, 1, 5), 10)).toHaveLength(1);
+  });
+
   it("keeps a daily time on the wall clock across the change", () => {
     expect(nextOccurrence(rule("FREQ=DAILY;BYHOUR=9"), at(3, 7, 10))).toEqual(at(3, 8, 9));
   });

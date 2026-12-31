@@ -36,8 +36,9 @@ export interface AutomationHost {
   read(key: string): string | undefined;
   write(key: string, value: string): void;
   keys(prefix: string): string[];
-  /** Start a thread and send its first message. `created` is called as soon as the thread exists. */
-  start(entry: AutomationEntry, at: Date, created: (sessionId: string) => void): Promise<{ sessionId: string; runId: string }>;
+  /** Start a thread, or continue `last`, and send its message. `created` is called as soon as the thread exists. */
+  /** `last` is the conversation to go on in, and `since` when the last run that finished began. */
+  start(entry: AutomationEntry, at: Date, created: (sessionId: string) => void, last?: string, since?: string): Promise<{ sessionId: string; runId: string }>;
   runStatus(runId: string): RunStatus | undefined;
   emit(): void;
   record(run: CustomizationRunRecord): void;
@@ -49,6 +50,10 @@ interface StoredState {
   /** Every occurrence up to here is accounted for: run, skipped or missed. */
   checkedAt: string;
   lastRun?: AutomationLastRun;
+  /** When the last run that finished began. A failed or missed one leaves it, so nothing in between is lost. */
+  completedAt?: string;
+  /** Where the last run went, and the profile and workspace it was set up with. */
+  thread?: { sessionId: string; setup: string };
   skippedAt?: string;
   missed?: AutomationMissed;
 }
@@ -199,6 +204,7 @@ export class AutomationScheduler {
         ...(automation.command ? { command: automation.command } : {}),
         ...(automation.profile ? { profile: automation.profile } : {}),
         ...(automation.workspace ? { workspace: automation.workspace } : {}),
+        ...(automation.continues ? { continues: true } : {}),
         enabled,
         source: entry.source,
         ...(entry.projectId ? { projectId: entry.projectId } : {}),
@@ -214,14 +220,19 @@ export class AutomationScheduler {
   private async fire(entry: AutomationEntry, trigger: AutomationLastRun["trigger"], created?: (sessionId: string) => void): Promise<AutomationLastRun> {
     this.starting.add(entry.key);
     const startedAt = new Date(this.now);
+    const { continues, profile, workspace } = entry.automation;
+    const setup = JSON.stringify([profile, workspace]);
+    const before = this.load(entry.key), thread = before?.thread;
+    const completedAt = before?.lastRun?.status === "completed" ? before.lastRun.at : before?.completedAt;
     let last: AutomationLastRun = { at: startedAt.toISOString(), trigger, status: "running" };
-    this.patch(entry.key, { lastRun: last });
+    this.patch(entry.key, { lastRun: last, completedAt });
     this.host.emit();
     try {
       const { sessionId, runId } = await this.host.start(entry, startedAt, (sessionId) => {
         last = { ...last, sessionId };
+        this.patch(entry.key, { thread: { sessionId, setup } });
         created?.(sessionId);
-      });
+      }, continues && thread?.setup === setup ? thread.sessionId : undefined, completedAt);
       last = { ...last, sessionId, runId };
       const status = this.host.runStatus(runId);
       if (status && ENDED_RUN_STATUSES.has(status)) last = finished(last, status, new Date(this.now));

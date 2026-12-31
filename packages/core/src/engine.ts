@@ -750,7 +750,7 @@ export class CapsuleEngine {
     read: (key) => this.repos.getSetting(key),
     write: (key, value) => this.repos.setSetting(key, value),
     keys: (prefix) => this.repos.listSettingKeys(prefix),
-    start: (entry, at, created) => this.startAutomationThread(entry, at, created),
+    start: (entry, at, created, last, since) => this.startAutomationThread(entry, at, created, last, since),
     runStatus: (runId) => this.repos.getRun(runId)?.status,
     emit: () => { if (!this.stopped) this.events.emit("state", { command: "automations-updated" }); },
     record: (run) => this.config.recordRun(run),
@@ -5036,7 +5036,7 @@ export class CapsuleEngine {
   }
 
   /** An automation's run: a new thread titled with its name and time, unread once it finishes until someone opens it. */
-  private async startAutomationThread(entry: AutomationEntry, at: Date, created: (sessionId: string) => void): Promise<{ sessionId: string; runId: string }> {
+  private async startAutomationThread(entry: AutomationEntry, at: Date, created: (sessionId: string) => void, lastId?: string, since?: string): Promise<{ sessionId: string; runId: string }> {
     const project = entry.projectId ? this.requireProject(entry.projectId) : this.inbox();
     if (!project) throw new Error("There is no Inbox to put this automation's conversation in.");
     const when = at.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -5049,7 +5049,7 @@ export class CapsuleEngine {
     this.patchSession(session, { automationId: entry.key });
     created(session.id);
     this.events.emit("state", { command: "sessions-updated" });
-    const { run } = await this.sendMessage({ sessionId: session.id, content: automationMessage(entry.automation), automatic: true });
+    const { run } = await this.sendMessage({ sessionId: session.id, content: automationMessage(entry.automation, since), automatic: true, scheduled: true });
     return { sessionId: session.id, runId: run.id };
   }
 
@@ -5100,6 +5100,7 @@ export class CapsuleEngine {
       // A command left as it was stays a command.
       ...(prompt === sent ? {} : { prompt, command: undefined }),
       ...(entry.projectId && change.worktree !== undefined ? { workspace: change.worktree ? "worktree" as const : undefined } : {}),
+      ...(change.continues === undefined ? {} : { continues: change.continues || undefined }),
     } });
     this.applyConfigChange();
     this.automations.tick();

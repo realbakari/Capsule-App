@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { AutomationConfig, CustomizationRunRecord, RunStatus } from "@capsule/shared";
+import { automationMessage, type AutomationConfig, type CustomizationRunRecord, type RunStatus } from "@capsule/shared";
 import { AutomationScheduler, type AutomationEntry, type AutomationHost } from "./automations.js";
 
 const EVERY_FIVE: AutomationConfig = { id: "beat", name: "Beat", schedule: "RRULE:FREQ=MINUTELY;INTERVAL=5", prompt: "Say the time." };
@@ -55,6 +55,22 @@ describe("automation scheduler", () => {
     expect(scheduler.views()[0]!.lastRun).toMatchObject({ status: "running" });
     answer();
     await done;
+  });
+
+  it("tells a run when the last one that finished began, whatever failed in between", async () => {
+    const h = harness();
+    const since: Array<string | undefined> = [], start = h.host.start;
+    h.host.start = (entry, at, created, last, from) => { since.push(from); return start(entry, at, created); };
+    const scheduler = h.make();
+    const first = await scheduler.runNow("user:beat");
+    scheduler.runEnded("run-1", "completed");
+    h.advance(5);
+    await scheduler.runNow("user:beat");
+    scheduler.runEnded("run-2", "failed");
+    await scheduler.runNow("user:beat");
+    expect(since).toEqual([undefined, first.at, first.at]);
+    expect(automationMessage(EVERY_FIVE, first.at)).toMatch(/^Say the time\.\n\nThe last run of this that finished began .*2026/u);
+    expect(automationMessage({ ...EVERY_FIVE, prompt: undefined, command: "triage" }, first.at)).toBe("/triage");
   });
 
   it("anchors a new automation when first seen and runs it at its next occurrence, once", async () => {

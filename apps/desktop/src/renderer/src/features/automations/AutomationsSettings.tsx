@@ -15,7 +15,7 @@ const EXAMPLE = `"automations": [
     "id": "triage-issues",
     "name": "Triage new issues",
     "schedule": "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=9;BYMINUTE=0",
-    "prompt": "Triage the issues opened since yesterday."
+    "prompt": "Triage the issues opened since the last run."
   }
 ]`;
 
@@ -75,7 +75,7 @@ export function AutomationsSettings() {
 
   return (
     <div className="card commands-card automations-card">
-      <p className="muted">A prompt or command Capsule sends on a schedule while it is open. Each run is a new conversation, unread until you open it.</p>
+      <p className="muted">A prompt or command Capsule sends on a schedule while it is open. Each run starts a new conversation, unless you have it continue the last.</p>
       <SettingRow label="Schedule a prompt" hint={automations.length || pending.length ? "Runs go to the Inbox, or to the project you choose." : "No automations yet. Runs go to the Inbox, or to the project you choose."}>
         <button type="button" className="chip" disabled={!desktop || form !== undefined} title={unavailable} onClick={() => setForm("")}>New automation</button>
       </SettingRow>
@@ -155,7 +155,7 @@ export function AutomationsSettings() {
       )}
       <details className="advanced">
         <summary>Write one by hand</summary>
-        <p className="muted">For a schedule the form does not offer, or a profile, add an entry under <code>automations</code> in a settings file. <code>schedule</code> is a recurrence rule in your computer's local time.</p>
+        <p className="muted">For a schedule the form does not offer, or a profile, add an entry under <code>automations</code> in a settings file. <code>schedule</code> is a recurrence rule in your computer’s local time.</p>
         <pre className="automation-example">{EXAMPLE}</pre>
       </details>
       <details className="advanced">
@@ -209,12 +209,13 @@ function AutomationForm({ editing, projectName, projectId, onClose, onRemove, op
   const { api, git, setConfirm } = useWorkspace();
   const known = editing && scheduleChoice(editing.schedule);
   /* Only what the person changed is kept here. The rest follows the file, which can change while this is open. */
-  const [typed, setTyped] = useState<{ name?: string; prompt?: string; timing?: Timing; worktree?: boolean }>({});
+  const [typed, setTyped] = useState<{ name?: string; prompt?: string; timing?: Timing; worktree?: boolean; continues?: boolean }>({});
   const name = typed.name ?? editing?.name ?? "";
   const prompt = typed.prompt ?? (editing ? automationMessage(editing) : "");
   const timing = typed.timing ?? timingOf(known, Boolean(editing));
   const { when, time, day, every } = timing;
   const worktree = typed.worktree ?? editing?.workspace === "worktree";
+  const continues = typed.continues ?? editing?.continues ?? false;
   const type = (change: typeof typed) => setTyped((current) => ({ ...current, ...change }));
   const setTiming = (change: Partial<Timing>) => type({ timing: { ...timing, ...change } });
   const [where, setWhere] = useState<"user" | "local">(projectId ? "local" : "user");
@@ -231,12 +232,13 @@ function AutomationForm({ editing, projectName, projectId, onClose, onRemove, op
   const next = sameSchedule ? editing.nextRunAt : editing && (!editing.enabled || when === "minutes") ? undefined
     : parsed.ok ? nextOccurrence(parsed.rule, now, now)?.toISOString() : undefined;
   const offerWorktree = where === "local" && (git?.isRepo === true || editing?.workspace === "worktree");
-  const draft = { name, schedule, prompt, ...(offerWorktree && worktree ? { workspace: "worktree" as const } : {}) };
+  const draft = { name, schedule, prompt, ...(offerWorktree && worktree ? { workspace: "worktree" as const } : {}), ...(continues ? { continues: true as const } : {}) };
   const change: AutomationChange = editing ? {
     ...(name !== editing.name ? { name } : {}),
     ...(prompt !== automationMessage(editing) ? { prompt } : {}),
     ...(sameSchedule ? {} : { schedule }),
     ...(worktree !== (editing.workspace === "worktree") ? { worktree } : {}),
+    ...(continues !== (editing.continues ?? false) ? { continues } : {}),
   } : {};
 
   const touched = editing ? Object.keys(change).length > 0 : Boolean(name.trim() || prompt.trim());
@@ -266,7 +268,7 @@ function AutomationForm({ editing, projectName, projectId, onClose, onRemove, op
       </label>
       <label>
         <span>Message</span>
-        <textarea className="field" rows={3} value={prompt} placeholder="Triage the issues opened since yesterday and list the ones that need me. A /command works too."
+        <textarea className="field" rows={3} value={prompt} placeholder="Triage the issues opened since the last run and list the ones that need me. A /command works too."
           onChange={(event) => type({ prompt: event.target.value })}
           onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submit(); } }} />
       </label>
@@ -312,16 +314,20 @@ function AutomationForm({ editing, projectName, projectId, onClose, onRemove, op
           </select>
         </label>}
       </div>
+      <label className="automation-form-check">
+        <input type="checkbox" checked={continues} onChange={(event) => type({ continues: event.target.checked })} />
+        <span>Continue in the same conversation each time</span>
+      </label>
       {offerWorktree && (
         <label className="automation-form-check">
           <input type="checkbox" checked={worktree} onChange={(event) => type({ worktree: event.target.checked })} />
-          <span>Give each run its own worktree</span>
+          <span>{continues ? "Work in its own worktree" : "Give each run its own worktree"}</span>
         </label>
       )}
       <p className="automation-form-preview" role="status">
         {parsed.ok ? `${sameSchedule ? editing.scheduleText : describeRRule(parsed.rule)}${next ? `. ${editing ? "Next" : "First"} run ${automationWhen(next)}` : ""}.` : parsed.message}
         {" "}{editing ? editing.source.scope === "project" ? "The project shares this one. Saving keeps your version in your local settings, so your teammates’ stays as it is." : null
-          : where === "user" ? "Saved in your settings file." : `Saved in ${projectName}'s local settings, which only you use.`}
+          : where === "user" ? "Saved in your settings file." : `Saved in ${projectName}’s local settings, which only you use.`}
       </p>
       {error && <p className="commands-card-error" role="alert">{error}</p>}
       <div className="automation-form-actions">
