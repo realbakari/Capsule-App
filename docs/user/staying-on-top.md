@@ -106,7 +106,7 @@ Some agents, such as Kimi, say that they started a subagent in the background bu
 not when it ends. For those, the conversation says the work may have been cut off.
 
 Quitting ends this work, and Capsule asks first. **Keep computer awake** in
-**Settings > General** stops the computer from sleeping while it runs.
+**Settings > General** stops the computer from sleeping while it runs, and while your phone is connected.
 
 ## After a restart
 

@@ -329,6 +329,15 @@ describe("a phone that was here before", () => {
     } finally { await server.stop(); }
   });
 
+  it("does not tell a phone that was slow to sign in that its pairing ended", async () => {
+    const server = await startRemoteServer({ serveDir: tmpdir(), reach: "loopback", tls: identity, signInMs: 50, invoke: async () => null, subscribe: () => () => {} });
+    try {
+      const port = Number(new URL(server.pair(["read"], "phone")).searchParams.get("port"));
+      const socket = new WebSocket(`wss://127.0.0.1:${port}/rpc`, { rejectUnauthorized: false });
+      expect(await new Promise((resolve) => { socket.on("close", resolve); })).toBe(4408);
+    } finally { await server.stop(); }
+  });
+
   it("stops without waiting for a device that went silent", async () => {
     const server = await startRemoteServer({ serveDir: tmpdir(), reach: "loopback", tls: identity, farewellMs: 100, invoke: async () => null, subscribe: () => () => {} });
     const code = new URL(server.pair(["read"], "phone")), port = Number(code.searchParams.get("port"));

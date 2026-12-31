@@ -85,7 +85,7 @@ export const SETTINGS_SCHEMA: Record<FileSettingKey, SettingSpec> = {
   autoResumeOnLimit: bool("Resume a turn stopped by a usage limit when the limit resets."),
   bounceDockOnAttention: bool("Bounce the Dock icon when a conversation needs you."),
   showMenuBarExtra: bool("Show Capsule in the menu bar."),
-  keepAwakeWhileRunning: bool("Keep the Mac awake while a turn runs."),
+  keepAwakeWhileRunning: bool("Keep the Mac awake while a turn runs or a phone is connected."),
   autoDownloadUpdates: bool("Download updates in the background."),
   archiveInactiveAfter: oneOf(["never", "1d", "7d", "30d"], "Archive conversations left alone this long."),
   branchPrefix: text("Prefix for branches Capsule creates.", "both"),

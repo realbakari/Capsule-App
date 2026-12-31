@@ -56,6 +56,8 @@ export interface RemoteServerOptions {
   localName?: string;
   /** How often a silent device is checked for. Tests shorten it. */
   heartbeatMs?: number;
+  /** How long a device has to say who it is. Tests shorten it. */
+  signInMs?: number;
   /** How long a device has to answer when the server stops. Tests shorten it. */
   farewellMs?: number;
   /** Shown on the phone as the computer's name. */
@@ -396,9 +398,10 @@ export async function startRemoteServer(
      * is written to every log and history the request passes through, and this
      * one is a bearer credential.
      */
+    // Not 4401: a device that was slow, or whose words waited while this computer slept, is still paired and may try again.
     const authTimer = setTimeout(() => {
-      if (!session) socket.close(4401, "unauthenticated");
-    }, 3_000);
+      if (!session) socket.close(4408, "signing in took too long");
+    }, options.signInMs ?? 10_000);
 
     let unsubscribe: (() => void) | undefined;
     let expiryTimer: ReturnType<typeof setTimeout> | undefined;

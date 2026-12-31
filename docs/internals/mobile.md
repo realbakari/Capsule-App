@@ -23,6 +23,9 @@ uses.
   protocol number, because the web page needs an exact match on the number.
 - Close code 4401 ends the pairing. The app stops retrying and asks the user to
   pair again.
+- Close code 4408 says the phone did not sign in within 10 s. It is still paired and tries
+  again. It was 4401 after 3 s once, so a slow link, or a computer that slept in between,
+  read as a pairing that had ended.
 - Which channels a pairing may call is decided in
   `packages/shared/src/ipc-scopes.ts`, on the desktop.
 - A call times out after 30 s, a patch after 45 s, and a commit or push after

@@ -1375,7 +1375,9 @@ const awake = new AwakeHold({
 });
 
 function applyKeepAwake(settings?: CapsuleSettings): void {
-  awake.update(Boolean(settings?.keepAwakeWhileRunning), desktopHasWork());
+  // A phone lets go soon after its app is left, so one that is connected is in use.
+  const phone = !shutdown.started && remoteAccess.handle?.sessions().some((session) => session.transport === "phone" && session.connected);
+  awake.update(Boolean(settings?.keepAwakeWhileRunning), Boolean(phone) || desktopHasWork());
 }
 
 function applyMenuBar(settings?: CapsuleSettings): void {
@@ -1465,6 +1467,7 @@ const terminalAccess = new TerminalAccess({
  */
 function remoteChanged(): void {
   activity.devices({ reach: remoteAccess.reach, devices: remoteAccess.handle?.sessions() });
+  applyKeepAwake(engine?.getSettings());
   send(IPC_EVENTS.state, { command: "remote-updated" });
 }
 

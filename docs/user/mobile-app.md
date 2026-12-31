@@ -70,7 +70,7 @@ Swipe a conversation to pin it, mark it read, settle it, snooze it or archive it
 
 The app can notify you about approvals, questions and finished turns. Choose what arrives in **Settings**. You can answer an approval from the notification after you unlock the phone.
 
-Notifications arrive while the app is open, for a short time after you leave it, and when iOS lets it check in the background. **They do not arrive while the app is fully closed.**
+Notifications arrive while the app is open, for a short time after you leave it, and when iOS lets it check in the background. iOS decides when that is, so one can come a quarter of an hour late or more. **They do not arrive while the app is fully closed.**
 
 A Live Activity shows a running turn on the Lock Screen. iOS starts one only while the app is open. The Capsule widget lists what needs you and updates when the app hears from your computer.
 
@@ -83,7 +83,7 @@ A Live Activity shows a running turn on the Lock Screen. iOS starts one only whi
 
 ## When the connection drops
 
-The app reconnects by itself. **Retry now** tries at once. While offline, it shows its saved copy of your recent conversations.
+The app reconnects by itself. **Retry now** tries at once. The phone disconnects shortly after you leave the app, and when your computer sleeps. **Keep computer awake** in Capsule’s settings on the computer keeps it awake while an agent works or your phone is connected. It cannot while a laptop’s lid is closed. While offline, it shows its saved copy of your recent conversations.
 
 | You see | What to do |
 | --- | --- |

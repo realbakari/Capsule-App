@@ -307,7 +307,7 @@
     },
     "keepAwakeWhileRunning": {
       "type": "boolean",
-      "description": "Keep the Mac awake while a turn runs. User settings only."
+      "description": "Keep the Mac awake while a turn runs or a phone is connected. User settings only."
     },
     "autoDownloadUpdates": {
       "type": "boolean",
