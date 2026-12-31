@@ -72,7 +72,10 @@ A member reaches the channel with `channel_read`, `channel_post`, `channel_tasks
 `channel_members` on the `capsule-channel` server. Passing `finish_task` on `channel_post`
 posts the report in the task's thread and marks the task done in one step (allowed for the
 owner or the agent that asked). Each channel wake also ends with one line listing that
-agent's own open task numbers. The server's token decides whose words a message is. A
+agent's own open task numbers. `channel_members`, and the answer to a post that names
+someone, say when that agent's account is known to have reached its usage limit and until
+when. It is told and not enforced, and an agent on a Gateway is left out, since its account
+is another one. The server's token decides whose words a message is. A
 channel member cannot use the team board.
 
 `channel_read` returns what the member has not been given: the oldest 30 first, without its

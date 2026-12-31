@@ -243,6 +243,14 @@ it("lists Claude's reported limits, and gives a turn that hit one its reset time
   await vi.waitFor(() => expect(engine.getRun(sent.run.id)?.status).toBe("failed"));
   expect(engine.providerUsage()).toEqual([expect.objectContaining({ sessionId: f.session.id, report: expect.objectContaining({ providerId: "claude", weekly: expect.objectContaining({ usedPercent: 100 }) }) })]);
   expect(engine.getRun(sent.run.id)?.error).toMatch(/^You've hit your limit\. Resets on .+\.$/u);
+
+  // The account is the same in every conversation, so agents that work with Claude are told before they hand it work.
+  const { channel } = await engine.createChannel({ name: "launch", topic: "", members: [{ projectId: f.session.projectId, harnessId: "claude" }, { projectId: f.session.projectId, harnessId: "codex" }] });
+  const codex = channel.members[1]!.sessionId;
+  const { data } = await engine.callTeamTool(codex, "channel_members", {});
+  expect(data).toMatchObject([{ name: "claude", limit: expect.stringMatching(/^Usage limit reached until .+/u) }, { name: "codex" }]);
+  expect((data as object[])[1]).not.toHaveProperty("limit");
+  expect((await engine.callTeamTool(codex, "channel_post", { text: "@claude please review" })).detail).toMatch(/@claude will get a turn\. @claude: Usage limit reached until .+, so its turn may fail\./u);
 });
 
 it("stops only the message that waits for Claude's own report", async () => {

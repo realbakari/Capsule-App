@@ -1,5 +1,6 @@
 import {
   ellipsis,
+  formatResetTime,
   channelBrief, channelNews, channelWakePrompt, createId, isChannel, memberName, readMentions, readWake, sender, teamBrief, wakeMessageSeqs, wakePrompt,
   TEAM_BOARD_PAGE, TEAM_MAX, TEAM_MESSAGE_LIMIT, TEAM_WAKE_LIMIT,
   type ChannelNews, type FollowUpBehavior, type HarnessId, type Project, type Run, type Session, type StartTeamInput, type Team, type TeamCandidate,
@@ -40,6 +41,8 @@ export interface TeamHost {
   /** Put a wake in the conversation's queue, in place of one already waiting. False when the queue is held, so it stays there. */
   queueWake(sessionId: string, content: string, /** The person is behind it, so a queue held after a failure goes too. */ release: boolean): boolean;
   dropWake(sessionId: string): void;
+  /** When the account this conversation's agent uses has allowance again, while it is known to have none. */
+  limitedUntil?(sessionId: string): number | undefined;
   wakeWaiting(sessionId: string): boolean;
   /** Whether a person's channel message may join this conversation's running turn right now. */
   canSteer?(sessionId: string, followUps?: FollowUpBehavior): boolean;
@@ -204,7 +207,7 @@ export class Teams {
     if (!team || !me || isChannel(team)) return NO_TEAM;
     if (name === "list_team") {
       const states = this.states(team);
-      return { ok: true, detail: `You are @${me.name}.`, data: team.members.map((member, index) => ({ name: member.name, lead: index === 0, ...(member.role ? { role: member.role } : {}), state: states[member.sessionId] })) };
+      return { ok: true, detail: `You are @${me.name}.`, data: team.members.map((member, index) => ({ name: member.name, lead: index === 0, ...(member.role ? { role: member.role } : {}), state: states[member.sessionId], ...this.limit(member) })) };
     }
     if (name === "read_messages") {
       const unread = this.unread(team, me);
@@ -232,7 +235,14 @@ export class Teams {
     if (!named.length) return mentions.includes("you") ? "The person sees it, and their answer starts a turn." : "Nobody was named, so nobody gets a turn for it.";
     if (paused) return paused;
     const woken = named.filter((item) => !stuck.some((other) => other.name === item));
-    return [...(woken.length ? [`${woken.map((item) => `@${item}`).join(", ")} will get a turn.`] : []), ...stuck.map(stuckLine)].join(" ");
+    const limited = this.require(teamId).members.flatMap((member) => woken.includes(member.name) ? Object.values(this.limit(member)).map((limit) => `@${member.name}: ${limit}, so its turn may fail.`) : []);
+    return [...(woken.length ? [`${woken.map((item) => `@${item}`).join(", ")} will get a turn.`] : []), ...limited, ...stuck.map(stuckLine)].join(" ");
+  }
+
+  /** Said to agents, so that one does not hand work to a colleague who cannot do it now. */
+  limit(member: TeamMember): { limit?: string } {
+    const until = this.host.limitedUntil?.(member.sessionId);
+    return until ? { limit: `Usage limit reached until ${formatResetTime(new Date(until))}` } : {};
   }
 
   /** A member's turn is over. One that said nothing on the board is reported to the lead, so work is never lost in silence. */

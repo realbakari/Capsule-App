@@ -6,7 +6,7 @@ import { checkRun } from "./run-verification.js";
 import { checkedLine } from "./git-text.js";
 import { FolderActivity, folderKey, foldersOverlap } from "./folder-activity.js";
 import { directAttachmentProblem, isAgentCommand, trimMessage, mcpDelivery, notesForAgent, ownToolKind, ownToolQuestion, isChannel, readableToolName, readWake, wakeMessageSeqs, type ChannelOp, type ChannelPage, type ChannelView, type CreateChannelInput, type TeamMessage, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type ToolStatus, type VerificationResult, type LogNote, withoutApostrophes } from "@capsule/shared";
-import { ACTIVE_RUN_STATUSES, commandLoss, type CommandReach, describeDecision, ENDED_RUN_STATUSES, requestedTool, relaysOthers, rulesForRequest, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
+import { ACTIVE_RUN_STATUSES, commandLoss, type CommandReach, describeDecision, ENDED_RUN_STATUSES, limitResetsAt, requestedTool, relaysOthers, rulesForRequest, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
 import { cleanReply, failureText, localTimings, TextBudget, OUTPUT_LIMIT_ERROR, foldText, searchSessionTitles, searchTerms } from "@capsule/shared";
 import type { FollowUpOp, FollowUps } from "@capsule/shared";
 import type { ApplyResult, WorktreeApplyStatus } from "@capsule/shared";
@@ -3035,6 +3035,12 @@ export class CapsuleEngine {
       },
       wakeWaiting: (sessionId) => Boolean(waiting(sessionId)),
       canSteer,
+      limitedUntil: (sessionId) => {
+        const session = this.repos.getSession(sessionId);
+        // On a Gateway the agent is signed in on another computer, with another account.
+        if (!session?.harnessId || this.harnessRoute(session, session.harnessId) !== "direct") return undefined;
+        return limitResetsAt(this.providerUsage().find(({ report }) => report.providerId === session.harnessId)?.report, Date.now());
+      },
       steerWake: async (sessionId, content) => {
         const run = this.speakingRun(sessionId);
         if (!run || !canSteer(sessionId, "steer")) return undefined;

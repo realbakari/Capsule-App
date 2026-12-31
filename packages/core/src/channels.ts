@@ -140,7 +140,7 @@ export class Channels {
     switch (name) {
       case "channel_members": {
         const states = this.teams.states(channel);
-        return { ok: true, detail: `You are @${me.name} in #${channel.name}.`, data: channel.members.map((member) => ({ name: member.name, ...(member.harnessId ? { agent: member.harnessId } : {}), ...(member.projectId ? { project: this.host.projectName(member.projectId) } : {}), ...(member.role ? { role: member.role } : {}), state: states[member.sessionId] })) };
+        return { ok: true, detail: `You are @${me.name} in #${channel.name}.`, data: channel.members.map((member) => ({ name: member.name, ...(member.harnessId ? { agent: member.harnessId } : {}), ...(member.projectId ? { project: this.host.projectName(member.projectId) } : {}), ...(member.role ? { role: member.role } : {}), state: states[member.sessionId], ...this.teams.limit(member) })) };
       }
       case "channel_read": return this.readAs(channel, me, args);
       case "channel_post": {

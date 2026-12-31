@@ -95,7 +95,7 @@ export function ownToolQuestion(tool: { server: string; tool: string } | undefin
 }
 
 /** Someone in a channel, as `channel_members` tells it. */
-export interface ChannelPerson { name: string; agent?: HarnessId; project?: string; role?: string; state?: string }
+export interface ChannelPerson { name: string; agent?: HarnessId; project?: string; role?: string; state?: string; /** Why it may not be able to work now. */ limit?: string }
 /** One message, as `channel_read` tells it, or a task, as `channel_tasks` does. */
 export interface ChannelLine { number: number; thread?: number; from: string; text: string; at?: string; task?: string; result?: string }
 /** Ends the answer to a post that names an agent. It is for agents, so a person is not shown it. */
@@ -124,7 +124,7 @@ export function readChannelAnswer(title: string, output: string | undefined): Ch
   try { rows = (output.slice(at).match(ROW) ?? []).map((row) => JSON.parse(row) as Record<string, unknown>); } catch { return undefined; }
   const text = (value: unknown) => typeof value === "string" && value ? value : undefined;
   const agent = (value: unknown) => { const id = text(value); return isHarnessId(id) ? id : undefined; };
-  const people = rows.flatMap((row): ChannelPerson[] => text(row.name) ? [{ name: text(row.name)!, agent: agent(row.agent), project: text(row.project), role: text(row.role), state: text(row.state) }] : []);
+  const people = rows.flatMap((row): ChannelPerson[] => text(row.name) ? [{ name: text(row.name)!, agent: agent(row.agent), project: text(row.project), role: text(row.role), state: text(row.state), limit: text(row.limit) }] : []);
   const lines = rows.flatMap((row): ChannelLine[] => typeof row.number === "number" && text(row.from) ? [{ number: row.number, thread: typeof row.thread === "number" ? row.thread : undefined,
     from: text(row.from)!.replace(/^@/u, ""), text: text(row.text) ?? "", at: text(row.at), task: text((row.task as { state?: unknown } | undefined)?.state) ?? text(row.state), result: text(row.result) }] : []);
   const cut = !output.trimEnd().endsWith("]") || !output.slice(0, at).trimEnd().endsWith("[");

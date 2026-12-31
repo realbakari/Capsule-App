@@ -19,9 +19,9 @@ export function ChannelAnswerCard({ answer: { me, people, posted, lines = [], cu
   const channel = channels?.find((view) => view.channel.members.some((member) => member.sessionId === session?.id))?.channel;
   const members = channel?.members ?? [];
   if (people) return <ul className="activity-step-body activity-step-card channel-answer">
-    {people.map(({ name, agent, project, role, state }) => <li key={name} className="channel-answer-row">
+    {people.map(({ name, agent, project, role, state, limit }) => <li key={name} className="channel-answer-row">
       <Face name={name} members={agent ? [{ name, harnessId: agent, sessionId: "", readTo: 0 }] : members} />
-      <span className="channel-answer-who"><b>{name}</b>{name === me ? <em>This agent</em> : null}<small>{[project, role].filter(Boolean).join(" · ")}</small></span>
+      <span className="channel-answer-who"><b>{name}</b>{name === me ? <em>This agent</em> : null}<small>{[project, role, limit].filter(Boolean).join(" · ")}</small></span>
       {state ? <MemberState state={state as TeamMemberState} /> : null}
     </li>)}
   </ul>;
