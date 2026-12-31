@@ -122,8 +122,7 @@ export function ProjectView() {
                 type="button"
                 onClick={() => {
                   void (async () => {
-                    const paths = (await api.pickFiles()) as string[] | undefined;
-                    const iconPath = paths?.[0];
+                    const iconPath = (await api.pickProjectIcon(project.id)) as string | undefined;
                     if (iconPath) await patch({ iconPath });
                   })();
                 }}

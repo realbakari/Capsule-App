@@ -22,7 +22,11 @@ For a clone, pick the parent folder and choose **Clone and open**.
 A clone can **Continue in background**. If it fails and leaves a folder behind,
 Capsule names the folder and does not delete it.
 
-To give a project another name or icon, open it in **Settings > Projects**.
+Capsule uses the icon it finds in the project, such as a favicon, an app icon or
+a logo. To give a project another name or icon, open it in **Settings > Projects**.
+**Choose image** starts in the project's folder. **Automatic** goes back to the icon
+Capsule finds.
+
 **Inbox** is the name for conversations that have no project, so a folder called
 Inbox is added as **Inbox 2**.
 

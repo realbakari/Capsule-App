@@ -2263,7 +2263,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
 
   async function pickFilesToMention() {
     try {
-      const paths = await api.pickFiles() as string[] | undefined;
+      const paths = await api.pickFiles(project?.id) as string[] | undefined;
       if (!paths?.length) return;
       const first = paths[0];
       if (!first) return;

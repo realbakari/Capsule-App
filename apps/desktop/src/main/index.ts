@@ -181,7 +181,7 @@ import {
   maybeRecord,
   type LogNote,
 } from "@capsule/shared";
-import { readBoundedFile, readAgentProcesses } from "@capsule/filesystem";
+import { PROJECT_ICON_EXTENSIONS, readBoundedFile, readAgentProcesses } from "@capsule/filesystem";
 import { loadOrCreateTlsIdentity, phonePortFile, phoneSessionFile, startLocalAccess, startRemoteServer, type RemoteServerHandle } from "@capsule/remote";
 import { startPty, TerminalOutputFlow, type PtySession } from "@capsule/terminal";
 import { registerAgentStore } from "./agent-store";
@@ -1696,6 +1696,12 @@ async function pickPaths(options: Electron.OpenDialogOptions): Promise<string[]>
   return picked.canceled ? [] : picked.filePaths;
 }
 
+/** The project's folder to start in, or nothing: macOS then opens the last one used. */
+function startingIn(projectId: unknown): { defaultPath?: string } {
+  const folder = typeof projectId === "string" ? requireEngine().repos.getProject(projectId)?.workingDirectory : undefined;
+  return folder ? { defaultPath: folder } : {};
+}
+
 function registerIpc(): void {
   const handle = (channel: string, fn: (...args: unknown[]) => unknown, options: { withoutWorkspace?: boolean } = {}) => {
     const guarded = (...args: unknown[]) => {
@@ -2179,7 +2185,11 @@ function registerIpc(): void {
     });
     return folder;
   });
-  handle(IPC_CHANNELS.pickFiles, () => pickPaths({ title: "Open files", buttonLabel: "Open", properties: ["openFile", "multiSelections"] }));
+  handle(IPC_CHANNELS.pickFiles, (projectId) => pickPaths({ title: "Open files", buttonLabel: "Open", properties: ["openFile", "multiSelections"], ...startingIn(projectId) }));
+  handle(IPC_CHANNELS.pickProjectIcon, async (projectId) => {
+    const [picture] = await pickPaths({ title: "Choose an icon", buttonLabel: "Choose", properties: ["openFile"], filters: [{ name: "Images", extensions: PROJECT_ICON_EXTENSIONS }], ...startingIn(projectId) });
+    return picture;
+  });
   /*
    * Composer dictation. These stay out of the remote
    * handler map: only a page of Capsule's own may start the microphone,

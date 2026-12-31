@@ -105,6 +105,7 @@ export { readRemovalState, type MoveToTrash } from "./worktree-removal.js";
 export { restorePausedWorktree, savePausedWorktree } from "./pause-snapshot.js";
 export { availableBranchName, canReuseBranch, checkoutPullRequestLocally, trackPullRequest } from "./pull-request-checkout.js";
 export {
+  PROJECT_ICON_EXTENSIONS,
   readProjectIconDataUrl,
   resolveProjectIconPath,
 } from "./project-icons.js";

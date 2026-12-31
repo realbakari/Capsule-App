@@ -87,6 +87,7 @@ export const IPC_CHANNELS = {
   deleteProject: "capsule:deleteProject",
   pickDirectory: "capsule:pickDirectory",
   pickFiles: "capsule:pickFiles",
+  pickProjectIcon: "capsule:pickProjectIcon",
   validateAttachments: "capsule:validateAttachments",
   /* Writes the clipboard's image to a file so it can be attached. */
   saveClipboardImage: "capsule:saveClipboardImage",

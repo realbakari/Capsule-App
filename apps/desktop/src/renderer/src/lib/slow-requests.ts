@@ -6,7 +6,7 @@ export const SLOW_REQUEST_MS = 8_000;
  * or that show their own progress. A notice for them would be noise.
  */
 const WAITS_ON_PERSON = new Set([
-  "on", "pickDirectory", "pickFiles", "showContextMenu", "addOpenInApp",
+  "on", "pickDirectory", "pickFiles", "pickProjectIcon", "showContextMenu", "addOpenInApp",
   "startDictation", "finishDictation", "checkForUpdates", "usageSummary", "downloadUpdate", "installUpdate", "rendererReady",
 ]);
 

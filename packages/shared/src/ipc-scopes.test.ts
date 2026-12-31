@@ -74,6 +74,8 @@ describe("ipc scopes", () => {
       "cancelVerification",
       "writeFile",
       "pickDirectory",
+      "pickFiles",
+      "pickProjectIcon",
       "spawnHarness",
       "gitSubmitPullRequestReview",
       "writeGitText",

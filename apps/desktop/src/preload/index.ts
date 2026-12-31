@@ -383,7 +383,8 @@ const api = {
   copyFile: (projectId: string, sessionId: string | undefined, target: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.copyFile, projectId, sessionId, target) as Promise<void>,
   pickDirectory: () => ipcRenderer.invoke(IPC_CHANNELS.pickDirectory),
-  pickFiles: () => ipcRenderer.invoke(IPC_CHANNELS.pickFiles),
+  pickFiles: (projectId?: string) => ipcRenderer.invoke(IPC_CHANNELS.pickFiles, projectId),
+  pickProjectIcon: (projectId: string) => ipcRenderer.invoke(IPC_CHANNELS.pickProjectIcon, projectId),
   saveClipboardImage: () => ipcRenderer.invoke(IPC_CHANNELS.saveClipboardImage),
   saveImageAttachment: (png: Uint8Array): Promise<string> => ipcRenderer.invoke(IPC_CHANNELS.saveImageAttachment, png),
   saveTextAttachment: (text: string, name?: string): Promise<string> => ipcRenderer.invoke(IPC_CHANNELS.saveTextAttachment, text, name),
