@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
-import { CLEAR_OUTPUT_AFTER_DAYS, localTimings, type DiagnosticsSnapshot, type StorageUse } from "@capsule/shared";
+import { CLEAR_OUTPUT_AFTER_DAYS, formatLogEntry, localTimings, type DiagnosticsSnapshot, type StorageUse } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
 import { formatBytes } from "../../lib/process-metrics";
 import { useWorkspace } from "../../lib/workspace";
 import { copyText } from "../share/copy-text";
+import { ActivityLog } from "./ActivityLog";
 import { SettingRow } from "./controls";
 
 /*
  * What someone needs when something breaks: which build this is, whether the
- * optional Gateway is reachable, and Capsule's own recent log, in a form that
+ * optional Gateway is reachable, and what Capsule has been doing, in a form that
  * pastes into a bug report.
  */
+const REREAD_MS = 3_000;
+
 export function Troubleshooting() {
   const { api } = useWorkspace();
   const [snapshot, setSnapshot] = useState<DiagnosticsSnapshot>();
@@ -28,25 +31,29 @@ export function Troubleshooting() {
       return undefined;
     }
   }, [api]);
-  useEffect(() => { void read(); }, [read]);
+  /* It is written to while it is being read, so it keeps up. */
+  useEffect(() => {
+    void read();
+    const timer = setInterval(() => { if (document.visibilityState === "visible") void read(); }, REREAD_MS);
+    return () => clearInterval(timer);
+  }, [read]);
 
   async function copy() {
     setCopied(false);
     const next = await read();
     if (!next) return;
     try {
-      await copyText(JSON.stringify({ ...next, rendererPerformance: localTimings.snapshot() }, null, 2));
+      await copyText(JSON.stringify({ ...next, log: next.log?.map(formatLogEntry), rendererPerformance: localTimings.snapshot() }, null, 2));
       setCopied(true);
     } catch {
-      setError("Could not copy to the clipboard. Open Recent log below and copy it by hand.");
+      setError("Could not copy to the clipboard. Copy what you need from the log below.");
     }
   }
 
   const versions = snapshot && [`Capsule ${snapshot.capsuleVersion}`, snapshot.electronVersion && `Electron ${snapshot.electronVersion}`, snapshot.macosVersion && `macOS ${snapshot.macosVersion}`]
     .filter(Boolean).join(" · ");
-  const log = snapshot?.connectionLogs ?? [];
 
-  return (
+  return (<>
     <div className="card troubleshooting">
       <h3>Troubleshooting</h3>
       {error && <p role="alert" className="settings-keybind-error">{error}</p>}
@@ -55,7 +62,7 @@ export function Troubleshooting() {
         <p className="muted">{versions}<br />Gateway: {snapshot.gatewayStatus === "connected" ? "Connected." : "Not connected. It is optional: agents on this computer run without it."}</p>
         <SettingRow
           label="Diagnostics"
-          hint="These, timings and the last 200 log lines, for a bug report. The log can name your folders, so read it before you share it."
+          hint="These, timings and the log below, for a bug report. It can name your projects and folders, so read it first."
         >
           <div className="setting-inline settings-inline-tight">
             <button className="chip" type="button" onClick={() => void copy()}>Copy diagnostics</button>
@@ -63,15 +70,11 @@ export function Troubleshooting() {
           </div>
         </SettingRow>
         <StorageRow />
-        <details className="advanced troubleshooting-log">
-          <summary>Recent log{log.length ? ` · ${log.length} ${log.length === 1 ? "line" : "lines"}` : ""}</summary>
-          {log.length
-            ? <pre className="mono">{log.join("\n")}</pre>
-            : <p className="faint">Nothing logged since Capsule started.</p>}
-        </details>
       </>}
     </div>
-  );
+    {/* An older Capsule read from a newer page has no such list. */}
+    {snapshot?.log && <ActivityLog entries={snapshot.log} />}
+  </>);
 }
 
 /** Below this, rewriting the file would not be worth the pause. */

@@ -2,15 +2,27 @@
 
 **Settings → Diagnostics** helps you find out what went wrong and what to send in a bug report.
 
+| What you see | What to do |
+| --- | --- |
+| A turn failed | Open **What the agent reported** on it, then [report it](#report-a-problem) if the reason does not help. |
+| The agent does not stop | Wait a few seconds, then choose **Force stop**. See [During a turn](during-a-turn.md). |
+| **Opening your workspace…** stays on screen | Choose **Reload**. See [below](#when-capsule-does-not-open-your-workspace). |
+| The message box says a folder is missing | Choose **Find folder**. See [Projects](projects-and-previews.md#when-a-projects-folder-has-moved). |
+| **Details** has a dot | Git status could not be read. See [Review](review.md#when-git-status-cannot-be-read). |
+
 ## Report a problem
 
 1. On a failed turn, open **What the agent reported** for the agent's own messages.
-2. In **Settings → Diagnostics**, choose **Copy diagnostics**. The report has versions, connection state, timings, the last 200 log lines and the end of the log from before this launch.
+2. In **Settings → Diagnostics**, choose **Copy diagnostics**. The report has versions, connection state, timings, and the last 500 log lines, including those from before this launch.
 3. Read it before you share it. It can name your projects' folders, and an agent's error can quote its work.
 
 Capsule removes tokens, pairing links and sign-in details that it recognizes, writes your home folder as `~`, and does not log your prompts. It uploads nothing.
 
-The log is `logs/capsule.log` in Capsule's data folder, which on a Mac is inside Application Support in your Library. It holds up to 1 MB, plus one earlier file.
+## Read the log
+
+The **Log** in **Settings → Diagnostics** lists what Capsule did, newest first: each turn and how long it took, approvals and how they were answered, updates, devices that connect, and anything that did not work, with the reason. Choose a conversation's name to open it, search for a word, or choose **problems** to see only what went wrong.
+
+The file is `logs/capsule.log` in Capsule's data folder, which on a Mac is inside Application Support in your Library. It holds up to 1 MB, plus one earlier file.
 
 **Storage** shows how much space your conversations, attached files and pictures use. **Free up** appears when deleted conversations left space to give back.
 
@@ -42,7 +54,7 @@ If Capsule does not work because of a customization, [start without customizatio
 
 ## Usage coverage
 
-[Usage and limits](usage.md) reads local Claude Code and Codex transcripts. If yours are in a custom folder, set `CLAUDE_CONFIG_DIR` or `CODEX_HOME` in the environment that starts Capsule. Use an absolute path or one that starts with `~/`.
+[Usage and limits](usage.md) reads local Claude Code and Codex transcripts. If yours are in a custom folder, Capsule needs `CLAUDE_CONFIG_DIR` or `CODEX_HOME` with the whole path. On a Mac, run `launchctl setenv CLAUDE_CONFIG_DIR /Users/you/.claude-work` and start Capsule again. That lasts until you restart the computer.
 
 If a source cannot be read, check access to its folder and choose **Refresh**. A transcript line over 8 MB is skipped, and the page says how many were.
 

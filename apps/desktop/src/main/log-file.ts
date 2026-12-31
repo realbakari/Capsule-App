@@ -1,6 +1,7 @@
 import { appendFileSync, chmodSync, mkdirSync, readFileSync, renameSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { formatLogEntry, logEntry, parseLogEntry, type LogEntry, type LogNote } from "@capsule/shared";
 
 const LIMIT_BYTES = 1024 * 1024;
 const LINE_LIMIT = 600;
@@ -27,9 +28,10 @@ export function withoutSecrets(line: string): string {
   return SECRETS.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), line);
 }
 
-/** Log lines as they may leave this computer: no secrets, and no account name in a path. */
-export function shareableLines(lines: readonly string[], home = homedir()): string[] {
-  return lines.map((line) => withoutSecrets(line).replaceAll(home, "~"));
+/** What the log says as it may leave this computer: no secrets, and no account name in a path. */
+export function shareableLog(entries: readonly LogEntry[], home = homedir()): LogEntry[] {
+  const clean = (text: string) => withoutSecrets(text).replaceAll(home, "~");
+  return entries.map((entry) => ({ ...entry, text: clean(entry.text), ...(entry.detail ? { detail: clean(entry.detail) } : {}) }));
 }
 
 /** What failed and where, on one line: the message, then the first few calls that led to it. */
@@ -75,17 +77,20 @@ export class LogFile {
     this.previous = path.join(directory, "capsule.1.log");
   }
 
-  /** The last lines written, including those from before this launch. */
-  tail(lines: number): string[] {
-    try { return readFileSync(this.file, "utf8").trimEnd().split("\n").slice(-lines); }
+  /** The last things written, oldest first, including those from before this launch. */
+  tail(count: number): LogEntry[] {
+    try { return readFileSync(this.file, "utf8").trimEnd().split("\n").slice(-count).flatMap((line) => parseLogEntry(line) ?? []); }
     catch { return []; }
   }
 
-  write(message: string): void {
+  write(note: LogNote): void {
     // The first line says what happened. What follows is a stack or whatever an agent printed.
-    const [first = ""] = message.trim().split(/\r?\n/u, 1);
-    const clean = withoutSecrets(first.slice(0, LINE_LIMIT * 4));
-    const line = `${new Date().toISOString()} ${clean.length > LINE_LIMIT ? `${clean.slice(0, LINE_LIMIT)}…` : clean}\n`;
+    const clean = (text: string) => {
+      const [first = ""] = text.trim().split(/\r?\n/u, 1);
+      const safe = withoutSecrets(first.slice(0, LINE_LIMIT * 4));
+      return safe.length > LINE_LIMIT ? `${safe.slice(0, LINE_LIMIT)}…` : safe;
+    };
+    const line = `${formatLogEntry(logEntry({ ...note, text: clean(note.text), detail: note.detail && clean(note.detail) }, new Date().toISOString()))}\n`;
     const bytes = Buffer.byteLength(line);
     try {
       if (this.size === undefined) {

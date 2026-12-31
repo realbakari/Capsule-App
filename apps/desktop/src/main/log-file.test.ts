@@ -2,7 +2,8 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { describeError, describeFailure, ErrorLimit, LogFile, shareableLines } from "./log-file";
+import { logEntry } from "@capsule/shared";
+import { describeError, describeFailure, ErrorLimit, LogFile, shareableLog } from "./log-file";
 
 const directories: string[] = [];
 afterEach(() => { for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true }); });
@@ -15,9 +16,9 @@ const read = (directory: string) => readdirSync(directory).map((name) => readFil
 
 it("has each line on disk as soon as it is written, with no clean stop", () => {
   const directory = folder();
-  new LogFile(directory).write("Capsule engine started");
-  expect(readFileSync(path.join(directory, "capsule.log"), "utf8")).toMatch(/^\d{4}-\d\d-\d\dT\S+ Capsule engine started\n$/);
-  new LogFile(directory).write("Started again");
+  new LogFile(directory).write({ text: "Capsule engine started" });
+  expect(readFileSync(path.join(directory, "capsule.log"), "utf8")).toMatch(/^\d{4}-\d\d-\d\dT\S+ {2}info {3}app {7}Capsule engine started\n$/);
+  new LogFile(directory).write({ text: "Started again" });
   expect(read(directory).split("\n").filter(Boolean)).toHaveLength(2);
   expect(statSync(path.join(directory, "capsule.log")).mode & 0o077).toBe(0);
 });
@@ -25,7 +26,7 @@ it("has each line on disk as soon as it is written, with no clean stop", () => {
 it("stays within its size and keeps the newest lines", () => {
   const directory = folder();
   const log = new LogFile(directory, 4_000);
-  for (let index = 0; index < 1_000; index++) log.write(`Line ${index}`);
+  for (let index = 0; index < 1_000; index++) log.write({ text: `Line ${index}` });
   expect(readdirSync(directory).sort()).toEqual(["capsule.1.log", "capsule.log"]);
   for (const name of readdirSync(directory)) expect(statSync(path.join(directory, name)).size).toBeLessThanOrEqual(4_000);
   expect(read(directory)).toContain("Line 999\n");
@@ -41,18 +42,18 @@ it.each([
   ["Refused Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZg", ["Zm9vYmFyYmF6"]],
 ])("keeps secrets out of %s", (line, secrets) => {
   const directory = folder();
-  new LogFile(directory).write(line);
+  new LogFile(directory).write({ text: line });
   for (const secret of secrets) expect(read(directory)).not.toContain(secret);
 });
 
 it("keeps ordinary details, one bounded line each", () => {
   const directory = folder();
   const log = new LogFile(directory);
-  log.write("Could not save run run_3f2a in /Users/someone/Developer/project: SQLITE_FULL\n    at insertMessage (engine.js:1)");
-  log.write(`Failed: ${"long words ".repeat(1_000)}`);
+  log.write({ text: "Could not save run run_3f2a in /Users/someone/Developer/project: SQLITE_FULL\n    at insertMessage (engine.js:1)" });
+  log.write({ text: `Failed: ${"long words ".repeat(1_000)}` });
   const lines = read(directory).split("\n").filter(Boolean);
   expect(lines).toHaveLength(2);
-  expect(lines[0]).toContain("run_3f2a in /Users/someone/Developer/project: SQLITE_FULL");
+  expect(lines[0]).toContain("run_3f2a in /Users/someone/Developer/project  | SQLITE_FULL");
   expect(lines[0]).not.toContain("engine.js");
   expect(lines[1]!.length).toBeLessThan(700);
 });
@@ -60,7 +61,7 @@ it("keeps ordinary details, one bounded line each", () => {
 it("never throws when the log cannot be written", () => {
   const directory = folder();
   const log = new LogFile(path.join(directory, "missing", "\0"));
-  expect(() => log.write("Still running")).not.toThrow();
+  expect(() => log.write({ text: "Still running" })).not.toThrow();
   expect(existsSync(path.join(directory, "missing"))).toBe(false);
 });
 
@@ -84,11 +85,17 @@ it("reads back the end of the log, and nothing when there is none", () => {
   const directory = folder();
   const log = new LogFile(directory);
   expect(log.tail(5)).toEqual([]);
-  for (const line of ["one", "two", "three"]) log.write(line);
-  expect(log.tail(2).map((line) => line.replace(/^\S+ /u, ""))).toEqual(["two", "three"]);
+  for (const line of ["one", "two", "three"]) log.write({ text: line });
+  expect(log.tail(2).map((entry) => entry.text)).toEqual(["two", "three"]);
 });
 
 it("takes secrets and the account's name out of lines that leave this computer", () => {
-  expect(shareableLines(["Refused Bearer abc.def-ghi in /Users/someone/app", "Saved /Users/someone/notes.md"], "/Users/someone"))
-    .toEqual(["Refused Bearer [removed] in ~/app", "Saved ~/notes.md"]);
+  const entry = logEntry({ text: "Refused Bearer abc.def-ghi", detail: "Saved /Users/someone/notes.md", sessionId: "0f5c2a10-77de-4b1c-9a1e-2f6f0c1d9b3a" }, "2026-12-31T08:06:17.872Z");
+  expect(shareableLog([entry], "/Users/someone")).toEqual([{ ...entry, text: "Refused Bearer [removed]", detail: "Saved ~/notes.md" }]);
+});
+
+it("keeps which conversation a line is about, though its id looks like a secret", () => {
+  const log = new LogFile(folder());
+  log.write({ text: "Codex failed after 3s", detail: "Refused sk-ant-api03-abcdef123456\n    at run (agent.js:1)", sessionId: "0f5c2a10-77de-4b1c-9a1e-2f6f0c1d9b3a", area: "turn" });
+  expect(log.tail(1)).toEqual([expect.objectContaining({ level: "warn", area: "turn", detail: "Refused [removed]", sessionId: "0f5c2a10-77de-4b1c-9a1e-2f6f0c1d9b3a" })]);
 });

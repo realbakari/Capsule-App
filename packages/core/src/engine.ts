@@ -420,7 +420,8 @@ export interface CapsuleEngineOptions {
   /** Called when a conversation's worktree is about to leave the disk, so whatever runs in it can be stopped. */
   onWorktreeRemoving?: (folder: string) => void;
   /** Receives each line of the engine's log as it is written, for a file that outlives a crash. */
-  onLog?: (message: string) => void;
+  /** Each thing worth writing down, as it happens. */
+  onLog?: (note: LogNote) => void;
 }
 
 /** SQLite setting holding `{ [folder]: trustedAt }` for trusted project folders. */
@@ -1077,7 +1078,7 @@ export class CapsuleEngine {
     this.triage.start();
     // Safe mode loads no automation, so none can be counted as missed or run.
     if (!this.config.safeMode) this.automations.start();
-    this.log("Capsule engine started");
+    this.log("Workspace opened");
   }
 
   /** Held across native staging, until quit or a fully abandoned install attempt. */
@@ -1228,11 +1229,11 @@ export class CapsuleEngine {
       this.runtime = this.openclaw;
       await this.syncRuntimeCatalog();
       this.bindAcpReplies();
-      this.log(`Connected to OpenClaw Gateway at ${this.settings.gatewayUrl}`);
+      this.log("Connected to the Gateway", { area: "gateway", detail: this.settings.gatewayUrl });
       this.events.emit("connection", await this.runtime.getStatus());
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      this.log(`Gateway connect failed: ${message}`);
+      this.log("Could not connect to the Gateway", { area: "gateway", detail: message });
       throw error;
     }
   }
@@ -1565,7 +1566,8 @@ export class CapsuleEngine {
       }
     }
     const report = buildDoctorReport({ harnessId, checks, gatewayOutput });
-    this.log(`Doctor ${preset.name}: ${report.ready ? "ready" : "blocked"}`);
+    const missing = report.checks.filter((check) => !check.ok).map((check) => check.label).join(", ");
+    this.log(`${preset.name} is ${report.ready ? "ready" : "not ready"}`, { area: "agent", ...(report.ready ? {} : { level: "warn", detail: missing }) });
     return report;
   }
 
@@ -1578,7 +1580,7 @@ export class CapsuleEngine {
     project.defaultMode = "code";
     project.updatedAt = nowIso();
     this.repos.updateProject(project);
-    this.log(`Dedicated ${preset.name} to project ${project.name}`);
+    if (!already) this.log(`${preset.name} is now the agent for ${project.name}`, { area: "agent" });
     this.events.emit("state", { command: "harness-updated" });
     return project;
   }
@@ -1586,7 +1588,7 @@ export class CapsuleEngine {
   async undedicateHarness(projectId: string): Promise<Project> {
     const project = this.requireProject(projectId);
     if (project.defaultAgentId && isHarnessId(project.defaultAgentId)) {
-      this.log(`Removed ${project.defaultAgentId} dedication from ${project.name}`);
+      this.log(`${project.name} no longer has an agent of its own`, { area: "agent" });
       project.defaultAgentId = undefined;
       project.defaultMode = "chat";
       project.updatedAt = nowIso();
@@ -1791,7 +1793,7 @@ export class CapsuleEngine {
       session.harnessState = "running";
       session.openclawSessionKey = session.openclawSessionKey ?? `mock:acp:${harnessId}:${session.id}`;
       const saved = save();
-      this.log(`Mock spawn for ${harnessId}; connect OpenClaw to run a real ACP session.`);
+      this.log(`Started a simulated ${presetFor(harnessId)?.name ?? harnessId}`, { area: "agent", sessionId: session.id });
       this.events.emit("state", { command: "harness-updated" });
       return {
         session: saved,
@@ -1832,7 +1834,7 @@ export class CapsuleEngine {
             this.resumeRetries.add(session.id);
             throw new Error(`${resumeFailure.replace(/\.$/u, "")}. Your saved agent session is kept; send again to retry it.`);
           }
-          this.log(`Could not resume ${harnessId} session ${resume.sessionId}; starting a fresh one: ${resumeFailure}`);
+          this.log(`${presetFor(harnessId)?.name ?? harnessId} could not reopen its saved session, so it starts a fresh one`, { area: "agent", level: "warn", sessionId: session.id, detail: resumeFailure });
           return spawnDirect();
         })
         : await this.openclaw.spawnAcpSession({
@@ -1877,7 +1879,7 @@ export class CapsuleEngine {
       session.harnessState = "running";
       const saved = save();
       if (direct) noteAuthRequired(harnessId, false);
-      this.log(`Spawned ${direct ? "direct" : "Gateway ACP"} session for ${harnessId} (${spawned.sessionKey})`);
+      this.log(`Started ${presetFor(harnessId)?.name ?? harnessId}${direct ? "" : " through the Gateway"}`, { area: "agent", sessionId: session.id });
       this.events.emit("state", { command: "harness-updated" });
       if (direct) this.events.emit("state", { command: "provider-usage" });
       return {
@@ -1921,7 +1923,7 @@ export class CapsuleEngine {
     // Closed while the cancel was on its way: it stays closed.
     const current = this.repos.getSession(session.id) ?? session;
     const saved = isLiveHarnessState(current.harnessState) ? this.patchSession(session, { harnessState: "waiting" }) : current;
-    this.log(`Cancelled harness turn for ${session.id}`);
+    this.log("Asked the agent to stop", { area: "agent", sessionId: session.id });
     this.events.emit("state", { command: "harness-updated" });
     return { session: saved, command: "/acp cancel", detail: "Cancelled in-flight turn." };
   }
@@ -1949,7 +1951,7 @@ export class CapsuleEngine {
     // The turn may have ended while the agent took the instruction; it is then not working.
     const saved = this.usingMock || this.repos.findReplyRun(session.id) ? this.patchSession(session, { harnessState: "running" }) : this.requireSession(session.id);
     this.events.emit("message", userMessage);
-    this.log(`Steered ${session.harnessId} session ${session.id}`);
+    this.log("Sent a message into the running turn", { area: "turn", sessionId: session.id });
     return { session: saved, command: `/acp steer ${text}`, detail: "Steer sent." };
   }
 
@@ -1988,7 +1990,7 @@ export class CapsuleEngine {
     const saved = this.patchSession(session, { harnessState: "closed" });
     if (session.openclawSessionKey) this.replies.take(session.openclawSessionKey);
     this.replies.forget(session.id);
-    this.log(`Closed harness session ${session.id}`);
+    this.log("Closed the agent", { area: "agent", sessionId: session.id });
     this.events.emit("state", { command: "harness-updated" });
     return { session: saved, command: "/acp close", detail: "ACP session closed." };
   }
@@ -2062,7 +2064,7 @@ export class CapsuleEngine {
       ...(patch.key === "permissions" ? { permissionProfile: value } : {}),
     });
     if (patch.key === "model") this.forgetNextModel(session.id);
-    this.log(`Set harness ${patch.key}=${value} on ${session.id}`);
+    this.log(`Changed ${patch.key.replace(/([a-z])([A-Z])/gu, "$1 $2").toLowerCase()} to ${value || "the agent’s own"}`, { area: "agent", sessionId: session.id });
     return { session: saved, detail: `Updated ${patch.key}.`, statusText };
   }
 
@@ -2372,7 +2374,7 @@ export class CapsuleEngine {
       await this.assertCheckoutFree(cwd, action === "abort" ? "abort this" : "continue this");
       const result = await changeGitOperation(cwd, action);
       if (!result.ok && !result.stopped) throw new Error(result.detail);
-      this.log(result.detail, "Changed a Git operation in progress.");
+      this.log("Changed a Git operation in progress", { area: "git", sessionId });
       clearFileIndex(cwd);
       this.events.emit("state", { command: "files-updated" });
       return await this.gitStatus(projectId, sessionId);
@@ -2475,7 +2477,7 @@ export class CapsuleEngine {
       }
       const result = await pushCurrentBranch(cwd, { forceWithLease: this.settings.gitForceWithLease });
       if (!result.ok) throw new Error(result.detail);
-      this.log(result.detail, "Pushed a branch.");
+      this.log("Pushed a branch", { area: "git", sessionId });
       return await this.gitStatus(projectId, sessionId);
 
     }));
@@ -2489,7 +2491,7 @@ export class CapsuleEngine {
       await this.assertCheckoutFree(cwd, "pull");
       const result = await pullCurrentBranch(cwd, mode);
       if (!result.ok) throw new Error(result.detail);
-      this.log(result.detail, "Pulled a branch.");
+      this.log("Pulled a branch", { area: "git", sessionId });
       clearFileIndex(cwd);
       this.events.emit("state", { command: "files-updated" });
       return await this.gitStatus(projectId, sessionId);
@@ -2573,7 +2575,7 @@ export class CapsuleEngine {
         ...(base && base.name !== status.defaultBranch ? { base: base.name } : {}),
       });
       if (!opened.ok) throw new Error(opened.detail);
-      this.log(opened.detail, "Opened a pull request.");
+      this.log("Opened a pull request", { area: "git" });
       // Auto-merge is the watch's job: asked for now, GitHub would merge at
       // once in a repository whose checks have not registered yet.
       if (pullRequestWatchEnabled(this.projectPolicy(project))) this.schedulePrWatch(projectId, input?.sessionId, true);
@@ -2596,7 +2598,7 @@ export class CapsuleEngine {
         headCommit,
       );
       if (!result.ok) throw new Error(result.detail);
-      this.log(result.detail, "Merged a pull request, or set it to merge.");
+      this.log("Merged a pull request, or set it to merge", { area: "git", sessionId });
       return await this.gitStatus(projectId, sessionId);
 
     });
@@ -2607,7 +2609,7 @@ export class CapsuleEngine {
     const cwd = this.workingDirectoryFor(this.requireProject(projectId), sessionId);
     if (!cwd) throw new Error("Project has no working directory");
     const receipt = await submitPullRequestReview(cwd, review);
-    this.log(receipt.detail, "Posted a pull request review.");
+    this.log("Posted a pull request review", { area: "git", sessionId });
     return receipt;
   }
 
@@ -2618,7 +2620,7 @@ export class CapsuleEngine {
     if (!cwd) throw new Error("Project has no working directory");
     const policy = this.projectPolicy(project);
     const detail = await changePullRequest(cwd, action, { method: policy.prMergeMethod, auto: policy.prAutoMerge });
-    this.log(detail, "Changed a pull request on GitHub.");
+    this.log("Changed a pull request on GitHub", { area: "git", sessionId });
     return detail;
   }
 
@@ -2647,7 +2649,7 @@ export class CapsuleEngine {
       if (!cwd) throw new Error("Project has no working directory");
       const result = await change(cwd, project);
       if (!result.ok) throw new Error(result.detail);
-      this.log(result.detail, note);
+      this.log(note, { area: "git", sessionId });
       return await this.gitStatus(projectId, sessionId);
     });
   }
@@ -2657,7 +2659,7 @@ export class CapsuleEngine {
     if (!project.workingDirectory) throw new Error("Choose a project folder first");
     const result = await initializeRepository(project.workingDirectory);
     if (!result.ok) throw new Error(result.detail);
-    this.log(result.detail);
+    this.log("Started a Git repository", { area: "git" });
     this.events.emit("state", { command: "git-updated" });
     return await this.gitStatus(projectId);
   }
@@ -3044,7 +3046,7 @@ export class CapsuleEngine {
         });
         session.openclawSessionKey = remote.openclawSessionKey;
       } catch (error) {
-        this.log(`OpenClaw session create failed: ${String(error)}`);
+        this.log("Could not open the conversation on the Gateway", { area: "gateway", sessionId: session.id, detail: String(error) });
       }
     }
     insert(session);
@@ -3159,9 +3161,9 @@ export class CapsuleEngine {
     this.patchSession(session, { harnessState: "closed" });
     try {
       await this.direct.closeAcp(key);
-      this.log(`Closed the idle agent of archived thread ${id}`);
+      this.log("Closed the agent of an archived conversation", { area: "agent", sessionId: id });
     } catch (error) {
-      this.log(`Could not close the agent of archived thread ${id}: ${String(error)}`);
+      this.log("Could not close the agent of an archived conversation", { area: "agent", sessionId: id, detail: String(error) });
       const current = this.repos.getSession(id);
       if (!this.stopped && current?.state === "archived") this.patchSession(current, { harnessState: "error" });
     }
@@ -3228,7 +3230,7 @@ export class CapsuleEngine {
       return undefined;
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      this.log(`Could not end the agent of deleted thread ${session.id}: ${reason}`);
+      this.log("Could not end the agent of a deleted conversation", { area: "agent", detail: reason });
       // So a second try can let go of a Gateway session that never confirms.
       this.patchSession(session, { harnessState: "error" });
       return isDirectSessionKey(key) || this.openclaw.connected ? reason : undefined;
@@ -3352,7 +3354,7 @@ export class CapsuleEngine {
     const baseRef = parseGitRefName(session.worktreeBaseRef);
     if (session.workspaceMode !== "worktree" || !session.workingDirectory || !session.worktreeBranch || !project.workingDirectory || !baseRef) return;
     const result = await rebaseFreshWorktree(project.workingDirectory, worktreeTop(session.workingDirectory, project.id), session.worktreeBranch, baseRef, { forward: true });
-    this.log(result.detail, `Checked the base of the worktree of ${session.id}`);
+    this.log("Checked the base of its worktree", { area: "git", sessionId: session.id });
     // What was installed for the older code may not fit the new.
     if (result.moved) this.runWorktreeSetupActions(session, project);
   }
@@ -3370,7 +3372,7 @@ export class CapsuleEngine {
     const result = await rebaseFreshWorktree(project.workingDirectory, worktreeTop(session.workingDirectory, project.id), session.worktreeBranch, baseRef);
     if (!result.ok) throw new Error(result.detail);
     const saved = this.patchSession(session, { worktreeBaseRef: result.baseRef });
-    this.log(result.detail, `Changed the base of the worktree of ${session.id}`);
+    this.log("Changed the base of its worktree", { area: "git", sessionId: session.id });
     this.events.emit("state", { command: "sessions-updated" });
     return saved;
   }
@@ -4216,7 +4218,7 @@ export class CapsuleEngine {
     } catch (error) {
       if (this.stopped) return;
       if (attempt === 0) {
-        this.log(`Could not record how turn ${run.id} ended: ${String(error)}`);
+        this.log("Could not record how a turn ended", { area: "turn", level: "error", sessionId: run.sessionId, detail: String(error) });
         const at = nowIso();
         const ended: Run = { ...run, status: "failed", error: storageMessage(error), updatedAt: at, completedAt: at };
         this.unsavedEnds.set(run.id, ended);
@@ -4286,7 +4288,7 @@ export class CapsuleEngine {
         // A Gateway that cannot be reached cannot be told, and waiting for it
         // would hold the conversation's next send and its queue forever.
         if (this.usingMock || (await this.runtime.getStatus().catch(() => undefined))?.state === "connected") throw error;
-        this.log(`Stopped run ${run.id} locally; the Gateway was unreachable: ${error instanceof Error ? error.message : String(error)}`);
+        this.log("Stopped a turn here only, because the Gateway could not be reached", { area: "gateway", level: "warn", sessionId: run.sessionId, detail: String(error) });
         unreachable = true;
       }
     }
@@ -4324,7 +4326,7 @@ export class CapsuleEngine {
     } finally {
       this.events.emit("state", { command: "harness-updated" });
     }
-    this.log(`Force stopped run ${run.id} and closed its agent`);
+    this.log("Forced a turn to stop and closed its agent", { area: "turn", level: "warn", sessionId: run.sessionId });
     return stopped;
   }
 
@@ -4496,7 +4498,7 @@ export class CapsuleEngine {
       try {
         await this.runtime.resolveApproval?.(approvalId, decision);
       } catch (error) {
-        this.log(`Approval ${approvalId} did not reach the Gateway: ${error instanceof Error ? error.message : String(error)}`);
+        this.log("An answer to an approval did not reach the Gateway", { area: "approval", level: "warn", detail: String(error) });
         // Back to waiting, so the card returns and can be answered again. A
         // run that ended meanwhile has no one left to ask, so it closes instead.
         if (this.repos.getRun(approval.runId)?.completedAt) {
@@ -4779,7 +4781,7 @@ export class CapsuleEngine {
       }, this.actionFolders(project, sessionId));
       run.pid = process.pid;
       this.actionProcesses.set(key, process);
-      this.log(`Started project action ${action.name} in ${cwd}`);
+      this.log(`Started the action ${action.name}`, { sessionId });
       return run;
     } catch (error) {
       release();
@@ -5284,7 +5286,6 @@ export class CapsuleEngine {
           : undefined,
       gatewayStatus: !this.usingMock && this.openclaw.connected ? "connected" : "disconnected",
       databaseStatus: "connected",
-      connectionLogs: [...this.logs].slice(-200),
     };
   }
 
@@ -6103,7 +6104,7 @@ export class CapsuleEngine {
           return;
         }
       }
-      if (typeof event.data?.error === "string") run.error = event.data.error;
+      if (typeof event.data?.error === "string") run.error = failureText(event.data.error);
       this.captureTurnCheckpoint(run, session);
       /*
        * A finished turn leaves the ACP session alive but idle. Nothing used to
@@ -6334,7 +6335,7 @@ export class CapsuleEngine {
         this.followUps.continueTurn(item.sessionId, item.prompt, item.runId);
         continued.add(item.sessionId);
       } catch (error) {
-        this.log(`Could not queue the interrupted turn for ${item.sessionId}: ${error instanceof Error ? error.message : String(error)}`);
+        this.log("Could not queue an interrupted turn", { area: "turn", sessionId: item.sessionId, detail: String(error) });
       }
     }
     for (const { run } of turns) if (!continued.has(run.sessionId)) this.teams.interrupted(run);
@@ -6655,7 +6656,11 @@ export class CapsuleEngine {
         if (done.fixes >= PR_FIX_LIMIT) {
           done.fixed = failure;
           this.sayFixesStopped(watch, pullRequest.number);
-        } else if (await this.requestPrFix(watch, pullRequest.url, pullRequest.number, pullRequest.checksSummary, current)) {
+        } else if (await this.requestPrFix(watch, pullRequest.url, pullRequest.number, pullRequest.checksSummary, current).catch((error: unknown) => {
+          // Its message is on record by now, so one that failed to start is a try too, not a reason to send it again at the next tick.
+          this.log(`Could not ask for a fix of pull request #${pullRequest.number}: ${String(error)}`);
+          return true;
+        })) {
           done.fixed = failure;
           done.fixes += 1;
         }
@@ -6851,13 +6856,13 @@ export class CapsuleEngine {
       try {
         let result = await captureCheckpoint(cwd, ref, { skipLarge: true });
         if (!result.ok && !result.notRepository && !this.stopped) {
-          this.log(`Could not save a snapshot of turn ${run.id}, trying once more: ${result.detail}`);
+          this.log("Could not save a snapshot of a turn, so it is tried once more", { area: "git", sessionId: run.sessionId, detail: result.detail });
           result = await captureCheckpoint(cwd, ref, { timeout: SNAPSHOT_RETRY_TIMEOUT_MS, skipLarge: true });
         }
         if (!result.ok) {
           if (result.notRepository) return;
           const reason = result.detail || "Git gave no reason.";
-          this.log(`Could not save a snapshot of turn ${run.id}: ${reason}`);
+          this.log("Could not save a snapshot of a turn", { area: "git", sessionId: run.sessionId, detail: reason });
           if (this.repos.getRun(run.id)) this.appendEvent(run.id, "snapshot", `Snapshot failed: ${reason}`, { streamKind: "lifecycle", status: "failed", reason });
           return;
         }
@@ -6869,7 +6874,7 @@ export class CapsuleEngine {
         this.events.emit("run", stored);
       } catch (error) {
         // The turn is done either way; a snapshot is not worth a crash.
-        this.log(`Could not record the snapshot of turn ${run.id}: ${String(error)}`);
+        this.log("Could not record the snapshot of a turn", { area: "git", sessionId: run.sessionId, detail: String(error) });
       }
     })();
     this.checkpointPending.set(cwd, pending);
@@ -6891,7 +6896,7 @@ export class CapsuleEngine {
     if (cwd) await this.checkpointPending.get(cwd);
     if (!cwd || this.stopped || session.temporary || this.temporary.has(session.id)) return;
     const saved = await captureCheckpoint(cwd, threadSnapshotRef(session.id, "base", run.id), { skipLarge: true }).catch((error: unknown) => ({ ok: false, detail: String(error), notRepository: false }));
-    if (!saved.ok && !saved.notRepository) this.log(`Could not save the folder before turn ${run.id}: ${saved.detail}`);
+    if (!saved.ok && !saved.notRepository) this.log("Could not save the folder before a turn", { area: "git", sessionId: run.sessionId, detail: saved.detail });
   }
 
   /**
@@ -7055,7 +7060,7 @@ export class CapsuleEngine {
       const result = await applyWorktreeChanges({ ...target, undoRef: applyUndoRef(session.id, Date.now()), branch: session.worktreeBranch });
       if (result.applied) {
         clearFileIndex(target.checkout);
-        this.log(`Applied ${result.files.length} file${result.files.length === 1 ? "" : "s"} from the worktree of ${session.id} to the project folder${result.conflicts.length ? `, ${result.conflicts.length} with conflicts` : ""}.`);
+        this.log(`Applied ${result.files.length} file${result.files.length === 1 ? "" : "s"} from a worktree to the project folder${result.conflicts.length ? `, ${result.conflicts.length} with conflicts` : ""}.`);
         this.events.emit("state", { command: "files-updated" });
       }
       return result;
@@ -7331,7 +7336,7 @@ export class CapsuleEngine {
     session.worktreeBranch = result.branch;
     session.worktreeBaseRef = result.baseRef;
     session.workspaceMode = "worktree";
-    this.log(`Created a worktree for ${session.id}`);
+    this.log("Created a worktree", { area: "git", sessionId: session.id });
   }
 
   /*
@@ -7345,15 +7350,12 @@ export class CapsuleEngine {
       try {
         this.runProjectAction(project.id, action.id, session.id);
         if (action.waitBeforeFirstTurn) this.setupWaits.add(session.id, action);
-        this.log(`Started setup action ${action.name} in the worktree of ${session.id}`);
+        this.log(`Started the setup action ${action.name}`, { area: "git", sessionId: session.id });
       } catch (error) {
         // A setup action that will not start must not take the worktree with
         // it: the conversation is usable, it just has more to do first.
         if (action.waitBeforeFirstTurn) this.setupWaits.add(session.id, action, error instanceof Error ? error.message : String(error));
-        this.log(
-          `Setup action ${action.name} did not start: ${error instanceof Error ? error.message : String(error)
-          }`,
-        );
+        this.log(`Could not start the setup action ${action.name}`, { area: "git", sessionId: session.id, detail: String(error) });
       }
     }
   }
@@ -7523,10 +7525,8 @@ export class CapsuleEngine {
    * A title, and the branch named after it, begins as the prompt's own words.
    * A line that carries one gives the log file, which outlives the app, other words.
    */
-  private log(message: string, written = message): void {
-    this.logs.push(`${nowIso()} ${message}`);
-    if (this.logs.length > 500) this.logs.shift();
-    this.options.onLog?.(written);
+  private log(text: string, about?: Omit<LogNote, "text">): void {
+    this.options.onLog?.({ text, ...about });
   }
 }
 

@@ -1221,9 +1221,8 @@ export interface DiagnosticsSnapshot {
   openclawVersion?: string;
   gatewayStatus: ConnectionState;
   databaseStatus: ConnectionState;
-  connectionLogs: string[];
-  /** The end of the saved log as it stood when Capsule opened: what a crash left behind. */
-  earlierLogs?: string[];
+  /** The end of Capsule's own log, oldest first, from before this launch too. */
+  log?: import("./log-entry.js").LogEntry[];
 }
 
 /** A source-control tool Capsule uses, and whether this computer has it. */

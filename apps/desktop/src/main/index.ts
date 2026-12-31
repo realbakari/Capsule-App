@@ -37,7 +37,7 @@ import { ProductAnalytics } from "./analytics";
 import { usedByDraft } from "./draft-references";
 import { readPngBytes } from "./image-attachments";
 import { conversationPicture, shrinkPicture, withThumbnails } from "./pictures";
-import { describeError, describeFailure, ErrorLimit, LogFile, shareableLines } from "./log-file";
+import { describeError, describeFailure, ErrorLimit, LogFile, shareableLog } from "./log-file";
 import { deviceView } from "./device-view";
 import { plainText } from "../renderer/src/lib/spoken-text";
 import { RemoteUploads, remoteControlArgs, phoneApprovals, phoneSkillList, UPLOAD_LIMIT_BYTES, UPLOAD_TYPES } from "./remote-control";
@@ -88,6 +88,7 @@ import { startTasksMcpServer, type TaskTarget } from "./tasks-mcp";
 import { startChannelMcpServer, startNotesMcpServer, startTeamMcpServer } from "./team-mcp";
 import type { LocalMcpConnection, LocalMcpServer } from "./local-mcp";
 import { Updater, mergeUpdateStatus, notAppliedVersion, type InstallRecord } from "./updater";
+import { ActivityLog } from "./activity-log";
 import { UpdateAdmission } from "./update-admission";
 import { UpdateRestart } from "./update-restart";
 import { NativeUpdateStager } from "./native-update-stager";
@@ -176,6 +177,7 @@ import {
   type Project,
   dictationWords,
   maybeRecord,
+  type LogNote,
 } from "@capsule/shared";
 import { readBoundedFile, readAgentProcesses } from "@capsule/filesystem";
 import { loadOrCreateTlsIdentity, phonePortFile, phoneSessionFile, startLocalAccess, startRemoteServer, type RemoteServerHandle } from "@capsule/remote";
@@ -491,7 +493,12 @@ function ensureUpdater(): Updater {
      * Progress arrives as events, and the renderer asks for the status when
      * it hears one rather than being handed a payload it might race with.
      */
-    onStatus: () => send(IPC_EVENTS.state, { command: "update-status" }),
+    onStatus: ({ state, retry }) => {
+      // The restart failed after all, so quitting may ask again.
+      if (state === "ready" && retry === "install") quitConfirmed = false;
+      activity.update(currentUpdateStatus());
+      send(IPC_EVENTS.state, { command: "update-status" });
+    },
   });
   return updater;
 }
@@ -830,8 +837,9 @@ function createWindow(): BrowserWindow {
     console.error(`Renderer failed to load (${code}) ${description} ${url}`);
   });
   const frozen = new UnresponsiveWatch(async (signal) => {
-    writeLog("The window stopped responding");
-    const { response } = await dialog.showMessageBox({
+    writeLog({ text: "The window stopped responding", area: "window", level: "warn" });
+    // On the window: a Mac runs one without a window in place, which would stop the agents it says are working.
+    const { response } = await dialog.showMessageBox(window, {
       type: "warning", buttons: ["Reload window", "Wait"], defaultId: 0, cancelId: 1, signal,
       message: "Capsule's window stopped responding.",
       detail: "Agents are still working. Reloading keeps your conversations but closes terminals in this window.",
@@ -848,7 +856,7 @@ function createWindow(): BrowserWindow {
   window.webContents.on("render-process-gone", (_event, details) => {
     frozen.settled();
     console.error("Renderer process gone", details);
-    writeLog(`The window stopped: ${details.reason} (${details.exitCode})`);
+    writeLog({ text: "The window stopped", area: "window", level: "error", detail: `${details.reason} (${details.exitCode})` });
     // Commands wait for the replacement instead of going to a dead page.
     windowCommands.ready = false;
     stopAllTerminals();
@@ -912,7 +920,8 @@ function createWindow(): BrowserWindow {
   window.webContents.on("console-message", (event, ...payload) => {
     console.error("[renderer]", ...payload);
     // What broke on screen belongs in the log too, or a report about it says nothing.
-    if (event.level === "error" && pageErrors.allows(event.message)) writeLog(`Window: ${describeFailure(event.message)}`);
+    // A layout that took one more pass is not a failure, and neither is a request that lost the race with quitting.
+    if (event.level === "error" && !shutdown.started && !event.message.includes("ResizeObserver loop") && pageErrors.allows(event.message)) writeLog({ text: "Something in the window failed", area: "window", level: "error", detail: describeFailure(event.message) });
   });
 
   window.webContents.setWindowOpenHandler((details) => {
@@ -1291,10 +1300,6 @@ function notifyLongCommand(command: { sessionId: string; title: string; seconds:
   notifyThread(command.sessionId, notice);
 }
 
-function shareableDiagnostics(diagnostics: DiagnosticsSnapshot): DiagnosticsSnapshot {
-  return { ...diagnostics, connectionLogs: shareableLines(diagnostics.connectionLogs), earlierLogs: shareableLines(earlierLogs) };
-}
-
 app.on("accessibility-support-changed", () => send(IPC_EVENTS.state, { command: "screen-reader" }));
 
 const runNotifications = new RunNotifications((sessionId) => engine?.subagentsAtWork(sessionId) ?? 0, notifyRunSettled);
@@ -1440,6 +1445,11 @@ const terminalAccess = new TerminalAccess({
  * "read" cannot reach a channel that runs a command, writes a file, or opens
  * a shell.
  */
+function remoteChanged(): void {
+  activity.devices({ reach: remoteAccess.reach, devices: remoteAccess.handle?.sessions() });
+  send(IPC_EVENTS.state, { command: "remote-updated" });
+}
+
 const remoteAccess = new RemoteAccessLifecycle<RemoteServerHandle>(
   (reach, publicUrl) => {
     const start = (port: number | undefined) => startRemoteServer({
@@ -1460,9 +1470,10 @@ const remoteAccess = new RemoteAccessLifecycle<RemoteServerHandle>(
         phoneUploads: [...UPLOAD_TYPES],
       }),
       invoke: async (channel, args, caller) => {
-        const result = deviceView(channel, await forwardToHandler(channel, remoteControlArgs(channel, args, { transport: caller.transport, uploads: remoteUploads })));
+        const result = deviceView(channel, await forwardToHandler(channel, remoteControlArgs(channel, args, { transport: caller.transport, uploads: remoteUploads }))
+          .catch((error: unknown) => { noteRefusal(channel, error); throw error; }));
         // The saved log is for a report made at this computer.
-        if (channel === "getDiagnostics") return { ...result as DiagnosticsSnapshot, earlierLogs: undefined };
+        if (channel === "getDiagnostics") return { ...result as DiagnosticsSnapshot, log: (result as DiagnosticsSnapshot).log?.filter((entry) => entry.at >= OPENED_AT) };
         if (caller.transport !== "phone") return result;
         if (channel === "listSkills") return phoneSkillList(result as import("@capsule/shared").Skill[]);
         if (channel === "listApprovals") return phoneApprovals(result as ApprovalRequest[], runsBeside);
@@ -1472,13 +1483,13 @@ const remoteAccess = new RemoteAccessLifecycle<RemoteServerHandle>(
         // The phone app shows finished messages only, so the ones still being written would cost it data for nothing.
         ? (event, payload) => { if (event !== IPC_EVENTS.reply && (event !== IPC_EVENTS.approval || phoneApprovals([payload as ApprovalRequest], runsBeside).length)) emit(event, payload); }
         : emit),
-      onChange: () => send(IPC_EVENTS.state, { command: "remote-updated" }),
+      onChange: remoteChanged,
       ...remoteShareOptions(shareContext),
     });
     const fixed = remotePort(process.env.CAPSULE_REMOTE_PORT);
     return fixed ? start(fixed) : startOnRememberedPort(path.join(app.getPath("userData"), "state", "remote-port"), start);
   },
-  () => send(IPC_EVENTS.state, { command: "remote-updated" }),
+  remoteChanged,
   () => {
     const phones = phoneSessionFile(path.join(app.getPath("userData"), "remote"));
     phones.clear();
@@ -1678,6 +1689,7 @@ function registerIpc(): void {
         return await guarded(...args);
       } catch (error) {
         console.error(`IPC ${channel} failed`, error);
+        noteRefusal(channel, error);
         throw error;
       }
     });
@@ -1908,8 +1920,8 @@ function registerIpc(): void {
   });
   handle(IPC_CHANNELS.getDiagnostics, (): DiagnosticsSnapshot => startFailed
     ? { capsuleVersion: APP_VERSION, electronVersion: process.versions.electron, macosVersion: process.getSystemVersion(),
-      gatewayStatus: "disconnected", databaseStatus: "disconnected", connectionLogs: shareableLines(logFile?.tail(60) ?? []) }
-    : shareableDiagnostics(requireEngine().getDiagnostics()), { withoutWorkspace: true });
+      gatewayStatus: "disconnected", databaseStatus: "disconnected", log: shareableLog(logFile?.tail(LOG_SHOWN) ?? []) }
+    : { ...requireEngine().getDiagnostics(), log: shareableLog(logFile?.tail(LOG_SHOWN) ?? []) }, { withoutWorkspace: true });
   handle(IPC_CHANNELS.search, (query, projectIds, archived) => requireEngine().search(
     String(query), Array.isArray(projectIds) ? projectIds.slice(0, 500).filter((id): id is string => typeof id === "string") : undefined, archived === true));
   handle(IPC_CHANNELS.searchFiles, (projectId, query, root) =>
@@ -2782,6 +2794,7 @@ function bindEngineEvents(): void {
     send(IPC_EVENTS.connection, status);
   });
   engine.events.on("run", (run: Run) => {
+    activity.turn(run);
     analytics?.observeRun(run, () => engine?.repos.getSession(run.sessionId));
     send(IPC_EVENTS.run, run);
     runNotifications.see(run);
@@ -2812,6 +2825,7 @@ function bindEngineEvents(): void {
   });
   engine.events.on("approval", (approval: ApprovalRequest) => {
     send(IPC_EVENTS.approval, approval);
+    activity.approval(approval, approval.sessionId ?? engine?.getRun(approval.runId)?.sessionId);
     if (approval.status === "pending") notifyApproval(approval);
     else approvalAnswered(approval);
     waitingChanged();
@@ -3057,7 +3071,7 @@ async function startEngine(): Promise<void> {
   startFailed = false;
   engineStarted = startEngineOnce().catch(async (error: unknown) => {
     console.error("Capsule engine failed to start", error);
-    writeLog(`Capsule could not start: ${describeError(error)}`);
+    writeLog({ text: "Capsule could not open the workspace", level: "error", detail: describeError(error) });
     await discardEngine();
     startFailed = true;
     // The check normally begins with the workspace, and this is when an update may matter most.
@@ -3193,22 +3207,33 @@ async function startEngineOnce(): Promise<void> {
 const ownsProfile = app.requestSingleInstanceLock();
 const startup = new Startup(ownsProfile);
 let logFile: LogFile | undefined;
-let earlierLogs: string[] = [];
+const LOG_SHOWN = 500;
+const OPENED_AT = new Date().toISOString();
 const pageErrors = new ErrorLimit();
 /** Capsule's own notes, kept on disk so there is something to read after a crash. */
-function writeLog(message: string): void {
+function writeLog(note: LogNote): void {
   if (!ownsProfile) return;
   if (!logFile) {
     logFile = new LogFile(path.join(app.getPath("userData"), "logs"));
-    earlierLogs = logFile.tail(60);
+    const before = logFile.tail(LOG_SHOWN), last = before.at(-1);
+    logFile.write({ text: `Capsule ${APP_VERSION} started`, detail: `${process.platform === "darwin" ? "macOS" : process.platform} ${process.getSystemVersion()}` });
+    // Closing writes the last line, so any other last line is a crash or a power cut. Versions that did not say they started did not say they closed.
+    if (last && last.text !== LAST_WORDS && before.some((entry) => /^Capsule \S+ started$/u.test(entry.text))) logFile.write({ text: "Capsule did not close normally last time", level: "warn", detail: `The last thing it wrote was “${last.text}”` });
   }
-  logFile.write(message);
+  logFile.write(note);
+}
+const LAST_WORDS = "Capsule closed";
+const activity = new ActivityLog(writeLog, (id) => presetFor(id)?.name ?? "The agent");
+const refusals = new ErrorLimit();
+/** Requests that failed in the window or on a paired device, each once a minute. */
+function noteRefusal(channel: string, error: unknown): void {
+  if (!shutdown.started && refusals.allows(`${channel} ${String(error)}`)) activity.refused(channel, error);
 }
 // The monitor only watches: what an uncaught error does to the app is unchanged.
-process.on("uncaughtExceptionMonitor", (error) => writeLog(`Uncaught error: ${describeError(error)}`));
+process.on("uncaughtExceptionMonitor", (error) => writeLog({ text: "Capsule crashed", level: "error", detail: describeError(error) }));
 process.on("unhandledRejection", (reason) => {
   console.error("Unhandled rejection", reason);
-  writeLog(`Unhandled rejection: ${describeError(reason)}`);
+  writeLog({ text: "Something failed that nothing was waiting for", level: "error", detail: describeError(reason) });
 });
 let smokeWindowReloaded = false;
 let smokeWindowReopened = false;
@@ -3272,6 +3297,8 @@ protocol.registerSchemesAsPrivileged([backdropScheme, mediaScheme]);
 
 app.whenReady().then(() => startup.run(async () => {
   app.setName("Capsule");
+  // First, so a start that gets stuck shows how far it came.
+  writeLog({ text: "Opening the workspace" });
   mediaFiles.serve();
   serveBackdropImages((token) => engine?.config.backdropImage(token));
   if (process.platform === "win32") app.setAppUserModelId("ai.capsule.desktop");
@@ -3387,6 +3414,7 @@ const shutdown = new Shutdown(async () => {
   for (const result of results) {
     if (result.status === "rejected") console.error("Capsule shutdown cleanup failed", result.reason);
   }
+  writeLog({ text: LAST_WORDS });
   // The window saved its drafts when it was told Capsule is closing. Put them on disk before it goes.
   const window = desktopWindow.current;
   if (window && !window.isDestroyed()) window.webContents.session.flushStorageData();

@@ -62,6 +62,7 @@ export type { DictationAvailability, DictationSettingsPane, DictationContext, Di
 export { DICTATION_SETTINGS_PANES, dictationWords } from "./dictation.js";
 export * from "./usage-limit.js";
 export * from "./context-limit.js";
+export * from "./failure-text.js";
 export * from "./usage-summary.js";
 export * from "./day-key.js";
 export * from "./notices.js";
@@ -118,3 +119,5 @@ export * from "./project-memory.js";
 export * from "./teams.js";
 export * from "./channels.js";
 export * from "./second-opinion.js";
+export * from "./duration.js";
+export * from "./log-entry.js";
