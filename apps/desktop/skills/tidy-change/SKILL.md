@@ -1,6 +1,6 @@
 ---
 name: tidy-change
-description: Go through the changes on this branch and make them smaller and clearer without changing what they do, ready for somebody to review.
+description: Go through the changes on this branch and make them smaller and clearer without changing what they do, ready for somebody to review. Use to refactor, simplify, clean up or shorten a diff before review.
 ---
 
 # Tidy a change

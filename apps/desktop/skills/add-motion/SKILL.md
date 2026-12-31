@@ -1,6 +1,6 @@
 ---
 name: add-motion
-description: Decide whether something should move, then build the motion so it is quick, can be interrupted and respects reduced motion.
+description: Decide whether something should move, then build the motion so it is quick, can be interrupted and respects reduced motion. Use when something should animate, open, slide or feel alive, or when an existing animation feels slow or wrong.
 ---
 
 # Add motion
@@ -24,13 +24,13 @@ Use the project's own curves, times and library where it has them.
 
 1. **Use the cheapest tool that works.** A CSS transition for a change of state, because it can turn round halfway. Keyframes only for what runs by itself. A library for a gesture, a spring, or one thing becoming another.
 2. **Move `transform` and `opacity`, and name them.** Never `transition: all`. Width, height and margin make the page lay itself out again on every frame.
-3. **Start fast and settle.** An ease-out such as `cubic-bezier(0.2, 0.8, 0.2, 1)` for what appears, ease-in-out for what crosses the screen. Never ease-in for something a person is waiting for. A spring is for things with weight, and it does not bounce.
+3. **Start fast and settle.** An ease-out such as `cubic-bezier(0.23, 1, 0.32, 1)` for what appears, ease-in-out for what crosses the screen. Never ease-in for something a person is waiting for. A spring is for things with weight, and it does not bounce.
 4. **Begin close to the end.** A menu scales from 0.96, a dialog from 0.98, never from 0. Travel 4 to 12 pixels. Grow from the button that opened it.
-5. **Leave faster than you arrive**, by about a third, and the way it came.
+5. **Leave faster than you arrive**, by about a fifth, and the way it came.
 6. **Never block.** The control works from the first frame, and focus moves at once.
 7. **Be still at the start.** What is on the screen when it first opens does not animate in, unless that is the point.
 
-A press scales to about 0.97 at once and returns on release. Several items start 30 to 50 ms apart, and only the first few.
+A press scales to about 0.97 at once and returns on release. Several items start 30 to 80 ms apart and finish within 300 ms, and only when their order means something. For times by size, read the motion chapter of the design-interface guide.
 
 ## Reduced motion
 

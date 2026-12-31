@@ -1,6 +1,6 @@
 ---
 name: plan-change
-description: Turn a request into a short plan of steps that can each be checked, with the risky part first and the choices left to the person named.
+description: Turn a request into a short plan of steps that can each be checked, with the risky part first and the choices left to the person named. Use before a change that touches several files, has more than one good answer or is hard to undo.
 ---
 
 # Plan a change

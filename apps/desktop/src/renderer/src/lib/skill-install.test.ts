@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import type { Skill, SkillCatalogEntry } from "@capsule/shared";
-import { installedCatalogSkill, installSkillWithContent } from "./skill-install";
+import { installedCatalogSkill, installSkillWithContent, otherSkillFile } from "./skill-install";
 
 const skill: Skill = { id: "owner/repo/skill", name: "Review", source: "owner/repo", status: "available", description: "Review changes", requirements: [], permissions: {} };
 
@@ -38,4 +38,9 @@ it("does not match unrelated skills by name and returns the actual installed rec
   expect(installedCatalogSkill(entry, [unrelated])).toBeUndefined();
   const actual = { ...unrelated, url: `${entry.url}/`, managedExternally: true };
   expect(installedCatalogSkill(entry, [actual])).toBe(actual);
+});
+
+it("finds a file that a skill sends the agent to, and leaves web addresses and plain words alone", () => {
+  for (const text of ["Run `scripts/collect.py` first.", "See [the rules](references/rules.md).", "Open ./references/rules.md, then stop."]) expect(otherSkillFile(text)).toMatch(/^(scripts|references)\//u);
+  for (const text of ["", "Write tests and/or docs.", "See https://example.com/docs/guide.md.", "Read the SKILL.md file."]) expect(otherSkillFile(text), text).toBeUndefined();
 });

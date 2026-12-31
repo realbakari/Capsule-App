@@ -1,6 +1,6 @@
 ---
 name: check-impact
-description: Find what a change could break outside the lines it touches, and prove the one fact that makes it safe by running something.
+description: Find what a change could break outside the lines it touches, and prove the one fact that makes it safe by running something. Use before changing something shared, such as a function many files call, an API, a schema, a setting or a dependency.
 ---
 
 # Check the impact

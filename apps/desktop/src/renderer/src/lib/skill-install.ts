@@ -8,6 +8,11 @@ export function installedCatalogSkill(entry: SkillCatalogEntry, skills: readonly
   ));
 }
 
+/** Another file of the skill that its instructions send an agent to. A catalog install brings only SKILL.md. */
+export function otherSkillFile(content = ""): string | undefined {
+  return /(?:\]\(|`|\s)(?:\.\/)?((?!https?:)[\w-]+(?:\/[\w.-]+)*\/[\w-]+\.(?:md|py|sh|js|mjs|ts|json|txt|html|css))(?=[\s)`#,.:;]|$)/u.exec(content)?.[1];
+}
+
 /** All install controls must persist the document before allowing attachment. */
 export async function installSkillWithContent(skill: Skill, api: {
   fetchSkillDetail: (id: string) => Promise<string | undefined>;

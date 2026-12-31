@@ -27,6 +27,7 @@
     "@capsule/shared": "workspace:*",
     "@capsule/skills": "workspace:*",
     "@capsule/terminal": "workspace:*",
-    "@capsule/verification": "workspace:*"
+    "@capsule/verification": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.32.1"
   }
 }

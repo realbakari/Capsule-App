@@ -1,6 +1,6 @@
 ---
 name: product-scene
-description: Build a picture or short animation of a product in use, for a landing page, a README or release notes, that looks like the real thing.
+description: Build a picture or short animation of a product in use, for a landing page, a README or release notes, that looks like the real thing. Use for a hero picture, a demo, a mockup or a screenshot that has to be made rather than taken.
 ---
 
 # Build a product scene

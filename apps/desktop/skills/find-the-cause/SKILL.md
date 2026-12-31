@@ -1,6 +1,6 @@
 ---
 name: find-the-cause
-description: Work a bug from a report to its real cause, prove it, and fix it once at the source with a test that failed before.
+description: Work a bug from a report to its real cause, prove it, and fix it once at the source with a test that failed before. Use for an error, a crash, a wrong result, a failing or flaky test, or something that worked yesterday.
 ---
 
 # Find the cause

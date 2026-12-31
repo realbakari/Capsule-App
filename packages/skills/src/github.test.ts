@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { SkillsShClient } from "./client.js";
 import { SkillCatalogClient, parseSkillDoc, type SkillRepoRef } from "./github.js";
@@ -279,4 +281,10 @@ describe("request budget", () => {
     expect(page.entries).toEqual([]);
     expect(page.errors.join(" ")).toContain("offline");
   });
+});
+
+it("reads the description of the example in the skills guide, which runs over two lines", () => {
+  const guide = readFileSync(path.resolve(import.meta.dirname, "../../../docs/user/skills.md"), "utf8");
+  const example = /```markdown title="[^"]*SKILL\.md"\n([\s\S]*?)```/u.exec(guide)![1]!;
+  expect(parseSkillDoc(example).description).toBe("How we change the database. Use when a task adds, renames or removes a table or a column.");
 });

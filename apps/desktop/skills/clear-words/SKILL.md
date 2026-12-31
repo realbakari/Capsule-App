@@ -1,6 +1,6 @@
 ---
 name: clear-words
-description: Rewrite text so people understand it the first time, for an interface, a guide, a pull request or release notes, without changing what it says.
+description: Rewrite text so people understand it the first time, for an interface, a guide, a pull request or release notes, without changing what it says. Use when text is long, vague, stiff or full of jargon.
 ---
 
 # Make the words clear

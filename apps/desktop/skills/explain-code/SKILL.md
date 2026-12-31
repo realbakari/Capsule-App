@@ -1,6 +1,6 @@
 ---
 name: explain-code
-description: Explain how a part of this project works and why it is built that way, so that somebody can change it safely afterwards.
+description: Explain how a part of this project works and why it is built that way, so that somebody can change it safely afterwards. Use when somebody asks how something works or why it is there, or meets an unfamiliar part.
 ---
 
 # Explain the code

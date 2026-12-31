@@ -7,7 +7,7 @@ import { useModalFocus } from "../../lib/modal-focus";
 import { useToasts } from "../../lib/toasts";
 import { useWorkspace } from "../../lib/workspace";
 import { skillMarkdownBody } from "../../lib/skill-markdown";
-import { installedCatalogSkill, installSkillWithContent } from "../../lib/skill-install";
+import { installedCatalogSkill, installSkillWithContent, otherSkillFile } from "../../lib/skill-install";
 import { skillLibraryRows } from "../../lib/skill-library";
 import { skillSource } from "../../lib/composer-skills";
 import { SkillFiles } from "../../lib/skill-files";
@@ -196,6 +196,7 @@ export function SkillsDirectory() {
   const [inspectDocument, setInspectDocument] = useState<{ skill: Skill; content?: string; error?: string }>();
   const [inspectRetry, setInspectRetry] = useState(0);
   const inspectContent = inspectDocument?.skill === inspectSkill ? inspectDocument?.content : undefined;
+  const missingFile = otherSkillFile(inspectContent);
   const inspectError = inspectDocument?.skill === inspectSkill ? inspectDocument?.error : undefined;
   const inspectLoading = Boolean(inspectSkill && inspectDocument?.skill !== inspectSkill);
   const [detailTab, setDetailTab] = useState<DetailTab>("instructions");
@@ -423,9 +424,7 @@ export function SkillsDirectory() {
   return (
     <div className="skills-directory">
       <div className="skills-header">
-        <div className="skills-header-text">
-          <h2>Skills</h2>
-        </div>
+        <h2 className="sr-only">Skills</h2>
         <div className="skills-tabs">
           <div role="tablist" aria-label="Skills" onKeyDown={moveTab}>
             <button type="button" role="tab" tabIndex={tab === "browse" ? 0 : -1} aria-selected={tab === "browse"} className={`skills-tab ${tab === "browse" ? "active" : ""}`} onClick={() => setTab("browse")}>
@@ -493,7 +492,7 @@ export function SkillsDirectory() {
             <p className="skills-empty compact">
               {search.trim()
                 ? `No installed skill matches "${search.trim()}".`
-                : "No skills found. Put a folder with a SKILL.md in ~/.agents/skills or this project's .claude/skills, or install one from Marketplace."}
+                : "No skills found. Put a folder with a SKILL.md in ~/.agents/skills or this project’s .claude/skills, or install one from Marketplace."}
             </p>
           ) : rows.map(({ skill, source }) => (
             <button type="button" data-skill-row className="installed-skill-row" key={skill.id} onClick={() => inspect(skill)}>
@@ -617,6 +616,7 @@ export function SkillsDirectory() {
               <p className="skill-inspect-note">
                 {inspectSkill.status === "installed"
                   ? "Capsule sends these instructions with your message, so every agent can follow them."
+                  : missingFile ? `Installing saves only its SKILL.md. Steps that need its other files, such as ${missingFile}, will not work.`
                   : "Installing saves its SKILL.md in Capsule."}
                 {inspectSkill.url ? <> <button type="button" className="skills-link skills-link-button" onClick={() => openInCapsuleBrowser(inspectSkill.url!)}>
                   {inspectSkill.url.startsWith("https://github.com/") ? "View on GitHub" : "View source"}

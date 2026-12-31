@@ -1,6 +1,6 @@
 ---
 name: challenge-work
-description: Argue against a change or a plan as somebody who has to live with it, and keep only the objections that hold up when tested.
+description: Argue against a change or a plan as somebody who has to live with it, and keep only the objections that hold up when tested. Use when asked for a review, a second opinion or whether something is a good idea, before a large change is accepted.
 ---
 
 # Challenge the work
@@ -28,6 +28,6 @@ Try to disprove each one. Run it if it can be run. Drop what you cannot show, an
 
 ## Report
 
-Begin with one line: go ahead, go ahead after these fixes, or stop. Then each objection, worst first: what goes wrong, how you showed it, `file:line`, and the smallest change that answers it. Mark the ones you could not run.
+Begin with one line: go ahead, go ahead after these fixes, or stop. Then each objection, worst first: what goes wrong, how you showed it, `file:line`, and the smallest change that answers it. Mark the ones you could not run. Keep faults that were there before this change in a list of their own. If you see one kind of mistake twice, name the kind and where else it could be.
 
 Say what you attacked that held. No objections is a real result. Do not invent one to look thorough.

@@ -85,6 +85,10 @@ import {
   expandMcpSecrets,
   standingPreamble,
   VISUAL_REPLIES_GUIDE,
+  DESIGN_GUIDE,
+  GUIDES_HINT,
+  GUIDES,
+  isGuide,
   styleForOutputDetail,
   summarizeProfile,
   type AgentProfile,
@@ -2805,7 +2809,16 @@ export class CapsuleEngine {
   async callTeamTool(threadId: string, name: string, args: Record<string, unknown>): Promise<ToolResult> {
     if (name === "remember") return this.projectMemory.suggest(threadId, args.note);
     if (name === "read_notes") return this.projectMemory.read(threadId);
+    if (name === "read_guide") return this.readGuide(threadId, args.name);
     return name.startsWith("channel_") ? this.channels.call(threadId, name, args) : this.teams.call(threadId, name, args);
+  }
+
+  /** `read_guide`, from an agent: a skill that comes with Capsule, or one chapter of it. */
+  private async readGuide(threadId: string, name: unknown): Promise<ToolResult> {
+    if (!this.projectSettings(this.requireProject(this.requireSession(threadId).projectId)).builtInGuides) return { ok: false, detail: "The person turned the built-in guides off." };
+    if (!isGuide(name)) return { ok: false, detail: `There is no such guide. There are: ${Object.keys(GUIDES).join(", ")}.` };
+    const text = this.options.skillsDir && await readFile(path.join(this.options.skillsDir, name.includes("/") ? `${name}.md` : `${name}/SKILL.md`), "utf8").catch(() => undefined);
+    return text ? { ok: true, detail: text } : { ok: false, detail: "The guide could not be read." };
   }
 
   startSecondOpinion(input: SecondOpinionInput): Promise<Session> {
@@ -7171,9 +7184,9 @@ export class CapsuleEngine {
       if (skill?.status === "installed" && skill.content?.trim()) skills.push({ name: skill.name, content: skill.content });
       else problems.push(`The skill ${id} is not installed, so the profile's copy of it was not sent.`);
     }
-    const visuals = this.projectSettings(project).visualReplies;
+    const { visualReplies: visuals, builtInGuides: guides } = this.projectSettings(project);
     const notes = notesForAgent(this.repos.listProjectNotes(project.id));
-    const text = standingPreamble({ style, notes, team: this.teams.brief(session.id), ...(visuals ? { visuals: VISUAL_REPLIES_GUIDE } : {}), personal: personal?.text, ...(profile ? { profile: { name: profile.name, instructions: profile.instructions } } : {}), skills });
+    const text = standingPreamble({ style, notes, folders: root ? conversationFolderRoots(project, session.workingDirectory).slice(1) : [], team: this.teams.brief(session.id), ...(visuals ? { visuals: VISUAL_REPLIES_GUIDE } : {}), ...(guides ? { guides: `${GUIDES_HINT}\n\n${DESIGN_GUIDE}` } : {}), personal: personal?.text, ...(profile ? { profile: { name: profile.name, instructions: profile.instructions } } : {}), skills });
     if (text || problems.length) {
       this.appendEvent(runId, "standing.instructions", !text ? "No standing instructions sent"
         : held ? "Standing instructions wait for the next message, because a command goes to the agent on its own" : "Standing instructions sent with the first turn", {

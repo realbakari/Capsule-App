@@ -1,6 +1,6 @@
 ---
 name: prove-it-works
-description: Check finished work by using it the way a person would, and report what was seen, what was not checked and how to repeat it.
+description: Check finished work by using it the way a person would, and report what was seen, what was not checked and how to repeat it. Use after a change, before saying that it is done.
 ---
 
 # Prove it works
@@ -28,5 +28,7 @@ One line for each promise:
 - **Seen:** what you did and what came out, short enough to repeat
 - **Not checked:** why, and how somebody can
 - **Failed:** what happened, word for word
+
+Do not change a check to make it pass. If you had to touch a test that decides whether the work is done, say so first.
 
 Never write "should work". If you fixed something along the way, start the list again. End with anything you left running or created, and remove what is yours.

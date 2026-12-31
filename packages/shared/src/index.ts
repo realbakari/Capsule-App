@@ -4,6 +4,8 @@ export * from "./context-menu.js";
 export * from "./control-notice.js";
 export * from "./diff.js";
 export * from "./diff-lines.js";
+export * from "./design-notes.js";
+export * from "./guides.js";
 export * from "./diff-words.js";
 export * from "./pull-request-review.js";
 export * from "./pull-request-stack.js";

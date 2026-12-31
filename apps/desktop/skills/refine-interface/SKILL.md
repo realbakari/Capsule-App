@@ -1,6 +1,6 @@
 ---
 name: refine-interface
-description: Take a screen that works and make it look finished. Spacing, type, color, states and wording, checked up close in light and dark.
+description: Take a screen that works and make it look finished. Spacing, type, color, states and wording, checked up close in light and dark. Use when a screen works but looks plain, uneven, crowded or slightly wrong.
 ---
 
 # Refine an interface

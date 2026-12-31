@@ -91,6 +91,7 @@ export const SETTINGS_SCHEMA: Record<FileSettingKey, SettingSpec> = {
   branchPrefix: text("Prefix for branches Capsule creates.", "both"),
   worktreesDirectory: text("Folder for new worktrees. Empty uses Capsule's own."),
   visualReplies: bool("Tell agents that a reply can show charts, diagrams and mockups.", "both", "next-thread"),
+  builtInGuides: bool("Tell agents about the guides that come with Capsule, and mark signs of careless design in Review.", "both", "next-thread"),
   gitForceWithLease: bool("Ask agents to push with --force-with-lease.", "both"),
   prDraft: bool("Ask agents to open pull requests as drafts.", "both"),
   prMergeMethod: oneOf(["merge", "squash", "rebase"], "How pull requests are merged.", "both"),

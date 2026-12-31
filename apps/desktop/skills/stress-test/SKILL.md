@@ -1,6 +1,6 @@
 ---
 name: stress-test
-description: Try to break a screen or a flow with the content, timing and conditions real people bring, then report what broke and how to repeat it.
+description: Try to break a screen or a flow with the content, timing and conditions real people bring, then report what broke and how to repeat it. Use to look for edge cases before release, or when something breaks only for some people.
 ---
 
 # Stress test
