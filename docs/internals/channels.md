@@ -45,9 +45,12 @@ that [teams](./harness.md#teams-project-notes-and-second-opinions) already have.
 
 ## Tools
 
-A member reaches the channel with `channel_read`, `channel_post`, `channel_tasks`,
-`channel_finish_task` and `channel_members` on the `capsule-channel` server. The server's
-token decides whose words a message is. A channel member cannot use the team board.
+A member reaches the channel with `channel_read`, `channel_post`, `channel_tasks` and
+`channel_members` on the `capsule-channel` server. Passing `finish_task` on `channel_post`
+posts the report in the task's thread and marks the task done in one step (allowed for the
+owner or the agent that asked). Each channel wake also ends with one line listing that
+agent's own open task numbers. The server's token decides whose words a message is. A
+channel member cannot use the team board.
 
 These tools never ask, under any approval preset. The person put the agent there to talk,
 and the tools reach nothing else. File changes and commands are asked about in the

@@ -88,11 +88,10 @@ describe("channels", { timeout: 60_000 }, () => {
     const task = posts()[0]!;
     expect(task.task).toEqual({ state: "open", owner: "codex" });
     await quiet(engine, [claude, codex]);
-    expect(await engine.callTeamTool(claude, "channel_finish_task", { task: task.seq, result: "Done" })).toMatchObject({ ok: false, detail: expect.stringContaining("@codex's to finish") });
-    expect(await engine.callTeamTool(codex, "channel_finish_task", { task: task.seq, result: "Added it. The tests pass." })).toMatchObject({ ok: true });
+    expect(await engine.callTeamTool(codex, "channel_post", { text: "Added it. The tests pass.", finish_task: task.seq })).toMatchObject({ ok: true });
     expect(engine.readChannel(channel.id).tasks[0]!.task).toEqual({ state: "done", owner: "codex", result: "Added it. The tests pass." });
     expect(thread(task.seq).at(-1)).toMatchObject({ from: "codex", text: "Added it. The tests pass.", mentions: ["claude"] });
-    expect(await engine.callTeamTool(codex, "channel_finish_task", { task: task.seq, result: "Again" })).toMatchObject({ ok: false, detail: expect.stringContaining("already done") });
+    expect(await engine.callTeamTool(codex, "channel_post", { text: "Again", finish_task: task.seq })).toMatchObject({ ok: false, detail: expect.stringContaining("already done") });
     await say("@claude write the page", { task: true });
     const mine = posts().at(-1)!;
     await engine.updateChannel(channel.id, { type: "task", seq: mine.seq, state: "done" });
@@ -378,7 +377,7 @@ describe("channels", { timeout: 60_000 }, () => {
     expect(engine.getFollowUps(claude).queue).toHaveLength(1);
     expect(engine.getFollowUps(claude).queue[0]!.content).not.toContain("quick question");
     expect(engine.getFollowUps(claude).queue[0]!.content).toContain("ship the fix");
-    await engine.callTeamTool(claude, "channel_finish_task", { task: task.seq, result: "Shipped." });
+    await engine.callTeamTool(claude, "channel_post", { text: "Shipped.", finish_task: task.seq });
     expect(engine.getFollowUps(claude).queue).toHaveLength(0);
     await quiet(engine, [claude, codex]);
     expect(engine.listRuns(claude)).toHaveLength(1);
@@ -599,5 +598,133 @@ describe("channels", { timeout: 60_000 }, () => {
     await current.updateChannel(channel.id, { type: "continue" });
     await quiet(current, [claude, codex]);
     expect(current.listRuns(codex)).toHaveLength(2);
+  });
+
+  it("reminds an agent only of its own open tasks, lets owner or asker finish in one channel_post, and refuses invalid finishes", async () => {
+    const { engine, site, channel, claude, codex, say, posts, thread, reopen } = await open();
+    const added = await engine.updateChannel(channel.id, { type: "add", member: { projectId: site.id, harnessId: "grok" } });
+    const grok = added.channel.members.find((m) => m.name === "grok")!.sessionId;
+
+    // No open tasks -> no reminder line.
+    await say("@codex quick check");
+    await vi.waitFor(() => expect(engine.listRuns(codex)).toHaveLength(1), { timeout: 15_000 });
+    expect(engine.listRuns(codex)[0]!.prompt).not.toContain("Your open task");
+    await quiet(engine, [claude, codex, grok]);
+
+    // Claude asks Codex for a task; Person asks Claude for a task.
+    await engine.callTeamTool(claude, "channel_post", { text: "@codex add the endpoint", task: true });
+    const codexTask = posts().at(-1)!;
+    await vi.waitFor(() => expect(engine.listRuns(codex)).toHaveLength(2), { timeout: 15_000 });
+    const codexTurn = engine.listRuns(codex).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[1]!;
+    expect(codexTurn.prompt).toContain(`Your open task: #${codexTask.seq}.`);
+    await quiet(engine, [claude, codex, grok]);
+
+    // Never guess done from wording alone.
+    await engine.callTeamTool(codex, "channel_post", { reply_to: codexTask.seq, text: "Done! Everything is finished and tests pass." });
+    expect(engine.readChannel(channel.id).tasks.find((item) => item.seq === codexTask.seq)?.task?.state).toBe("open");
+
+    // Refusals: third agent, empty result, non-existent task, both task + finish_task, wrong thread, and removed channel_finish_task.
+    const beforeThread = thread(codexTask.seq).length;
+    expect(await engine.callTeamTool(grok, "channel_post", { text: "Done", finish_task: codexTask.seq })).toMatchObject({ ok: false, detail: expect.stringContaining("@codex's to finish") });
+    expect(await engine.callTeamTool(codex, "channel_post", { text: "   ", finish_task: codexTask.seq })).toMatchObject({ ok: false });
+    expect(await engine.callTeamTool(codex, "channel_post", { text: "Done", finish_task: 9999 })).toMatchObject({ ok: false });
+    expect(await engine.callTeamTool(codex, "channel_post", { text: "Done", task: true, finish_task: codexTask.seq })).toMatchObject({ ok: false });
+    expect(await engine.callTeamTool(codex, "channel_post", { text: "Done", reply_to: posts()[0]!.seq, finish_task: codexTask.seq })).toMatchObject({ ok: false });
+    expect(await engine.callTeamTool(codex, "channel_finish_task", { task: codexTask.seq, result: "Done" })).toMatchObject({ ok: false, detail: expect.stringContaining("No such tool") });
+    expect(thread(codexTask.seq)).toHaveLength(beforeThread);
+    expect(engine.readChannel(channel.id).tasks.find((item) => item.seq === codexTask.seq)?.task?.state).toBe("open");
+
+    // Asker (claude) can finish the task it asked codex for in one channel_post, keeping codex as owner.
+    expect(await engine.callTeamTool(claude, "channel_post", { text: "Verified endpoint and tests.", finish_task: codexTask.seq })).toMatchObject({ ok: true });
+    expect(engine.readChannel(channel.id).tasks.find((item) => item.seq === codexTask.seq)?.task).toEqual({ state: "done", owner: "codex", result: "Verified endpoint and tests." });
+    expect(thread(codexTask.seq).at(-1)).toMatchObject({ from: "claude", text: "Verified endpoint and tests.", thread: codexTask.seq });
+    // Already done -> refused, no extra post.
+    const afterDone = thread(codexTask.seq).length;
+    expect(await engine.callTeamTool(codex, "channel_post", { text: "Again", finish_task: codexTask.seq })).toMatchObject({ ok: false, detail: expect.stringContaining("already done") });
+    expect(thread(codexTask.seq)).toHaveLength(afterDone);
+
+    // Person creates a task for claude -> codex (neither owner nor asker) is refused; claude finishes in one step; person can reopen and old tasks survive restart.
+    await say("@claude write the guide", { task: true });
+    const claudeTask = posts().at(-1)!;
+    await quiet(engine, [claude, codex, grok]);
+    expect(await engine.callTeamTool(codex, "channel_post", { text: "Done", finish_task: claudeTask.seq })).toMatchObject({ ok: false, detail: expect.stringContaining("@claude's to finish") });
+    expect(await engine.callTeamTool(claude, "channel_post", { text: "Guide updated.", finish_task: claudeTask.seq })).toMatchObject({ ok: true });
+    expect(engine.readChannel(channel.id).tasks.find((item) => item.seq === claudeTask.seq)?.task).toEqual({ state: "done", owner: "claude", result: "Guide updated." });
+    // Person reopens the task, restarts Capsule, and the reopened task still opens and reminds claude on its next turn.
+    await engine.updateChannel(channel.id, { type: "task", seq: claudeTask.seq, state: "open" });
+    const next = await reopen();
+    expect(next.readChannel(channel.id).tasks.find((item) => item.seq === claudeTask.seq)?.task?.state).toBe("open");
+    const beforeReopenRuns = next.listRuns(claude).length;
+    await next.updateChannel(channel.id, { type: "post", text: "@claude check typo" });
+    await vi.waitFor(() => expect(next.listRuns(claude)).toHaveLength(beforeReopenRuns + 1), { timeout: 15_000 });
+    await quiet(next, [claude, codex, grok]);
+    const lastClaudeRun = next.listRuns(claude).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1)!;
+    expect(lastClaudeRun.prompt).toContain(`Your open task: #${claudeTask.seq}.`);
+    // Does not remind codex of claude's open task.
+    const beforeCodexRuns = next.listRuns(codex).length;
+    await next.updateChannel(channel.id, { type: "post", text: "@codex status?" });
+    await vi.waitFor(() => expect(next.listRuns(codex)).toHaveLength(beforeCodexRuns + 1), { timeout: 15_000 });
+    await quiet(next, [claude, codex, grok]);
+    const lastCodexRun = next.listRuns(codex).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1)!;
+    expect(lastCodexRun.prompt).not.toContain("Your open task");
+  });
+
+  it("refuses agents finishing an ownerless person task without changing the task or thread", async () => {
+    const { engine, channel, claude, codex, say, posts, thread } = await open();
+    await say("Clean up the docs");
+    const ownerless = posts().at(-1)!;
+    await engine.updateChannel(channel.id, { type: "task", seq: ownerless.seq, state: "open" });
+    expect(engine.readChannel(channel.id).tasks.find((item) => item.seq === ownerless.seq)?.task).toEqual({ state: "open" });
+    expect(await engine.callTeamTool(claude, "channel_post", { text: "Done", finish_task: ownerless.seq })).toMatchObject({ ok: false });
+    expect(await engine.callTeamTool(codex, "channel_post", { text: "Done", finish_task: ownerless.seq })).toMatchObject({ ok: false });
+    expect(engine.readChannel(channel.id).tasks.find((item) => item.seq === ownerless.seq)?.task).toEqual({ state: "open" });
+    expect(thread(ownerless.seq)).toHaveLength(1);
+    await engine.updateChannel(channel.id, { type: "task", seq: ownerless.seq, state: "done" });
+    expect(engine.readChannel(channel.id).tasks.find((item) => item.seq === ownerless.seq)?.task?.state).toBe("done");
+  });
+
+  it("refreshes queued task reminders on person close/reopen and asker finish without dropping tags or starting extra turns", async () => {
+    const { engine, channel, claude, codex, say, posts, thread } = await open();
+    await engine.callTeamTool(claude, "channel_post", { text: "@codex task A", task: true });
+    const taskA = posts().at(-1)!;
+    await say("@codex task B", { task: true });
+    const taskB = posts().at(-1)!;
+    await quiet(engine, [claude, codex]);
+
+    const busy = await engine.sendMessage({ sessionId: codex, content: "Busy [long]" });
+    await vi.waitFor(() => expect(engine.repos.getRun(busy.run.id)?.status).toBe("running"), { timeout: 15_000 });
+    const beforeWakeRuns = engine.listRuns(codex).length;
+    await say("@codex check logs");
+    const unrelated = posts().at(-1)!;
+    expect(engine.getFollowUps(codex).queue).toHaveLength(1);
+    expect(engine.getFollowUps(codex).queue[0]!.content).toContain(`Your open tasks: #${taskA.seq}, #${taskB.seq}.`);
+
+    // Person closes taskB -> queued reminder drops #taskB without dropping check logs.
+    await engine.updateChannel(channel.id, { type: "task", seq: taskB.seq, state: "done" });
+    expect(engine.getFollowUps(codex).queue).toHaveLength(1);
+    expect(engine.getFollowUps(codex).queue[0]!.content).toContain("check logs");
+    expect(engine.getFollowUps(codex).queue[0]!.content).toContain(`Your open task: #${taskA.seq}.`);
+    expect(engine.getFollowUps(codex).queue[0]!.content).not.toContain(`#${taskB.seq}`);
+
+    // Person reopens taskB -> queued reminder includes both again.
+    await engine.updateChannel(channel.id, { type: "task", seq: taskB.seq, state: "open" });
+    expect(engine.getFollowUps(codex).queue).toHaveLength(1);
+    expect(engine.getFollowUps(codex).queue[0]!.content).toContain(`Your open tasks: #${taskA.seq}, #${taskB.seq}.`);
+
+    // Asking agent (claude) finishes taskA -> codex's queued reminder drops #taskA without dropping check logs or starting extra turns.
+    expect(await engine.callTeamTool(claude, "channel_post", { text: "Verified A.", finish_task: taskA.seq })).toMatchObject({ ok: true });
+    expect(engine.getFollowUps(codex).queue).toHaveLength(1);
+    expect(engine.getFollowUps(codex).queue[0]!.content).toContain("check logs");
+    expect(engine.getFollowUps(codex).queue[0]!.content).toContain(`Your open task: #${taskB.seq}.`);
+    expect(engine.getFollowUps(codex).queue[0]!.content).not.toContain(`#${taskA.seq}`);
+
+    // Busy turn ends -> exactly one wake turn runs with the updated reminder and answers check logs.
+    await vi.waitFor(() => expect(thread(unrelated.seq)).toHaveLength(2), { timeout: 20_000 });
+    await quiet(engine, [claude, codex]);
+    expect(engine.listRuns(codex)).toHaveLength(beforeWakeRuns + 1);
+    const wakeRun = engine.listRuns(codex).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1)!;
+    expect(wakeRun.prompt).toContain("check logs");
+    expect(wakeRun.prompt).toContain(`Your open task: #${taskB.seq}.`);
+    expect(wakeRun.prompt).not.toContain(`#${taskA.seq}`);
   });
 });

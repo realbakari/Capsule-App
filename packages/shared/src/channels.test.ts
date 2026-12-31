@@ -54,7 +54,12 @@ describe("channels", () => {
     expect(compact).not.toContain("Answer each thread separately");
     const batched = channelWakePrompt(channel, [message(4, "you", "@codex one"), message(5, "you", "@codex two")]);
     expect(batched).toContain("Answer each thread separately with `channel_post` using `reply_to`.");
+    expect(batched).not.toContain("Your open task");
     expect(turnPrompt(batched)).toBe("#launch: @codex one @codex two");
+    const reminded = channelWakePrompt(channel, [message(4, "you", "@codex one")], undefined, [4, 9]);
+    expect(reminded).toContain("Your open tasks: #4, #9.");
+    expect(reminded).toContain("finish_task");
+    expect(turnPrompt(reminded)).toBe("#launch: @codex one");
     expect(relaysOthers({ content: wakePrompt([message(4, "you", "line 1\nline 2")], new Set([4])), automatic: true })).toBe(false);
     expect(relaysOthers({ content: wakePrompt([message(4, "claude", "line 1\nline 2")], new Set([4])), automatic: true })).toBe(true);
   });
@@ -64,6 +69,9 @@ describe("channels", () => {
     expect(brief).toContain("You are @codex in #launch");
     expect(brief).toContain("- @claude, in the project Site\n- @codex, in the project Service: Service");
     expect(brief).toContain("cannot approve anything");
+    expect(brief).toContain("separate `task` for each job");
+    expect(brief).toContain("finish_task");
+    expect(brief).not.toContain("channel_finish_task");
     expect(channelBrief(channel, "z", () => undefined)).toBeUndefined();
   });
 

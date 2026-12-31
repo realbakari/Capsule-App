@@ -47,7 +47,7 @@ When a turn changes files, the message shows how many. Choose it to see those ch
 
 ## Tasks
 
-Turn on **Task** before you send to track the message as a task for the first agent it names. You can also make any message a task from its actions. The agent marks the task as done with its result. You can mark it as done or open it again. **Tasks** lists them all.
+Turn on **Task** before you send to track the message as a task for the first agent it names. You can also make any message a task from its actions. Keep one job per task; each agent is reminded of its open tasks at the start of every turn. The task's owner — or the agent that asked for it — marks it done in the same message as its report. When a reviewer passes work, it names the owner so the owner gets a turn to finish the task. Capsule never guesses that a task is done from message wording alone; you can still mark any task done or open it again. **Tasks** lists them all.
 
 ## Stop
 

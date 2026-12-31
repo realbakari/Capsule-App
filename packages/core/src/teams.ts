@@ -19,6 +19,7 @@ export interface TeamHost {
   append(message: Omit<TeamMessage, "seq">): TeamMessage;
   messages(teamId: string, after?: number, limit?: number): TeamMessage[];
   message(teamId: string, seq: number): TeamMessage | undefined;
+  tasks?(teamId: string): TeamMessage[];
   assertWorkAllowed(): void;
   requireProject(id: string): Project;
   projectName(id: string): string | undefined;
@@ -274,7 +275,7 @@ export class Teams {
     const tags = this.unansweredTags(found.team, found.member, run);
     if (!tags.length) return undefined;
     const { team, member } = this.saveMember(found.team, found.member, { turnTags: tags.map((tag) => tag.seq) });
-    return wakeText(team, member, tags);
+    return this.wakeText(team, member, tags);
   }
 
   /** Capsule quit during this member's turn and it is not being sent again. Unanswered wake tags stay in `waiting` for Continue. */
@@ -367,7 +368,7 @@ export class Teams {
       const messages = this.wakeContent(team, updated);
       if (!messages.length) continue;
       try {
-        if (!this.host.queueWake(member.sessionId, wakeText(team, updated, messages), byPerson)) stuck.push({ name, why: "its last turn did not finish, so its messages wait until the person writes to it" });
+        if (!this.host.queueWake(member.sessionId, this.wakeText(team, updated, messages), byPerson)) stuck.push({ name, why: "its last turn did not finish, so its messages wait until the person writes to it" });
       } catch (error) {
         this.host.log(`Could not wake ${member.name}: ${String(error)}`);
         this.saveMember(team, member, patch);
@@ -425,6 +426,12 @@ export class Teams {
     else this.refreshWake(saved.team, saved.member);
   }
 
+  /** Refresh a member's queued wake in place (e.g. after a task closes or reopens) without starting new turns. */
+  refresh(teamId: string, name?: string): void {
+    const team = this.require(teamId), member = name ? team.members.find((item) => item.name === name) : undefined;
+    if (member) this.refreshWake(team, member);
+  }
+
   /** What this member has not seen yet. A channel goes on for months, so there it is only the threads that name the member. */
   unread(team: Team, member: TeamMember): TeamMessage[] {
     const messages = this.host.messages(team.id, member.readTo).filter((message) => message.from !== member.name);
@@ -463,8 +470,15 @@ export class Teams {
     if (!requeue && !this.host.wakeWaiting(member.sessionId)) return;
     const messages = this.wakeContent(team, member);
     if (!messages.length) { this.host.dropWake(member.sessionId); return; }
-    try { this.host.queueWake(member.sessionId, wakeText(team, member, messages), false); }
+    try { this.host.queueWake(member.sessionId, this.wakeText(team, member, messages), false); }
     catch (error) { this.host.log(`Could not refresh wake for ${member.name}: ${String(error)}`); }
+  }
+
+  private wakeText(team: Team, member: TeamMember, messages: readonly TeamMessage[]): string {
+    const seen = new Set(messages.filter((message) => isSeen(member, message.seq)).map((message) => message.seq));
+    if (!isChannel(team)) return wakePrompt(messages, seen);
+    const open = (this.host.tasks?.(team.id) ?? []).filter((m) => m.task?.state === "open" && m.task.owner === member.name).map((m) => m.seq).sort((a, b) => a - b);
+    return channelWakePrompt(team, messages, seen, open);
   }
 
   private memberOf(sessionId: string): { team: Team; member: TeamMember } | undefined {
@@ -561,11 +575,6 @@ function uniqueSorted(seqs: readonly number[]): number[] {
 
 function isSeen(member: TeamMember, seq: number): boolean {
   return seq <= member.readTo || Boolean(member.seen?.includes(seq));
-}
-
-function wakeText(team: Team, member: TeamMember, messages: readonly TeamMessage[]): string {
-  const seen = new Set(messages.filter((message) => isSeen(member, message.seq)).map((message) => message.seq));
-  return isChannel(team) ? channelWakePrompt(team, messages, seen) : wakePrompt(messages, seen);
 }
 
 function groupByThread(tags: readonly TeamMessage[]): Map<number, TeamMessage[]> {
