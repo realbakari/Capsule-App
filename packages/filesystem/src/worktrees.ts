@@ -36,6 +36,8 @@ export interface WorktreeOptions {
   upstream?: string;
   /** The branch exists and nothing on it would be lost, so it is moved to the base instead of made. */
   reuse?: boolean;
+  /** The base is a stranger's commit: no hook runs on it, and it gets none of the person's private files. */
+  stranger?: boolean;
 }
 
 /** A remote-tracking ref fetched within this window is not fetched again. */
@@ -144,14 +146,14 @@ export async function createWorktree(
     // A commit, not the ref: Git would otherwise make the remote default
     // branch this branch's upstream, and a push would aim at main.
     const before = (await git(repository, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])).stdout.trim();
-    const added = await addWorktree(root.stdout.trim(), ["--no-track", options.reuse ? "-B" : "-b", branch, destination, base.commit], destination, branch);
+    const added = await addWorktree(root.stdout.trim(), ["--no-track", options.reuse ? "-B" : "-b", branch, destination, base.commit], destination, branch, options.stranger);
     // Git makes the branch before the folder; only the one this call made, still at its base, goes.
     if (!added.ok && !before) await git(repository, ["update-ref", "-d", `refs/heads/${branch}`, base.commit]);
     if (!added.ok && before && options.reuse && before !== base.commit) await git(repository, ["update-ref", `refs/heads/${branch}`, before, base.commit]);
     if (!added.ok) return { ok: false, detail: added.detail || "Could not create worktree." };
     if (options.upstream) await git(destination, ["branch", `--set-upstream-to=${options.upstream}`, branch]);
     const unfilled = await fillSubmodules(root.stdout.trim(), destination);
-    const uncopied = await copyIncludedFiles(root.stdout.trim(), destination);
+    const uncopied = options.stranger ? undefined : await copyIncludedFiles(root.stdout.trim(), destination);
     const notes = [base.note, unfilled, uncopied].filter(Boolean).join(" ");
     return { ok: true, detail: notes || `Created ${branch} from ${base.ref}.`, ...(notes ? { note: notes } : {}), path: destination, folder: path.join(destination, subfolder), branch, baseRef: base.ref };
 
@@ -231,9 +233,9 @@ export async function listWorktreeBases(repository: string): Promise<WorktreeBas
  * makes Git exit with an error after a complete checkout, which is a usable
  * worktree; anything less is removed, so a retry starts clean.
  */
-async function addWorktree(repository: string, args: string[], destination: string, branch: string): Promise<{ ok: boolean; detail: string }> {
+async function addWorktree(repository: string, args: string[], destination: string, branch: string, withoutHooks = false): Promise<{ ok: boolean; detail: string }> {
   const existed = fs.existsSync(destination);
-  const added = await git(repository, ["worktree", "add", ...args], process.env, FOLDER_WRITE_TIMEOUT);
+  const added = await git(repository, [...(withoutHooks ? WITHOUT_HOOKS : []), "worktree", "add", ...args], process.env, FOLDER_WRITE_TIMEOUT);
   const detail = added.stderr || added.stdout;
   if (added.ok) return { ok: true, detail };
   if (!fs.existsSync(path.join(destination, ".git"))) return { ok: false, detail };

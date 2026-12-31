@@ -49,6 +49,8 @@ interface WorktreeStart {
   upstream?: string;
   /** The branch is already here and only behind the base, so it is moved on rather than made. */
   reuse?: boolean;
+  /** The base is a stranger's commit, so nothing of the person's is copied to it or run on it unasked. */
+  stranger?: boolean;
 }
 
 /** How long opening the workspace waits for a Gateway to answer. */
@@ -314,6 +316,7 @@ import {
   type PluginsConfigureInput,
   type PluginsInstallInput,
   type Project,
+  type ProjectAction,
   type ProjectActionRun,
   type SearchResults,
   type Run,
@@ -3103,7 +3106,7 @@ export class CapsuleEngine {
     this.events.emit("state", { command: "sessions-updated" });
     // After the record exists: an action resolves its working directory
     // through the session, which cannot be read before it is stored.
-    if (session.workspaceMode === "worktree") this.runWorktreeSetupActions(session, project);
+    if (session.workspaceMode === "worktree" && !worktree?.stranger) this.runWorktreeSetupActions(session, project);
     return session;
   }
 
@@ -3464,13 +3467,20 @@ export class CapsuleEngine {
         branch,
         ...(own ? { upstream: fetched.upstream } : {}),
         ...(reuse ? { reuse } : {}),
+        // A branch that is not on this remote was pushed by someone who may not write here.
+        ...(fetched.upstream ? {} : { stranger: true }),
       });
       if (session.workspaceMode !== "worktree") throw new Error("Could not create a worktree for this pull request.");
       const pushes = await trackPullRequest(project.workingDirectory, branch, fetched, head);
-      detail = `Checked out #${input.number} into ${branch}${own ? `, tracking ${fetched.upstream}` : ""}.${pushes}`;
+      detail = `Checked out #${input.number} into ${branch}${own ? `, tracking ${fetched.upstream}` : ""}.${pushes}${fetched.upstream ? "" : this.strangerNote(project)}`;
     }
     this.events.emit("state", { command: "sessions-updated" });
     return { session, draft: pullRequestDraft(input), detail };
+  }
+
+  private strangerNote(project: Project): string {
+    const setup = this.setupActions(project).map((action) => action.name);
+    return ` It comes from outside this repository, so your private files were not copied.${setup.length ? ` Read it before you run ${setup.join(" and ")}.` : ""}`;
   }
 
   pinSession(id: string, pinned: boolean): Session {
@@ -7465,6 +7475,7 @@ export class CapsuleEngine {
       ...(baseRef ? { baseRef } : {}),
       ...(start.upstream ? { upstream: start.upstream } : {}),
       ...(start.reuse ? { reuse: true } : {}),
+      ...(start.stranger ? { stranger: true } : {}),
     };
     let result = await createWorktree(project.workingDirectory, destination, branch, options);
     // A second thread for the same issue: same name, so it gets the thread's suffix.
@@ -7484,8 +7495,7 @@ export class CapsuleEngine {
    * conversation is not "install the dependencies".
    */
   private runWorktreeSetupActions(session: Session, project: Project): void {
-    const setup = (this.withProjectIcon(project).actions ?? []).filter((action) => action.runOnWorktreeCreate);
-    for (const action of setup) {
+    for (const action of this.setupActions(project)) {
       try {
         this.runProjectAction(project.id, action.id, session.id);
         if (action.waitBeforeFirstTurn) this.setupWaits.add(session.id, action);
@@ -7497,6 +7507,10 @@ export class CapsuleEngine {
         this.log(`Could not start the setup action ${action.name}`, { area: "git", sessionId: session.id, detail: String(error) });
       }
     }
+  }
+
+  private setupActions(project: Project): ProjectAction[] {
+    return (this.withProjectIcon(project).actions ?? []).filter((action) => action.runOnWorktreeCreate);
   }
 
   /*

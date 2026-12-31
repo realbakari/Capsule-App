@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { parseGitRefName } from "@capsule/shared";
 import { CapsuleEngine } from "./engine.js";
 
@@ -92,6 +92,55 @@ it("starts worktree threads from the project's base and from a pull request", { 
     expect(await permission("strict", "approve-all")).toBe("strict");
 
     await expect(engine.startPullRequestThread({ ...pr, number: 404, target: "worktree" })).rejects.toThrow(/#404/);
+  } finally {
+    await engine.stop();
+  }
+});
+
+it.skipIf(process.platform === "win32")("gives a stranger's pull request no private files, no hook and no setup", { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "capsule-pr-stranger-"));
+  const origin = path.join(dir, "origin.git"), clone = path.join(dir, "clone");
+  git(dir, "init", "--bare", "-b", "main", origin);
+  git(dir, "clone", "-q", origin, clone);
+  git(clone, "switch", "-qc", "main");
+  commitFile(clone, ".gitignore", ".env.local\n");
+  git(clone, "push", "-q", "-u", "origin", "main");
+  // Pull request 1 is a branch of this repository. 2 is a commit from somewhere else.
+  git(clone, "switch", "-qc", "ours"); commitFile(clone, "ours.txt", "ours\n");
+  git(clone, "push", "-q", "origin", "ours", "HEAD:refs/pull/1/head");
+  git(clone, "switch", "-qc", "theirs", "main"); commitFile(clone, "theirs.txt", "theirs\n");
+  git(clone, "push", "-q", "origin", "HEAD:refs/pull/2/head");
+  git(clone, "switch", "-q", "main"); git(clone, "branch", "-qD", "ours", "theirs");
+  writeFileSync(path.join(clone, ".env.local"), "KEY=private\n");
+  writeFileSync(path.join(clone, ".worktreeinclude"), ".env.local\n");
+  const hooked = path.join(dir, "hooked");
+  writeFileSync(path.join(clone, ".git", "hooks", "post-checkout"), `#!/bin/sh\npwd >> '${hooked}'\n`, { mode: 0o755 });
+  const engine = new CapsuleEngine({ databasePath: path.join(dir, "capsule.sqlite"), userDataDir: dir, autoConnect: false });
+  await engine.start();
+  try {
+    const project = engine.createProject({ name: "Fixture", workingDirectory: clone });
+    // The hook is one of the programs a yes has to name.
+    const { pending } = (await engine.getConfigDiagnostics(project.id)).trust!;
+    await engine.trustProject(project.id, true, pending.flatMap((item) => item.ids ?? []));
+    engine.updateProject(project.id, { actions: [{ id: "setup", name: "Set up", command: "echo ready > set-up.txt", runOnWorktreeCreate: true }] });
+    const open = async (number: number, headRefName: string) => {
+      const { session, detail } = await engine.startPullRequestThread({ projectId: project.id, number, title: headRefName, url: `https://example.test/acme/app/pull/${number}`, headRefName, target: "worktree" });
+      return { session, detail, has: (file: string) => existsSync(path.join(session.workingDirectory!, file)) };
+    };
+    const ours = await open(1, "ours");
+    expect(ours.has(".env.local")).toBe(true);
+    await vi.waitFor(() => expect(ours.has("set-up.txt")).toBe(true), { timeout: 10_000 });
+    const before = readFileSync(hooked, "utf8");
+
+    const theirs = await open(2, "theirs");
+    expect(theirs.has("theirs.txt")).toBe(true);
+    expect(theirs.has(".env.local")).toBe(false);
+    expect(readFileSync(hooked, "utf8")).toBe(before);
+    expect(engine.listProjectActionRuns(project.id, theirs.session.id)).toEqual([]);
+    expect(theirs.detail).toContain("Read it before you run Set up.");
+    // The person can still start it.
+    engine.runProjectAction(project.id, "setup", theirs.session.id);
+    await vi.waitFor(() => expect(theirs.has("set-up.txt")).toBe(true), { timeout: 10_000 });
   } finally {
     await engine.stop();
   }

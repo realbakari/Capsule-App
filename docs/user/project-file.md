@@ -55,6 +55,8 @@ config/*.local.json
 
 Capsule copies each one into a new worktree if Git ignores it there too, so it cannot end up in a commit. A file that is already there stays, and links are not copied.
 
+A pull request whose branch is not in this repository, such as one from a fork, gets none of these files. Its setup actions do not start by themselves either, and Git runs no hook as it makes the worktree. Read the change first, then run the action yourself.
+
 For anything more, run an action. These variables name the two folders:
 
 | Variable | Folder |
