@@ -41,3 +41,11 @@ it("reads the before and after text an agent on the protocol sends", () => {
   expect(changedLines([{ details }, { details }, { status: "failed", details }])).toEqual({ added: 2, removed: 2 });
   expect(changedLines([{ details: {} }])).toBeUndefined();
 });
+
+it("counts a few changes far apart in a long file as those changes, in a place each", () => {
+  const before = Array.from({ length: 7000 }, (_, index) => `line ${index}`);
+  const after = before.flatMap((line, index) => index === 40 ? ["changed"] : index === 6900 ? [line, "added"] : [line]);
+  const change = changeBetween("engine.ts", before.join("\n"), after.join("\n"));
+  expect([change.added, change.removed]).toEqual([2, 1]);
+  expect(read(change).hunks.map((hunk) => [hunk.oldStart, hunk.lines.length])).toEqual([[38, 8], [6899, 7]]);
+});

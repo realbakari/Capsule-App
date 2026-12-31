@@ -75,6 +75,22 @@ export async function runActivityRegressions(host: HTMLElement) {
     fold.click(); await until(() => host.querySelectorAll(".inline-activity-tools li").length === 2, "Opening the group did not list its steps");
     host.querySelector<HTMLButtonElement>(".inline-activity-toggle")!.click();
     await until(() => !host.querySelector(".inline-activity-tools"), "Folding the group kept its tools");
+    // A step with a thought before it is one line that says the step, and lists both when it is opened.
+    const thought = { at: 0, note: { kind: "reasoning" as const, id: "t", timestamp: "2026-01-01", text: "Check it first." } };
+    root.render(null); await settle();
+    root.render(<InlineActivity key="thought" tools={[{ ...tool, status: "completed" }]} thoughts={[thought]} run={{ id: "run", status: "running" } as Run} />);
+    const line = await until(() => host.querySelector<HTMLButtonElement>(".inline-activity-toggle"), "A thought and its step were not one line");
+    assert(line.textContent === "echo 'checking'" || line.textContent === "Run checks", `One step was counted and not named: ${line.textContent}`);
+    assert(!host.querySelector(".work-note"), "A thought was shown before anyone opened the work");
+    line.click(); await until(() => host.querySelectorAll(".inline-activity-tools > li").length === 2 && host.querySelector("li:first-child .work-note"), "The thought was not listed before its step");
+    // What the person opened stays open while more arrives.
+    root.render(<InlineActivity key="thought" tools={[{ ...tool, status: "completed" }, { ...tool, id: "next", status: "completed" }]} thoughts={[thought]} run={{ id: "run", status: "running" } as Run} />);
+    await until(() => host.querySelectorAll(".inline-activity-tools > li").length === 3, "A new step closed what was open");
+    root.render(null); await settle();
+    root.render(<InlineActivity key="members" tools={[{ ...tool, id: "members", title: "channel_members", command: false, kind: "channel", status: "completed", details: { output: 'You are @codex in #launch.\n\n[{"name":"mira","agent":"claude","state":"idle"}]' } }]} run={{ id: "run", status: "running" } as Run} />);
+    (await until(() => host.querySelector<HTMLButtonElement>(".activity-step-toggle"), "A channel step was not drawn")).click();
+const person = await until(() => host.querySelector(".channel-answer-row"), "A channel's answer was shown as JSON");
+    assert(person.textContent === "miraIdle" && person.querySelector(".agent-mark") && !host.querySelector('[data-part="output"]'), `An agent in the channel is not drawn as one: ${person.textContent}`);
     renderTool({ ...tool, id: "stopped", status: "denied", details: { input: "rm -rf /var/data", output: "Permission denied", blocked: "It deletes files outside this project." } });
     const reason = await until(() => host.querySelector('[data-part="reason"]'), "A blocked command hid its reason");
     assert(host.querySelector(".inline-activity-state")?.textContent === "Blocked" && !host.querySelector('[data-part="output"]'), "A blocked command was not told as blocked, once");

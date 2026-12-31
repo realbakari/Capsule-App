@@ -1,5 +1,5 @@
 /** What a tool call did, as ACP names it. Anything else is "other". */
-export type ToolKind = "read" | "edit" | "delete" | "move" | "switch_mode" | "search" | "execute" | "think" | "fetch" | "todo" | "delegate" | "browse" | "other";
+export type ToolKind = "read" | "edit" | "delete" | "move" | "switch_mode" | "search" | "execute" | "think" | "fetch" | "todo" | "delegate" | "browse" | "channel" | "other";
 
 /** The part of a tool call a run summary needs. A transcript's own observations fit this shape. */
 export interface ToolRunStep {
@@ -23,6 +23,7 @@ const PHRASES: Record<ToolKind | "create", { counts: "files" | "calls"; say: (co
   execute: { counts: "calls", say: (n) => `ran ${n} command${n === 1 ? "" : "s"}` },
   fetch: { counts: "calls", say: (n) => `fetched ${n} page${n === 1 ? "" : "s"}` },
   browse: { counts: "calls", say: (n) => `took ${n} step${n === 1 ? "" : "s"} in the browser` },
+  channel: { counts: "calls", say: (n) => n === 1 ? "used the channel" : `used the channel ${n} times` },
   think: { counts: "calls", say: (n) => n === 1 ? "thought it through" : `thought ${n} times` },
   todo: { counts: "calls", say: (n) => n === 1 ? "updated the plan" : `updated the plan ${n} times` },
   delegate: { counts: "calls", say: (n) => `handed ${n === 1 ? "a task to a subagent" : `${n} tasks to subagents`}` },
@@ -70,7 +71,7 @@ export function toolKindFrom(kind: unknown, title: string, command: boolean): To
   const text = title.toLowerCase();
   // A file called plan.md or todo.ts is not the agent's plan. A tool's own name comes first and can have a dot.
   const unfiled = text.replace(/\s\S*[/\\.]\S+/g, " ");
-  if (unfiled.includes("todo") || /^task(create|update|list|get)$/.test(text) || /\bplan\b/.test(unfiled)) return "todo";
+  if (/todo|update_steps/u.test(unfiled) || /^task(create|update|list|get)$/.test(text) || /\bplan\b/.test(unfiled)) return "todo";
   if (/^read\b|\bread_file\b|\bfileread\b/.test(text)) return "read";
   if (/\b(edit|write|patch|strreplace|apply_patch)\b/.test(text)) return "edit";
   if (/\b(grep|glob|search|find|websearch)\b/.test(text)) return "search";

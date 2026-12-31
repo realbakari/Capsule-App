@@ -169,7 +169,13 @@ export function readToolActivityDetails(value: unknown): ToolActivityDetails {
       else if (typeof raw.text === "string") setOutput(raw.text);
     }
   }
-  const exitCode = exitCodeOf(saved.exitCode) ?? exitCodeOf(tool.exitCode) ?? exitCodeOf(raw.exitCode) ?? exitCodeOf(raw.exit_code) ?? exitCodeOf(record(raw.metadata).exit);
+  // One agent writes the code over the output and nowhere else, and the command only as its title.
+  const written = /^Command exited with code (\d+)\.\s*(?:Command output:\n)?/u.exec(details.output ?? "");
+  if (written) {
+    details.output = details.output!.slice(written[0].length);
+    if (details.input === undefined && typeof tool.title === "string") details.input = clip(tool.title);
+  }
+  const exitCode = exitCodeOf(saved.exitCode) ?? exitCodeOf(tool.exitCode) ?? exitCodeOf(written ? Number(written[1]) : undefined) ?? exitCodeOf(raw.exitCode) ?? exitCodeOf(raw.exit_code) ?? exitCodeOf(record(raw.metadata).exit);
   if (exitCode !== undefined) details.exitCode = exitCode;
   const locations = Array.isArray(saved.locations) ? saved.locations : tool.locations;
   if (Array.isArray(locations)) {
@@ -181,10 +187,10 @@ export function readToolActivityDetails(value: unknown): ToolActivityDetails {
     });
   }
   // An agent on the protocol sends a file's text before and after, as content.
-  const written = !Array.isArray(tool.content) ? [] : tool.content.slice(0, 32).map(record)
+  const diffs = !Array.isArray(tool.content) ? [] : tool.content.slice(0, 32).map(record)
     .filter((block) => block.type === "diff" && typeof block.path === "string" && typeof block.newText === "string")
     .map((block) => changeBetween(block.path as string, typeof block.oldText === "string" ? block.oldText : "", block.newText as string));
-  const read = readToolChanges(saved.changes ?? tool.changes ?? written, sanitizeDisplayText);
+  const read = readToolChanges(saved.changes ?? tool.changes ?? diffs, sanitizeDisplayText);
   if (read) {
     details.changes = read.changes;
     if (read.more) details.truncated = true;

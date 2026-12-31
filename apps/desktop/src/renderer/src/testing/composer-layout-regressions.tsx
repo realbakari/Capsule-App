@@ -43,6 +43,7 @@ export async function runComposerLayoutRegressions(host: HTMLElement, base: Reco
               contextUsage: { used: scenario === "full" ? 95_000 : 3_000, limit: 100_000, fraction: scenario === "full" ? 0.95 : 0.03 },
               draft: scenario === "multiline" ? "First line\nSecond line" : scenario === "long" ? "A long draft ".repeat(30) : scenario === "queue" ? "One more thing" : "",
               attachments: scenario === "attachment" ? [{ path: "/fixture/example.txt", name: "example.txt", size: 12 }] : [],
+              queue: scenario === "resting" ? [{ id: "q", content: "Then write the release notes for this version", attachments: [], createdAt: "2026-01-01T00:00:00Z" }] : [],
               activeRun, stoppingRunIds: scenario === "stopping" ? ["layout-run"] : [],
               git: { isRepo: true, branch: "feature/a-long-branch-name", branches: ["main"], dirty: true },
             };
@@ -73,6 +74,9 @@ export async function runComposerLayoutRegressions(host: HTMLElement, base: Reco
             } else if (scenario === "resting") {
               assert(controls.width === 0, `${label}: secondary controls stayed visible`);
               assert(field.getBoundingClientRect().height <= fontSize * 2.4, `${label}: resting field does not scale with text`);
+              const queued = host.querySelector(".queued-prompt")!.getBoundingClientRect(), notes = host.querySelector(".composer-notes")!.getBoundingClientRect();
+              assert(actions.top >= queued.bottom, `${label}: the buttons cover the queued message`);
+              assert(notes.left >= glass.left && notes.right <= glass.right, `${label}: the line under the queue leaves the box`);
               const checkout = host.querySelector('[aria-label="Conversation workspace"]')!.getBoundingClientRect();
               assert(checkout.top >= glass.bottom, `${label}: checkout is covered by glass`);
               field.focus(); await settle();

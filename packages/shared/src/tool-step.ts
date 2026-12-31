@@ -1,4 +1,4 @@
-import { commandTitle, insideShell } from "./command-title.js";
+import { commandTitle, insideShell, isSearch } from "./command-title.js";
 import { mergeDelegation, type DelegationDetails } from "./delegation.js";
 import { readToolActivityDetails, type ToolActivityDetails } from "./tool-activity.js";
 import { ownToolKind, ownToolLabel } from "./own-tools.js";
@@ -27,8 +27,8 @@ export function cleanActivityDetail(message: string | undefined): string | undef
   text = text.replace(/`+/gu, "");
   text = text.replace(/\s+/gu, " ").trim();
   if (!text || text.length < 2) return undefined;
-  // 120 is the width these rows were already cut to; a row is one line.
-  return text.slice(0, 120);
+  // A row is one line and is cut to fit where it is drawn. This only bounds what is kept.
+  return text.slice(0, 400);
 }
 
 /** One tool call as a transcript shows it, in the window and in a terminal. */
@@ -48,7 +48,7 @@ export interface ToolObservation {
 
 /** Tools whose own name reads as code. */
 const PLAIN_TITLE: Record<string, string> = { WebSearch: "Search", WebFetch: "Fetch", NotebookEdit: "Edit", MultiEdit: "Edit", fileChange: "Edit", Grep: "Search for", Glob: "Find", TodoWrite: "Update the plan",
-  TaskCreate: "Add to the plan:", TaskUpdate: "Update the plan", TaskList: "Read the plan", TaskGet: "Read the plan", Skill: "Use skill",
+  TaskCreate: "Add to the plan:", TaskUpdate: "Update the plan", TaskList: "Read the plan", TaskGet: "Read the plan", "Run update_steps": "Update the plan", Skill: "Use skill",
   subAgentActivity: "Subagent", "automations.peek": "Read the automations", "automations.create": "Set up an automation", "automations.update": "Change an automation" };
 
 /** What a step is doing, and what it did. One that failed or was refused keeps the plain word: it did not happen. */
@@ -100,26 +100,31 @@ export function toolLabel({ title, details, status, delegation, command }: Pick<
 export function readToolStep(data: Record<string, unknown>, event: { id: string; type: string; timestamp: string; message?: string }, previous?: ToolObservation): ToolObservation {
   const stream = String(data.streamKind ?? event.type);
   const text = typeof data.title === "string" ? data.title : previous?.title || event.message || (typeof data.text === "string" ? data.text : "");
-  const title = cleanActivityDetail(text) ?? previous?.title ?? "Tool activity";
+  const next = readToolActivityDetails(data);
+  const reads = cleanActivityDetail(text) ?? previous?.title ?? "Tool activity";
+  // One agent says only "File" and its path, whatever it does to it.
+  const title = /^File \S/u.test(reads) && next.locations?.length && (data.kind === "read" || data.kind === "edit") ? (data.kind === "read" ? "Read" : "Edit") : reads;
   const status = String(data.status ?? event.type.split(".")[1] ?? "");
   const reported = status === "failed" ? "failed"
     : /^(completed|done)$/u.test(status) ? "completed"
       : /^(in_progress|running)$/u.test(status) ? "running"
         : status === "pending" ? "waiting" : previous?.status ?? "reported";
-  const command = data.kind === "execute" || stream === "command" || previous?.command === true
+  const own = ownToolKind(title);
+  const command = !own && (data.kind === "execute" || stream === "command" || previous?.command === true
     // Only a guess from the title, for an agent that does not say.
-    || data.kind === undefined && /^(execute|run|ran|exec|bash|powershell|shell|sh|git|gh|ls|rg|grep)\b/iu.test(title);
-  const inferred = ownToolKind(title) ?? toolKindFrom(data.kind, title, command);
-  const next = readToolActivityDetails(data);
+    || data.kind === undefined && /^(execute|run|ran|exec|bash|powershell|shell|sh|git|gh|ls|rg|grep)\b/iu.test(title));
+  const inferred = own ?? toolKindFrom(data.kind, title, command);
   const delegation = mergeDelegation(previous?.delegation, data.delegation);
   // A tail from an earlier snapshot must not hang off a later head.
   const kept = next.output === undefined ? previous?.details : { ...previous?.details, outputTail: undefined, omittedLines: undefined };
   const details = { ...kept, ...next };
+  const nothingFound = command && details.exitCode === 1 && !details.output && isSearch(details.input ?? title);
+  if (nothingFound) details.exitCode = undefined;
   return {
     id: event.id, timestamp: previous?.timestamp ?? event.timestamp, title, command,
     kind: delegation ? "delegate" : inferred !== "other" ? inferred : previous?.kind ?? inferred,
     // Launching one into the background ends the call, not the work. One that was blocked is reported as failed, and never ran.
-    status: details.blocked ? "denied" : reported === "completed" && delegation?.background && !delegation.finished ? "running" : reported,
+    status: details.blocked ? "denied" : nothingFound ? "completed" : command && details.exitCode && reported === "completed" ? "failed" : reported === "completed" && delegation?.background && !delegation.finished ? "running" : reported,
     ...(delegation ? { delegation } : {}),
     details,
   };

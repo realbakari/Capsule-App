@@ -228,12 +228,12 @@ describe("full reasoning is kept, not truncated", () => {
   });
 
   it("keeps the whole thought even when the row detail is truncated", () => {
-    const long = "y".repeat(400);
+    const long = "y".repeat(900);
     const phases = activityFromEvents([ev("thinking", long, "1")], true);
     // The one-line row is capped…
-    expect(phases[0]?.detail?.length).toBe(120);
+    expect(phases[0]?.detail?.length).toBe(400);
     // …but nothing is lost.
-    expect(phases[0]?.body).toHaveLength(400);
+    expect(phases[0]?.body).toHaveLength(900);
   });
 
   it("does not attach a body to non-reasoning phases", () => {
@@ -323,7 +323,7 @@ describe("cleanActivityDetail", () => {
 
   it("takes the first line only, and bounds it", () => {
     expect(cleanActivityDetail("first line\nsecond line")).toBe("first line");
-    expect(cleanActivityDetail("x".repeat(400))?.length).toBe(120);
+    expect(cleanActivityDetail("x".repeat(900))?.length).toBe(400);
   });
 });
 

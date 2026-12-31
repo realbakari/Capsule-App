@@ -27,7 +27,7 @@ interface ChannelsValue {
   remove: (id: string) => Promise<void>;
 }
 
-const ChannelsContext = createContext<ChannelsValue>({ writable: false, channels: undefined, openId: undefined, open: () => undefined, target: undefined, landed: () => undefined, create: async () => undefined, apply: async () => false, remove: async () => undefined });
+export const ChannelsContext = createContext<ChannelsValue>({ writable: false, channels: undefined, openId: undefined, open: () => undefined, target: undefined, landed: () => undefined, create: async () => undefined, apply: async () => false, remove: async () => undefined });
 export const useChannels = () => useContext(ChannelsContext);
 
 /** Go to the conversation a member works in, and there to what one of its turns changed. */

@@ -43,7 +43,7 @@ function workLabel(run: Run | undefined, elapsed: number): string {
 }
 
 /**
- * Live work stays chronological. Once a turn settles, everything between the
+ * Live work stays in order, one line for each stretch between messages. Once a turn settles, everything between the
  * prompt and the answer folds under one row: tool calls and the progress
  * notes the agent wrote along the way. Only the answer stays open.
  */
@@ -62,10 +62,10 @@ export function TurnTranscript({ rows, run, stopping, current, partial, unread, 
   const finalIndex = rows.reduce((last, row, index) => row.kind === "message" && row.message.role === "assistant" ? index : last, -1);
   const replies = rows.flatMap((row) => row.kind === "message" && row.message.role === "assistant" ? [row.message] : []);
   const answer = replies.at(-1), answered = answerBeforeSignOff(replies.slice(0, -1), answer);
-  const renderRow = (row: TranscriptRow) => <Fragment key={row.id}>{row.kind === "message"
+  const renderRow = (row: TranscriptRow, alone = false) => <Fragment key={row.id}>{row.kind === "message"
     ? children(row.message, row.message.role === "assistant" && (!settled || row !== rows[finalIndex] && row.message !== answered))
     : row.kind === "note" ? <WorkNoteRow note={row.note} rowKey={`${run?.id ?? ""}:${row.id}`} />
-      : run && <InlineActivity tools={row.tools} run={run} stopping={stopping} current={current}
+      : run && <InlineActivity tools={row.tools} thoughts={row.thoughts} startOpen={alone} run={run} stopping={stopping} current={current}
         onOpenFile={onOpenFile ? (path) => onOpenFile(path, run.workingDirectory) : undefined} />}</Fragment>;
   const promptEnd = rows[0]?.kind === "message" && rows[0].message.role === "user" ? 1 : 0;
   // A turn that was stopped, or ended without a reply, folds what it did as well. A failure keeps its log in view.
@@ -99,7 +99,7 @@ export function TurnTranscript({ rows, run, stopping, current, partial, unread, 
   // One order for both, so that a turn that ends keeps its rows, and what was selected in them.
   return <>
     {!folds && earlier}
-    {rows.slice(0, promptEnd).map(renderRow)}
+    {rows.slice(0, promptEnd).map((row) => renderRow(row))}
     {planCard}
     {folds && <section className="turn-work">
       <button type="button" className="turn-work-toggle"
@@ -109,13 +109,13 @@ export function TurnTranscript({ rows, run, stopping, current, partial, unread, 
         <ChevronRightIcon size={13} className={expanded ? "open" : ""} aria-hidden />
       </button>
       {visited && <div className="turn-work-body" hidden={!expanded}>
-        {earlier}{work.map(renderRow)}
+        {earlier}{work.map((row) => renderRow(row, work.length === 1))}
         {unread?.state === "error" ? <p className="faint" role="alert">Couldn’t load what the agent did. {unread.detail} <button type="button" className="chip" onClick={unread.load}>Retry</button></p>
           : unread ? <p className="faint" role="status">Loading what the agent did…</p>
             : work.length === 0 && <p className="faint">No steps were recorded for this turn.</p>}
         {details}
       </div>}
     </section>}
-    {(folds ? [...between.filter(staysInView), ...(finalIndex < 0 ? [] : rows.slice(finalIndex, foldTail ? finalIndex + 1 : undefined))] : rows.slice(promptEnd)).map(renderRow)}
+    {(folds ? [...between.filter(staysInView), ...(finalIndex < 0 ? [] : rows.slice(finalIndex, foldTail ? finalIndex + 1 : undefined))] : rows.slice(promptEnd)).map((row) => renderRow(row))}
   </>;
 }

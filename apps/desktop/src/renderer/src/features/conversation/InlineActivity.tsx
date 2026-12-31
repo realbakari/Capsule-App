@@ -2,8 +2,8 @@ import { useOpened } from "../../lib/opened";
 import { TurnPictures } from "./TurnPictures";
 import { displayPrefs } from "../../lib/display-prefs";
 import { useId, useMemo, useState, type ComponentType, type SVGProps } from "react";
-import { changedLines, ENDED_RUN_STATUSES, parseUnifiedDiff, summarizeToolRun, unwrapShell, type DiffFile, type Run, type ToolFileChange } from "@capsule/shared";
-import { toolKindOrder, toolLabel, toolObservationState, type ToolKind, type ToolObservation } from "../../lib/turn-timeline";
+import { changedLines, ENDED_RUN_STATUSES, parseUnifiedDiff, readChannelAnswer, summarizeToolRun, unwrapShell, type DiffFile, type Run, type ToolFileChange } from "@capsule/shared";
+import { toolKindOrder, toolLabel, toolObservationState, type Thought, type ToolKind, type ToolObservation } from "../../lib/turn-timeline";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
@@ -12,6 +12,7 @@ import {
   FileIcon,
   GlobeIcon,
   ListTodoIcon,
+  MessageSquareIcon,
   SearchIcon,
   SettingsIcon,
   SparkIcon,
@@ -21,7 +22,9 @@ import {
   CpuIcon,
 } from "../shell/icons";
 import { FileDiff } from "../shell/FileDiff";
+import { ChannelAnswerCard } from "../channels/ChannelAnswerCard";
 import { CopyButton } from "./CopyButton";
+import { WorkNoteRow } from "./WorkNoteRow";
 import { highlight } from "../../lib/highlight";
 
 type Glyph = ComponentType<SVGProps<SVGSVGElement> & { size?: number }>;
@@ -37,6 +40,7 @@ const KIND_ICON: Record<ToolKind, Glyph> = {
   think: SparkIcon,
   fetch: GlobeIcon,
   browse: GlobeIcon,
+  channel: MessageSquareIcon,
   todo: ListTodoIcon,
   delegate: CpuIcon,
   other: WrenchIcon,
@@ -67,20 +71,22 @@ function LineCount({ of: count }: { of: { added: number; removed: number } | und
 }
 
 /**
- * Compact observed work, never a claim that the turn was verified. The step
- * under way is told by the turn's live line, so it is left out here until it
- * ends, and a step on its own is shown as itself rather than counted.
+ * The work between two messages as one line, which opens to list it. It is
+ * what was observed, never a claim that the turn was verified. The step under
+ * way is told by the turn's live line, so it is left out here until it ends,
+ * and a step or a thought on its own is shown as itself rather than counted.
  */
-export function InlineActivity({ tools: observed, run, stopping, current, onOpenFile }: { tools: ToolObservation[]; run: Run; stopping?: boolean; current?: string; onOpenFile?: (path: string) => void }) {
+export function InlineActivity({ tools: observed, thoughts = [], startOpen = false, run, stopping, current, onOpenFile }: { tools: ToolObservation[]; thoughts?: Thought[]; /** There is nothing else to see where it is, so it starts open. */ startOpen?: boolean; run: Run; stopping?: boolean; current?: string; onOpenFile?: (path: string) => void }) {
   const settled = Boolean(run.completedAt) || ENDED_RUN_STATUSES.has(run.status);
   // Subagents at work are listed under that line too, with what each is doing.
   const tools = observed.filter((tool) => tool.id !== current && !(tool.kind === "delegate" && !settled && !stopping && (tool.status === "running" || tool.status === "waiting")));
   /* Settings › Appearance › Tool calls: folded to one line, or listed from the start. */
-  const [open, setOpen] = useOpened(observed[0] && `tools:${run.id}:${observed[0].id}`, displayPrefs().toolCallDisplay === "expanded");
-  if (!tools.length) return null;
-  const step = (tool: ToolObservation) => <ToolStep tool={tool} runId={run.id} rowKey={toolRowKey(run, tool)} state={toolObservationState(tool, run, stopping)} root={run.workingDirectory} onOpenFile={onOpenFile} />;
-  const only = tools.length === 1 ? tools[0]! : undefined;
-  if (only) return <div className="inline-activity" data-state={toolObservationState(only, run, stopping)}>{step(only)}</div>;
+  const [open, setOpen] = useOpened(observed[0] && `tools:${run.id}:${observed[0].id}`, startOpen || displayPrefs().toolCallDisplay === "expanded");
+  const step = (tool: ToolObservation) => <ToolStep key={tool.id} tool={tool} runId={run.id} rowKey={toolRowKey(run, tool)} state={toolObservationState(tool, run, stopping)} root={run.workingDirectory} onOpenFile={onOpenFile} />;
+  const thoughtsAt = (at: number) => thoughts.filter((thought) => thought.at === at).map(({ note }) => <WorkNoteRow key={note.id} note={note} rowKey={`${run.id}:${note.id}`} />);
+  const rows = [...observed.flatMap((tool, index) => [...thoughtsAt(index), ...(tools.includes(tool) ? [step(tool)] : [])]), ...thoughtsAt(observed.length)];
+  if (!rows.length) return null;
+  if (rows.length === 1 || !tools.length) return <div className="inline-activity" data-state={tools[0] && toolObservationState(tools[0], run, stopping)}>{rows}</div>;
   const failedCount = tools.filter((tool) => tool.status === "failed").length;
   const newest = [...tools].reverse();
   const pending = newest.find((tool) => !["completed", "failed", "denied"].includes(tool.status));
@@ -95,12 +101,12 @@ export function InlineActivity({ tools: observed, run, stopping, current, onOpen
   return <div className="inline-activity" data-state={state}>
     <button type="button" className="inline-activity-toggle" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
       <ToolKindIcon kind={kind} />
-      <span className="inline-activity-summary">{summarizeToolRun(tools)}</span>
+      <span className="inline-activity-summary">{tools.length === 1 ? toolLabel(tools[0]!) : summarizeToolRun(tools)}</span>
       <LineCount of={changedLines(tools)} />
       {!paused && <StateLabel state={state} />}
       <ChevronRightIcon size={12} className={open ? "open" : ""} aria-hidden />
     </button>
-    {open && <ul className="inline-activity-tools">{tools.map((tool) => <li key={tool.id}>{step(tool)}</li>)}</ul>}
+    {open && <ul className="inline-activity-tools">{rows.map((row) => <li key={row.key}>{row}</li>)}</ul>}
   </div>;
 }
 
@@ -146,6 +152,8 @@ export function ToolBody({ tool, runId, root, onOpenFile }: { tool: ToolObservat
     {details.changes.map((change, index) => <StepChange key={`${index}:${change.path}`} change={change} root={root} alone={details.changes!.length === 1} onOpenFile={onOpenFile} />)}
     {details.truncated && <p className="muted">This step changed more files than are listed here.</p>}
   </div>;
+  const answer = readChannelAnswer(tool.title, details?.output);
+  if (answer) return <ChannelAnswerCard answer={answer} />;
   const failed = tool.status === "failed" || Boolean(details?.exitCode);
   const notes = [
     details?.missedPictures ? details.missedPictures === 1 ? "A picture this step returned could not be kept." : `${details.missedPictures} pictures this step returned could not be kept.` : "",

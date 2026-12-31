@@ -1,3 +1,4 @@
+import { isHarnessId, type HarnessId } from "./harness.js";
 import type { ToolKind } from "./tool-run-summary.js";
 
 /*
@@ -44,11 +45,11 @@ const OWN_TOOLS: Record<string, { words: Words; kind?: ToolKind }> = {
   list_team: { words: ["Check the team", "Checking the team", "Checked the team"] },
   read_messages: { words: ["Read the team board", "Reading the team board", "Read the team board"] },
   post_message: { words: ["Post on the team board", "Posting on the team board", "Posted on the team board"] },
-  channel_members: { words: ["See who is in the channel", "Checking who is in the channel", "Checked who is in the channel"] },
-  channel_read: { words: ["Read the channel", "Reading the channel", "Read the channel"] },
-  channel_post: { words: ["Post in the channel", "Posting in the channel", "Posted in the channel"] },
-  channel_tasks: { words: ["Read the channel’s tasks", "Reading the channel’s tasks", "Read the channel’s tasks"] },
-  channel_finish_task: { words: ["Finish a task in the channel", "Finishing a task in the channel", "Finished a task in the channel"] },
+  channel_members: { words: ["See who is in the channel", "Checking who is in the channel", "Checked who is in the channel"], kind: "channel" },
+  channel_read: { words: ["Read the channel", "Reading the channel", "Read the channel"], kind: "channel" },
+  channel_post: { words: ["Post in the channel", "Posting in the channel", "Posted in the channel"], kind: "channel" },
+  channel_tasks: { words: ["Read the channel’s tasks", "Reading the channel’s tasks", "Read the channel’s tasks"], kind: "channel" },
+  channel_finish_task: { words: ["Finish a task in the channel", "Finishing a task in the channel", "Finished a task in the channel"], kind: "channel" },
 };
 
 const SERVERS = "capsule[-_](?:browser|simulator|tasks|notes|team|channel)";
@@ -56,9 +57,9 @@ const SERVERS = "capsule[-_](?:browser|simulator|tasks|notes|team|channel)";
 const NAMED = [new RegExp(`^(?:mcp__)?${SERVERS}(?:__|[:/.]\\s*|\\s+)(\\w+)$`, "u"), new RegExp(`^(\\w+)\\s+\\(${SERVERS}(?:\\s+MCP(?:\\s+server)?)?\\)$`, "iu")];
 
 function find(title: string): string | undefined {
-  const text = title.trim();
+  const text = title.trim().replace(/^MCP Tool /u, "");
   // One agent reports only the tool. These names say whose they are; "remember" alone could be anyone's.
-  const name = NAMED.map((form) => form.exec(text)?.[1]).find(Boolean) ?? (/^(?:(?:browser|simulator)_\w+|read_guide)$/u.test(text) ? text : undefined);
+  const name = NAMED.map((form) => form.exec(text)?.[1]).find(Boolean) ?? (/^(?:(?:browser|simulator|channel)_\w+|read_guide)$/u.test(text) ? text : undefined);
   return name && Object.hasOwn(OWN_TOOLS, name) ? name : undefined;
 }
 
@@ -79,9 +80,10 @@ export function ownToolLabel(title: string, status?: string, input?: string): st
   return name === "browser_navigate" ? `${words} ${pageName(input?.trim()) ?? "a page"}` : words;
 }
 
+/** The kind of one of Capsule's own tools, or undefined for any other tool. */
 export function ownToolKind(title: string): ToolKind | undefined {
   const name = find(title);
-  return name ? OWN_TOOLS[name]!.kind : undefined;
+  return name ? OWN_TOOLS[name]!.kind ?? "other" : undefined;
 }
 
 /** What an approval for one of them asks. The page's address, when there is one, is shown under it. */
@@ -90,4 +92,41 @@ export function ownToolQuestion(tool: { server: string; tool: string } | undefin
   if (!name) return undefined;
   const doing = OWN_TOOLS[name]!.words[1];
   return `Allow ${doing.charAt(0).toLowerCase()}${doing.slice(1)}${name === "browser_navigate" ? " a page" : ""}?`;
+}
+
+/** Someone in a channel, as `channel_members` tells it. */
+export interface ChannelPerson { name: string; agent?: HarnessId; project?: string; role?: string; state?: string }
+/** One message, as `channel_read` tells it, or a task, as `channel_tasks` does. */
+export interface ChannelLine { number: number; thread?: number; from: string; text: string; at?: string; task?: string; result?: string }
+/** Ends the answer to a post that names an agent. It is for agents, so a person is not shown it. */
+export const CHANNEL_DOORBELL = "Naming an agent costs a turn, so name only who acts next, and point to messages by number.";
+/** What a channel tool gave back. */
+export interface ChannelAnswer { /** The agent that asked. */ me?: string; people?: ChannelPerson[]; lines?: ChannelLine[]; /** What came of a post, and its number. */ posted?: { number: number; said: string }; /** There was more than is kept. */ cut: boolean }
+
+/** One whole object with at most one more inside it. A brace in quotes is part of what was said. */
+const ROW = /\{(?:[^{}"]|"(?:[^"\\]|\\.)*"|\{(?:[^{}"]|"(?:[^"\\]|\\.)*")*\})*\}/gu;
+
+/**
+ * What a channel tool gave back, for a person to see as the people and messages
+ * it is. The tools answer agents in JSON, so that a message cannot pass for
+ * someone else's. A long answer arrives cut, and only its whole rows are read.
+ * Undefined for any other tool, and for one that was refused.
+ */
+export function readChannelAnswer(title: string, output: string | undefined): ChannelAnswer | undefined {
+  if (!output || !find(title)?.startsWith("channel_")) return undefined;
+  const posted = /^(?:Posted as (?:message|task)|Task) (\d+)\b/u.exec(output);
+  if (posted) return { posted: { number: Number(posted[1]), said: output.replace(CHANNEL_DOORBELL, "").trim() }, cut: false };
+  if (/\n\[\]\s*$/u.test(output)) return { lines: [], cut: false };
+  const at = output.search(/\{"(?:name|number)":/u);
+  if (at < 0) return undefined;
+  let rows: Array<Record<string, unknown>>;
+  // Not a channel's own answer after all, so it is shown as it came.
+  try { rows = (output.slice(at).match(ROW) ?? []).map((row) => JSON.parse(row) as Record<string, unknown>); } catch { return undefined; }
+  const text = (value: unknown) => typeof value === "string" && value ? value : undefined;
+  const agent = (value: unknown) => { const id = text(value); return isHarnessId(id) ? id : undefined; };
+  const people = rows.flatMap((row): ChannelPerson[] => text(row.name) ? [{ name: text(row.name)!, agent: agent(row.agent), project: text(row.project), role: text(row.role), state: text(row.state) }] : []);
+  const lines = rows.flatMap((row): ChannelLine[] => typeof row.number === "number" && text(row.from) ? [{ number: row.number, thread: typeof row.thread === "number" ? row.thread : undefined,
+    from: text(row.from)!.replace(/^@/u, ""), text: text(row.text) ?? "", at: text(row.at), task: text((row.task as { state?: unknown } | undefined)?.state) ?? text(row.state), result: text(row.result) }] : []);
+  const cut = !output.trimEnd().endsWith("]") || !output.slice(0, at).trimEnd().endsWith("[");
+  return people.length ? { me: /^You are @(\S+) in #/u.exec(output)?.[1], people, cut } : lines.length ? { lines, cut } : undefined;
 }

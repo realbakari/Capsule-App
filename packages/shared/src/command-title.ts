@@ -44,3 +44,10 @@ export function commandTitle(command: string): string {
   for (let next = script.replace(SETUP, ""); next !== script; next = script.replace(SETUP, "")) script = next;
   return script.split("\n").find((line) => line.trim())?.trim() ?? command.trim();
 }
+
+/** Whether a command does nothing but search, which ends with 1 when it finds nothing. */
+export function isSearch(command: string): boolean {
+  const title = commandTitle(command);
+  // What is quoted is what it searches for, and can hold any sign.
+  return /^(?:rg|[ef]?grep|git grep)\s/u.test(title) && insideShell(command.trim()).trim().endsWith(title) && !/[;&|]/u.test(title.replace(/"[^"]*"|'[^']*'/gu, ""));
+}

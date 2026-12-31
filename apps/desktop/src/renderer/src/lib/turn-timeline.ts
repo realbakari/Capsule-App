@@ -17,9 +17,13 @@ export type WorkNote =
   | { kind: "goal"; id: string; timestamp: string; outcome: "not-met" | "met" | "blocked"; reason?: string }
   | { kind: "compaction"; id: string; timestamp: string; active: boolean; automatic: boolean };
 
+/** What the agent thought on the way, before the step at `at` in the row's tools. */
+export interface Thought { at: number; note: Extract<WorkNote, { kind: "reasoning" }> }
+
 export type TranscriptRow =
   | { kind: "message"; id: string; message: ChatMessage }
-  | { kind: "activity"; id: string; tools: ToolObservation[] }
+  /** All the work between two messages. Thoughts are part of it: a row for each left a long turn as a wall of rows. */
+  | { kind: "activity"; id: string; tools: ToolObservation[]; thoughts: Thought[] }
   | { kind: "note"; id: string; note: WorkNote };
 
 function text(value: unknown): string | undefined {
@@ -141,15 +145,24 @@ export function turnTranscript(messages: ChatMessage[], events: RunEvent[], run:
     if (entry.kind === "message") rows.push({ kind: "message", id: entry.message.id, message: entry.message });
     else if (entry.kind === "note") {
       // Reasoning streams in pieces and a compaction can report its start and end: each stretch is one row.
-      const last = rows.at(-1);
-      if (last?.kind === "note" && last.note.kind === "reasoning" && entry.note.kind === "reasoning") last.note = { ...last.note, text: last.note.text + entry.note.text };
-      else if (last?.kind === "note" && last.note.kind === "compaction" && entry.note.kind === "compaction") last.note = { ...entry.note, id: last.note.id };
-      else rows.push({ kind: "note", id: `note:${entry.note.id}`, note: entry.note });
+      const last = rows.at(-1), { note } = entry;
+      if (note.kind === "reasoning" && last?.kind === "activity" && !last.tools[0]!.details?.blocked) {
+        const before = last.thoughts.at(-1);
+        if (before?.at === last.tools.length) before.note = { ...before.note, text: before.note.text + note.text };
+        else last.thoughts.push({ at: last.tools.length, note });
+      } else if (last?.kind === "note" && last.note.kind === "reasoning" && note.kind === "reasoning") last.note = { ...last.note, text: last.note.text + note.text };
+      else if (last?.kind === "note" && last.note.kind === "compaction" && note.kind === "compaction") last.note = { ...note, id: last.note.id };
+      else rows.push({ kind: "note", id: `note:${note.id}`, note });
     } else {
       const last = rows.at(-1);
       // One the agent was stopped from is news, so it stands on its own rather than being counted with the rest.
-      if (last?.kind === "activity" && !entry.tool.details?.blocked && !last.tools[0]!.details?.blocked) last.tools.push(entry.tool);
-      else rows.push({ kind: "activity", id: `activity:${entry.tool.id}`, tools: [entry.tool] });
+      const alone = Boolean(entry.tool.details?.blocked);
+      if (last?.kind === "activity" && !alone && !last.tools[0]!.details?.blocked) last.tools.push(entry.tool);
+      else {
+        const thoughts = !alone && last?.kind === "note" && last.note.kind === "reasoning" ? [{ at: 0, note: last.note }] : [];
+        if (thoughts.length) rows.pop();
+        rows.push({ kind: "activity", id: `activity:${entry.tool.id}`, tools: [entry.tool], thoughts });
+      }
     }
   }
   return { rows, partial, hasActivity: tools.length > 0 };

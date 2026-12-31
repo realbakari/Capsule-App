@@ -18,8 +18,8 @@ const PIECE = 2000;
 const PATCH_BUDGET = 5600;
 const MAX_FILES = 12;
 const CONTEXT = 3;
-/** Beyond this the changed stretch is shown as replaced whole instead of being compared line by line. */
-const MAX_COMPARED = 160_000;
+/** Beyond this many changed lines the stretch is shown as replaced whole, since the search costs their square. */
+const MAX_EDITS = 1500;
 
 const linesOf = (text: string) => text === "" ? [] : text.replace(/\n$/u, "").split("\n");
 
@@ -33,32 +33,64 @@ export function changeBetween(path: string, before: string, after: string): Tool
   while (end < from.length - start && end < to.length - start && from[from.length - 1 - end] === to[to.length - 1 - end]) end++;
   const old = from.slice(start, from.length - end);
   const next = to.slice(start, to.length - end);
+  const first = Math.max(0, start - CONTEXT);
   const lines = [
-    ...from.slice(Math.max(0, start - CONTEXT), start).map((line) => ` ${line}`),
+    ...from.slice(first, start).map((line) => ` ${line}`),
     ...compare(old, next),
     ...from.slice(from.length - end, from.length - end + CONTEXT).map((line) => ` ${line}`),
   ];
-  const first = Math.max(0, start - CONTEXT);
-  return changeFromHunks(path, [{ oldStart: from.length ? first + 1 : 0, newStart: to.length ? first + 1 : 0, lines }],
-    before === "" && after !== "" ? "added" : undefined);
+  return changeFromHunks(path, hunksOf(lines, from.length ? first + 1 : 0, to.length ? first + 1 : 0), before === "" && after !== "" ? "added" : undefined);
 }
 
+/** The changed lines with a few around them: a new hunk wherever more than twice that many are the same. */
+function hunksOf(lines: string[], oldStart: number, newStart: number): Array<{ oldStart: number; newStart: number; lines: string[] }> {
+  const hunks: Array<{ oldStart: number; newStart: number; lines: string[] }> = [];
+  let kept = 0, last = -Infinity;
+  for (const [index, line] of lines.entries()) {
+    if (line.startsWith(" ")) continue;
+    const from = Math.max(kept, index - CONTEXT);
+    if (index - last > 2 * CONTEXT) {
+      const before = lines.slice(0, from);
+      if (hunks.length) hunks.at(-1)!.lines.push(...lines.slice(kept, last + CONTEXT + 1));
+      hunks.push({ oldStart: oldStart + before.filter((item) => !item.startsWith("+")).length, newStart: newStart + before.filter((item) => !item.startsWith("-")).length, lines: [] });
+      kept = from;
+    }
+    last = index;
+  }
+  hunks.at(-1)?.lines.push(...lines.slice(kept, last + CONTEXT + 1));
+  return hunks;
+}
+
+/** The fewest lines to take out and put in, by Myers' search: its cost follows the size of the change, not of the file. */
 function compare(old: string[], next: string[]): string[] {
-  if (old.length * next.length > MAX_COMPARED) return [...old.map((line) => `-${line}`), ...next.map((line) => `+${line}`)];
-  const width = next.length + 1;
-  const common = new Uint16Array((old.length + 1) * width);
-  for (let i = old.length - 1; i >= 0; i--) for (let j = next.length - 1; j >= 0; j--) {
-    common[i * width + j] = old[i] === next[j] ? common[(i + 1) * width + j + 1]! + 1 : Math.max(common[(i + 1) * width + j]!, common[i * width + j + 1]!);
+  // For each diagonal (lines of `old` minus lines of `next`), how far into `old` this many edits reach.
+  const reach = new Int32Array(2 * MAX_EDITS + 3), middle = MAX_EDITS + 1;
+  const steps: Int32Array[] = [];
+  const fromInsert = (at: Int32Array, center: number, k: number, edits: number) => k === -edits || (k !== edits && at[center + k - 1]! < at[center + k + 1]!);
+  for (let edits = 0; edits <= MAX_EDITS; edits++) {
+    steps.push(reach.slice(middle - edits - 1, middle + edits + 2));
+    for (let k = -edits; k <= edits; k += 2) {
+      let i = fromInsert(reach, middle, k, edits) ? reach[middle + k + 1]! : reach[middle + k - 1]! + 1;
+      while (i < old.length && i - k < next.length && old[i] === next[i - k]) i++;
+      reach[middle + k] = i;
+      if (i >= old.length && i - k >= next.length) return retrace(edits);
+    }
   }
-  const lines: string[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < old.length || j < next.length) {
-    if (i < old.length && j < next.length && old[i] === next[j]) { lines.push(` ${old[i]}`); i++; j++; }
-    else if (i < old.length && (j >= next.length || common[(i + 1) * width + j]! >= common[i * width + j + 1]!)) lines.push(`-${old[i++]}`);
-    else lines.push(`+${next[j++]}`);
+  return [...old.map((line) => `-${line}`), ...next.map((line) => `+${line}`)];
+
+  function retrace(total: number): string[] {
+    const lines: string[] = [];
+    let i = old.length, j = next.length;
+    for (let edits = total; edits > 0; edits--) {
+      const at = steps[edits]!, k = i - j, insert = fromInsert(at, edits + 1, k, edits);
+      const i0 = at[edits + 1 + k + (insert ? 1 : -1)]!, j0 = i0 - k - (insert ? 1 : -1);
+      while (i > i0 && j > j0) { lines.push(` ${old[--i]}`); j--; }
+      lines.push(insert ? `+${next[j0]}` : `-${old[i0]}`);
+      i = i0; j = j0;
+    }
+    while (i > 0) lines.push(` ${old[--i]}`);
+    return lines.reverse();
   }
-  return lines;
 }
 
 /** A change given as hunks of marked lines, the shape a structured patch has. */

@@ -41,11 +41,11 @@ it("says what the agent did to its plan, and which skill it used", () => {
 });
 
 it("names a command by what it does, not by the shell and setup every command starts with", () => {
-  const wrapped = (script: string) => `/bin/zsh -lc 'd=/private/tmp/work.Tq0arPRA; export WORK_CACHE="$d/cache" PATH="$PWD/bin:$PATH"; ${script}'`;
+  const wrapped = (script: string) => `/bin/zsh -lc 'd=/private/tmp/${"work/".repeat(80)}; export WORK_CACHE="$d/cache" PATH="$PWD/bin:$PATH"; ${script}'`;
   const labels = ["pnpm bench --files 64 --name streams-stay-open", "pnpm test --filter streams"].map((script) => {
     const step = read({ title: wrapped(script), kind: "execute", status: "completed", rawInput: wrapped(script) });
     // The title was cut before the part that differs.
-    expect(step.title).toHaveLength(120);
+    expect(step.title).toHaveLength(400);
     return toolLabel(step);
   });
   expect(labels).toEqual(["pnpm bench --files 64 --name streams-stay-open", "pnpm test --filter streams"]);
@@ -65,4 +65,35 @@ it("says what was done to an automation, and never a program's name for a step",
 it("takes an agent's word for what a step did over its name", () => {
   expect(read({ title: "Grep", kind: "search", status: "in_progress" }, { title: "Grep", kind: "search", status: "completed" })).toMatchObject({ kind: "search", command: false });
   expect(read({ title: "grep -r total src" })).toMatchObject({ kind: "execute", command: true });
+});
+
+it("keeps a long command whole, so its row is not cut in the middle of a word", () => {
+  const command = `cd /Users/someone/Projects/shop/.worktrees/export-fix && pnpm test packages/orders/src/export.test.ts packages/orders/src/postcode.test.ts`;
+  expect(toolLabel(read({ title: command, kind: "execute", status: "completed" }))).toBe("pnpm test packages/orders/src/export.test.ts packages/orders/src/postcode.test.ts");
+});
+
+it("says what was done to a file when the agent only names the file", () => {
+  const file = (kind: string, status: string) => toolLabel(read({ title: "File .worktrees/fix/src/agent.mjs", kind, status, locations: [{ path: "/work/.worktrees/fix/src/agent.mjs" }] }));
+  expect([file("read", "in_progress"), file("read", "completed"), file("edit", "completed")]).toEqual(["Reading agent.mjs", "Read agent.mjs", "Edited agent.mjs"]);
+  expect(toolLabel(read({ title: "File missing", kind: "other", status: "completed" }))).toBe("File missing");
+});
+
+it("reads the exit code an agent only writes in its output", () => {
+  const step = read({ title: "pnpm test", kind: "execute", status: "completed", content: [{ type: "content", content: { type: "text", text: "Command exited with code 1.\n\nCommand output:\n1 failed\n" } }] });
+  // It calls the step completed all the same.
+  expect(step).toMatchObject({ status: "failed", details: { exitCode: 1, output: "1 failed\n", input: "pnpm test" } });
+  expect(read({ title: "pnpm test", kind: "execute", status: "completed" }, { details: { output: "Command exited with code 0.\n\nCommand output:\nok" } }).details).toMatchObject({ exitCode: 0, output: "ok" });
+});
+
+it("does not call a search that found nothing a failure", () => {
+  const search = (command: string, output = "", exitCode = 1) => read({ title: command, kind: "execute", status: "failed", rawInput: { command }, rawOutput: { stdout: output, exitCode } });
+  for (const command of ["rg -n 'postcode' src", "cd /work && grep -r postcode .", "/bin/zsh -lc \"git grep postcode\""]) expect(search(command)).toMatchObject({ status: "completed", details: { exitCode: undefined } });
+  expect(search("rg -n '(' src", "regex parse error", 2)).toMatchObject({ status: "failed", details: { exitCode: 2 } });
+  expect(search("pnpm test")).toMatchObject({ status: "failed", details: { exitCode: 1 } });
+  expect(search("rg -q postcode src; pnpm test").status).toBe("failed");
+});
+
+it("counts an agent's own plan steps as its plan", () => {
+  const step = read({ title: "Run update_steps", kind: "other", status: "completed" });
+  expect([step.kind, toolLabel(step)]).toEqual(["todo", "Updated the plan"]);
 });

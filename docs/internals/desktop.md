@@ -461,6 +461,14 @@ Everything an agent writes is untrusted.
 - **Words and the work between them keep one distance**, `--turn-gap`, the same above a
   row as below it. Steps with nothing said between them, and the steps of an opened
   group, sit closer, so they read as one list.
+- **Everything between two messages is one line**, folded while the agent works and
+  after (`turn-timeline.ts`, `InlineActivity`). Thoughts are in it and do not split it. It
+  says what was done and whether anything failed. A request, a question and a blocked step
+  never fold. A line the person opened stays open while steps arrive. A search that finds
+  nothing exits 1 and has not failed.
+- **What an agent read of its channel is drawn as people and messages**
+  (`readChannelAnswer`, `ChannelAnswerCard`), with each agent's mark and state. The tools
+  answer agents in JSON, and an answer that was cut shows only its whole rows.
 - **A command's row starts at what the command does** (`commandTitle`). The shell wrapper
   and a leading `cd`, `export` or `set` are left out, and a command substitution never is.
   The opened row has the whole command, and an approval never uses this title.

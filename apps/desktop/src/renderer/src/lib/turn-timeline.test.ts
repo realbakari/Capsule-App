@@ -88,21 +88,23 @@ describe("work log notes", () => {
     id: `${id}:${second}`, runId: run.id, type, message: text, timestamp: time(second), data,
   });
 
-  it("keeps a settled turn's reasoning as one row per stretch, between the work it explains", () => {
+  it("keeps the agent's thoughts in the work they explain, one per stretch and in their place", () => {
     const events = [note("t", 1, "thinking", { streamKind: "thinking" }, "Read the "), note("t", 2, "thinking", { streamKind: "thinking" }, "parser first."), event("a", 3), note("t", 4, "thinking", { streamKind: "thinking", segment: true }, "Now edit it.")];
-    expect(turnTranscript([], events, settled).rows).toMatchObject([
-      { kind: "note", note: { kind: "reasoning", text: "Read the parser first." } },
-      { kind: "activity", tools: [{ id: "a" }] },
-      { kind: "note", note: { kind: "reasoning", text: "Now edit it.\n\n" } },
-    ]);
+    const { rows } = turnTranscript([], [...events, event("b", 5)], settled);
+    expect(rows).toMatchObject([{ kind: "activity", tools: [{ id: "a" }, { id: "b" }], thoughts: [
+      { at: 0, note: { text: "Read the parser first." } }, { at: 1, note: { text: "Now edit it.\n\n" } }] }]);
+    // Said on its own, or before a step the agent was stopped from, it keeps its own row.
+    expect(turnTranscript([], events.slice(0, 2), settled).rows.map((row) => row.kind)).toEqual(["note"]);
+    const blocked = { ...event("c", 5, "failed"), data: { ...event("c", 5, "failed").data, details: { blocked: "It deletes outside the folder." } } };
+    expect(turnTranscript([], [events[0]!, blocked, events[3]!], settled).rows.map((row) => row.kind)).toEqual(["note", "activity"]);
   });
 
   it("leaves reasoning to the live card until the first step, then keeps it in the log, and out entirely when hidden", () => {
     const events = [note("t", 1, "thinking", { streamKind: "thinking" }, "Hmm"), event("a", 2)];
     expect(turnTranscript([], events.slice(0, 1), run).rows).toEqual([]);
-    expect(turnTranscript([], events, run).rows.map((row) => row.kind)).toEqual(["note", "activity"]);
-    expect(turnTranscript([], events, run, { reasoning: "hidden" }).rows.map((row) => row.kind)).toEqual(["activity"]);
-    expect(turnTranscript([], events, settled, { reasoning: "hidden" }).rows.map((row) => row.kind)).toEqual(["activity"]);
+    expect(turnTranscript([], events, run).rows).toMatchObject([{ kind: "activity", thoughts: [{ at: 0 }] }]);
+    expect(turnTranscript([], events, run, { reasoning: "hidden" }).rows).toMatchObject([{ kind: "activity", thoughts: [] }]);
+    expect(turnTranscript([], events, settled, { reasoning: "hidden" }).rows).toMatchObject([{ kind: "activity", thoughts: [] }]);
   });
 
   it("records a person's decisions, but not a runtime's own approval frame", () => {
