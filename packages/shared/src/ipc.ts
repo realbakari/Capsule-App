@@ -283,6 +283,8 @@ export const IPC_CHANNELS = {
   openInApp: "capsule:openInApp",
   /* Show a folder or file selected in the system file manager. */
   revealInFolder: "capsule:revealInFolder",
+  /** Shows a project file in the Mac's own Quick Look. */
+  quickLook: "capsule:quickLook",
   /* Put a project file itself on this computer's clipboard, to paste in a file manager or a mail. */
   copyFile: "capsule:copyFile",
   /* Composer dictation through the on-device macOS speech helper. Desktop window only. */

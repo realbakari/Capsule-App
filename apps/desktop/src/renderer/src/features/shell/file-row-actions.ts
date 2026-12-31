@@ -10,7 +10,7 @@ export interface FileRow {
   kind: FileRowKind;
 }
 
-export type FileRowAction = "preview" | "mention" | "open-in" | "reveal" | "copy-file" | "copy-path" | "copy-relative-path";
+export type FileRowAction = "preview" | "mention" | "quick-look" | "open-in" | "reveal" | "copy-file" | "copy-path" | "copy-relative-path";
 
 export interface FileRowMenuContext {
   /** False on a paired device: opening in an app and revealing happen on the host. */
@@ -36,6 +36,7 @@ const BOTH: readonly FileRowKind[] = ["file", "directory"];
 const ROW_ACTIONS: readonly RowActionSpec[] = [
   { id: "preview", label: () => "Open", icon: "file", kinds: ["file"], group: "here" },
   { id: "mention", label: () => "Mention in composer", icon: "message", kinds: BOTH, group: "here" },
+  { id: "quick-look", label: () => "Quick Look", icon: "eye", kinds: ["file"], hostOnly: true, platforms: ["darwin"], group: "elsewhere" },
   { id: "open-in", label: (context) => openInLabel(context.favorite), icon: "external", kinds: BOTH, hostOnly: true, group: "elsewhere" },
   { id: "reveal", label: (context) => revealLabel(context.platform), icon: "folder", kinds: BOTH, hostOnly: true, group: "elsewhere" },
   { id: "copy-file", label: () => "Copy file", icon: "copy", kinds: ["file"], hostOnly: true, platforms: ["darwin", "win32"], group: "copy" },

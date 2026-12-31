@@ -145,6 +145,9 @@ quit.
   shows only their name and size.
 - A text file over 1 MB shows its first part and cannot be edited. Images over
   6 MB do not preview.
+- On a Mac, **Quick Look** shows many other files, such as spreadsheets, slides and
+  fonts. It is on a file that Capsule cannot show, and in every file's right-click
+  menu.
 - **Follow agent** opens each file the agent reads or edits, if the agent
   reports it. Opening a file yourself pauses it for that turn.
 

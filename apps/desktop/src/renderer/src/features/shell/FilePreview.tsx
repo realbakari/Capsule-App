@@ -8,7 +8,7 @@ import { registerSelectionReader, selectionContext, touchSelectionSurface } from
 import { keptOffset } from "../../lib/kept-offset";
 import { useKeptScroll } from "../../lib/kept-scroll";
 import { FindBar } from "./FindBar";
-import { PencilIcon, ExternalLinkIcon } from "./icons";
+import { EyeIcon, PencilIcon, ExternalLinkIcon } from "./icons";
 import { HtmlPreviewDialog } from "../conversation/HtmlPreview";
 import { MermaidBlock } from "../conversation/MermaidBlock";
 import { frontmatterAsCode } from "../../lib/skill-markdown";
@@ -43,6 +43,7 @@ export function FilePreviewView({
   onRetry,
   onCopy,
   openIn,
+  onQuickLook,
 }: {
   doc: FilePreview;
   /** Whose file it is. The same path in another conversation has its own reading position. */
@@ -65,6 +66,8 @@ export function FilePreviewView({
   onCopy?: () => void;
   /** Opens the file in another app; absent where there is no machine to open it on. */
   openIn?: ReactNode;
+  /** The system's own preview, for a file Capsule cannot show; absent where there is none. */
+  onQuickLook?: () => void;
 }) {
   const canEdit = doc.kind === "text" && !doc.truncated && Boolean(doc.revision);
   const { api, projectId, openFile, attachContext } = useWorkspace();
@@ -266,7 +269,7 @@ export function FilePreviewView({
           <div className="file-preview-mode" role="group" aria-label="View">
             <button type="button" aria-label={`Preview ${drawn.name}`} title={`Preview ${drawn.name}`} aria-pressed={rendered}
               onClick={() => setView({ path: doc.path, line, rendered: true })}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>
+              <EyeIcon />
             </button>
             <button type="button" aria-label={`Show ${drawn.name} source`} title={`Show ${drawn.name} source`} aria-pressed={!rendered}
               onClick={() => setView({ path: doc.path, line, rendered: false })}>
@@ -365,7 +368,10 @@ export function FilePreviewView({
       {webPage === doc.path ? <HtmlPreviewDialog html={text} title={doc.path} onClose={() => setWebPage(undefined)} /> : null}
       {shown ? <MediaPreview doc={doc} folder={root} /> : null}
       {doc.kind === "binary" && !shown ? (
-        <p className="faint">{doc.detail ?? "This file can’t be previewed here."}</p>
+        <div className="panel-empty-file-state">
+          <p>{doc.detail ?? "This file can’t be previewed here."}</p>
+          {onQuickLook ? <button type="button" className="chip" onClick={onQuickLook}>Quick Look</button> : null}
+        </div>
       ) : null}
     </div>
   );

@@ -18,6 +18,7 @@ export type ActionMenuIcon =
   | "branch"
   | "folder-plus"
   | "file"
+  | "eye"
   | "message"
   | "history"
   | "merge"

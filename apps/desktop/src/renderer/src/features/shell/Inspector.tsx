@@ -1039,6 +1039,8 @@ export function Inspector() {
                       if (!activeRoot) return;
                       void openPath(`${activeRoot.replace(/\/$/, "")}/${previewDoc.path}`);
                     }}
+                    onQuickLook={projectId && activeRoot && api.isDesktop !== false && api.platform === "darwin"
+                      ? () => fileRowActions.run("quick-look", { root: activeRoot, path: previewDoc.path, kind: "file" }) : undefined}
                     openIn={projectId && activeRoot ? (
                       <OpenInControl
                         target={{ projectId, sessionId: session?.id, path: `${activeRoot.replace(/\/$/, "")}/${previewDoc.path}`, line: previewLine?.path === previewDoc.path ? previewLine.line : undefined }}

@@ -17,7 +17,8 @@ describe("fileRowMenuItems", () => {
     expect(labels(fileRowMenuItems("file", { host: true, platform: "darwin", favorite: "/Applications/Code Editor.app" }))).toEqual([
       "Open",
       "Mention in composer",
-      "| Open in Code Editor",
+      "| Quick Look",
+      "Open in Code Editor",
       "Reveal in Finder",
       "| Copy file",
       "Copy path",

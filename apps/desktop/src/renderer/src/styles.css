@@ -2644,7 +2644,9 @@ select:focus,
   font-size: var(--text-ui);
   color: var(--text-faint);
   margin: 0;
+  text-wrap: balance;
 }
+.panel-empty-file-state p + .chip { margin-top: 0.75rem; }
 .send-btn-pill {
   display: inline-flex;
   align-items: center;

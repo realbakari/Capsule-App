@@ -307,12 +307,14 @@ async function runElsewhereRegressions(host: HTMLElement, fixture: Record<string
 async function runRowMenuRegressions(host: HTMLElement, fixture: Record<string, unknown>, remount: () => ReturnType<typeof createRoot>) {
   const listings: Record<string, FileEntry[]> = { "": [folder("src"), entry("package.json")], src: [{ name: "app.tsx", path: "src/app.tsx", type: "file" }] };
   const mentioned: string[] = [];
+  const looked: unknown[][] = [];
   const revealed: unknown[][] = [];
   const openedIn: unknown[][] = [];
   const copied: string[] = [];
   const copiedFiles: unknown[][] = [];
   const desktop = { ...(fixture.api as object), isDesktop: true, platform: "darwin",
     listFiles: async (_project: string, path?: string) => listings[path ?? ""] ?? [],
+    quickLook: async (...args: unknown[]) => { looked.push(args); },
     revealInFolder: async (...args: unknown[]) => { revealed.push(args); },
     openInApp: async (...args: unknown[]) => { openedIn.push(args); },
     copyFile: async (...args: unknown[]) => { copiedFiles.push(args); },
@@ -347,12 +349,18 @@ async function runRowMenuRegressions(host: HTMLElement, fixture: Record<string, 
     assert(file.draggable && row("src")!.draggable, "Tree rows cannot be dragged");
     rightClick(file);
     await until(() => document.querySelector(".action-menu"));
-    assert(labels() === "Open · Mention in composer · Open with default app · Reveal in Finder · Copy file · Copy path · Copy relative path", `File row menu: ${labels()}`);
+    assert(labels() === "Open · Mention in composer · Quick Look · Open with default app · Reveal in Finder · Copy file · Copy path · Copy relative path", `File row menu: ${labels()}`);
     assert(file.hasAttribute("data-menu-open"), "The row a menu is open for is not marked");
     choose("Reveal in Finder");
     await until(() => revealed.length === 1);
     assert(JSON.stringify(revealed[0]) === JSON.stringify(["files-fixture", "menu", "/fixture/main/package.json"]), `Reveal got ${JSON.stringify(revealed[0])}`);
     assert(!document.querySelector(".action-menu") && !file.hasAttribute("data-menu-open"), "Choosing an item left the menu or its mark behind");
+
+    rightClick(file);
+    await until(() => document.querySelector(".action-menu"));
+    choose("Quick Look");
+    await until(() => looked.length === 1);
+    assert(JSON.stringify(looked[0]) === JSON.stringify(["files-fixture", "menu", "/fixture/main/package.json"]), `Quick Look got ${JSON.stringify(looked[0])}`);
 
     rightClick(file);
     await until(() => document.querySelector(".action-menu"));

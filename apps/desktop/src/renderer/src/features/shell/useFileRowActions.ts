@@ -44,6 +44,7 @@ export function useFileRowActions(onPreview: (path: string) => void): FileRowAct
         case "copy-relative-path": copyText(row.path).catch(fail); break;
         // Called directly rather than through the picker's hook, which would make the default app the favorite.
         case "open-in": if (projectId) api.openInApp(settings?.openInFavorite ?? OPEN_IN_DEFAULT_APP, projectId, session?.id, absolute).catch(fail); break;
+        case "quick-look": if (projectId) api.quickLook(projectId, session?.id, absolute).catch(fail); break;
         case "reveal": if (projectId) api.revealInFolder(projectId, session?.id, absolute).catch(fail); break;
       }
     },

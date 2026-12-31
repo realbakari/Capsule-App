@@ -2149,6 +2149,11 @@ function registerIpc(): void {
   handleArgs(IPC_CHANNELS.revealInFolder, [id, optStr, optStr], (projectId: string, sessionId?: string, target?: string) => {
     shell.showItemInFolder(requireEngine().resolveOpenTarget(projectId, sessionId, target));
   });
+  handleArgs(IPC_CHANNELS.quickLook, [id, optStr, str], (projectId: string, sessionId: string | undefined, target: string) => {
+    const location = requireEngine().resolveOpenTarget(projectId, sessionId, target);
+    if (process.platform !== "darwin") throw new Error("Quick Look is only on a Mac.");
+    desktopWindow.current?.previewFile(location);
+  });
   handleArgs(IPC_CHANNELS.copyFile, [id, optStr, str], async (projectId: string, sessionId: string | undefined, target: string) => {
     const location = requireEngine().resolveOpenTarget(projectId, sessionId, target);
     const { copyFileToClipboard, runQuietly } = await import("./file-clipboard.js");
