@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildContract } from "@capsule/contracts";
-import { verifyContract } from "./index.js";
+import { ranNoTests, verifyContract } from "./index.js";
 import type { VerificationEvidence, WorkspaceRevision } from "@capsule/shared";
 
 describe("evidence identity", () => {
@@ -103,4 +103,18 @@ describe("advisory checks do not fail a run", () => {
       rmSync(parent, { recursive: true, force: true });
     }
   });
+});
+
+describe("a run without a test", () => {
+  // Printed by Vitest 4, node --test, Cargo, unittest and pytest on this project's own computer; the rest is from each tool's documentation.
+  it.each([
+    "No test files found, exiting with code 0", " Test Files  1 passed (1)\n      Tests  no tests", "\u001b[2m Test Files \u001b[22m 1 passed (1)\n\u001b[2m      Tests \u001b[22m no tests",
+    "No tests found, exiting with code 0", "\u2139 tests 0\n\u2139 suites 0\n\u2139 pass 0", "running 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored", "Ran 0 tests in 0.000s\n\nNO TESTS RAN",
+    "=== no tests ran in 0.01s ===", "?   \texample.com/a\t[no test files]\nok  \texample.com/b\t0.1s [no tests to run]", "  0 passing (1ms)", "0 examples, 0 failures", "Test run with 0 tests in 0 suites passed", "Executed 0 tests, with 0 failures",
+  ])("is seen in %j", (output) => expect(ranNoTests(output)).toBe(true));
+
+  it.each([
+    "", "Build finished", " Test Files  1 passed (1)\n      Tests  4 passed (4)", "running 0 tests\nok. 0 passed\nrunning 3 tests\nok. 3 passed", "?   \texample.com/a\t[no test files]\nok  \texample.com/b\t0.1s",
+    "ok  \texample.com/b\t(cached)\n?   \texample.com/a\t[no test files]", "\u2139 tests 10\n\u2139 pass 10", "  10 passing (1s)", "Executed 0 tests\nTest run with 5 tests in 1 suite passed", "No test files found\n Tests  12 passed (12)",
+  ])("is not seen in %j", (output) => expect(ranNoTests(output)).toBe(false));
 });

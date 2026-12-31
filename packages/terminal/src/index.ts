@@ -81,6 +81,9 @@ export async function openNativeTerminal(cwd: string): Promise<void> {
   await runOsascript(terminalAppleScript(app), cwd);
 }
 
+/** The characters of each output that `runInDirectory` keeps, counted from its end. */
+export const OUTPUT_TAIL = 20_000;
+
 /**
  * The last `cap` characters of a stream, without recopying the buffer.
  *
@@ -133,8 +136,8 @@ export function runInDirectory(
       detached: process.platform !== "win32",
       windowsHide: true,
     });
-    const stdout = outputTail(20_000);
-    const stderr = outputTail(20_000);
+    const stdout = outputTail(OUTPUT_TAIL);
+    const stderr = outputTail(OUTPUT_TAIL);
     let failure: string | undefined;
     let killTimer: ReturnType<typeof setTimeout> | undefined;
     const kill = (kind: NodeJS.Signals) => {

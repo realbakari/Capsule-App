@@ -1,7 +1,7 @@
 import { inRepository, readWorktreeRevision } from "@capsule/filesystem";
 import { nowIso, type ExecutionContract, type ProjectAction, type Run, type VerificationEvidence, type VerificationResult } from "@capsule/shared";
-import { runInDirectory } from "@capsule/terminal";
-import { sameRevision, verifyContract } from "@capsule/verification";
+import { OUTPUT_TAIL, runInDirectory } from "@capsule/terminal";
+import { ranNoTests, sameRevision, verifyContract } from "@capsule/verification";
 
 /** Explicit local checks. Neither runtime route may certify itself through prose. */
 export async function checkRun(input: {
@@ -28,16 +28,19 @@ export async function checkRun(input: {
     input.started({ ...evaluate(undefined), evidence: undefined, status: "unverified", passed: false, inProgress: true, summary: "Check started; no completed evidence yet." });
     let exitCode: number | undefined;
     let output = "";
+    let noTests = false;
     try {
       const result = await runInDirectory(before.cwd, action.command, 120_000, input.signal);
       exitCode = result.code;
-      output = [result.stdout, result.stderr].filter(Boolean).join("\n").slice(-20_000);
+      output = [result.stdout, result.stderr].filter(Boolean).join("\n");
+      noTests = result.code === 0 && Math.max(result.stdout.length, result.stderr.length) < OUTPUT_TAIL && ranNoTests(output);
+      output = output.slice(-20_000);
     } catch (error) {
       output = error instanceof Error ? error.message : String(error);
     }
     let after;
     try { after = await readWorktreeRevision(before.cwd, [], undefined, true); } catch { /* Cannot certify a missing final snapshot. */ }
-    const evidence: VerificationEvidence = { runId: run.id, actionId: action.id, command: action.command, revision: before, after, exitCode, output, startedAt, completedAt: nowIso() };
+    const evidence: VerificationEvidence = { runId: run.id, actionId: action.id, command: action.command, revision: before, after, exitCode, ...(noTests ? { noTests } : {}), output, startedAt, completedAt: nowIso() };
     return verifyContract({ contract, output: run.result ?? "", revision: run.revision, evidence, workingDirectory: after?.cwd });
   });
 }

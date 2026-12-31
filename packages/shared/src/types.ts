@@ -1043,6 +1043,8 @@ export interface VerificationEvidence {
   revision: WorkspaceRevision;
   after?: WorkspaceRevision;
   exitCode?: number;
+  /** It ended well, and all its output says that no test ran. */
+  noTests?: true;
   output: string;
   startedAt: string;
   completedAt: string;

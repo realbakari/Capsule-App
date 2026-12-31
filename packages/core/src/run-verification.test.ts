@@ -33,6 +33,14 @@ describe("local verification receipts", () => {
     const result = await checkRun({ ...input, action: { id: "test", name: "Test", command: "echo 'not okay'; exit 7" } });
     expect(result.status).toBe("failed"); expect(result.evidence?.exitCode).toBe(7); expect(input.run.status).toBe("completed");
   });
+  it("does not pass a check that says it ran no tests, unless some of its output is gone", async () => {
+    const input = await fixture();
+    const test = (command: string) => checkRun({ ...input, action: { id: "test", name: "Test", command } });
+    expect(await test("echo 'No test files found, exiting with code 0'")).toMatchObject({ status: "unverified", passed: false, summary: "The command finished, but it ran no tests", evidence: { exitCode: 0, noTests: true } });
+    expect((await test("echo '3 passed'; echo 'running 0 tests'")).status).toBe("passed");
+    expect((await test(`echo '3 passed'; node -e 'console.log("x".repeat(30000))'; echo 'running 0 tests'`)).status).toBe("passed");
+    expect((await test("echo 'No tests found'; exit 1")).status).toBe("failed");
+  });
   it("refuses to run against newer work and keeps the previous receipt historical", async () => {
     const input = await fixture(); writeFileSync(path.join(input.cwd, "source.txt"), "newer\n");
     const result = await checkRun({ ...input, action: { id: "test", name: "Test", command: "printf wrong > source.txt" } });

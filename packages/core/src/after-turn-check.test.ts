@@ -66,3 +66,11 @@ it("keeps output that contains a code fence inside its own", async () => {
   await f.checker.runEnded(run("1"));
   expect(f.sent[0]).toMatch(/\n````\n[\s\S]*\n````$/u);
 });
+
+it("says on the turn that a check ran no tests, and sends the agent nothing", async () => {
+  const f = setup({ status: "unverified" });
+  f.verify.mockResolvedValue({ status: "unverified", evidence: { exitCode: 0, noTests: true, output: "No test files found" } } as VerificationResult);
+  expect(await f.checker.runEnded(run("1"))).toBe(false);
+  expect(f.sent).toEqual([]);
+  expect(f.notes).toEqual(["Tests ran no tests, so nothing has checked this turn."]);
+});

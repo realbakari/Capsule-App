@@ -42,10 +42,15 @@ folder, it waits for the last one and then runs once.
 
 | Result | Meaning |
 | --- | --- |
-| **Not verified** | No check has completed for this turn. An agent saying that tests passed does not count. |
+| **Not verified** | No check has completed for this turn, or the command finished but ran no tests. An agent saying that tests passed does not count. |
 | **Checks passed** | The command succeeded and the files did not change while it ran. |
 | **Check failed** | The command or a recorded requirement failed. |
 | **Out of date** | The files or the Git revision changed, or Capsule could not record them. Run the check again. |
+
+Many test tools succeed when they find no tests, for example after a rename or
+with a wrong filter. Capsule reads what the tool printed. It knows the wording of
+common tools such as Vitest, Jest, pytest, Go, Cargo and Swift. A tool that says
+nothing about it, or more than 20,000 characters of output, still counts as passed.
 
 **Check output** has the command, exit code, time and the last 20,000 characters
 of output. **Recheck evidence** compares the result with the current files

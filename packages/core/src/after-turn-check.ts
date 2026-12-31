@@ -48,6 +48,7 @@ export class AfterTurnCheck {
       const result = await this.host.verify(run.id, action.id);
       const code = result.evidence?.exitCode;
       if (result.status === "passed") { this.guard.forget(run.sessionId, "check"); return true; }
+      if (result.evidence?.noTests) this.host.record(run.id, `${action.name} ran no tests, so nothing has checked this turn.`, { queued: false });
       // A check that was cancelled, ran out of time or lost its files says nothing about the work.
       if (result.status !== "failed" || code === undefined || code === 0 || this.host.busy(run) || !this.host.session(run.sessionId)) return false;
       const content = failureMessage(action, code, result.evidence?.output ?? "");
