@@ -128,6 +128,16 @@ function sampleImage(url: string, text: string): string | undefined {
   return undefined;
 }
 
+/**
+ * Between light and dark, nothing fades. Controls ease their colours for a pointer, each at its own
+ * pace, and left to it they stay light for a tenth of a second on a page that is already dark.
+ */
+function changeAtOnce(root: HTMLElement): void {
+  root.dataset.switching = "";
+  // The first frame still draws the change.
+  requestAnimationFrame(() => requestAnimationFrame(() => { delete root.dataset.switching; }));
+}
+
 export function applyAppearance(settings: CapsuleSettings | undefined, themes?: ThemeState): void {
   if (typeof document === "undefined") return;
   lastSettings = settings;
@@ -144,6 +154,7 @@ export function applyAppearance(settings: CapsuleSettings | undefined, themes?: 
   const palette = shown.appearance === "light" ? settings?.appearanceLight : settings?.appearanceDark;
   // A preview of the other appearance switches the stylesheet's tokens with it.
   root.dataset.theme = shown.preview ? shown.appearance : theme;
+  if (root.dataset.surface && root.dataset.surface !== shown.appearance) changeAtOnce(root);
   root.dataset.surface = shown.appearance;
   if (!shown.preview) {
     try {

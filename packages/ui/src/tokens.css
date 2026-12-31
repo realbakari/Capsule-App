@@ -357,6 +357,9 @@ details > summary:not([class]):not([aria-label])::before {
 }
 details[open] > summary:not([class]):not([aria-label])::before { transform: translateY(-0.1rem) rotate(45deg); }
 
+/* Set by appearance.ts while light changes to dark or back. */
+:root[data-switching] *, :root[data-switching] *::before, :root[data-switching] *::after { transition: none !important; }
+
 @media (prefers-reduced-motion: reduce) {
   :root { --press-scale: 1; --enter-scale: 1; --motion-distance-arrival: 0rem; }
   *, *::before, *::after {

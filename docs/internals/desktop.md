@@ -146,6 +146,9 @@ Colours, type, corners, control heights, layers and motion all come from
   from the middle, and a popover from its trigger (`originToward`).
 - **Menus and search palettes appear with no animation**, because people open
   them many times a day.
+- **A change between light and dark happens in one frame.** `applyAppearance` marks the
+  page `data-switching`, which stops every transition. Without it, controls that ease
+  their colours stayed light for about 0.1 s on a dark page.
 - Send has press feedback that does not scale under reduced motion. Every other
   movement stops too.
 - `prefers-reduced-transparency` makes glass solid. Increase Contrast strengthens

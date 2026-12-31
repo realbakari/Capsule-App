@@ -280,8 +280,8 @@ enum AppTheme: String, CaseIterable, Identifiable {
     var title: LocalizedStringResource {
         switch self { case .system: "System"; case .light: "Light"; case .dark: "Dark" }
     }
-    var scheme: ColorScheme? {
-        switch self { case .system: nil; case .light: .light; case .dark: .dark }
+    var style: UIUserInterfaceStyle {
+        switch self { case .system: .unspecified; case .light: .light; case .dark: .dark }
     }
 }
 
@@ -300,11 +300,30 @@ struct CappedHeight: Layout {
     }
 }
 
-/// Applies Settings → Appearance → Theme to a window.
+extension View {
+    /// Text without a ground of its own, held for its menu. iOS rounds the lifted picture, which cut its first and last letters.
+    func liftedWhole() -> some View { contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous).inset(by: -10)) }
+}
+
+/// Applies Settings → Appearance → Theme to a window, and so to every sheet over it.
+/// `preferredColorScheme` leaves an open sheet dark when the choice goes back to System.
 struct ThemeOverride: ViewModifier {
     @AppStorage("display.theme") private var theme = AppTheme.system.rawValue
     func body(content: Content) -> some View {
-        content.preferredColorScheme(AppTheme(rawValue: theme)?.scheme)
+        content.background(WindowStyle(style: AppTheme(rawValue: theme)?.style ?? .unspecified).accessibilityHidden(true))
+    }
+}
+
+private struct WindowStyle: UIViewRepresentable {
+    let style: UIUserInterfaceStyle
+
+    func makeUIView(context: Context) -> Holder { Holder() }
+    func updateUIView(_ view: Holder, context: Context) { view.style = style }
+
+    final class Holder: UIView {
+        var style = UIUserInterfaceStyle.unspecified { didSet { apply() } }
+        override func didMoveToWindow() { super.didMoveToWindow(); apply() }
+        private func apply() { window?.overrideUserInterfaceStyle = style }
     }
 }
 

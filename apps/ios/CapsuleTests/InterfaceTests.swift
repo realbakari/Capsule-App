@@ -268,3 +268,36 @@ struct ReplyLayoutTests {
         #expect(MarkdownBlock.codeStyle(in: .body) == .footnote)
     }
 }
+
+@Suite("Theme", .serialized)
+struct ThemeTests {
+    private final class Seen { var sheet: ColorScheme? }
+    private struct Page: View {
+        let seen: Seen
+        var body: some View {
+            Color.clear.sheet(isPresented: .constant(true)) { Sheet(seen: seen) }.modifier(ThemeOverride())
+        }
+    }
+    private struct Sheet: View {
+        let seen: Seen
+        @Environment(\.colorScheme) private var scheme
+        var body: some View { Color.clear.onChange(of: scheme, initial: true) { seen.sheet = scheme } }
+    }
+
+    @Test @MainActor func anOpenSheetFollowsEveryChoiceAndGoesBackToTheSystem() async throws {
+        let store = UserDefaults.standard, before = store.string(forKey: "display.theme")
+        let scene = try #require(UIApplication.shared.connectedScenes.first { $0 is UIWindowScene } as? UIWindowScene)
+        let system: ColorScheme = scene.traitCollection.userInterfaceStyle == .dark ? .dark : .light
+        let other: AppTheme = system == .dark ? .light : .dark
+        let window = UIWindow(windowScene: scene), seen = Seen()
+        defer { window.isHidden = true; store.set(before, forKey: "display.theme") }
+        store.set(AppTheme.system.rawValue, forKey: "display.theme")
+        window.rootViewController = UIHostingController(rootView: Page(seen: seen))
+        window.isHidden = false
+        for (choice, expected) in [(AppTheme.system, system), (other, system == .dark ? .light : .dark), (.system, system)] {
+            store.set(choice.rawValue, forKey: "display.theme")
+            for _ in 0..<60 where seen.sheet != expected { try await Task.sleep(for: .milliseconds(50)) }
+            #expect(seen.sheet == expected, "\(choice.rawValue)")
+        }
+    }
+}

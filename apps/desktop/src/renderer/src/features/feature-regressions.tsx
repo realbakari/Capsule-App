@@ -1,6 +1,7 @@
 import { type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { DEFAULT_CAPSULE_SETTINGS, PRESET_HARNESSES, type AgentSignInOptions, type GroupComparison, type HarnessStatus, type PluginView, type RemoteAccessStatus, type Run, type Session, type ThemeState } from "@capsule/shared";
+import { DEFAULT_CAPSULE_SETTINGS, PRESET_HARNESSES, type AgentSignInOptions, type CapsuleSettings, type GroupComparison, type HarnessStatus, type PluginView, type RemoteAccessStatus, type Run, type Session, type ThemeState } from "@capsule/shared";
+import { applyAppearance } from "../lib/appearance";
 import { setDisplayPrefs } from "../lib/display-prefs";
 import { ToastProvider } from "../lib/toasts";
 import { assert, button, each, fill, pause, settle, until, workspace } from "../testing/control-harness";
@@ -155,6 +156,24 @@ const checks: Record<string, Body> = {
       root.dataset.surface = "light"; await settle();
       assert(chosen() === "dots", `Light still shows ${chosen()}`);
     } finally { if (before) root.dataset.surface = before; else delete root.dataset.surface; }
+  },
+  "nothing is left light for a moment when the page turns dark": async (scope, render) => {
+    const root = document.documentElement;
+    const before = { theme: root.dataset.theme, surface: root.dataset.surface };
+    try {
+      applyAppearance({ appearanceTheme: "light" } as CapsuleSettings);
+      await render(<button type="button" className="icon-btn">x</button>); await settle();
+      const colour = () => getComputedStyle(scope.querySelector(".icon-btn")!).color, light = colour();
+      applyAppearance({ appearanceTheme: "dark" } as CapsuleSettings);
+      await new Promise(requestAnimationFrame);
+      const first = colour();
+      await until(() => root.dataset.switching === undefined, "Controls never ease their colours again");
+      await new Promise((done) => setTimeout(done, 300));
+      assert(first !== light && first === colour(), `It went from ${light} through ${first} to ${colour()}`);
+    } finally {
+      if (before.theme) root.dataset.theme = before.theme; else delete root.dataset.theme;
+      if (before.surface) root.dataset.surface = before.surface; else delete root.dataset.surface;
+    }
   },
   "a pull request from the default branch keeps its form through the move": async (_scope, render) => {
     const git = { available: true, isRepo: true, branch: "main", dirty: false, changed: 0, summary: "", files: [], branches: ["main"], defaultBranch: "main", ahead: 0, behind: 0, ghAvailable: true };
