@@ -8,8 +8,8 @@ Make your first change with a coding agent and review it. You need an account wi
 
 ## Choose an agent and folder
 
-1. Under **Agent**, pick one that you have an account for. The line under each name says what it needs. Choose **Install** if it is missing, and its sign-in opens when it is ready. Otherwise choose **Sign in**. See [installing and signing in](providers.md#installing-and-signing-in) if it is not ready.
-2. Under **Folder**, choose **New project** to start empty with only a name, **Open a folder** for work already on this computer, or **Copy from GitHub**. Use one you don't mind changing.
+1. Under **Agent**, pick one that you have an account for. If one is ready already, only that one is listed, and **Set up another agent** shows the rest. The line under each name says what it needs. Choose **Install** if it is missing, and its sign-in opens when it is ready. Otherwise choose **Sign in**. See [installing and signing in](providers.md#installing-and-signing-in) if it is not ready.
+2. Under **Folder**, choose **New project** to start empty with only a name, **Open a folder** for work already on this computer, or **Clone a repository**. If your agents have worked on this computer before, their folders are listed and ticked: untick what you don't want, then press the **Add** button. Start in one you don't mind changing.
 3. Choose **Start a conversation**.
 
 ## Send a small task

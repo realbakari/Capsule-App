@@ -997,6 +997,10 @@ Installed agents are the first section of Settings, Agents
   claims a sign-in that it cannot check.
 - `FirstPrompts` fills the draft and sends nothing. Its row keeps its height while hidden,
   so the composer does not move.
+- **First run has one leading button.** While suggested folders are ticked and there is
+  nowhere to start, it adds them. After that it starts. Once an agent is ready the
+  others wait behind **Set up another agent**, so the folder is in view, and with two
+  ready each row is a radio.
 - **First run needs only a folder.** A missing agent never blocks it. It appears on
   the desktop when there are no projects and `firstRunDone` is unset.
 - It saves `defaultAgentId`. Otherwise the next start could fall back to an agent that

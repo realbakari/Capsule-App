@@ -7,8 +7,8 @@ import { CloneRepositoryDialog } from "../shell/CloneRepositoryDialog";
 /**
  * An empty thread with no folder: why that matters for the agent picked, and
  * the ways to give it one. A named project gets the folder attached to it; with
- * no project, or the Inbox, a new folder, one already here or a copy from
- * GitHub becomes a project of its own.
+ * no project, or the Inbox, a new folder, one already here or a cloned
+ * repository becomes a project of its own.
  * Picking a folder is a dialog on the computer running Capsule, so a paired
  * device gets the words without the buttons.
  */
@@ -31,7 +31,7 @@ export function EmptyThreadFolder() {
         : <>
           <button className="send" onClick={() => setAdder("new")}>New project</button>
           <button className="chip" onClick={() => void createProjectFromFolder()}>Open a folder</button>
-          <button className="chip" onClick={() => setAdder("clone")}>Copy from GitHub</button>
+          <button className="chip" onClick={() => setAdder("clone")}>Clone a repository</button>
         </>}
     </div> : null}
     {adder === "new" ? <NewProjectDialog onClose={() => setAdder(undefined)} /> : adder ? <CloneRepositoryDialog onClose={() => setAdder(undefined)} /> : null}

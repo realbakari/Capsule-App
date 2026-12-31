@@ -70,6 +70,8 @@ export async function runOnboardingRegressions(host: HTMLElement) {
     const dialog = await until(() => document.querySelector<HTMLElement>(".sign-in-dialog .sign-in-methods") && document.querySelector<HTMLElement>(".sign-in-dialog"), "Sign-in methods never listed");
     const names = Array.from(dialog.querySelectorAll(".sign-in-method-copy > b")).map((item) => item.textContent ?? "");
     assert(names[0] && !names[0].includes("\n") && names[0].length <= 80, "An agent-supplied method name was not kept to one capped line");
+    assert(document.activeElement?.closest(".sign-in-method") === dialog.querySelector(".sign-in-method"), "The sign-in dialog left focus on Close once its methods were listed");
+    assert(dialog.querySelectorAll(".sign-in-method .send").length === 1, "More than one way to sign in was drawn as the main one");
     assert(button(dialog, "Sign out"), "Sign out missing for an agent that advertises logout");
 
     button(dialog, "Continue")!.click(); await settle();
@@ -185,7 +187,7 @@ export async function runOnboardingRegressions(host: HTMLElement) {
     window.testWorkspace = { ...firstRunBase, settings: DEFAULT_CAPSULE_SETTINGS };
     root.render(<FirstRunHost />);
     const firstRun = await until(() => document.querySelector<HTMLElement>(".first-run"), "A new profile with no projects did not see first run");
-    assert(button(firstRun, "Sign in") && ["New project", "Open a folder", "Copy from GitHub"].every((way, index) => firstRun.querySelectorAll(".first-run-choice")[index]?.textContent?.startsWith(way)), "First run did not show the agent and the folder on one page");
+    assert(button(firstRun, "Sign in") && ["New project", "Open a folder", "Clone a repository"].every((way, index) => firstRun.querySelectorAll(".first-run-choice")[index]?.textContent?.startsWith(way)), "First run did not show the agent and the folder on one page");
     assert(button(firstRun, "Start a conversation")?.disabled && firstRun.textContent?.includes("Choose a folder to start."), "Start was offered with no folder, or did not say what it needs");
     assert(picked.length === 0, "First run switched agents with none ready");
     assert(firstRun.textContent?.includes(claude.account!), "First run did not say which account an agent needs");
@@ -224,7 +226,9 @@ export async function runOnboardingRegressions(host: HTMLElement) {
     assert(created.length === 0, "First run added a project before it was asked to");
     boxes[1]!.click(); await settle();
     suggested.querySelector<HTMLInputElement>(".first-run-suggestion-option input")!.click(); await settle();
-    button(suggested, "Add 1 project")!.click();
+    const offered = document.querySelector<HTMLElement>(".first-run")!;
+    assert(offered.querySelectorAll(".first-run-footer .send").length === 1 && !button(offered, "Start a conversation") && !offered.textContent?.includes("Choose a folder to start."), "With a folder ticked, first run still asked for one or had no single button to press");
+    button(offered, "Add 1 project")!.click();
     await until(() => created.length === 1, "Add did not create the chosen project");
     assert(created[0]!.workingDirectory === "/work/site", "Add created a project that was unchosen");
     await until(() => imported.join() === "new", "Bringing conversations did not import only the recent ones");
@@ -238,11 +242,24 @@ export async function runOnboardingRegressions(host: HTMLElement) {
     const ready = await until(() => document.querySelector<HTMLElement>(".first-run"), "Set up Capsule did not reopen first run");
     await until(() => picked.includes("codex"), "First run left the composer on an agent that is not installed while another was ready");
     assert(ready.textContent?.includes("Starts with Codex."), "First run did not say which agent the conversation starts with");
+    assert(!ready.textContent?.includes(claude.name) && button(ready, "Set up another agent"), "An agent that is not installed stood between a ready one and the folder");
+    button(ready, "Set up another agent")!.click(); await settle();
+    assert(ready.textContent?.includes(claude.name) && button(ready, "Check again"), "Set up another agent did not list the rest");
     const startButton = button(ready, "Start a conversation")!;
     assert(!startButton.disabled, "Start stayed disabled with a folder chosen");
     startButton.click();
     await until(() => tasks.includes("p2"), "Start a conversation did not open one in the chosen folder");
     assert(patches.some((patch) => patch.firstRunDone === true && patch.defaultAgentId === "codex"), "Finishing did not keep the ready agent for new conversations");
+    root.render(null); await settle();
+
+    picked.length = 0;
+    const signedIn = { ...claude, readiness: "ready", loginState: "logged_in" } as HarnessStatus;
+    window.testWorkspace = { ...firstRunBase, harnesses: [signedIn, { ...codex, loginState: "logged_in" }], settings: DEFAULT_CAPSULE_SETTINGS };
+    root.render(<FirstRunHost />);
+    const two = await until(() => document.querySelectorAll<HTMLInputElement>(".first-run-agent input[type='radio']").length === 2 && Array.from(document.querySelectorAll<HTMLInputElement>(".first-run-agent input")), "Two ready agents could not be chosen between");
+    assert(two[0]!.checked && !two[1]!.checked, "First run did not show which agent it starts with");
+    two[1]!.click(); await settle();
+    assert(picked.join() === "codex", "Choosing an agent did not pick it");
     root.render(null); await settle();
 
     const muse = { ...codex, loginProbeArgs: undefined, ...PRESET_HARNESSES.find((item) => item.id === "muse")! } as HarnessStatus;
@@ -295,10 +312,10 @@ export async function runOnboardingRegressions(host: HTMLElement) {
 
     window.testWorkspace = { ...firstRunBase, sendBlockReason: FOLDER_REQUIRED };
     root.render(<EmptyThreadFolder />); await settle();
-    assert(host.textContent?.includes("Agents work inside a folder") && ["New project", "Open a folder", "Copy from GitHub"].every((way) => button(host, way)), "An empty thread with no folder did not say the agent needs one and offer every way in");
+    assert(host.textContent?.includes("Agents work inside a folder") && ["New project", "Open a folder", "Clone a repository"].every((way) => button(host, way)), "An empty thread with no folder did not say the agent needs one and offer every way in");
     assert(!button(host, "Attach folder") && !button(host, "New project from folder"), "An empty thread offered two buttons that do the same thing");
-    button(host, "Copy from GitHub")!.click();
-    await until(() => document.querySelector(".clone-repository-dialog"), "Copy from GitHub did not open the clone dialog");
+    button(host, "Clone a repository")!.click();
+    await until(() => document.querySelector(".clone-repository-dialog"), "Clone a repository did not open the clone dialog");
     root.render(null); await settle();
     window.testWorkspace = { ...firstRunBase, project: { id: "p3", name: "Notes" }, sendBlockReason: FOLDER_REQUIRED };
     root.render(<EmptyThreadFolder />); await settle();

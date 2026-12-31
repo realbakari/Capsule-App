@@ -27,8 +27,8 @@ export function projectsWithFolder<T extends Pick<Project, "name" | "workingDire
 
 export function setupChecklist(input: { harnesses: HarnessStatus[]; projectCount: number }): SetupItem[] {
   return [
-    { id: "agent", label: "An agent is ready", done: input.harnesses.some(harnessCanStart) },
-    { id: "folder", label: "A folder is added", done: input.projectCount > 0 },
+    { id: "agent", label: "Set up an agent", done: input.harnesses.some(harnessCanStart) },
+    { id: "folder", label: "Add a folder", done: input.projectCount > 0 },
   ];
 }
 

@@ -91,6 +91,12 @@ export function SignInDialog({ harness, onClose }: { harness: HarnessStatus; onC
     return () => { current = false; };
   }, [api, harness.id, harness.loginHint]);
 
+  /* The methods arrive after the dialog opens, when the only thing to focus was Close. Focus moves on unless the person already moved it. */
+  const listed = Boolean(options);
+  useEffect(() => {
+    if (listed && document.activeElement?.matches(".sign-in-dialog .dialog-close")) dialog.current?.querySelector<HTMLElement>(".sign-in-method button, .sign-in-footer .send")?.focus();
+  }, [listed]);
+
   const closeStream = () => {
     stream.current?.close();
     stream.current = undefined;
@@ -190,7 +196,7 @@ export function SignInDialog({ harness, onClose }: { harness: HarnessStatus; onC
             ? `${harness.name} did not list its own sign-in methods, so only its command-line login is offered.`
             : `Capsule couldn’t read how ${harness.name} signs in: ${label(options.error, 160)}`}</p> : null}
           {methods.length ? <ul className="sign-in-methods">
-            {methods.map((method) => {
+            {methods.map((method, index) => {
               const name = label(method.name, 80) || "Sign in";
               const detail = method.kind === "agent"
                 ? direct ? method.description && label(method.description, 160) : "Only when Capsule runs this agent itself, not through the Gateway."
@@ -201,8 +207,8 @@ export function SignInDialog({ harness, onClose }: { harness: HarnessStatus; onC
                   {detail ? <small title={detail}>{detail}</small> : null}
                 </span>
                 {!writable ? null : method.kind === "agent"
-                  ? <button type="button" className="send" disabled={!direct} onClick={() => void authenticate(method)}>Sign in</button>
-                  : <button type="button" className="chip" onClick={() => { setCheck("idle"); setPhase({ at: "review", method }); }}>Continue</button>}
+                  ? <button type="button" className={index === 0 ? "send" : "chip"} aria-label={`Sign in, ${name}`} disabled={!direct} onClick={() => void authenticate(method)}>Sign in</button>
+                  : <button type="button" className="chip" aria-label={`Continue, ${name}`} onClick={() => { setCheck("idle"); setPhase({ at: "review", method }); }}>Continue</button>}
               </li>;
             })}
           </ul> : null}

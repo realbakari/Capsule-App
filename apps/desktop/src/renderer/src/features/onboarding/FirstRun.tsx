@@ -45,7 +45,7 @@ function FirstRun({ onClose }: { onClose: () => void }) {
   const [signInId, setSignInId] = useState<string>();
   const [adder, setAdder] = useState<"new" | "clone">();
   const panel = useRef<HTMLDivElement>(null);
-  const startButton = useRef<HTMLButtonElement>(null);
+  const leadButton = useRef<HTMLButtonElement>(null);
   const [progress, setProgress] = useState<AddingProgress>();
   const adding = Boolean(progress);
   /* What was added here, the most recently active first, and the one to start in. */
@@ -59,6 +59,13 @@ function FirstRun({ onClose }: { onClose: () => void }) {
   const picked = pickedFrom && project?.id !== pickedFrom.id ? project?.id : startIn;
   const target = usable.find((item) => item.id === picked) ?? usable.find((item) => item.id === project?.id) ?? usable[0];
   const start = firstRunAgent(harnesses, agentId);
+  const suggested = useSuggestedProjects(!target, {
+    onProgress: setProgress,
+    onAdded: (ids) => { setAdded(ids); setPickedFrom(undefined); setStartIn(ids[0]); },
+    onProblems: setAddProblems,
+  });
+  /* Folders already ticked are the next step, so the one leading button adds them before it starts anything. */
+  const adds = target ? 0 : suggested.chosen.size;
 
   /* The composer's agent follows the ready one, so the first message reaches an agent that can answer it. */
   useEffect(() => {
@@ -69,7 +76,7 @@ function FirstRun({ onClose }: { onClose: () => void }) {
   const hadTarget = useRef(Boolean(target));
   useEffect(() => {
     if (adding) return;
-    if (target && !hadTarget.current) startButton.current?.focus();
+    if (target && !hadTarget.current) leadButton.current?.focus();
     hadTarget.current = Boolean(target);
   }, [target, adding]);
 
@@ -96,7 +103,7 @@ function FirstRun({ onClose }: { onClose: () => void }) {
   const status = progress
     ? `Adding ${progress.at} of ${progress.total}…`
     : !target
-    ? "Choose a folder to start."
+    ? adds ? "" : "Choose a folder to start."
     : start
       ? `Starts with ${start.name}.${signInWanted(start) ? " Sign in above if you haven’t yet." : ""}`
       : "No agent is ready yet. The conversation shows how to finish setting one up.";
@@ -104,27 +111,28 @@ function FirstRun({ onClose }: { onClose: () => void }) {
   return createPortal(
     <div className="first-run-backdrop">
       <div className="first-run" ref={panel} role="dialog" aria-modal="true" aria-labelledby="first-run-title" aria-describedby="first-run-detail" tabIndex={-1}>
-        <p className="first-run-eyebrow">Welcome to Capsule</p>
-        <h2 id="first-run-title">Choose an agent and a folder</h2>
-        <p id="first-run-detail" className="first-run-detail">An agent writes and runs code for you on this computer. Pick one you have an account for, and a folder for it to work in.</p>
+        <div className="first-run-body">
+          <p className="first-run-eyebrow">Welcome to Capsule</p>
+          <h2 id="first-run-title">Choose an agent and a folder</h2>
+          <p id="first-run-detail" className="first-run-detail">An agent writes and runs code for you on this computer. Pick one you have an account for, and a folder for it to work in.</p>
 
-        <section className="first-run-section" aria-labelledby="first-run-agents-title">
-          <h3 id="first-run-agents-title">Agent</h3>
-          <AgentsSection onSignIn={setSignInId} busy={Boolean(signInId || adder)} onOpenAgents={adding ? undefined : () => { onClose(); openAgents(); }} />
-        </section>
-        <section className="first-run-section" aria-labelledby="first-run-folder-title">
-          <h3 id="first-run-folder-title">Folder</h3>
-          {/* Suggestions stay until every one is added; the first to arrive is already a target. */}
-          <FolderSection busy={adding} target={adding ? undefined : target} others={added.flatMap((id) => usable.find((item) => item.id === id) ?? [])} onStartIn={(id) => { setPickedFrom(undefined); setStartIn(id); }} onPick={() => setPickedFrom({ id: project?.id })} onAdd={setAdder}
-            onProgress={setProgress} onAdded={(ids) => { setAdded(ids); setPickedFrom(undefined); setStartIn(ids[0]); }} onProblems={setAddProblems} />
-          {addProblems.length > 0 && <div role="alert">{addProblems.map((problem) => <p key={problem} className="first-run-hint first-run-error">{problem}</p>)}</div>}
-        </section>
-        <p className="first-run-hint first-run-note">Capsule notifies you when a turn finishes or needs you. Change that in Settings, under General.</p>
-
+          <section className="first-run-section" aria-labelledby="first-run-agents-title">
+            <h3 id="first-run-agents-title">Agent</h3>
+            <AgentsSection chosenId={start?.id} onChoose={setAgentId} onSignIn={setSignInId} busy={Boolean(signInId || adder)} onOpenAgents={adding ? undefined : () => { onClose(); openAgents(); }} />
+          </section>
+          <section className="first-run-section" aria-labelledby="first-run-folder-title">
+            <h3 id="first-run-folder-title">Folder</h3>
+            {/* Suggestions stay until every one is added; the first to arrive is already a target. */}
+            <FolderSection busy={adding} target={adding ? undefined : target} suggested={suggested} others={added.flatMap((id) => usable.find((item) => item.id === id) ?? [])} onStartIn={(id) => { setPickedFrom(undefined); setStartIn(id); }} onPick={() => setPickedFrom({ id: project?.id })} onAdd={setAdder} />
+            {addProblems.length > 0 && <div role="alert">{addProblems.map((problem) => <p key={problem} className="first-run-hint first-run-error">{problem}</p>)}</div>}
+          </section>
+        </div>
         <div className="first-run-footer">
           <button type="button" className="ghost first-run-later" disabled={adding} onClick={later}>Set up later</button>
           <span className="first-run-hint first-run-status" role="status">{status}</span>
-          <button type="button" ref={startButton} className="send" disabled={!target || adding} onClick={() => void finish()}>Start a conversation</button>
+          <button type="button" ref={leadButton} className="send" disabled={adding || (!target && !adds)} onClick={() => void (adds ? suggested.add() : finish())}>
+            {adds ? `Add ${adds} ${adds === 1 ? "project" : "projects"}` : "Start a conversation"}
+          </button>
         </div>
       </div>
       {signInHarness ? <SignInDialog harness={signInHarness} onClose={() => setSignInId(undefined)} /> : null}
@@ -134,7 +142,7 @@ function FirstRun({ onClose }: { onClose: () => void }) {
   );
 }
 
-function AgentsSection({ onSignIn, busy, onOpenAgents }: { onSignIn: (harnessId: string) => void; busy: boolean; onOpenAgents?: () => void }) {
+function AgentsSection({ chosenId, onChoose, onSignIn, busy, onOpenAgents }: { chosenId?: string; onChoose: (harnessId: string) => void; onSignIn: (harnessId: string) => void; busy: boolean; onOpenAgents?: () => void }) {
   const { api, harnesses, refresh } = useWorkspace();
   const { reload } = useAgentStore();
   const [checking, setChecking] = useState(false);
@@ -147,36 +155,53 @@ function AgentsSection({ onSignIn, busy, onOpenAgents }: { onSignIn: (harnessId:
     if (signInWanted(next)) onSignIn(next.id);
   }, [next, busy, onSignIn]);
   const featured = harnesses.filter(isFeaturedHarness);
-  const shown = featured.length ? featured : harnesses.slice(0, 4);
+  const known = featured.length ? featured : harnesses.slice(0, 4);
+  /* One ready agent is enough to start, so the rest wait behind a button. Setting one up keeps them all in place. */
+  const [all, setAll] = useState(false);
+  const ready = known.filter(agentReady);
+  const folded = !all && ready.length > 0 && ready.length < known.length;
+  const shown = folded ? ready : known;
   /* An agent installed in a terminal outside Capsule shows up only after a fresh look. */
   const checkAgain = async () => {
+    setAll(true);
     setChecking(true);
     try {
-      await Promise.all([reload(), ...shown.filter((item) => !harnessCanStart(item)).map((item) => api.doctorHarness(item.id).catch(() => undefined))]);
+      await Promise.all([reload(), ...known.filter((item) => !harnessCanStart(item)).map((item) => api.doctorHarness(item.id).catch(() => undefined))]);
       await refresh();
     } finally {
       setChecking(false);
     }
   };
-  if (!shown.length) return <p className="first-run-hint">Looking for agents…</p>;
+  if (!known.length) return <p className="first-run-hint">Looking for agents…</p>;
   return <>
     <ul className="first-run-agents">
-      {shown.map((harness) => <FirstRunAgent key={harness.id} harness={harness} onSignIn={() => onSignIn(harness.id)} onInstalled={() => setInstalled(harness.id)} onOpenAgents={onOpenAgents} />)}
+      {shown.map((harness) => <FirstRunAgent key={harness.id} harness={harness} choice={ready.length > 1 ? { chosen: harness.id === chosenId, choose: () => onChoose(harness.id) } : undefined}
+        onSignIn={() => { setAll(true); onSignIn(harness.id); }} onInstalled={() => { setAll(true); setInstalled(harness.id); }} onOpenAgents={onOpenAgents} />)}
     </ul>
-    <button type="button" className="chip first-run-recheck" disabled={checking} onClick={() => void checkAgain()}>
-      <RefreshIcon size={13} aria-hidden className={checking ? "spinning" : undefined} />{checking ? "Checking…" : "Check again"}
-    </button>
+    {folded
+      ? <button type="button" className="chip first-run-more" onClick={() => setAll(true)}>Set up another agent</button>
+      : ready.length < known.length ? <button type="button" className="chip first-run-more" disabled={checking} onClick={() => void checkAgain()}>
+        <RefreshIcon size={12} aria-hidden className={checking ? "spinning" : undefined} />{checking ? "Checking…" : "Check again"}
+      </button> : null}
   </>;
 }
 
-function FirstRunAgent({ harness, onSignIn, onInstalled, onOpenAgents }: { harness: HarnessStatus; onSignIn: () => void; onInstalled: () => void; onOpenAgents?: () => void }) {
+const agentReady = (harness: HarnessStatus) => harnessCanStart(harness) && !signInWanted(harness);
+
+function FirstRunAgent({ harness, choice, onSignIn, onInstalled, onOpenAgents }: {
+  harness: HarnessStatus;
+  /** Only where more than one agent is ready. */
+  choice?: { chosen: boolean; choose: () => void };
+  onSignIn: () => void; onInstalled: () => void; onOpenAgents?: () => void;
+}) {
   const store = useAgentStore();
   const row = store.row(harness.id);
   const signIn = signInWanted(harness);
-  const ready = harnessCanStart(harness) && !signIn;
+  const ready = agentReady(harness);
   const missing = harness.readiness === "missing_cli";
   const storeCanHelp = row.kind === "offer" || row.kind === "busy" || row.kind === "failed";
-  return <li className="first-run-agent" data-ready={ready || undefined}>
+  const Row = ready && choice ? "label" : "div";
+  return <li><Row className="first-run-agent">
     <AgentGlyph id={harness.id} name={harness.name} size={22} />
     <span className="first-run-agent-copy">
       <b>{harness.name}</b>
@@ -184,9 +209,11 @@ function FirstRunAgent({ harness, onSignIn, onInstalled, onOpenAgents }: { harne
     </span>
     <span className="first-run-agent-action">
       {ready
-        ? <span className="first-run-ready"><CheckIcon size={12} aria-hidden />Ready</span>
+        ? choice
+          ? <input type="radio" name="first-run-agent" checked={choice.chosen} onChange={choice.choose} />
+          : <span className="first-run-ready"><CheckIcon size={12} aria-hidden />Ready</span>
         : signIn
-          ? <button type="button" className="chip" onClick={onSignIn}>Sign in</button>
+          ? <button type="button" className="chip" aria-label={`Sign in to ${harness.name}`} onClick={onSignIn}>Sign in</button>
           : missing && storeCanHelp
             ? <AgentStoreControls harnessId={harness.id} name={harness.name} inline onInstalled={onInstalled} />
             : missing
@@ -197,7 +224,7 @@ function FirstRunAgent({ harness, onSignIn, onInstalled, onOpenAgents }: { harne
               /* A setting it cannot read, or a Gateway problem. Its page in Agents says what is wrong and checks it. */
               : <button type="button" className="chip" disabled={!onOpenAgents} onClick={onOpenAgents}>Open Agents</button>}
     </span>
-  </li>;
+  </Row></li>;
 }
 
 interface AddingProgress { at: number; total: number }
@@ -209,10 +236,11 @@ interface AddingProjects {
   onProblems: (problems: string[]) => void;
 }
 
-function FolderSection({ busy, target, others, onStartIn, onPick, onAdd, ...adding }: AddingProjects & {
+function FolderSection({ busy, target, suggested, others, onStartIn, onPick, onAdd }: {
   /** Projects are being added; where to start is settled after. */
   busy: boolean;
   target?: { id: string; name: string; workingDirectory?: string };
+  suggested: Suggested;
   /** The projects added here, to start in another of them. */
   others: Array<{ id: string; name: string }>;
   onStartIn: (id: string) => void;
@@ -237,19 +265,16 @@ function FolderSection({ busy, target, others, onStartIn, onPick, onAdd, ...addi
     </div>;
   }
   return <>
-    <SuggestedProjects {...adding} />
+    {suggested.list.length > 0 && <SuggestedProjects busy={busy} suggested={suggested} />}
     <div className="first-run-choices">
-      <button type="button" className="first-run-choice" disabled={busy} onClick={() => onAdd("new")}>
-        <FolderPlusIcon size={18} aria-hidden />
-        <span><b>New project</b><small>Starts empty, from a name</small></span>
+      <button type="button" className="chip first-run-choice" disabled={busy} onClick={() => onAdd("new")}>
+        <FolderPlusIcon size={14} aria-hidden />New project
       </button>
-      <button type="button" className="first-run-choice" disabled={busy} onClick={() => void createProjectFromFolder()}>
-        <FolderOpenIcon size={18} aria-hidden />
-        <span><b>Open a folder</b><small>Already on this computer</small></span>
+      <button type="button" className="chip first-run-choice" disabled={busy} onClick={() => void createProjectFromFolder()}>
+        <FolderOpenIcon size={14} aria-hidden />Open a folder
       </button>
-      <button type="button" className="first-run-choice" disabled={busy} onClick={() => onAdd("clone")}>
-        <GitBranchIcon size={18} aria-hidden />
-        <span><b>Copy from GitHub</b><small>Or another Git address</small></span>
+      <button type="button" className="chip first-run-choice" disabled={busy} onClick={() => onAdd("clone")}>
+        <GitBranchIcon size={14} aria-hidden />Clone a repository
       </button>
     </div>
   </>;
@@ -264,23 +289,21 @@ const IMPORT_LIMIT = 10;
  * projects. Read from this computer only; all are chosen to begin with, and
  * one press adds them, optionally with their recent conversations.
  */
-function SuggestedProjects({ onProgress, onAdded, onProblems }: AddingProjects) {
+function useSuggestedProjects(wanted: boolean, { onProgress, onAdded, onProblems }: AddingProjects) {
   const { api, projects, refresh } = useWorkspace();
-  const [suggestions, setSuggestions] = useState<SuggestedProject[]>([]);
+  const [list, setList] = useState<SuggestedProject[]>([]);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [bringConversations, setBringConversations] = useState(false);
-  const [adding, setAdding] = useState(false);
   useEffect(() => {
-    if (api.isDesktop === false) return;
+    if (!wanted || api.isDesktop === false) return;
     let live = true;
-    void api.suggestProjects().then((list) => {
+    void api.suggestProjects().then((found) => {
       if (!live) return;
-      setSuggestions(list);
-      setChosen(new Set(list.map((item) => item.path)));
+      setList(found);
+      setChosen(new Set(found.map((item) => item.path)));
     }, () => undefined);
     return () => { live = false; };
-  }, [api]);
-  if (!suggestions.length) return null;
+  }, [api, wanted]);
 
   const toggle = (folder: string) => setChosen((current) => {
     const next = new Set(current);
@@ -291,9 +314,8 @@ function SuggestedProjects({ onProgress, onAdded, onProblems }: AddingProjects) 
   /* One folder that cannot be added, or one conversation that cannot be read, leaves the others alone. */
   const add = async () => {
     const problems: string[] = [];
-    const items = suggestions.filter((entry) => chosen.has(entry.path));
+    const items = list.filter((entry) => chosen.has(entry.path));
     const done: Array<{ id: string; at: number }> = [];
-    setAdding(true);
     onProblems([]);
     try {
       for (const [index, item] of items.entries()) {
@@ -309,7 +331,6 @@ function SuggestedProjects({ onProgress, onAdded, onProblems }: AddingProjects) 
       }
       await refresh();
     } finally {
-      setAdding(false);
       onAdded(done.sort((a, b) => b.at - a.at).map((item) => item.id));
       onProgress(undefined);
       onProblems(problems);
@@ -325,28 +346,29 @@ function SuggestedProjects({ onProgress, onAdded, onProblems }: AddingProjects) 
     }
     if (failed) throw new Error(`Some conversations were not brought in. ${formatUserError(failed)}`);
   };
-  const count = chosen.size;
+  return { list, chosen, toggle, bringConversations, setBringConversations, add };
+}
+
+type Suggested = ReturnType<typeof useSuggestedProjects>;
+
+function SuggestedProjects({ busy, suggested: { list, chosen, toggle, bringConversations, setBringConversations } }: { busy: boolean; suggested: Suggested }) {
+  const { api } = useWorkspace();
   return <div className="first-run-suggestions">
-    <p className="first-run-hint">Folders your agents worked in lately</p>
+    <p className="first-run-hint">Your agents worked in these lately</p>
     <ul>
-      {suggestions.map((item) => <li key={item.path}>
+      {list.map((item) => <li key={item.path}>
         <label className="first-run-suggestion">
-          <input type="checkbox" checked={chosen.has(item.path)} onChange={() => toggle(item.path)} />
+          <input type="checkbox" checked={chosen.has(item.path)} disabled={busy} onChange={() => toggle(item.path)} />
           <span className="first-run-agent-copy">
             <b>{item.name}</b>
-            <small className="mono" title={item.path}>{item.sessions} {item.sessions === 1 ? "conversation" : "conversations"} in 30 days · {formatProjectRoot(item.path, { home: api.homeDir })}</small>
+            <small className="mono" title={item.path}>{formatProjectRoot(item.path, { home: api.homeDir })}</small>
           </span>
         </label>
       </li>)}
     </ul>
-    <div className="first-run-suggestions-footer">
-      <label className="first-run-suggestion-option">
-        <input type="checkbox" checked={bringConversations} onChange={(event) => setBringConversations(event.target.checked)} />
-        Bring in their recent conversations
-      </label>
-      <button type="button" className="chip" disabled={!count || adding} onClick={() => void add()}>
-        {adding ? "Adding…" : `Add ${count} ${count === 1 ? "project" : "projects"}`}
-      </button>
-    </div>
+    <label className="first-run-suggestion-option">
+      <input type="checkbox" checked={bringConversations} disabled={busy} onChange={(event) => setBringConversations(event.target.checked)} />
+      Bring in their recent conversations
+    </label>
   </div>;
 }

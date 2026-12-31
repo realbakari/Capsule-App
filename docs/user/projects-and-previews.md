@@ -6,7 +6,7 @@ A project is a folder that your conversations work in.
 
 Choose **Add project** in the sidebar, then one of these:
 
-- **Local folder** adds a folder on this computer. `⌘O` does the same.
+- **Open a folder** adds a folder on this computer. `⌘O` does the same.
 - **New project** makes an empty folder from a name and starts Git in it. It goes in
   **Documents/Capsule**, or in the folder you chose for conversations without a
   project.
