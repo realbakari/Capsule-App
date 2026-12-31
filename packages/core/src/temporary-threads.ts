@@ -97,6 +97,7 @@ const ROUTES: Partial<Record<Method, Router>> = {
   listRunOutlines: bySession(first),
   listActiveRuns: merge,
   listRunsBeingChecked: merge,
+  listRunsCheckedOn: merge,
   attachmentReferences: merge,
   listSessionEventData: bySession(first),
   listLatestRuns: merge,

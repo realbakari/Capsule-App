@@ -1154,7 +1154,12 @@ export class CapsuleRepositories {
 
   /** Turns whose saved check or review was still going when it was last recorded. */
   listRunsBeingChecked(): Run[] {
-    return this.selectRuns("WHERE verification LIKE '%\"inProgress\":true%'");
+    return this.selectRuns("WHERE verification LIKE '%\"inProgress\":true%' OR review LIKE '%\"state\":\"reading\"%'");
+  }
+
+  /** Turns whose saved check ran on exactly these files, by the Git tree that holds them. */
+  listRunsCheckedOn(projectId: string, tree: string): Run[] {
+    return this.selectRuns("WHERE project_id = ? AND verification LIKE ?", projectId, `%"tree":"${tree}"%`);
   }
 
   private selectRuns(where: string, ...values: string[]): Run[] {

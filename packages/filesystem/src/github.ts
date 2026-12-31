@@ -169,6 +169,12 @@ export function mergePullRequestArgs(method: PrMergeMethod, auto: boolean, targe
   return args;
 }
 
+/** The commit that is checked out, and the tree of every file in it. */
+export async function lastCommitTree(cwd: string): Promise<{ commit: string; tree: string } | undefined> {
+  const [commit, tree] = (await runAsync("git", ["log", "-1", "--pretty=%h %T"], cwd, 4000)).stdout.trim().split(" ");
+  return commit && tree ? { commit, tree } : undefined;
+}
+
 export async function lastCommitSubject(cwd: string): Promise<string> {
   return (await runAsync("git", ["log", "-1", "--pretty=%s"], cwd, 4000)).stdout.trim();
 }
@@ -747,6 +753,11 @@ export async function readCommitDiff(cwd: string, oid: string): Promise<string> 
     throw new Error("GitHub returned an unreadable commit diff. Try refreshing again.");
   }
   return result.stdout;
+}
+
+/** Whether the signed-in person opened this pull request. Undefined when GitHub did not say. */
+export async function openedPullRequest(cwd: string, pullRequest: Pick<GitPullRequest, "url" | "number">): Promise<boolean | undefined> {
+  return (await readPullRequestViewer(cwd, pullRequest.url, pullRequest.number, runAsync).catch(() => undefined))?.author;
 }
 
 export async function viewPullRequest(cwd: string, branch?: string): Promise<GitPullRequest | undefined> {

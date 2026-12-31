@@ -70,3 +70,27 @@ it("runs a check the repository's own file declares, and never lets that file as
     expect(engine.listProjects().find((item) => item.id === project.id)!.actions).toEqual([expect.objectContaining({ id: "file:tests", checkAfterTurn: true })]);
   } finally { await engine.stop(); }
 });
+
+it("starts a pull request with the check that passed on exactly what was committed", { timeout: 20_000 }, async () => {
+  const profile = mkdtempSync(path.join(tmpdir(), "capsule-check-profile-"));
+  const cwd = mkdtempSync(path.join(tmpdir(), "capsule-check-worktree-"));
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Capsule Test", "-c", "user.email=fixture@example.test", ...args], { cwd, encoding: "utf8" }).trim();
+  git("init", "-q");
+  writeFileSync(path.join(cwd, "source.txt"), "source\n");
+  const engine = new CapsuleEngine({ databasePath: path.join(profile, "capsule.sqlite"), userDataDir: profile, autoConnect: false });
+  await engine.start();
+  try {
+    const project = engine.createProject({ name: "Evidence", workingDirectory: cwd, defaultMode: "code" });
+    engine.updateProject(project.id, { actions: [{ id: "test", name: "Test", command: "printf passed" }] });
+    const session = await engine.createSession({ projectId: project.id, mode: "code", agentId: "coding" });
+    const { run } = await engine.sendMessage({ sessionId: session.id, content: "Change source", mode: "code", agentId: "coding" });
+    await expect.poll(() => engine.getRun(run.id)?.status, { timeout: 5000 }).toBe("completed");
+    expect((await engine.verifyRun(run.id, "test")).evidence?.exitCode).toBe(0);
+    git("add", "-A");
+    git("commit", "-q", "-m", "feat: source");
+    expect((await engine.pullRequestStart(project.id)).body).toBe(`Checked: \`printf passed\` passed at ${git("rev-parse", "--short", "HEAD")}.`);
+    writeFileSync(path.join(cwd, "source.txt"), "newer\n");
+    git("commit", "-q", "-am", "feat: newer");
+    expect((await engine.pullRequestStart(project.id)).body).toBe("");
+  } finally { await engine.stop(); }
+});

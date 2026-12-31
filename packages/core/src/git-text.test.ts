@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { commitQuestion, describePatch, patchFor, pullRequestQuestion, readGitText } from "./git-text.js";
+import { PULL_REQUEST_BODY_LIMIT, type VerificationEvidence } from "@capsule/shared";
+import { checkedLine, commitQuestion, describePatch, patchFor, pullRequestQuestion, readGitText, withChecked } from "./git-text.js";
 
 const file = (name: string, lines: string[], from = name) =>
   `diff --git a/${from} b/${name}\n--- a/${from}\n+++ b/${name}\n@@ -1 +1,${lines.length} @@\n${lines.map((line) => `+${line}`).join("\n")}\n`;
@@ -87,4 +88,37 @@ it("reads an answer as plain words, and refuses one with none", () => {
   expect(readGitText({ title: "Wait...", body: 4 })).toEqual({ title: "Wait...", body: "" });
   expect(readGitText({ subject: `Rotate ${token}`, body: "" })?.title).toBe("Rotate [hidden key]");
   for (const bad of [undefined, null, "text", {}, { subject: "  " }]) expect(readGitText(bad)).toBeUndefined();
+});
+
+const tree = "a".repeat(40);
+const check = (command: string, exitCode: number, at: string, trees = [tree, tree], extra = {}): VerificationEvidence => ({
+  runId: "run", actionId: command, command, exitCode, output: "", startedAt: at, completedAt: at,
+  revision: { cwd: "/work", head: null, tree: trees[0]!, ...extra }, after: { cwd: "/work", head: null, tree: trees[1]! },
+});
+const line = (...checks: VerificationEvidence[]) => checkedLine(checks, { commit: "a1b2c3d", tree });
+
+it("says which checks passed on exactly the committed files", () => {
+  expect(line(check("pnpm test", 0, "1"), check("pnpm lint", 0, "2"))).toBe("Checked: `pnpm test` and `pnpm lint` passed at a1b2c3d.");
+  expect(line(check("pnpm test", 1, "1"), check("pnpm test", 0, "2"))).toBe("Checked: `pnpm test` passed at a1b2c3d.");
+  expect(line(check(`TOKEN=${token} pnpm test`, 0, "1"))).not.toContain(token);
+});
+
+it("says nothing about a check that failed, was overtaken, or saw other files", () => {
+  const other = "b".repeat(40);
+  expect(line()).toBeUndefined();
+  expect(line(check("pnpm test", 0, "2"), check("pnpm test", 1, "3"))).toBeUndefined();
+  expect(line(check("pnpm test", 0, "1", [other, other]))).toBeUndefined();
+  expect(line(check("pnpm test", 0, "1", [tree, other]))).toBeUndefined();
+  expect(line(check("pnpm test", 0, "1", [tree, tree], { unsavedFiles: ["model.bin"] }))).toBeUndefined();
+  expect(line(check("pnpm test\nrm x", 0, "1"))).toBeUndefined();
+});
+
+it("puts the line at the end once, and keeps it when the rest is too long", () => {
+  const said = "Checked: `pnpm test` passed at a1b2c3d.";
+  expect(withChecked("Body.", undefined)).toBe("Body.");
+  expect(withChecked("", said)).toBe(said);
+  expect(withChecked(`Body.\n\n${said}`, said)).toBe(`Body.\n\n${said}`);
+  const long = withChecked("x".repeat(PULL_REQUEST_BODY_LIMIT), said);
+  expect(long.length).toBe(PULL_REQUEST_BODY_LIMIT);
+  expect(long.endsWith(said)).toBe(true);
 });

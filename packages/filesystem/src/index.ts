@@ -54,6 +54,7 @@ export {
   enrichGitStatus,
   setPullRequestListener,
   lastCommitSubject,
+  lastCommitTree,
   listPullRequests,
   listIssues,
   readPullRequestDetail,

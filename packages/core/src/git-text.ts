@@ -1,4 +1,4 @@
-import { decodeGitPath, hideSecrets, GIT_TEXT_NOTES_LIMIT, PULL_REQUEST_BODY_LIMIT, PULL_REQUEST_TITLE_LIMIT } from "@capsule/shared";
+import { decodeGitPath, hideSecrets, GIT_TEXT_NOTES_LIMIT, PULL_REQUEST_BODY_LIMIT, PULL_REQUEST_TITLE_LIMIT, type VerificationEvidence } from "@capsule/shared";
 
 /*
  * What an agent is told before it writes a commit message or a pull request
@@ -126,6 +126,30 @@ export function pullRequestQuestion(input: { head?: string; base?: string; commi
     ...(input.template ? ["Template:", cap(input.template, 8_000), ""] : []),
     input.changes,
   ]);
+}
+
+/**
+ * What Capsule itself saw pass on exactly the files in this commit, or nothing.
+ * It is never the writer's to say. The commit is named, so the line stays true
+ * when more is pushed later.
+ */
+export function checkedLine(checks: readonly VerificationEvidence[], { commit, tree }: { commit: string; tree: string }): string | undefined {
+  const latest = new Map<string, VerificationEvidence>();
+  for (const check of [...checks].sort((left, right) => left.completedAt < right.completedAt ? -1 : 1)) {
+    const { revision, after } = check;
+    // Files that Git did not record may be what made it pass.
+    const whole = !revision.unsavedFiles?.length && !revision.unsavedRepositories?.length && !revision.linkedFolders?.length;
+    if (whole && revision.tree === tree && after?.tree === tree) latest.set(check.command, check);
+  }
+  const passed = [...latest.values()].filter((check) => check.exitCode === 0).map((check) => hideSecrets(check.command.trim())).filter((command) => command.length <= 200 && !/[`\r\n]/u.test(command));
+  return passed.length ? `Checked: ${new Intl.ListFormat("en").format(passed.map((command) => `\`${command}\``))} passed at ${commit}.` : undefined;
+}
+
+/** The description with that line at its end, once, and never cut off. */
+export function withChecked(body: string, line: string | undefined): string {
+  if (!line) return body;
+  const rest = body.replace(line, "").trim().slice(0, PULL_REQUEST_BODY_LIMIT - line.length - 2);
+  return rest ? `${rest}\n\n${line}` : line;
 }
 
 /** The agent's answer as plain words, or undefined when there are none to use. */

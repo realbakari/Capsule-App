@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import { homedir, tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import { checkRun } from "./run-verification.js";
+import { checkedLine } from "./git-text.js";
 import { FolderActivity, folderKey, foldersOverlap } from "./folder-activity.js";
 import { directAttachmentProblem, isAgentCommand, trimMessage, mcpDelivery, notesForAgent, ownToolKind, ownToolQuestion, isChannel, readableToolName, readWake, type ChannelOp, type ChannelPage, type ChannelView, type CreateChannelInput, type TeamMessage, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type ToolStatus, type VerificationResult, withoutApostrophes } from "@capsule/shared";
 import { ACTIVE_RUN_STATUSES, describeDecision, ENDED_RUN_STATUSES, requestedTool, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
@@ -2546,7 +2547,13 @@ export class CapsuleEngine {
     const project = this.requireProject(projectId);
     const cwd = this.workingDirectoryFor(project, sessionId);
     if (!cwd) throw new Error("Project has no working directory");
-    return this.gitWriter.start(cwd, this.projectPolicy(project).prDraft, base, this.startedFrom(sessionId));
+    return this.gitWriter.start(cwd, this.projectPolicy(project).prDraft, base, this.startedFrom(sessionId), await this.checkedHere(projectId, cwd));
+  }
+
+  /** Which of the project's checks passed on the commit checked out here. */
+  private async checkedHere(projectId: string, cwd: string): Promise<string | undefined> {
+    const last = await lastCommitTree(cwd);
+    return last && checkedLine(this.repos.listRunsCheckedOn(projectId, last.tree).flatMap((run) => run.verification?.evidence ?? []), last);
   }
 
   /** The branch a conversation's own worktree was started from. */
@@ -2562,7 +2569,8 @@ export class CapsuleEngine {
     if (!cwd) throw new Error("Project has no working directory");
     const settings = this.projectSettings(project);
     const thread = sessionId ? this.requireSession(sessionId) : undefined;
-    return this.gitWriter.write({ cwd, settings, preferred: [thread?.harnessId, project.defaultAgentId, settings.defaultAgentId], from: this.startedFrom(sessionId) }, request);
+    return this.gitWriter.write({ cwd, settings, preferred: [thread?.harnessId, project.defaultAgentId, settings.defaultAgentId], from: this.startedFrom(sessionId),
+      ...(request.kind === "pull-request" ? { checked: await this.checkedHere(projectId, cwd) } : {}) }, request);
   }
 
   async cancelGitText(projectId: string, kind: GitTextKind, sessionId?: string): Promise<void> {

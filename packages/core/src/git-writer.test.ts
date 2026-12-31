@@ -70,6 +70,11 @@ it("describes a branch by its commits, never by what is not committed", async ()
   expect(await writer.write(place, { kind: "pull-request" })).toMatchObject({ title: "Second" });
   for (const said of ["+committed", "- feat: second", "## Risk", "Add a risk line.", "feature into main"]) expect(prompt()).toContain(said);
   expect(prompt()).not.toContain("left out\n");
+  // The check is Capsule's to state: the writer never sees the line, and it comes back once.
+  const checked = "Checked: `pnpm test` passed at a1b2c3d.";
+  expect(await writer.write({ ...place, checked }, { kind: "pull-request", notes: `Mine.\n\n${checked}` })).toMatchObject({ body: `What it does.\n\n${checked}` });
+  expect(prompt()).toContain("Mine.");
+  expect(prompt()).not.toContain(checked);
 });
 
 it("asks nobody when there is nothing to describe or nobody to ask", async () => {

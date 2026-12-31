@@ -2,7 +2,7 @@ import path from "node:path";
 import { commitsSince, inRepository, lastCommitSubject, pullRequestBody, pullRequestTemplate, readBranchPatch, readGitStatus, readRemoteBranches, readScopedDiff, recentSubjects } from "@capsule/filesystem";
 import { gitWriter, type CapsuleSettings, type GitStatus, type GitTextDraft, type GitTextKind, type GitTextRequest, type HarnessId, type HarnessStatus, type PullRequestStart } from "@capsule/shared";
 import type { OneShotRequest } from "@capsule/acp";
-import { COMMIT_SCHEMA, commitQuestion, describePatch, patchFor, PULL_REQUEST_SCHEMA, pullRequestQuestion, readGitText } from "./git-text.js";
+import { COMMIT_SCHEMA, commitQuestion, describePatch, patchFor, PULL_REQUEST_SCHEMA, pullRequestQuestion, readGitText, withChecked } from "./git-text.js";
 
 interface Dependencies {
   /** An empty folder of Capsule's own, for the CLI to start in. */
@@ -16,6 +16,8 @@ interface Place {
   cwd: string; settings: CapsuleSettings; preferred: Array<string | undefined>;
   /** What the work was started from, when a worktree recorded it. */
   from?: string;
+  /** What Capsule saw pass on the commit that is checked out. */
+  checked?: string;
 }
 
 /** Where a pull request from here would go: the branch's name on the remote, and the ref to count commits from. */
@@ -47,7 +49,7 @@ export class GitWriter {
   constructor(private readonly deps: Dependencies) {}
 
   /** What a pull request from here would say without anyone writing it: its own commits. */
-  async start(cwd: string, draft: boolean, chosen?: string, from?: string): Promise<PullRequestStart> {
+  async start(cwd: string, draft: boolean, chosen?: string, from?: string, checked?: string): Promise<PullRequestStart> {
     return inRepository(cwd, async () => {
       const status = await readGitStatus(cwd);
       const base = await pullRequestBase(cwd, status, chosen, from);
@@ -56,7 +58,7 @@ export class GitWriter {
       const title = commits?.length === 1 ? commits[0]!.subject
         : commits?.length === 0 ? "" : status.branch === status.defaultBranch || !branch ? await lastCommitSubject(cwd) : branch.replace(/^./, (letter) => letter.toUpperCase());
       return {
-        title, body: pullRequestBody(commits ?? [], []), draft,
+        title, body: withChecked(pullRequestBody(commits ?? [], []), checked), draft,
         ...(status.branch ? { head: status.branch } : {}), ...(base ? { base: base.name, ...(base.all.length ? { bases: base.all } : {}) } : {}),
         ...(commits ? { commits: commits.length } : {}),
       };
@@ -80,7 +82,7 @@ export class GitWriter {
       if (stop.signal.aborted) throw new Error("Stopped.");
       const written = readGitText(await this.deps.ask(writer.id, { prompt, schema, folder: this.deps.folder, signal: stop.signal }));
       if (!written) throw new Error(`${writer.name} did not write anything usable. Try again.`);
-      return { ...written, writer: writer.name };
+      return { ...written, ...(request.kind === "pull-request" ? { body: withChecked(written.body, place.checked) } : {}), writer: writer.name };
     } finally { this.writing.delete(key); }
   }
 
@@ -96,7 +98,7 @@ export class GitWriter {
     return { prompt, schema: COMMIT_SCHEMA };
   }
 
-  private async pullRequest({ cwd, settings, from }: Place, { notes, base: chosen }: Extract<GitTextRequest, { kind: "pull-request" }>) {
+  private async pullRequest({ cwd, settings, from, checked }: Place, { notes, base: chosen }: Extract<GitTextRequest, { kind: "pull-request" }>) {
     const status = await readGitStatus(cwd);
     const base = await pullRequestBase(cwd, status, chosen, from);
     if (!base) throw new Error("The branch this would merge into is not known here. Fetch from the remote, then try again.");
@@ -105,7 +107,7 @@ export class GitWriter {
     const read = await readBranchPatch(cwd, base.ref);
     const prompt = pullRequestQuestion({
       head: status.branch, base: base.name, commits, template: await pullRequestTemplate(cwd),
-      changes: describePatch(read.patch, read.omitted.map((file) => file.path)), instructions: settings.prInstructions, notes,
+      changes: describePatch(read.patch, read.omitted.map((file) => file.path)), instructions: settings.prInstructions, notes: checked ? notes?.replace(checked, "") : notes,
     });
     return { prompt, schema: PULL_REQUEST_SCHEMA };
   }
