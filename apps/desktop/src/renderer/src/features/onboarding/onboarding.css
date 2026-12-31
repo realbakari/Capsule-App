@@ -17,6 +17,7 @@
 .first-run {
   display: flex;
   flex-direction: column;
+  container: first-run / inline-size;
   width: min(34rem, 100%);
   max-height: calc(100vh - 2rem);
   overflow: hidden;
@@ -150,6 +151,12 @@ label.first-run-agent { cursor: pointer; }
 .first-run-footer > button { flex: none; }
 .first-run-footer > .first-run-later { margin: 0 auto 0 calc(-0.65rem - 1px); padding-inline: 0.65rem; border-color: transparent; color: var(--text-muted); }
 .first-run-status { flex: 0 1 18rem; min-width: 0; text-align: right; text-wrap: balance; }
+/* With large text there is no room between the buttons, so the hint goes above them. */
+@container first-run (max-width: 28rem) {
+  .first-run-footer { flex-wrap: wrap; row-gap: 0; }
+  .first-run-status { order: -1; flex-basis: 100%; text-align: left; }
+  .first-run-status:not(:empty) { margin-bottom: 0.75rem; }
+}
 select.first-run-start-in { justify-self: start; min-width: 0; max-width: 100%; }
 .first-run-change { flex-shrink: 0; }
 

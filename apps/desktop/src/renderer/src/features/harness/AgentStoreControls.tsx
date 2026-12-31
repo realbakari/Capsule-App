@@ -47,7 +47,7 @@ export function AgentStoreControls({ harnessId, name, inline = false, onInstalle
           Installed by you{row.version ? ` · v${row.version}` : ""}
         </span>
         {update && act && update.oneClick
-          ? <button type="button" className="chip" onClick={() => setConfirm(confirmUserCopyUpdate(name, update, () => {
+          ? <button type="button" className="chip" aria-label={`Update to v${update.version}, ${name}`} onClick={() => setConfirm(confirmUserCopyUpdate(name, update, () => {
             setConfirm(undefined);
             void store.updateUserCopy(harnessId);
           }))}>Update to v{update.version}</button>
@@ -74,13 +74,13 @@ export function AgentStoreControls({ harnessId, name, inline = false, onInstalle
     case "failed":
       return <div className="agent-store" role="alert">
         <span className="agent-store-error" title={row.error}>{row.error}</span>
-        {act && row.canRetry ? <button type="button" className="chip" onClick={() => void retry[row.operation](harnessId)}>Try again</button> : null}
-        {act ? <button type="button" className="ghost" onClick={() => store.dismiss(harnessId)}>Dismiss</button> : null}
+        {act && row.canRetry ? <button type="button" className="chip" aria-label={`Try again, ${name}`} onClick={() => void retry[row.operation](harnessId)}>Try again</button> : null}
+        {act ? <button type="button" className="ghost" aria-label={`Dismiss, ${name}`} onClick={() => store.dismiss(harnessId)}>Dismiss</button> : null}
       </div>;
     case "offer":
       return act
         ? <div className="agent-store">
-          <button type="button" className={inline ? "chip" : "send"} title={`Version ${row.version}, ${row.from}`} onClick={() => void install(harnessId)}>Install</button>
+          <button type="button" className={inline ? "chip" : "send"} aria-label={`Install ${name}`} title={`Version ${row.version}, ${row.from}`} onClick={() => void install(harnessId)}>Install</button>
           {!inline && <span className="agent-store-caption">v{row.version} {row.from}</span>}
         </div>
         : <p className="agent-store-note">Capsule can install v{row.version} {row.from} on the computer running it.</p>;
@@ -88,8 +88,8 @@ export function AgentStoreControls({ harnessId, name, inline = false, onInstalle
       if (inline && !row.update) return null;
       return <div className="agent-store">
         <span className="agent-store-caption">Installed by Capsule · v{row.version}</span>
-        {act && row.update ? <button type="button" className="chip" onClick={() => void store.install(harnessId)}>Update to v{row.update}</button> : null}
-        {act && !inline ? <button type="button" className="ghost" onClick={() => setConfirm({
+        {act && row.update ? <button type="button" className="chip" aria-label={`Update to v${row.update}, ${name}`} onClick={() => void store.install(harnessId)}>Update to v{row.update}</button> : null}
+        {act && !inline ? <button type="button" className="ghost" aria-label={`Remove ${name}`} onClick={() => setConfirm({
           title: `Remove ${name}?`,
           detail: `Capsule deletes the copy of ${name} it installed. Conversations that use it can’t start until it is installed again.`,
           danger: true,

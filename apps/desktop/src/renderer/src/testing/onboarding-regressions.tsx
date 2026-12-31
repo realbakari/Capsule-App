@@ -191,13 +191,18 @@ export async function runOnboardingRegressions(host: HTMLElement) {
     assert(button(firstRun, "Start a conversation")?.disabled && firstRun.textContent?.includes("Choose a folder to start."), "Start was offered with no folder, or did not say what it needs");
     assert(picked.length === 0, "First run switched agents with none ready");
     assert(firstRun.textContent?.includes(claude.account!), "First run did not say which account an agent needs");
+    firstRun.querySelector<HTMLButtonElement>(".first-run-choice")!.focus();
     firstRun.querySelector<HTMLButtonElement>(".first-run-choice")!.click();
     const naming = await until(() => document.querySelector<HTMLElement>("[aria-labelledby='new-project-title']"), "New project did not ask for a name");
     assert(button(naming, "Create project")?.disabled && started.length === 0, "A project could be made with no name");
-    const nameField = naming.querySelector("input")!;
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await settle();
+    assert(document.querySelector(".first-run") && document.activeElement === firstRun.querySelector(".first-run-choice"), "Closing New project did not give focus back to its button");
+    firstRun.querySelector<HTMLButtonElement>(".first-run-choice")!.click();
+    const again = await until(() => document.querySelector<HTMLElement>("[aria-labelledby='new-project-title']"), "New project did not open a second time");
+    const nameField = again.querySelector("input")!;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(nameField, "Recipe book");
     nameField.dispatchEvent(new Event("input", { bubbles: true })); await settle();
-    button(naming, "Create project")!.click();
+    button(again, "Create project")!.click();
     await until(() => started.join() === "Recipe book" && !document.querySelector("[aria-labelledby='new-project-title']"), "New project did not make one from its name alone");
     button(firstRun, "Set up later")!.click(); await settle();
     assert(!document.querySelector(".first-run") && patches.some((patch) => patch.firstRunDone === true), "Set up later did not record firstRunDone and leave");
@@ -246,6 +251,10 @@ export async function runOnboardingRegressions(host: HTMLElement) {
     button(ready, "Set up another agent")!.click(); await settle();
     assert(ready.textContent?.includes(claude.name) && button(ready, "Check again"), "Set up another agent did not list the rest");
     const startButton = button(ready, "Start a conversation")!;
+    document.documentElement.style.fontSize = "32px"; ready.style.width = "608px"; await settle();
+    const hint = ready.querySelector(".first-run-status")!.getBoundingClientRect(), lead = startButton.getBoundingClientRect();
+    assert(hint.width >= 100 && (hint.right <= lead.left || hint.bottom <= lead.top), `At 200% text the hint (${hint.width}px wide) is under the main button`);
+    document.documentElement.style.fontSize = ""; ready.style.width = "";
     assert(!startButton.disabled, "Start stayed disabled with a folder chosen");
     startButton.click();
     await until(() => tasks.includes("p2"), "Start a conversation did not open one in the chosen folder");
@@ -272,6 +281,7 @@ export async function runOnboardingRegressions(host: HTMLElement) {
     window.testWorkspace = installing;
     root.render(<FirstRunHost />);
     const installer = await until(() => button(document.body, "Install"), "First run offered no Install");
+    assert(installer.getAttribute("aria-label") === `Install ${muse.name}`, "Install did not say which agent it installs");
     installer.click(); await settle();
     window.testWorkspace = { ...installing, harnesses: [muse] };
     bridge.finishInstall();
@@ -280,6 +290,7 @@ export async function runOnboardingRegressions(host: HTMLElement) {
     button(opened, "I'm signed in")!.click();
     await until(() => opened.textContent?.includes("Capsule can’t check this sign-in"), "Capsule claimed a sign-in it cannot check");
     button(opened, "Done")!.click(); await settle();
+    assert(document.querySelector(".first-run")?.contains(document.activeElement), "Focus was lost when the sign-in dialog closed");
     const row = document.querySelector<HTMLElement>(".first-run-agent")!;
     assert(button(row, "Sign in") && !row.textContent?.includes("Ready"), "An agent that never says whether it is signed in was called Ready");
     root.render(null); await settle();

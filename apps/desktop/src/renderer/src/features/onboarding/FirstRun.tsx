@@ -86,8 +86,7 @@ function FirstRun({ onClose }: { onClose: () => void }) {
     void updateSettings({ firstRunDone: true }).catch(() => undefined);
     onClose();
   };
-  /* A dialog opened from here owns the keyboard until it closes. */
-  useModalFocus(panel, !signInId && !adder, later);
+  useModalFocus(panel, true, later);
 
   const finish = async () => {
     updateSetupMarks({ pending: false });
@@ -219,7 +218,7 @@ function FirstRunAgent({ harness, choice, onSignIn, onInstalled, onOpenAgents }:
             : missing
               ? <>
                 {row.kind === "unavailable" ? <span className="first-run-agent-note" title={row.reason}>{row.reason}</span> : null}
-                <a className="chip" href={harness.installUrl} target="_blank" rel="noreferrer">How to install</a>
+                <a className="chip" aria-label={`How to install ${harness.name}`} href={harness.installUrl} target="_blank" rel="noreferrer">How to install</a>
               </>
               /* A setting it cannot read, or a Gateway problem. Its page in Agents says what is wrong and checks it. */
               : <button type="button" className="chip" disabled={!onOpenAgents} onClick={onOpenAgents}>Open Agents</button>}
