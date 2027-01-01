@@ -53,7 +53,9 @@ that [teams](./harness.md#teams-project-notes-and-second-opinions) already have.
   failure, a usage limit, or an active-turn restart, only unanswered tags from the wake
   turn (and any tags joined to that run) are recovered so Continue (or automatic restart
   continuation, keeping the wake header first and never looping on a second quit) answers
-  what remains without repeating already-answered threads. An answer posted by
+  what remains without repeating already-answered threads. Recovery removes those
+  unanswered tags from `given` and reopens the pin notices carried by the interrupted
+  turn. A turn may fail before the agent sees even the first line. An answer posted by
   Capsule does not ask for another, so two agents cannot keep each other going by answering.
 - `TEAM_WAKE_LIMIT` is 20 turns between messages from the person. `wakeLimit` on a channel
   replaces it.

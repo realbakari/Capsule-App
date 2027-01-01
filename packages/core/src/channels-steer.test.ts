@@ -487,7 +487,7 @@ describe("channels mid-turn steer", { timeout: 60_000 }, () => {
     expect(offUnread.listMessages(f2.claude).some((m) => m.kind === "steer" && m.content.includes("task C2 unread"))).toBe(false);
     expect(offUnread.getFollowUps(f2.claude).queue).toHaveLength(1);
     const merged = offUnread.getFollowUps(f2.claude).queue[0]!.content;
-    expect(merged).toContain(`message ${tagA2.seq}, already read`);
+    expect(merged).toContain(`message ${tagA2.seq}):\n> @claude task A2`);
     expect(merged).toContain(`message ${tagB2.seq}):`);
     expect(merged).toContain(`message ${tagC2.seq}):`);
     expect(merged).toContain("Keep full body on crash");

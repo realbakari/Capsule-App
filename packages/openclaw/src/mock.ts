@@ -44,6 +44,7 @@ export class MockAgentRuntime implements AgentRuntime {
   private workspace?: string;
   /** Stopped goal runs, so their steps end with them. */
   private readonly cancelled = new Set<string>();
+  private readonly failedOnce = new Set<string>();
 
   setWorkspace(directory?: string): void {
     this.workspace = directory;
@@ -97,7 +98,10 @@ export class MockAgentRuntime implements AgentRuntime {
   async sendMessage(input: AgentMessage): Promise<Run> {
     // The scenario is in the person's words, never in the instructions sent before them.
     const prompt = withoutStanding(input.content);
-    const scenario = this.detectScenario(prompt);
+    // A transient failure lets a retry succeed with exactly the same instructions.
+    const firstFailure = prompt.includes("[fail once]") && !this.failedOnce.has(input.sessionId);
+    if (firstFailure) this.failedOnce.add(input.sessionId);
+    const scenario = firstFailure ? "failed_run" : this.detectScenario(prompt);
     const timestamp = nowIso();
     const run: Run = {
       id: createId("run"),

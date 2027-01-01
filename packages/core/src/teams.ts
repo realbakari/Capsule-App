@@ -8,7 +8,7 @@ import {
   type TeamMember, type TeamMemberState, type TeamMessage, type TeamOp, type TeamTask, type TeamView, type ThreadOrigin,
 } from "@capsule/shared";
 import { titleFromPrompt } from "@capsule/sessions";
-import { give, giveUpTo, isGiven } from "./given.js";
+import { give, giveUpTo, isGiven, takeBack } from "./given.js";
 import type { ToolResult } from "./project-memory.js";
 
 /**
@@ -374,7 +374,8 @@ export class Teams {
     if (!found || found.team.endedAt || found.team.paused) return undefined;
     const tags = this.unansweredTags(found.team, found.member, run);
     if (!tags.length) return undefined;
-    const { team, member } = this.saveMember(found.team, found.member, { turnTags: tags.map((tag) => tag.seq) });
+    const turnTags = tags.map((tag) => tag.seq);
+    const { team, member } = this.saveMember(found.team, found.member, { turnTags, ...this.recoverDelivery(found.team, found.member, run, turnTags) });
     return this.wakeText(team, member, tags);
   }
 
@@ -652,10 +653,19 @@ export class Teams {
     this.refreshWake(saved.team, saved.member);
   }
 
+  private recoverDelivery(team: Team, me: TeamMember, run: WakeRun, seqs: number[]): Partial<TeamMember> {
+    if (!isChannel(team)) return {};
+    const wakes = [run.prompt, ...this.host.steeredWakes?.(me.sessionId, run.id) ?? []];
+    const pins = new Set(wakes.flatMap(wakePinSeqs));
+    return { given: takeBack(me, seqs), pinsTold: me.pinsTold?.filter((pin) => !pins.has(pin)) };
+  }
+
   private restoreUnanswered(team: Team, me: TeamMember, run: WakeRun, refresh: boolean, requeue = false): { team: Team; member: TeamMember; tags: TeamMessage[] } | undefined {
     const tags = this.unansweredTags(team, me, run);
     if (!tags.length) return undefined;
-    const saved = this.saveMember(team, me, { waiting: uniqueSorted([...this.pendingTags(team, me), ...tags.map((tag) => tag.seq)]), wakeFrom: undefined });
+    const seqs = tags.map((tag) => tag.seq);
+    const waiting = uniqueSorted([...this.pendingTags(team, me), ...seqs]);
+    const saved = this.saveMember(team, me, { waiting, wakeFrom: undefined, ...this.recoverDelivery(team, me, run, seqs) });
     if (refresh) this.refreshWake(saved.team, saved.member, requeue);
     return { ...saved, tags };
   }

@@ -220,9 +220,11 @@ describe("channels", { timeout: 60_000 }, () => {
   it("keeps Try again for a failed tag after private work succeeds, until the tag is answered", async () => {
     const { engine, channel, claude, say, posts, thread } = await open();
     const stalled = () => engine.listChannels()[0]!.stalled;
-    // Only the original wake includes the second line. A retry gets the one-line preview.
-    await say("@claude check the form\n[fail]");
-    const root = posts()[0]!.seq;
+    await say("Keep the data private.");
+    const pin = posts()[0]!.seq;
+    await engine.updateChannel(channel.id, { type: "pin", seq: pin, pinned: true });
+    await say("@claude check the form\n[fail once]");
+    const root = posts().at(-1)!.seq;
     await vi.waitFor(() => expect(stalled()).toEqual(["claude"]), { timeout: 15_000 });
     const { run } = await engine.sendMessage({ sessionId: claude, content: "Private work" });
     await quiet(engine, [claude]);
@@ -233,6 +235,7 @@ describe("channels", { timeout: 60_000 }, () => {
     await vi.waitFor(() => expect(thread(root).at(-1)?.from).toBe("claude"), { timeout: 15_000 });
     await quiet(engine, [claude]);
     expect(stalled()).toEqual([]);
+    expect(engine.listRuns(claude).filter((item) => item.prompt.includes(`The person pinned #${pin}.`))).toHaveLength(2);
     await engine.updateChannel(channel.id, { type: "retry" });
     await quiet(engine, [claude]);
     expect(engine.listRuns(claude).filter((item) => item.prompt.includes("check the form"))).toHaveLength(2);
@@ -249,6 +252,81 @@ describe("channels", { timeout: 60_000 }, () => {
     await engine.updateChannel(channel.id, { type: "retry" });
     await quiet(engine, [claude]);
     expect(engine.listRuns(claude)).toHaveLength(1);
+  });
+
+  it("sends the full message again on Try again, Continue after Stop, and restart during a turn", async () => {
+    const body = "Do not touch the database.\nKeep the existing tests.";
+    const sorted = (eng: CapsuleEngine, id: string) => eng.listRuns(id).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+    // Retry after a failed turn keeps every line of the unanswered tag.
+    {
+      const { engine, channel, claude, say } = await open();
+      await say(`@claude change the address form\n[fail]\n${body}`);
+      await vi.waitFor(() => expect(engine.listChannels()[0]!.stalled).toEqual(["claude"]), { timeout: 15_000 });
+      await engine.updateChannel(channel.id, { type: "retry" });
+      await vi.waitFor(() => expect(engine.listRuns(claude)).toHaveLength(2), { timeout: 15_000 });
+      await quiet(engine, [claude]);
+      const retried = sorted(engine, claude)[1]!;
+      expect(retried.prompt).toContain("Do not touch the database.");
+      expect(retried.prompt).toContain("Keep the existing tests.");
+      expect(retried.prompt).not.toContain("already read");
+    }
+
+    // Stop during a turn, then Continue, keeps every line.
+    {
+      const { engine, channel, claude, say } = await open();
+      await say(`@claude [long] change the address form\n${body}`);
+      await vi.waitFor(() => expect(engine.listRuns(claude)[0]?.status).toBe("running"), { timeout: 15_000 });
+      await engine.updateChannel(channel.id, { type: "stop" });
+      await quiet(engine, [claude]);
+      await engine.updateChannel(channel.id, { type: "continue" });
+      await vi.waitFor(() => expect(engine.listRuns(claude)).toHaveLength(2), { timeout: 15_000 });
+      await quiet(engine, [claude]);
+      const resumed = sorted(engine, claude)[1]!;
+      expect(resumed.prompt).toContain("Do not touch the database.");
+      expect(resumed.prompt).toContain("Keep the existing tests.");
+      expect(resumed.prompt).not.toContain("already read");
+    }
+
+    // Restart during a turn (auto-continue off, then Continue) keeps every line.
+    {
+      const { engine, channel, claude, say, reopen } = await open();
+      await say(`@claude [long] change the address form\n${body}`);
+      await vi.waitFor(() => expect(engine.listRuns(claude)[0]?.status).toBe("running"), { timeout: 15_000 });
+      const next = await reopen();
+      await quiet(next, [claude]);
+      await next.updateChannel(channel.id, { type: "continue" });
+      await vi.waitFor(() => expect(next.listRuns(claude)).toHaveLength(2), { timeout: 15_000 });
+      await quiet(next, [claude]);
+      const resumed = sorted(next, claude)[1]!;
+      expect(resumed.prompt).toContain("Do not touch the database.");
+      expect(resumed.prompt).toContain("Keep the existing tests.");
+      expect(resumed.prompt).not.toContain("already read");
+    }
+
+    // Restart during a turn (auto-continue on) keeps every line.
+    {
+      const { dir, repository } = repositoryFixture("capsule-channels-full-restart-");
+      let current = engineIn(dir);
+      await current.start();
+      await current.updateSettings({ continueAfterRestart: true });
+      const site = current.createProject({ name: "Site", workingDirectory: repository });
+      const { channel } = await current.createChannel({ name: "launch", topic: "Ship", members: [{ projectId: site.id, harnessId: "claude" }] });
+      const claude = channel.members[0]!.sessionId;
+      await current.updateChannel(channel.id, { type: "post", text: `@claude [long] change the address form\n${body}` });
+      await vi.waitFor(() => expect(current.listRuns(claude)[0]?.status).toBe("running"), { timeout: 15_000 });
+      const session = current.repos.getSession(claude)!;
+      current.repos.updateSession({ ...session, harnessState: "running", openclawSessionKey: `direct:claude:${claude}` });
+      await current.stop();
+      current = engineIn(dir);
+      await current.start();
+      await vi.waitFor(() => expect(current.listRuns(claude)).toHaveLength(2), { timeout: 15_000 });
+      await quiet(current, [claude]);
+      const continued = sorted(current, claude)[1]!;
+      expect(continued.prompt).toContain("Do not touch the database.");
+      expect(continued.prompt).toContain("Keep the existing tests.");
+      expect(continued.prompt).not.toContain("already read");
+    }
   });
 
   it("counts what the person has not seen, and forgets it once they have", async () => {
@@ -396,8 +474,8 @@ describe("channels", { timeout: 60_000 }, () => {
 
   it("recovers unanswered tags once on Continue after a failed or usage-limited wake, and skips answered threads after Stop", async () => {
     const { engine, channel, claude, codex, say, posts, thread } = await open();
-    // 1) Actual wake fails naturally on line 2 [fail]; Continue recovers once with 1-line seen prompt and succeeds.
-    await say("@claude recover after failure\nTrigger first failure [fail]");
+    // 1) Continue retries the full prompt after a transient failure.
+    await say("@claude recover after failure\nTrigger first failure [fail once]");
     const failedPost = posts().at(-1)!;
     await vi.waitFor(() => expect(engine.listRuns(claude)[0]?.status).toBe("failed"), { timeout: 15_000 });
     expect(thread(failedPost.seq).at(-1)).toMatchObject({ from: "capsule", text: expect.stringContaining("stopped before finishing") });

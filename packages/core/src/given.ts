@@ -26,6 +26,25 @@ export function giveUpTo(member: TeamMember, seq: number): Given {
   return joined([...givenTo(member), [0, seq]]);
 }
 
+/** A failed turn may never have reached the agent. Reopen only the tags that still need answers. */
+export function takeBack(member: TeamMember, seqs: readonly number[]): Given {
+  const remaining: Given = [];
+  const ranges = givenTo(member);
+  const pending = [...seqs].sort((a, b) => a - b);
+  let i = 0;
+  for (const [from, to] of ranges) {
+    let start = from;
+    while (i < pending.length && pending[i]! <= to) {
+      const seq = pending[i++]!;
+      if (seq < start) continue;
+      if (seq > start) remaining.push([start, seq - 1]);
+      start = seq + 1;
+    }
+    if (start <= to) remaining.push([start, to]);
+  }
+  return remaining;
+}
+
 function joined(ranges: Given): Given {
   const result: Given = [];
   for (const [from, to] of [...ranges].sort((a, b) => a[0] - b[0])) {

@@ -65,7 +65,7 @@ Choose **Pin** in a message's actions to keep it at hand. **Pinned** at the top 
 
 After 20 turns that agents started for each other, the channel waits for you. Choose **Continue**, or write a message, to go on.
 
-When an agent's turn fails, the channel says so and keeps what it was asked. Choose **Try again** to start it with the same messages.
+When an agent's turn fails, the channel says so and keeps what it was asked. Choose **Try again** to start it with the same messages. After a failure, Stop or a restart, the agent gets the full text of unanswered requests from the interrupted turn, including any instructions on later lines.
 
 ## Settings for one channel
 
