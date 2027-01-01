@@ -14,6 +14,7 @@ import type { TeamHost, Teams } from "./teams.js";
  * has read are the team board's; this adds only what a team does not have.
  */
 export interface ChannelHost extends TeamHost {
+  messageNames(id: string): string[];
   posts(id: string, limit: number): ChannelPost[];
   thread(id: string, root: number): TeamMessage[];
   /** The `limit` messages just before `seq`, oldest first, in the channel or in the thread that began with `root`. */
@@ -238,15 +239,22 @@ export class Channels {
     if (channel.members.length >= CHANNEL_MEMBER_MAX) throw new Error(`A channel has at most ${CHANNEL_MEMBER_MAX} agents.`);
     const member = await this.join(channel.id, channel.name, channel.members, candidate);
     const now = this.require(channel.id);
+    // Membership and messages can both change while the conversation opens.
+    const name = this.availableName(now.id, now.members, candidate);
+    if (name !== member.name && !member.role) this.host.rename(member.sessionId, titleIn(now.name) + name);
     // It is not sent what was said before it came. It can read that.
-    this.teams.save({ ...now, members: [...now.members, { ...member, name: memberName(candidate.harnessId, now.members.map((item) => item.name)), readTo: this.last(now.id) }] });
+    this.teams.save({ ...now, members: [...now.members, { ...member, name, readTo: this.last(now.id) }] });
+  }
+
+  private availableName(id: string, members: readonly TeamMember[], candidate: ChannelCandidate): string {
+    return memberName(candidate.harnessId, [...members.map((member) => member.name), ...this.host.messageNames(id)]);
   }
 
   private async join(channelId: string, channel: string, members: readonly TeamMember[], candidate: ChannelCandidate): Promise<TeamMember> {
     const project = this.host.requireProject(candidate.projectId);
     const refusal = this.host.refusal(candidate.harnessId);
     if (refusal) throw new Error(refusal);
-    const name = memberName(candidate.harnessId, members.map((member) => member.name));
+    const name = this.availableName(channelId, members, candidate);
     const session = await this.host.createConversation({ project, candidate, title: titleIn(channel) + (candidate.role ?? name), origin: { kind: "channel", channelId } });
     return { sessionId: session.id, name, harnessId: candidate.harnessId, projectId: project.id, ...(candidate.role ? { role: candidate.role } : {}), readTo: 0 };
   }

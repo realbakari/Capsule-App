@@ -77,7 +77,7 @@ Open **Channel options** and choose **Settings**.
 
 ## Change or remove a channel
 
-- **Agents** lists who is here. Add one, or remove one. Its conversation stays.
+- **Agents** lists who is here. Add one, or remove one. Its conversation stays. If a message or task used its name, a replacement gets a new name such as `codex-2`. You can still close the former agent’s tasks.
 - **Channel options** opens the channel's settings, or archives, restores or deletes it. A new name in **Settings** renames its conversations too. Deleting removes its messages for good. The agents' conversations and files stay.
 
 ## On your phone or in a browser

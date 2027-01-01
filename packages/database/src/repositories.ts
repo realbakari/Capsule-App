@@ -458,6 +458,16 @@ export class CapsuleRepositories {
     this.db.sqlite.prepare("UPDATE team_messages SET task = ? WHERE team_id = ? AND seq = ?").run(JSON.stringify(task), teamId, seq);
   }
 
+  /** Authors, recipients and task owners identify members by name even after they leave. */
+  teamMessageNames(teamId: string): string[] {
+    return this.db.sqlite.prepare(`
+      SELECT author FROM team_messages WHERE team_id = ?
+      UNION SELECT value FROM team_messages, json_each(mentions) WHERE team_id = ?
+      UNION SELECT json_extract(task, '$.owner') FROM team_messages
+        WHERE team_id = ? AND task IS NOT NULL AND json_type(task, '$.owner') = 'text'
+    `).pluck().all(teamId, teamId, teamId) as string[]; // Each arm selects one stored member name.
+  }
+
   /** The newest `limit` messages after `after`, oldest first. */
   listTeamMessages(teamId: string, after = 0, limit = 500): TeamMessage[] {
     return this.teamMessages("team_id = ? AND seq > ? ORDER BY seq DESC LIMIT ?", teamId, after, limit).reverse();

@@ -2990,6 +2990,7 @@ export class CapsuleEngine {
       append: (message) => this.repos.appendTeamMessage(message),
       messages: (teamId, after, limit) => this.repos.listTeamMessages(teamId, after, limit),
       message: (teamId, seq) => this.repos.getTeamMessage(teamId, seq),
+      messageNames: (teamId) => this.repos.teamMessageNames(teamId),
       posts: (teamId, limit) => this.repos.listTeamPosts(teamId, limit),
       thread: (teamId, root) => this.repos.listTeamThread(teamId, root),
       before: (teamId, seq, limit, root) => this.repos.listTeamMessagesBefore(teamId, seq, limit, root),

@@ -329,6 +329,43 @@ describe("channels", { timeout: 60_000 }, () => {
     }
   });
 
+  it("gives an agent added later its own name, not the tasks and words of one that was removed", async () => {
+    const { engine, api, channel, claude, codex, say, posts } = await open();
+    await say("@codex add the endpoint", { task: true });
+    const task = posts()[0]!;
+    await quiet(engine, [claude, codex]);
+    await engine.callTeamTool(codex, "channel_post", { text: "The endpoint needs a token" });
+    await engine.updateChannel(channel.id, { type: "remove", name: "codex" });
+    const { channel: now } = await engine.updateChannel(channel.id, { type: "add", member: { projectId: api.id, harnessId: "codex" } });
+    const added = now.members.at(-1)!;
+    expect(added.sessionId).not.toBe(codex);
+    expect(added.name).toBe("codex-2");
+    expect(engine.repos.getSession(added.sessionId)?.title).toBe("#launch · codex-2");
+    expect(await engine.callTeamTool(added.sessionId, "channel_post", { text: "Done", finish_task: task.seq })).toMatchObject({ ok: false });
+    expect(engine.readChannel(channel.id).tasks[0]!.task).toEqual({ state: "open", owner: "codex" });
+    await say("Any progress?", { replyTo: task.seq });
+    await quiet(engine, [added.sessionId]);
+    expect(engine.listRuns(added.sessionId)).toHaveLength(0);
+    // A name nobody has used in the channel is free again.
+    await engine.updateChannel(channel.id, { type: "remove", name: "claude" });
+    const again = await engine.updateChannel(channel.id, { type: "add", member: { projectId: api.id, harnessId: "claude" } });
+    expect(again.channel.members.at(-1)!.name).toBe("claude");
+  });
+
+  it("reserves authors, recipients and task owners beyond the latest 500 messages in this channel only", async () => {
+    const { engine, channel, site, api } = await open();
+    const note = { teamId: channel.id, from: "you", text: "Note", mentions: [], createdAt: new Date().toISOString() };
+    engine.repos.appendTeamMessage({ ...note, from: "codex-2" });
+    engine.repos.appendTeamMessage({ ...note, mentions: ["codex-3"] });
+    engine.repos.appendTeamMessage({ ...note, task: { owner: "codex-4", state: "done" } });
+    for (let i = 0; i < 501; i++) engine.repos.appendTeamMessage(note);
+    const member = { projectId: site.id, harnessId: "codex" } as const;
+    const other = await engine.createChannel({ name: "other", topic: "", members: [member] });
+    expect(other.channel.members[0]!.name).toBe("codex");
+    const added = await engine.updateChannel(channel.id, { type: "add", member: { ...member, projectId: api.id } });
+    expect(added.channel.members.at(-1)!.name).toBe("codex-5");
+  });
+
   it("counts what the person has not seen, and forgets it once they have", async () => {
     const { engine, channel, claude } = await open();
     await engine.callTeamTool(claude, "channel_post", { text: "The page is up" });

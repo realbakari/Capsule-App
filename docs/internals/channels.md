@@ -11,6 +11,8 @@ that [teams](./harness.md#teams-project-notes-and-second-opinions) already have.
   topic. A project or conversation that is deleted leaves the channel in place.
 - `thread` is the number of the message that began the thread. Threads are one level deep.
 - `task` is on the message that asked: its state, owner and result.
+- A new member cannot reuse an author, recipient or task owner name from any message in
+  the channel. Those names identify the original member in old threads and task permissions.
 - `run_id` is the turn a message was written in, so a message can show what that turn
   changed. `readChannel` returns posts that begin a thread, each with its last reply.
 
