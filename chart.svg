@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 320" font-family="system-ui, sans-serif" font-size="13">
+<style>
+  .ground { fill: #fff } text { fill: #57534e } .name { fill: #1c1917; font-weight: 600 } .grid { stroke: #e7e5e4 }
+  polyline { stroke-width: 2; stroke-linejoin: round; stroke-linecap: round }
+  .mac { stroke: #2a78d6; fill: #2a78d6 } .windows { stroke: #c2570c; fill: #c2570c }
+  @media (prefers-color-scheme: dark) { .ground { fill: #0d1117 } text { fill: #a8a29e } .name { fill: #f5f5f4 } .grid { stroke: #292c33 } .mac { stroke: #3987e5; fill: #3987e5 } .windows { stroke: #d9692b; fill: #d9692b } }
+</style>
+<rect class="ground" width="800" height="320" rx="8"/>
+<line class="grid" x1="52" x2="660" y1="280" y2="280"/><text x="42" y="284" text-anchor="end">0</text>
+<line class="grid" x1="52" x2="660" y1="216" y2="216"/><text x="42" y="220" text-anchor="end">50</text>
+<line class="grid" x1="52" x2="660" y1="152" y2="152"/><text x="42" y="156" text-anchor="end">100</text>
+<line class="grid" x1="52" x2="660" y1="88" y2="88"/><text x="42" y="92" text-anchor="end">150</text>
+<line class="grid" x1="52" x2="660" y1="24" y2="24"/><text x="42" y="28" text-anchor="end">200</text>
+<text x="52" y="304">2027-01-01</text>
+<polyline class="mac" style="fill: none" points="52.0,132.8"/><circle class="mac" cx="52" cy="132.8" r="4"/><text class="name" x="64" y="136.8">Mac 115</text>
+<polyline class="windows" style="fill: none" points="52.0,176.3"/><circle class="windows" cx="52" cy="176.32" r="4"/><text class="name" x="64" y="180.32">Windows 81</text>
+</svg>
