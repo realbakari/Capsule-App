@@ -96,6 +96,8 @@ export const PUBLIC_PAGES = [
 /** The pages in `UsePage.tsx`, by the name the footer gives them. */
 export const USE_LINKS = [
   { slug: "claude-code-app", label: "Claude Code app" },
+  { slug: "codex-app", label: "Codex app" },
+  { slug: "agents-talk-to-each-other", label: "Agents that talk" },
   { slug: "claude-code-and-codex", label: "Claude and Codex" },
   { slug: "parallel-coding-agents", label: "Agents in parallel" },
   { slug: "compare-coding-agents", label: "Compare agents" },

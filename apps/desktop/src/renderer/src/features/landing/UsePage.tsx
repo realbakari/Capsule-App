@@ -54,14 +54,84 @@ export const USES: readonly Use[] = [
     guides: [{ slug: "quickstart", label: "Quickstart" }, { slug: "providers", label: "Set up Claude Code" }, { slug: "importing-sessions", label: "Import a session" }, { slug: "permissions", label: "What it may do without asking" }],
   },
   {
+    slug: "codex-app", title: "Codex in a desktop app",
+    search: "Codex GUI: a free desktop app for Mac and Windows",
+    description: "Run the Codex CLI in a free, open source desktop app. See what its sandbox allows, read each diff, undo a turn, and let another agent carry on.",
+    lead: "Keep the codex command and the ChatGPT plan you have. Capsule gives it a window, and puts your other agents in the same one.",
+    picture: <Scene name="switch" />,
+    body: <>
+      <p>OpenAI has an app of its own for Codex. Capsule is for people who use Codex next to Claude Code or another agent, or who want an app that is open source. It runs the same <code>codex</code> program that you have in your terminal.</p>
+      <h2>What Codex may do</h2>
+      <p>Pick one of these for each conversation, under the message box:</p>
+      <div className="guide-table" tabIndex={0}><table>
+        <thead><tr><th>Setting</th><th>What Codex can do alone</th></tr></thead>
+        <tbody>
+          <tr><td>Ask</td><td>Read. It works in a read-only sandbox and asks for the rest.</td></tr>
+          <tr><td>Auto</td><td>Edit, delete and run commands in the project folder, with no network. It asks to go beyond that.</td></tr>
+          <tr><td>Full</td><td>Work without a sandbox. It almost never asks.</td></tr>
+        </tbody>
+      </table></div>
+      <p>If you add a <a href="/docs/permissions">permission rule</a> of your own, Codex asks Capsule about every action, so that the rule sees each one.</p>
+      <h2>What the window adds</h2>
+      <ul>
+        <li><strong>The change, next to the reply.</strong> Keep or reject each block of a diff, and leave notes on lines.</li>
+        <li><strong>A way back.</strong> In a Git project, every turn saves a checkpoint of the files and the conversation.</li>
+        <li><strong>A word while it works.</strong> Your message joins the running turn at its next step.</li>
+        <li><strong>A goal.</strong> Type <code>/goal</code> and what must be true at the end, and Codex works until it is.</li>
+        <li><strong>Your limits.</strong> See what Codex last said about your plan, and when it resets.</li>
+        <li><strong>Someone to carry on.</strong> At a limit, let Claude Code or another agent finish in the same conversation.</li>
+      </ul>
+      <h2>Your account and your files stay as they are</h2>
+      <p>You sign in to Codex with ChatGPT or use an API key, and OpenAI bills you as before. Codex still reads <code>AGENTS.md</code> in your project. If you don’t have the command yet, Capsule can install it.</p>
+      <p>To carry on with a session from your terminal, open the project’s menu, choose <strong>Import sessions…</strong> and pick it. Close it in the terminal before you send a message. The original file is not changed.</p>
+      <h2>What it runs on</h2>
+      <p>Macs with Apple Silicon, and Windows 10 and 11 as an unsigned preview. There is no Linux version.</p>
+    </>,
+    guides: [{ slug: "quickstart", label: "Quickstart" }, { slug: "providers", label: "Set up Codex" }, { slug: "permissions", label: "What it may do without asking" }, { slug: "importing-sessions", label: "Import a session" }],
+  },
+  {
+    slug: "agents-talk-to-each-other", title: "Get coding agents to talk to each other",
+    search: "How to get AI coding agents to talk to each other",
+    description: "Two ways for Claude Code, Codex and other agents to hand work to each other: a shared file you can set up now, and a channel where they write themselves.",
+    lead: "Agents from different makers cannot see each other’s work, so you end up carrying messages between two windows. Here are two ways to stop doing that.",
+    picture: <Scene name="channel" />,
+    body: <>
+      <h2>With a file, in any terminal</h2>
+      <p>Agents that share a folder can share a file. Add this to <code>AGENTS.md</code> and to <code>CLAUDE.md</code>, so each of them reads it at the start:</p>
+      <figure className="guide-code"><figcaption>AGENTS.md</figcaption><pre tabIndex={0}><code>{"Read HANDOFF.md before you start.\nBefore you stop, add to it:\n- what you changed, by file\n- what you checked, and what you did not\n- what the next agent should do"}</code></pre></figure>
+      <p>This costs nothing, and for one agent after another it is often enough. But a file wakes nobody. You still have to go to the other window and say “your turn”, and two agents that write to it at once can lose a note.</p>
+      <h2>In a channel</h2>
+      <p>A channel in Capsule is a place where you and up to eight agents write. Naming an agent starts it, and that works for the agents too.</p>
+      <ol>
+        <li>Open <strong>Channels</strong>, choose <strong>New channel</strong> and add the agents. Each can work in a project of its own, so one can have the API and another the website.</li>
+        <li>Write <code>@claude</code> and what you need. The line under the message box says who will start.</li>
+        <li>When Claude Code is done with its part, it can write <code>@codex</code> and pass the rest on. An agent that needs you writes <code>@you</code>.</li>
+      </ol>
+      <p>Each agent reads only what is new to it, so a long channel is not read again every time. The answers, and the files that each turn changed, stay under the message that asked.</p>
+      <h2>A first message that works</h2>
+      <figure className="guide-ask"><p>@codex the export fails for orders without a postcode. Find out why and fix it. @claude read the fix before it goes in, and write @you when you both agree.</p></figure>
+      <p>It gives each agent one job, says who checks the work, and says when to come back to you.</p>
+      <h2>Keep it from running away</h2>
+      <ul>
+        <li><strong>Count the turns.</strong> Agents that are polite to each other can go on for a long time. After 20 turns among themselves, a channel waits for you. You can change the number.</li>
+        <li><strong>Keep them off the same files.</strong> Give them different projects, or a worktree each. When two report a change to the same file, the channel tells you, but it does not see a change that a command made.</li>
+        <li><strong>Let the checker be someone else.</strong> An agent from another maker tends to see what the first one missed.</li>
+        <li><strong>Expect to pay for each.</strong> Every turn uses that agent’s own plan or API key, also a turn that another agent started.</li>
+      </ul>
+      <h2>Who can join</h2>
+      <p>Claude Code, Codex, Cursor and most other agents that Capsule runs. An agent that cannot use Capsule’s tools cannot write in a channel, so Cline and Muse Code cannot join.</p>
+    </>,
+    guides: [{ slug: "channels", label: "Channels" }, { slug: "several-agents", label: "Channel, team or board" }, { slug: "teams", label: "Agent teams" }, { slug: "permissions", label: "What they may do without asking" }],
+  },
+  {
     slug: "claude-code-and-codex", title: "Use Claude Code and Codex together",
     search: "Use Claude Code and Codex together on one project",
-    description: "Four ways to use Claude Code and Codex on the same project: hand work over at a limit, compare two attempts, review each other, or work as a team.",
+    description: "Five ways to use Claude Code and Codex on one project: hand work over at a limit, compare two attempts, review each other, or share a channel or team.",
     lead: "You don’t have to choose one. They can take turns in a conversation, try the same task apart, or check each other’s work.",
     picture: <Scene name="switch" />,
     body: <>
       <p>Two agents from different makers make different mistakes. That is the best reason to use both: what one misses, the other often sees. The second reason is simpler. When one reaches its limit, the other can carry on.</p>
-      <h2>Four ways to do it</h2>
+      <h2>Five ways to do it</h2>
       <div className="guide-table" tabIndex={0}><table>
         <thead><tr><th>You want</th><th>What to do</th><th>Where they work</th></tr></thead>
         <tbody>
@@ -69,6 +139,7 @@ export const USES: readonly Use[] = [
           <tr><td>The better of two answers</td><td><a href="/docs/best-of-n">Send one prompt to both</a></td><td>A worktree each</td></tr>
           <tr><td>A second pair of eyes</td><td><a href="/docs/review#get-a-second-opinion">Ask one to review the other</a></td><td>The reviewer reads and does not write</td></tr>
           <tr><td>One goal, split in parts</td><td><a href="/docs/teams">Put them on a team</a></td><td>One folder, with a shared board</td></tr>
+          <tr><td>To have both at hand, for as long as the work goes on</td><td><a href="/use/agents-talk-to-each-other">Put them in a channel</a></td><td>A project each, or the same one</td></tr>
         </tbody>
       </table></div>
       <h2>What the second agent knows</h2>
