@@ -96,13 +96,6 @@ Paired sessions expire twelve hours after pairing. Revoke immediately closes
 live connections. Network mode uses plain HTTP/WebSocket, not end-to-end
 encryption; use only a trusted network or a tunnel you manage.
 
-**Reach it from anywhere**, off by default, lets a paired phone connect from another
-network through a relay at `relay.cpcl.dev`. What passes is encrypted between the
-phone and your computer, and the relay has no key to it. The relay sees both
-network addresses, a random name for your computer, when they connect and how much
-they send. It keeps these only while the connection is open and writes none of
-them down. Its host may keep the usual connection records.
-
 A separate setting, off by default, lets you open the same workspace at
 `www.cpcl.dev/app`. The website sends your browser the page and its host sees the
 usual connection information for that request. Your pairing link, prompts, files
@@ -196,9 +189,7 @@ The mobile app talks only to the computers you pair it with.
   identifiers, and contains no third-party SDKs.
 - **Connection.** Conversations, diffs and files travel directly between your
   device and your computer. A phone pairing is encrypted and tied to your
-  computer's own certificate. If you turn on **Reach it from anywhere** on the
-  computer, they can also pass, still encrypted, through a relay that cannot read
-  them.
+  computer's own certificate.
 - **On the device.** The app keeps a copy of your recent threads so it can
   show them while offline. The copy is protected by the device's file
   protection and is excluded from backups. Pairing credentials are kept in

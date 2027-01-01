@@ -75,7 +75,6 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
   { title: "Share usage reports", section: "general", heading: "Help improve Capsule", key: "analyticsEnabled", keywords: ["analytics", "privacy", "telemetry", "consent"] },
   { title: "Remote access", section: "devices", key: "remoteAccess", keywords: ["browser access", "remote", "pairing", "web", "control", "phone", "qr", "network"] },
   { title: "Allow the web app at cpcl.dev", section: "devices", heading: "Remote access", key: "remoteHostedApp", keywords: ["web app", "hosted", "browser", "cpcl"] },
-  { title: "Reach it from anywhere", section: "devices", heading: "Remote access", key: "remoteRelay", keywords: ["relay", "away from home", "another network", "mobile data", "vpn", "phone"] },
   { title: "HTTPS address", section: "devices", heading: "Remote access", key: "remotePublicUrl", keywords: ["proxy", "tunnel", "public url"] },
   { title: "Paired devices", section: "devices", keywords: ["revoke", "sign out", "authorized", "clients", "phone", "browser"] },
   { title: "Terminal command", section: "devices", heading: "Terminal", key: "terminalCommand", keywords: ["cli", "shell", "command line", "capsule command"] },

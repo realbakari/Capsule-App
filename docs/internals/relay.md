@@ -1,7 +1,8 @@
 # The relay
 
-How a paired phone reaches its computer from another network. It is off until the
-person turns on **Reach it from anywhere** (`remoteRelay`).
+How a paired phone reaches its computer from another network. Capsule runs no relay
+yet, so nothing offers one: **Reach it from anywhere** shows in Settings only while
+`remoteRelay` in the settings file names a relay, and then turns it off.
 
 ```
 phone ── TLS to the relay ── CONNECT <label>.relay.cpcl.dev ──┐
@@ -65,6 +66,15 @@ On a server of your own, run `node relay/serve.mjs` with `PORT=443`, and `RELAY_
 To use another relay, set `"remoteRelay": "https://relay.example.com"` in the settings
 file. A restart of the relay drops its connections; computers and phones come back by
 themselves within a minute.
+
+## Before the switch is offered
+
+- The relay answers at its address, and a phone on mobile data has used it.
+- `httpsAddress` accepts that address. It refuses every name under `cpcl.dev`, so a
+  saved `relay.cpcl.dev` is dropped without a word.
+- The switch, its search entry and the phone's hint are back, and `PRIVACY.md`,
+  `SECURITY.md` and the phone guide say what the relay sees. Commit `7726a60b` has all
+  but the guide.
 
 Tests: `packages/remote/src/relay.test.ts` pairs and talks through a real relay, and
 checks that what passes holds no plain text.

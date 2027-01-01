@@ -201,17 +201,13 @@ struct ComputerDetail: View {
                         }
                     }
                 }
-                if current.fingerprint != nil { LabeledContent("From anywhere", value: current.relay != nil ? String(localized: "On") : String(localized: "Off")) }
+                if current.relay != nil { LabeledContent("From anywhere", value: String(localized: "On")) }
                 if isActive, let version = workspace.computerVersion { LabeledContent(workspace.isConnected ? "Capsule" : "Last known Capsule", value: version) }
                 Button("Edit address", action: onEditAddress)
             } header: {
                 Text("Connection").foregroundStyle(Color.textMuted)
             } footer: {
-                if current.fingerprint != nil, current.relay == nil {
-                    Text("\(Text(current.securityDetail)) To connect from another network, turn on Reach it from anywhere on your computer, under Devices & access.").foregroundStyle(Color.textMuted)
-                } else {
-                    Text(current.securityDetail).foregroundStyle(Color.textMuted)
-                }
+                Text(current.securityDetail).foregroundStyle(Color.textMuted)
             }
             Section(titled: "Pairing") {
                 LabeledContent("Paired", value: current.pairedAt.formatted(date: .abbreviated, time: .shortened))

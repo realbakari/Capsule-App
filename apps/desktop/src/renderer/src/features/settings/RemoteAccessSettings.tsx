@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { httpsAddress, RELAY_URL, type CapsuleSettings, type RemoteAccessStatus, type TerminalCommandStatus } from "@capsule/shared";
+import { httpsAddress, type CapsuleSettings, type RemoteAccessStatus, type TerminalCommandStatus } from "@capsule/shared";
 import { encode } from "uqr";
 
 import { deviceLabel } from "../../lib/device-label";
@@ -126,15 +126,15 @@ export function RemoteAccessSettings({
       {status?.error && <p className="settings-keybind-error" role="alert">{status.error}</p>}
       {error && <p className="settings-keybind-error" role="alert">{error}</p>}
 
-      {status?.phoneAvailable && (
+      {/* Capsule runs no relay yet. Until it does, this is only for a relay named in the settings file. */}
+      {status?.phoneAvailable && settings.remoteRelay && (
         <SettingRow
           label="Reach it from anywhere" setting="remoteRelay"
-          hint={<>Lets a paired phone reach this computer over mobile data or another network, through {settings.remoteRelay ? new URL(settings.remoteRelay).host : "Capsule’s relay"}. The relay cannot read what passes: only your phone and this computer can.{" "}
-            {settings.remoteRelay && status.relay?.state === "online" && <span role="status">Ready.</span>}
-            {settings.remoteRelay && status.relay?.state === "connecting" && <span role="status">Connecting…</span>}</>}
+          hint={<>Lets a paired phone reach this computer over mobile data or another network, through {new URL(settings.remoteRelay).host}. The relay cannot read what passes: only your phone and this computer can.{" "}
+            {status.relay?.state === "online" && <span role="status">Ready.</span>}
+            {status.relay?.state === "connecting" && <span role="status">Connecting…</span>}</>}
         >
-          <Switch label="Reach it from anywhere" checked={Boolean(settings.remoteRelay)}
-            onChange={(on) => void patch({ remoteRelay: on ? RELAY_URL : undefined })} />
+          <Switch label="Reach it from anywhere" checked onChange={() => void patch({ remoteRelay: undefined })} />
         </SettingRow>
       )}
       {status?.relay?.error && <p className="settings-keybind-error" role="alert">{status.relay.error}</p>}
@@ -376,7 +376,7 @@ function PhonePairing({ local, devices, create }: { local: boolean; devices: Pai
       label="Phone"
       hint={local
         /* The phone listener answers only 127.0.0.1 here, which a real phone reaches through the relay alone. */
-        ? "On This computer, only a simulator on this Mac can use the code. To pair a real phone or tablet, choose This network or turn on Reach it from anywhere."
+        ? "On This computer, only a simulator on this Mac can use the code. To pair a real phone or tablet, choose This network above."
         : "Scan with the Capsule mobile app, or the camera, to pair a phone or tablet. The connection is encrypted and can send messages, stop runs, answer approvals once, and commit and push. Single use, valid for five minutes."}
     >
       <div className="remote-phone-pairing">

@@ -7,9 +7,6 @@
 export const HOSTED_APP_ORIGIN = "https://www.cpcl.dev";
 export const HOSTED_APP_URL = `${HOSTED_APP_ORIGIN}/app`;
 
-/** The relay Capsule offers, for a phone on another network. It passes sealed bytes on and can read none of them. */
-export const RELAY_URL = "https://relay.cpcl.dev";
-
 /** The website's own names. None of them is somebody's computer. */
 export function isWebsiteHost(hostname: string): boolean {
   return hostname === "cpcl.dev" || hostname.endsWith(".cpcl.dev");
