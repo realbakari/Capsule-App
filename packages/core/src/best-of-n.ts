@@ -79,6 +79,15 @@ export class BestOfNService {
 
   constructor(private readonly host: BestOfNHost) {}
 
+  /** After a restart: nothing sends the prompt to an agent the quit came before, so it must not look as if it were starting. */
+  recover(): void {
+    for (const { candidates } of this.host.repos.listThreadGroups()) {
+      for (const { sessionId } of candidates) {
+        if (this.host.repos.listRuns(sessionId).length === 0) this.startErrors.set(sessionId, "This agent never started. Open its conversation to send the prompt.");
+      }
+    }
+  }
+
   async start(input: StartBestOfNInput): Promise<StartBestOfNResult> {
     this.host.assertWorkAllowed();
     const project = this.host.requireProject(input.projectId);

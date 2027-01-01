@@ -257,7 +257,7 @@ export class AutomationScheduler {
       if (state?.lastRun?.status !== "running") continue;
       const status = state.lastRun.runId ? this.host.runStatus(state.lastRun.runId) : undefined;
       if (status && !ENDED_RUN_STATUSES.has(status)) { this.active.set(state.lastRun.runId!, id); continue; }
-      state.lastRun = status ? finished(state.lastRun, status, now) : { ...state.lastRun, status: "failed", finishedAt: now.toISOString(), detail: "Capsule closed before the run started." };
+      state.lastRun = status ? finished(state.lastRun, status, now, status === "cancelled" ? "Capsule quit during the run." : undefined) : { ...state.lastRun, status: "failed", finishedAt: now.toISOString(), detail: "Capsule closed before the run started." };
       this.save(id, state);
     }
   }

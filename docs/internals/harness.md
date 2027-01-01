@@ -917,7 +917,7 @@ turn mode. The board is the `team_messages` table.
 - A wake quotes every line of a message, so only Capsule writes an author line.
 - Only the person releases a queue held after a failed or stopped turn. An agent
   that names such a member is told, and so is the board.
-- A teammate's turn cut off by a quit pauses the team and is posted for the lead,
+- A member's turn cut off by a quit, the lead's too, pauses the team and is posted for the lead,
   unless Continue after a restart sends it again. Nothing starts on launch
   without that setting.
 - Gateway routes and agents whose `mcpDelivery` carries no HTTP server are

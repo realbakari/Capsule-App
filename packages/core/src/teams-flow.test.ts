@@ -159,6 +159,23 @@ describe("a team's safeguards", { timeout: 60_000 }, () => {
     expect(next.getFollowUps(lead.sessionId).queue[0]?.content).toContain("@codex was interrupted");
   });
 
+  it("says so when the lead was cut off by a quit, and picks it up on Continue", async () => {
+    const { engine, project, reopen } = await open();
+    const { team, run } = await engine.startTeam({ projectId: project.id, goal: "Go", members }).then(async (started) => {
+      const lead = started.team.members[0]!;
+      await quiet(engine, started.team.members.map((member) => member.sessionId));
+      return { team: started.team, run: engine.listRuns(lead.sessionId)[0]! };
+    });
+    engine.repos.updateRun({ ...run, status: "running", completedAt: undefined });
+    const next = await reopen();
+    const view = next.listTeams()[0]!;
+    expect(view.messages.at(-1)).toMatchObject({ from: "capsule", mentions: ["claude"], text: "@claude was interrupted when Capsule quit, before finishing." });
+    expect(view.team.paused).toBeTruthy();
+    expect(next.getFollowUps(run.sessionId).queue).toHaveLength(0);
+    next.updateTeam(team.id, { type: "continue" });
+    expect(next.getFollowUps(run.sessionId).queue[0]?.content).toContain("@claude was interrupted");
+  });
+
   it("clears a question once the person answers in that member's conversation", async () => {
     const { engine, project } = await open();
     const { team } = await engine.startTeam({ projectId: project.id, goal: "Go", members });

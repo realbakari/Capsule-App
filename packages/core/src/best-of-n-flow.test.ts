@@ -101,6 +101,25 @@ describe("best-of-N on the mock runtime", { timeout: 60_000 }, () => {
     expect(comparison.candidates.every((candidate) => candidate.worktree === "present")).toBe(true);
   });
 
+  it("says which agents never started when Capsule quit first", async () => {
+    const { dir, repository } = repositoryFixture("capsule-best-of-n-quit-");
+    const first = engineIn(dir);
+    await first.start();
+    const project = first.createProject({ name: "Compare", workingDirectory: repository });
+    const send = first.sendMessage.bind(first);
+    vi.spyOn(first, "sendMessage").mockImplementation(((input: Parameters<typeof send>[0], ...rest: []) =>
+      input.agentId === "codex" ? new Promise(() => {}) : send(input, ...rest)) as never);
+    const { group, sessionIds } = await first.startBestOfN({ projectId: project.id, prompt: "Go", candidates: [{ harnessId: "claude" }, { harnessId: "codex" }] });
+    await settled(first, [sessionIds[0]!]);
+    expect((await first.compareThreadGroup(group.id)).candidates[1]!.startError).toBeUndefined();
+    await first.stop();
+    const next = engineIn(dir);
+    await next.start();
+    const [started, never] = (await next.compareThreadGroup(group.id)).candidates;
+    expect(started!.startError).toBeUndefined();
+    expect(never!.startError).toMatch(/never started/);
+  });
+
   it("keeps a winner by applying it, and undoing the apply undoes the keep", async () => {
     const { engine, project, repository } = await open();
     const { group, sessionIds } = await engine.startBestOfN({ projectId: project.id, prompt: "Write a note", candidates: [{ harnessId: "claude" }, { harnessId: "codex" }] });

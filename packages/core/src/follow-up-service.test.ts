@@ -352,5 +352,26 @@ describe("what a turn's end does to the queue", () => {
     await service.drain("s1");
     expect(sent.map((item) => item.prompt.content)).toEqual(["again"]);
     expect(service.get("s1")).toMatchObject({ queue: [{ content: "next" }], held: expect.stringContaining("quit") });
+    // A turn of the agent's own says nothing about the one that was cut off.
+    service.runEnded({ ...ended("own", "completed"), prompt: "" });
+    await service.drain("s1");
+    expect(sent).toHaveLength(1);
+    // The continuation finished what the quit had cut off, so there is nothing left to wait for.
+    service.runEnded(ended("r2", "completed"));
+    await service.drain("s1");
+    expect(sent.map((item) => item.prompt.content)).toEqual(["again", "next"]);
+  });
+
+  it("keeps a queue held when the continuation fails, or when the person held it", async () => {
+    for (const person of [false, true]) {
+      const { service, sent } = harness();
+      service.apply("s1", { type: "add", prompt: { content: "next", attachments: [] } });
+      service.interrupted(ended("r1", "cancelled"));
+      if (person) service.holdForPerson("s1", "Paused because the turn before it was removed.");
+      service.runEnded(ended("r2", person ? "completed" : "failed"));
+      await service.drain("s1");
+      expect(sent).toEqual([]);
+      expect(service.get("s1").held).toBeTruthy();
+    }
   });
 });

@@ -207,8 +207,10 @@ export class FollowUpService {
     if (run.status === "failed") this.considerAutoResume(run);
     const state = this.get(run.sessionId);
     if (run.status === "completed") {
-      // A turn that went through answers whatever had stopped it.
-      if (state.blocked && state.queue.length === 0) this.save(run.sessionId, { ...state, blocked: undefined });
+      // A turn that went through answers whatever had stopped it, and finishes what a quit had cut off.
+      const held = run.prompt && state.held === INTERRUPTED_HOLD && !state.orphaned ? undefined : state.held;
+      const blocked = state.queue.length === 0 ? undefined : state.blocked;
+      if (held !== state.held || blocked !== state.blocked) this.save(run.sessionId, { ...state, held, blocked });
     } else if (state.queue.length > 0) {
       this.save(run.sessionId, { ...state, held: heldReason(run) });
     }

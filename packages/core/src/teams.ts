@@ -396,9 +396,9 @@ export class Teams {
       if (isChannel(team)) return this.note(team.id, `@${me.name} was interrupted when Capsule quit, before finishing.`);
     }
     const lead = team.members[0];
-    if (!lead || me.sessionId === lead.sessionId) return;
+    if (!lead) return;
     this.save({ ...team, paused: team.paused ?? "Capsule quit during a turn, so the team waits for the person." });
-    this.post(team.id, "capsule", `@${lead.name} @${me.name} was interrupted when Capsule quit, before finishing.`, [lead.name]);
+    this.post(team.id, "capsule", `${me.sessionId === lead.sessionId ? "" : `@${lead.name} `}@${me.name} was interrupted when Capsule quit, before finishing.`, [lead.name]);
   }
 
   /** A deleted conversation leaves its team. A team without a lead, or alone, is over. */

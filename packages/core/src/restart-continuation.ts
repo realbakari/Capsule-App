@@ -16,7 +16,7 @@ export const INTERRUPTED_ERROR = "Interrupted when Capsule last quit.";
 export const CONTINUE_WITHIN_MS = 24 * 3_600_000;
 
 export const RESTART_PREAMBLE =
-  "Capsule restarted before you finished this turn. Pick up where you left off; anything you already changed is still on disk.";
+  "Capsule restarted before you finished this turn. Pick up where you left off; anything you already changed is still on disk. Before you repeat a command that changes something, check whether it already took effect.";
 
 /**
  * Which interrupted turns to send again after a restart, as queued

@@ -52,7 +52,7 @@ nobody goes to the lead. When an agent asks you something, the panel says so.
 
 After 20 turns that the agents started for each other, the team waits for you.
 Choose **Continue** or write a message to let it go on. It also waits if Capsule
-quit while a teammate was working.
+quit while one of them was working, and the panel says who was interrupted.
 
 If a teammate's turn failed or you stopped it, other agents cannot start it
 again. The board says so. Name it in a message to let it go on.

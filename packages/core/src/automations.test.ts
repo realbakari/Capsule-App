@@ -228,4 +228,15 @@ describe("automation scheduler", () => {
     expect(scheduler.views()[0]!.running).toBe(false);
     scheduler.stop();
   });
+
+  it("does not say someone stopped a run that Capsule quit during", () => {
+    const h = harness();
+    const at = new Date(2026, 10, 14, 9).toISOString();
+    h.store.set("automation:user:beat", JSON.stringify({ firstSeenAt: at, checkedAt: at, lastRun: { at, trigger: "schedule", status: "running", runId: "cut" } }));
+    h.runs.set("cut", "cancelled");
+    const scheduler = h.make();
+    scheduler.start();
+    expect(scheduler.views()[0]!.lastRun).toMatchObject({ status: "failed", detail: "Capsule quit during the run." });
+    scheduler.stop();
+  });
 });

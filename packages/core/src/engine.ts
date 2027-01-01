@@ -1084,6 +1084,7 @@ export class CapsuleEngine {
     this.loadSettings();
     this.bindInboxToProjectless();
     this.recoverInterruptedWork();
+    this.bestOfN.recover();
     this.backgroundWork.recover();
     this.toolPictures.sweep((id) => Boolean(this.repos.getSession(id)));
     for (const run of this.repos.listRunsBeingChecked()) {
