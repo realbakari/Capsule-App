@@ -45,6 +45,8 @@ export interface TeamHost {
   /** When the account this conversation's agent uses has allowance again, while it is known to have none. */
   limitedUntil?(sessionId: string): number | undefined;
   wakeWaiting(sessionId: string): boolean;
+  /** Whether a message has left this conversation's queue and its turn is still starting. */
+  turnStarting?(sessionId: string): boolean;
   /** Whether a queued wake in this conversation is held waiting for the person. */
   wakeHeld?(sessionId: string): boolean;
   /** Whether a person's channel message may join this conversation's running turn right now. */
@@ -762,7 +764,7 @@ export class Teams {
     const run = this.host.latestRun(member.sessionId);
     if (run?.status === "approval_required" || run?.status === "waiting") return "needs-you";
     if (run?.status === "running" || run?.status === "queued") return "working";
-    if (this.host.wakeWaiting(member.sessionId)) return "queued";
+    if (this.host.wakeWaiting(member.sessionId) || this.host.turnStarting?.(member.sessionId)) return "queued";
     if (!run) return "not-started";
     return STOPPED.has(run.status) ? "stopped" : "idle";
   }

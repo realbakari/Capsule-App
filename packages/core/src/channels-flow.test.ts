@@ -71,6 +71,18 @@ describe("channels", { timeout: 60_000 }, () => {
     expect(heard[0]).toMatchObject({ channelId: channel.id, channel: "launch", thread: asked.seq, from: "codex", sessionId: codex, harnessId: "codex", asks: false });
   });
 
+  it("never says that an agent stopped while its turn is starting", async () => {
+    const { engine, claude, codex, say } = await open();
+    const stalled: string[][] = [];
+    engine.events.on("state", () => { const now = engine.listChannels()[0]!.stalled; if (now.length) stalled.push(now); });
+    await say("@codex is the endpoint ready?");
+    await quiet(engine, [claude, codex]);
+    await say("@codex and the tests? @claude, the copy?");
+    await quiet(engine, [claude, codex]);
+    expect(engine.listRuns(codex)).toHaveLength(2);
+    expect(stalled).toEqual([]);
+  });
+
   it("carries an answer back to the agent that asked, and ends there", async () => {
     const { engine, claude, codex, posts, thread } = await open();
     expect(await engine.callTeamTool(claude, "channel_post", { text: "@codex which port?" })).toMatchObject({ ok: true, detail: expect.stringContaining("@codex will get a turn") });

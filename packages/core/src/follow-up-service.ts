@@ -262,6 +262,11 @@ export class FollowUpService {
     }
   }
 
+  /** Whether a message has left the queue and its turn is still starting, which a project's hooks can make slow. */
+  starting(sessionId: string): boolean {
+    return this.sending.has(sessionId);
+  }
+
   /** Exposed for tests; the timers call it. */
   async drain(sessionId: string): Promise<void> {
     if (this.stopped || this.sending.has(sessionId)) return;

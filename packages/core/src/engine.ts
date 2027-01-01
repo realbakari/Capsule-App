@@ -3062,6 +3062,7 @@ export class CapsuleEngine {
         if (item) this.followUps.apply(sessionId, { type: "remove", id: item.id });
       },
       wakeWaiting: (sessionId) => Boolean(waiting(sessionId)),
+      turnStarting: (sessionId) => this.followUps.starting(sessionId),
       wakeHeld: (sessionId) => Boolean(this.followUps.get(sessionId).held),
       canSteer,
       limitedUntil: (sessionId) => {
