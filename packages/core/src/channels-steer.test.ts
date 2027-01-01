@@ -442,7 +442,7 @@ describe("channels mid-turn steer", { timeout: 60_000 }, () => {
     await alone.finish();
   });
 
-  it("ends a private turn while a channel message is still being delivered to it on stop", async () => {
+  it.each(["stop", "remove"] as const)("ends a private turn while a channel message is still being delivered to it on %s", async (type) => {
     const f = await openDirect();
     let release!: () => void;
     const joining = f.attachBusy(f.claude, "Tidy my notes", {
@@ -452,12 +452,17 @@ describe("channels mid-turn steer", { timeout: 60_000 }, () => {
     const posting = f.say("@claude check launch copy");
     await vi.waitFor(() => expect(release).toBeTruthy());
     const stopped = vi.spyOn(f.engine, "stopRun").mockImplementation(async (id) => f.engine.getRun(id)!);
-    const stopping = f.engine.updateChannel(f.channelId, { type: "stop" });
+    const root = f.posts()[0]!.seq;
+    const stopping = f.engine.updateChannel(f.channelId, type === "stop" ? { type } : { type, name: "claude" });
     await vi.waitFor(() => expect(stopped.mock.calls.flat()).toEqual([joining.run.id]));
     release();
     await Promise.all([posting, stopping]);
     await joining.finish("cancelled");
     await alone.finish();
+    if (type === "remove") {
+      expect(f.thread(root)).toHaveLength(2);
+      expect(f.thread(root)[1]).toMatchObject({ from: "capsule", text: "@claude was removed before answering." });
+    }
   });
 
   it("survives restart with A running, B queued by an agent, and C joined by the person (both unread and read, auto-continue off and on)", async () => {

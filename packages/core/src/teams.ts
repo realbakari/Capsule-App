@@ -336,10 +336,10 @@ export class Teams {
     }
   }
 
-  /** Wake and joined tags from `run` that were not already answered during `run`. */
-  private unansweredTags(team: Team, me: TeamMember, run: WakeRun): TeamMessage[] {
+  /** Wake and joined tags from `run`, and those in `joining`, that were not already answered during `run`. */
+  private unansweredTags(team: Team, me: TeamMember, run: WakeRun, joining: readonly number[] = []): TeamMessage[] {
     const isWake = Boolean(readWake(run.prompt));
-    const steeredSeqs = isChannel(team) && this.host.steeredWakes ? this.host.steeredWakes(me.sessionId, run.id).flatMap(wakeMessageSeqs) : [];
+    const steeredSeqs = [...joining, ...isChannel(team) && this.host.steeredWakes ? this.host.steeredWakes(me.sessionId, run.id).flatMap(wakeMessageSeqs) : []];
     if (!isWake && !steeredSeqs.length) return [];
     const promptSeqs = isWake && isChannel(team) ? wakeMessageSeqs(run.prompt) : [];
     // In a channel only the wake prompt's numbers and tags joined to this run count; keep fallbacks for team boards.
@@ -415,7 +415,7 @@ export class Teams {
     const run = this.host.latestRun(sessionId);
     const unanswered = isChannel(team) ? this.messagesAt(team.id, uniqueSorted([
       ...this.pendingTags(team, me),
-      ...(run && !run.completedAt ? this.unansweredTags(team, me, run).map((tag) => tag.seq) : []),
+      ...(run && !run.completedAt ? this.unansweredTags(team, me, run, this.host.activeSteerSeqs?.(sessionId)).map((tag) => tag.seq) : []),
     ])) : [];
     const members = team.members.filter((member) => member !== me);
     const over = !isChannel(team) && (team.members[0] === me || members.length < 2);
