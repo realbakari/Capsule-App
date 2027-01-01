@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { ChatMessage, MessageAttachment } from "@capsule/shared";
+import { shortName, type ChatMessage, type MessageAttachment } from "@capsule/shared";
 import { formatBytes } from "../../lib/process-metrics";
 import { useWorkspace } from "../../lib/workspace";
 import { FileIcon } from "../shell/icons";
@@ -46,9 +46,6 @@ function Attachment({ read, attachment, index, onOpen }: { read: ReadPicture; at
     {!preview && <span className="message-attachment-caption"><FileIcon size={13} /><span>{shortName(attachment.name)}</span><small>{unavailable ? "Preview unavailable" : formatBytes(attachment.size)}</small></span>}
   </button>{zoomed && <ImageZoomDialog src={zoomed} alt={attachment.name} onClose={() => setZoomed(undefined)} />}</>;
 }
-
-/** A long name without its middle. Its ending says what the file is, and often which version. */
-const shortName = (name: string) => name.length > 30 ? `${name.slice(0, 18).trimEnd()}…${name.slice(-10).trimStart()}` : name;
 
 /** Files that were sent. `id` names the message they are in, so another one is read anew. */
 export function SentFiles({ id, files, read, onOpen }: { id: string; files: readonly MessageAttachment[]; read: ReadPicture; onOpen: (path: string) => void }) {

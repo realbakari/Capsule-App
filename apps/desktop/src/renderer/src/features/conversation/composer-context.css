@@ -8,6 +8,8 @@
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
+  /* The chip's other button keeps its size. This one holds the label, and a long one is cut short. */
+  flex-shrink: 1;
   min-width: 0;
   width: auto;
   height: auto;

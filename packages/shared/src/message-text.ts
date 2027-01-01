@@ -21,3 +21,6 @@ export function trimMessage(text: string): string {
 export function answerBeforeSignOff<T extends { content: string }>(earlier: readonly T[], last: T | undefined): T | undefined {
   return last && last.content.length < 200 ? earlier.filter((reply) => reply.content.length > 600).at(-1) : undefined;
 }
+
+/** A long file name without its middle. Its ending says what the file is, and often which version. */
+export const shortName = (name: string) => name.length > 30 ? `${name.slice(0, 18).trimEnd()}…${name.slice(-10).trimStart()}` : name;

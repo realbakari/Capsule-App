@@ -50,7 +50,7 @@ import {
 import { ComposerMenu, detectTrigger, listedPath, matchesSpaced, spacedMention, type SuggestItem } from "./ComposerMenu";
 import { StashPanel } from "./StashPanel";
 import { ContextFullNotice, SecretNotice } from "./ComposerNotices";
-import { conversationTooLong, findSecrets, isAgentCommand, splitQuotes } from "@capsule/shared";
+import { conversationTooLong, findSecrets, isAgentCommand, shortName, splitQuotes } from "@capsule/shared";
 import { useNextStep } from "./use-next-step";
 import { useIssueMentions } from "./use-issue-mentions";
 import { stopReading } from "../../lib/read-aloud";
@@ -1475,7 +1475,7 @@ export function Composer({
                 ) : (
                   <FileIcon size={12} />
                 )}
-                {attachment.thumbnail ? null : <span>{attachment.name}</span>}
+                {attachment.thumbnail ? null : <span>{shortName(attachment.name)}</span>}
                 <button
                   type="button"
                   aria-label={`Remove ${attachment.name}`}

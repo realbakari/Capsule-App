@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { MessageAttachment } from "@capsule/shared";
+import { shortName, type MessageAttachment } from "@capsule/shared";
 import { pictureFileAsPng } from "../../lib/picture-export";
 import { useWorkspace } from "../../lib/workspace";
 import { FileIcon, XIcon } from "../shell/icons";
@@ -51,7 +51,7 @@ export function AttachedFiles({ files, label, disabled, onRemove }: { files: rea
     {files.map((file) => <span key={file.path} title={file.path} className={`composer-attachment${file.thumbnail ? " composer-attachment--image" : ""}`}>
       {file.thumbnail
         ? <button type="button" className="composer-attachment-open" aria-label={`Open ${file.name}`} title={`Open ${file.name}`} onClick={() => void openPath(file.path)}><img className="composer-attachment-thumb" src={file.thumbnail} alt="" /></button>
-        : <><FileIcon size={12} /><span>{file.name}</span></>}
+        : <><FileIcon size={12} /><span>{shortName(file.name)}</span></>}
       <button type="button" aria-label={`Remove ${file.name}`} disabled={disabled} onClick={() => onRemove(file.path)}><XIcon size={10} /></button>
     </span>)}
   </div>;

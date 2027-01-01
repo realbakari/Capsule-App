@@ -8499,6 +8499,8 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
   display: block;
   height: 4.5rem;
   width: auto;
+  /* Room for the remove mark on a picture much taller than it is wide. */
+  min-width: 3rem;
   max-width: 9rem;
   object-fit: cover;
 }

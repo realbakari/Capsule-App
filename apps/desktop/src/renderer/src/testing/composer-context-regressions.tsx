@@ -100,6 +100,13 @@ export async function runComposerContextRegressions(host: HTMLElement, base: Rec
     await until(() => field().value === "", "! command left the prompt");
     assert(attached.find((item) => item.context.kind === "command")!.text.includes("a.txt"), "Command output missing from attachment");
 
+    // A long label is cut short inside its chip and covers nothing beside it.
+    const long = `echo ${"long ".repeat(30)}`.trim();
+    type(`!${long}`);
+    key("Enter");
+    const wide = await until(() => document.querySelector(`[aria-label="Remove ${long} · exit 0"]`)?.parentElement, "long command attached");
+    assert(wide.querySelector("[aria-label^=Remove]")!.getBoundingClientRect().right <= wide.getBoundingClientRect().right + 1, "A long label ran out of its chip");
+
     type("/rev");
     await until(() => options().includes("/review"), "/ lists saved prompts");
     key("Enter");

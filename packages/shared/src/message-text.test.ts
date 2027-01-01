@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answerBeforeSignOff, ellipsis, isAgentCommand, trimMessage } from "./message-text.js";
+import { answerBeforeSignOff, ellipsis, isAgentCommand, shortName, trimMessage } from "./message-text.js";
 
 describe("what a message is", () => {
   it("tells a command from a path", () => {
@@ -18,6 +18,11 @@ describe("what a message is", () => {
     expect(trimMessage("\n \n    if (ready) {\n      go();\n    }\n\n")).toBe("    if (ready) {\n      go();\n    }");
     expect(trimMessage("   one line  ")).toBe("one line");
     expect(trimMessage(" \n ")).toBe("");
+  });
+
+  it("keeps the end of a long file name, which says what it is", () => {
+    expect(shortName("a-very-long-name-for-the-winter-readings-2026.csv")).toBe("a-very-long-name-f…s-2026.csv");
+    expect(shortName("readings.csv")).toBe("readings.csv");
   });
 
   it("finds the answer a short last line would hide", () => {

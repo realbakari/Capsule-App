@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { harnessDisplayName, joinDrafts, outgoing, quotePart, splitQuotes, type MessageAttachment, type QuickTaskApi, type QuickTaskGiven, type QuickTaskModel } from "@capsule/shared";
+import { harnessDisplayName, joinDrafts, outgoing, quotePart, shortName, splitQuotes, type MessageAttachment, type QuickTaskApi, type QuickTaskGiven, type QuickTaskModel } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
 import { Quotes, useQuoteRemoval } from "../conversation/Quotes";
 import { DictationButton, DictationNote, DictationRow, useDictation } from "../conversation/Dictation";
@@ -124,7 +124,7 @@ export function QuickTask({ api }: { api: QuickTaskApi }) {
         onChange={(event) => setMessage(head + event.target.value)}
         onKeyDown={quoteRemoval.onKey} />
       {files.length ? <ul className="qt-files" aria-label="Attached files">{files.map((file) => <li key={file.path}>
-        {file.thumbnail ? <img src={file.thumbnail} alt="" /> : <FileIcon size={14} />}<span title={file.path}>{file.name}</span>
+        {file.thumbnail ? <img src={file.thumbnail} alt="" /> : <FileIcon size={14} />}<span title={file.path}>{shortName(file.name)}</span>
         <button type="button" className="icon-btn" aria-label={`Remove ${file.name}`} onClick={() => setFiles(files.filter((item) => item !== file))}><XIcon size={11} /></button>
       </li>)}</ul> : null}
       {problem ? <p className="qt-problem" role="alert">{problem}</p> : null}
