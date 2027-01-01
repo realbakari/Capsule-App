@@ -36,6 +36,23 @@ An agent can still edit files and run commands under its conversation's permissi
 
 **Conversation control** is available on **This computer**. A browser on **This network** is always read-only, because the connection is not encrypted. For control from another device's browser, run a trusted HTTPS proxy or private tunnel on this computer, then enter its address in **HTTPS address**.
 
+## Work on another computer over SSH
+
+If you can already sign in to another computer with SSH, you can run agents there from your own browser. Capsule must be open on that computer.
+
+1. On the other computer, open **Settings → Devices & access**. Set **Who can reach it** to **This computer** and **Browser link permission** to **Conversation control**.
+2. Note the number at the end of **Address**, such as `52961`.
+3. On your own computer, run this with that number and your own sign-in, and leave it running:
+
+   ```bash
+   ssh -N -L 52961:127.0.0.1:52961 you@other-computer
+   ```
+
+4. On the other computer, choose **Create link** and send the link to yourself privately.
+5. Open the link in a browser on your own computer within five minutes.
+
+Use the same number on both sides, or the page refuses to connect. Capsule keeps its number after a restart unless another app has taken it. The agents, files and Git on that page are the other computer's. SSH encrypts the connection, and closing it ends your access until you run the command again.
+
 ## Use the web app at cpcl.dev
 
 The web app is the same workspace, opened from cpcl.dev instead of from your computer's address. It is off until you turn it on.
