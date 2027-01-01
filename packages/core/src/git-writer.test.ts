@@ -92,7 +92,8 @@ it("writes one at a time, and stops when told", async () => {
   ask.mockImplementation((_id, { signal }) => new Promise((_, reject) => signal!.addEventListener("abort", () => reject(new Error("Stopped.")))));
   const first = writer.write(place, { kind: "commit", scope: { paths: ["src/a.ts"] } });
   await expect(writer.write(place, { kind: "commit", scope: { paths: ["src/a.ts"] } })).rejects.toThrow("already being written");
-  await vi.waitFor(() => expect(ask).toHaveBeenCalled());
+  // Git runs several times before the agent is asked, which takes over a second on a busy computer.
+  await vi.waitFor(() => expect(ask).toHaveBeenCalled(), { timeout: 10_000 });
   writer.cancel(root, "pull-request");
   writer.cancel(root, "commit");
   await expect(first).rejects.toThrow("Stopped.");

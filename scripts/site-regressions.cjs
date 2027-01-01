@@ -101,8 +101,11 @@ app.whenReady().then(async () => {
       assert.equal(await evaluate(`${menu}.open && ${menu}.querySelector('a[href="/docs"]').offsetParent !== null`), true);
       await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
       assert.equal(await evaluate(`!${menu}.open && document.activeElement === ${menu}.querySelector("summary")`), true, "Escape left the menu open, or lost the focus");
+      // This asks where the link leads. How smoothly the page gets there took a hosted Mac over twenty seconds.
+      await set({ "prefers-reduced-motion": "reduce" });
       await evaluate("document.querySelector('.site-header-download').click()");
       await waitFor("location.hash === '#download' && document.querySelector('#download').getBoundingClientRect().top < innerHeight");
+      await set({ "prefers-reduced-motion": "no-preference" });
 
       await evaluate("document.querySelector('.site-source summary').click()");
       await fits("The build command");
