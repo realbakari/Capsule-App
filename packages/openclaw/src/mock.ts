@@ -42,6 +42,8 @@ export class MockAgentRuntime implements AgentRuntime {
   private readonly sessions = new Map<string, Session>();
   private readonly approvals = new Map<string, ApprovalRequest>();
   private workspace?: string;
+  /** Settles once no turn is reading the project folder. */
+  private reading: Promise<unknown> = Promise.resolve();
   /** Stopped goal runs, so their steps end with them. */
   private readonly cancelled = new Set<string>();
   private readonly failedOnce = new Set<string>();
@@ -54,8 +56,11 @@ export class MockAgentRuntime implements AgentRuntime {
     this.connected = true;
   }
 
+  /** Turns go on, but none reads the project folder any more: that runs Git there, and the folder may be about to go. */
   async disconnect(): Promise<void> {
     this.connected = false;
+    this.workspace = undefined;
+    await this.reading;
   }
 
   async getStatus(): Promise<RuntimeStatus> {
@@ -360,15 +365,18 @@ export class MockAgentRuntime implements AgentRuntime {
     if (!this.workspace) {
       return "No project folder is open, so Capsule is not reading any files.";
     }
+    const workspace = this.workspace;
     // The folder can be moved or deleted while a turn runs, which must not end the run without an answer.
-    const entries = await new FilesystemAdapter(this.workspace).search("", 20).catch(() => []);
+    const listing = new FilesystemAdapter(workspace).search("", 20).catch(() => []);
+    this.reading = Promise.all([this.reading, listing]);
+    const entries = await listing;
     if (entries.length === 0) {
-      return `Project folder: ${this.workspace}\nThe folder is empty or unreadable from Capsule.`;
+      return `Project folder: ${workspace}\nThe folder is empty or unreadable from Capsule.`;
     }
     const lines = entries
       .slice(0, 16)
       .map((entry) => `- ${entry.path}${entry.type === "directory" ? "/" : ""}`);
-    return [`Project folder: ${this.workspace}`, "Files Capsule can see:", ...lines].join("\n");
+    return [`Project folder: ${workspace}`, "Files Capsule can see:", ...lines].join("\n");
   }
 
   private async finishSuccess(

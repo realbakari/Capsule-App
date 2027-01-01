@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { FilesystemAdapter } from "@capsule/filesystem";
 import { MockAgentRuntime } from "./mock.js";
 
 function waitFor(
@@ -23,6 +24,8 @@ function waitFor(
     });
   });
 }
+
+afterEach(() => { vi.restoreAllMocks(); });
 
 describe("MockAgentRuntime", () => {
   it("reports cancellation through the lifecycle channel", async () => {
@@ -74,6 +77,29 @@ describe("MockAgentRuntime", () => {
     const run = await runtime.sendMessage({ sessionId: session.id, content: "Review this repo." });
     const completed = await waitFor(runtime, run.id, "lifecycle");
     expect(String(completed.data?.output)).toContain("empty or unreadable");
+  });
+
+  // Reading the folder runs Git in it, and Windows cannot delete a folder that a program still runs in.
+  it("leaves the project folder alone once disconnected", async () => {
+    const search = FilesystemAdapter.prototype.search;
+    let reading = 0;
+    const read = vi.spyOn(FilesystemAdapter.prototype, "search").mockImplementation(async function (this: FilesystemAdapter, ...args) {
+      reading++;
+      try { return await search.apply(this, args); } finally { reading--; }
+    });
+    const runtime = new MockAgentRuntime();
+    runtime.setWorkspace(mkdtempSync(path.join(tmpdir(), "capsule-mock-stop-")));
+    await runtime.connect();
+    const session = await runtime.createSession({ projectId: "proj_1" });
+    await runtime.sendMessage({ sessionId: session.id, content: "Review this repo." });
+    await vi.waitFor(() => expect(read).toHaveBeenCalledOnce(), { interval: 1 });
+    const late = await runtime.sendMessage({ sessionId: session.id, content: "And this." });
+    const ended = waitFor(runtime, late.id, "lifecycle");
+    expect(reading).toBe(1);
+    await runtime.disconnect();
+    expect(reading).toBe(0);
+    await ended;
+    expect(read).toHaveBeenCalledOnce();
   });
 
   it("keeps a task list during [work], and finishes it", async () => {
