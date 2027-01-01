@@ -60,12 +60,15 @@ it("tells search engines about every page once, at the address the site is serve
     }
   }
   // The host answers only the addresses it is told about, so a page it was not told about is a 404 there and nowhere else.
-  const rewrites = JSON.parse(await readFile("apps/desktop/vercel.json", "utf8")).rewrites.map((rule) => ({ ...rule, source: new RegExp(`^${rule.source.replace(/:\w+\(/g, "(")}$`) }));
-  const hosted = rewrites.filter((rule) => !rule.has).map(({ source }) => source);
+  const host = JSON.parse(await readFile("apps/desktop/vercel.json", "utf8"));
+  const match = ({ source }) => new RegExp(`^${source.replace(/:\w+\(/g, "(")}$`);
+  const hosted = host.rewrites.map(match);
   expect(listed.map((address) => new URL(address).pathname).filter((address) => address !== "/" && !hosted.some((source) => source.test(address)))).toEqual([]);
-  // Whoever asks for Markdown at a page's own address gets the file beside it. The home page is a file already, so it is sent on.
-  const asked = rewrites.find((rule) => rule.has);
-  for (const address of listed.map((item) => new URL(item).pathname).filter((item) => item !== "/")) expect(address.replace(asked.source, asked.destination)).toBe(`${address}.md`);
+  // Whoever asks for Markdown at a page's own address is sent to its copy. The host reads a rewrite only after it has looked for a file, and every page is one.
+  const asked = host.redirects.filter((rule) => rule.has);
+  const sent = (address) => { const rule = asked.find((item) => match(item).test(address)); return rule && address.replace(match(rule), rule.destination); };
+  for (const { pathname } of listed.map((address) => new URL(address))) expect(sent(pathname)).toBe(pathname === "/" ? "/index.md" : `${pathname}.md`);
+  for (const address of ["/app", "/docs/review.md", "/llms.txt"]) expect(sent(address), address).toBeUndefined();
   expect(await read("404.html")).toContain('name="robots" content="noindex"');
 });
 

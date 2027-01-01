@@ -57,8 +57,9 @@ web app is copied from the desktop renderer, so the whole script runs after
   - `llms.txt`, the list of those files with what a model needs to know first, and
     `llms-full.txt`, all of them in one.
   - `updates.xml`, the changelog as RSS, `sitemap.xml` and `robots.txt`.
-- A request for a page with `Accept: text/markdown` gets its Markdown at the same
-  address. `vercel.json` does this, so it works on the host and not in a local build.
+- A request for a page with `Accept: text/markdown` is redirected to its Markdown.
+  `vercel.json` does this, so it works on the host and not in a local build. It has to
+  be a redirect: the host reads a rewrite only when no file answers, and a page is one.
   Text copies are `noindex`, so a search finds the page.
 - The build also writes the search index of the guides and `404.html`.
 - `sitemap.xml` gives a date only to the home page and the changelog, which change with

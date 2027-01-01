@@ -6,7 +6,8 @@
     { "source": "/about", "destination": "/", "permanent": true },
     { "source": "/roadmap", "destination": "/updates", "permanent": true },
     { "source": "/resources", "destination": "/docs", "permanent": true },
-    { "source": "/", "has": [{ "type": "header", "key": "accept", "value": ".*text/markdown.*" }], "destination": "/index.md", "permanent": false }
+    { "source": "/", "has": [{ "type": "header", "key": "accept", "value": ".*text/markdown.*" }], "destination": "/index.md", "permanent": false },
+    { "source": "/((?!app$)(?:docs/|use/)?[a-z0-9-]+)", "has": [{ "type": "header", "key": "accept", "value": ".*text/markdown.*" }], "destination": "/$1.md", "permanent": false }
   ],
   "headers": [
     {
@@ -26,7 +27,6 @@
   ],
   "rewrites": [
     { "source": "/app", "destination": "/app/index.html" },
-    { "source": "/((?:docs/|use/)?[a-z0-9-]+)", "has": [{ "type": "header", "key": "accept", "value": ".*text/markdown.*" }], "destination": "/$1.md" },
     { "source": "/use/:slug([a-z0-9-]+)", "destination": "/use/:slug/index.html" },
     { "source": "/docs", "destination": "/docs/index.html" },
     { "source": "/docs/:slug([a-z0-9-]+)", "destination": "/docs/:slug/index.html" },
