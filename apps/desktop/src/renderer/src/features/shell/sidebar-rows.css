@@ -81,7 +81,7 @@
 .sidebar .thread-row.thread-ask .thread-quick-actions { top: 0.375rem; right: 0.5rem; transform: none; }
 .sidebar .thread-row.thread-ask:is(:hover, :focus-within, [data-menu-open]) .thread-title { margin-right: 0; }
 .thread-status.done { color: var(--green); }
-.sidebar .sidebar-shelves { margin-top: 0.5rem; padding-top: 0.375rem; border-top: 1px solid var(--border-color); }
+.sidebar .sidebar-shelves:not(:empty) { margin-top: 0.5rem; padding-top: 0.375rem; border-top: 1px solid var(--border-color); }
 .sidebar .sidebar-shelves .sidebar-shelf-toggle { padding-left: var(--sidebar-row-inset); }
 @media (hover: none) { .sidebar .thread-row.thread-quiet { min-height: 2.75rem; } }
 

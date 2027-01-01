@@ -87,7 +87,7 @@ export function SnoozeDialog() {
             <button key={preset.id} type="button" className="snooze-preset" onClick={() => choose(preset.at)}>
               <kbd>{index + 1}</kbd>
               <span>{preset.label}</span>
-              <span className="snooze-preset-time">{formatWakeTime(preset.at.toISOString(), new Date(), settings?.timeFormat)}</span>
+              <span className="snooze-preset-time">{formatWakeTime(preset.at.toISOString(), new Date(), settings?.timeFormat, true)}</span>
             </button>
           ))}
         </div>

@@ -1196,7 +1196,7 @@ export function Sidebar() {
             {!isOpen && liveKind === "unread" ? <span className="thread-unread-dot" aria-hidden />
             : !isOpen && liveKind ? (
               <span className={`thread-status ${liveKind === "working" ? "working" : liveKind === "approval" ? "approval" : "failed"}`}>
-                {liveKind === "working" ? "Working" : liveKind === "approval" ? "Approval" : "Failed"}
+                {liveKind === "working" ? "Working" : liveKind === "approval" ? "Needs you" : "Failed"}
               </span>
             ) : null}
             {!isOpen && threads.length > 0 ? (
@@ -1473,9 +1473,11 @@ export function Sidebar() {
             const hidden = group.threads.length - visible.length;
             const toggle = () => toggleFold(foldKey, expanded, () => setExpandedGroups((current) => toggled(current, group.id)));
             return <section className="sidebar-status-group" key={group.id} aria-label={group.label}>
-              <h3 className="session-label">{group.label}<span>{group.threads.length}</span></h3>
+              {SHELF_GROUPS.has(group.id) ? <button type="button" className="sidebar-shelf-toggle" aria-expanded={expanded} onClick={toggle}>
+                {group.label}<span className="shelf-count">{group.threads.length}</span><ChevronDownIcon size={12} />
+              </button> : <h3 className="session-label">{group.label}<span>{group.threads.length}</span></h3>}
               {visible.map((session) => renderThread(session))}
-              {SHELF_GROUPS.has(group.id) ? <button type="button" className="show-more" aria-expanded={expanded} onClick={toggle}>{expanded ? "Hide" : `Show ${group.label.toLowerCase()}`}</button> : hidden > 0 || (expanded && group.threads.length > STATUS_THREAD_PREVIEW) ? <ShowMore label={hidden > 0 ? `Show ${hidden} more` : "Show fewer"} unread={unreadBeyond(group.threads, visible)} onClick={toggle} /> : null}
+              {SHELF_GROUPS.has(group.id) ? null : hidden > 0 || (expanded && group.threads.length > STATUS_THREAD_PREVIEW) ? <ShowMore label={hidden > 0 ? `Show ${hidden} more` : "Show fewer"} unread={unreadBeyond(group.threads, visible)} onClick={toggle} /> : null}
             </section>;
           })}
           {ready && projects.length > 0 && statusGroups.length === 0 && !messagesMatch && (nothingFound ? <div className="sidebar-empty">{nothingFound}</div> : <NoConversations onNew={readOnlyPeer ? undefined : () => void createTask()} />)}

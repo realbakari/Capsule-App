@@ -38,7 +38,7 @@ export function afterThread(waiting: readonly Session[], openId: string | undefi
   return next?.id === openId ? undefined : next;
 }
 
-/** `compact` drops "Tomorrow" for its weekday, for a sidebar row's narrow meta column. */
+/** When a conversation wakes, to read after "until". `compact` gives the weekday for "tomorrow", to stand on its own. */
 export function formatWakeTime(iso: string, now = new Date(), timeFormat?: "system" | "12h" | "24h", compact = false): string {
   const at = new Date(iso);
   const hour12 = timeFormat === "12h" ? true : timeFormat === "24h" ? false : undefined;
@@ -46,7 +46,7 @@ export function formatWakeTime(iso: string, now = new Date(), timeFormat?: "syst
   if (at.toDateString() === now.toDateString()) return time;
   const tomorrow = new Date(now);
   tomorrow.setDate(now.getDate() + 1);
-  if (!compact && at.toDateString() === tomorrow.toDateString()) return `Tomorrow ${time}`;
+  if (!compact && at.toDateString() === tomorrow.toDateString()) return `tomorrow ${time}`;
   const withinWeek = at.getTime() - now.getTime() < 6 * 86_400_000;
   const day = at.toLocaleDateString(undefined, withinWeek ? { weekday: "short" } : { month: "short", day: "numeric" });
   return `${day} ${time}`;

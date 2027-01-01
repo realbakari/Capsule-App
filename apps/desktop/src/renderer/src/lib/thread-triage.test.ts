@@ -46,6 +46,6 @@ describe("wake times", () => {
   it("names the day only when it is not today", () => {
     const now = new Date(2026, 10, 14, 10, 0);
     expect(formatWakeTime(new Date(2026, 10, 14, 18, 0).toISOString(), now, "24h")).toBe("18:00");
-    expect(formatWakeTime(new Date(2026, 10, 15, 9, 0).toISOString(), now, "24h")).toBe("Tomorrow 09:00");
+    expect(formatWakeTime(new Date(2026, 10, 15, 9, 0).toISOString(), now, "24h")).toBe("tomorrow 09:00");
   });
 });
