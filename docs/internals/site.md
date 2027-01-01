@@ -70,6 +70,9 @@ web app is copied from the desktop renderer, so the whole script runs after
   An inline script added anywhere else does not run. The home page also allows
   Google Tag Manager and Analytics. A Custom HTML tag or Custom JavaScript variable
   made in Tag Manager is refused.
+- `downloads.yml` writes GitHub's totals to the `stats` branch each day, with a chart.
+  GitHub keeps only the current number, so a day that is missed cannot be filled in.
+  The Windows number includes updates, because the updater fetches the installer.
 - `share/` holds what a shared link shows, each 1200 by 630: the home page, the guides,
   and one for each page under `/use`. Each is the page's headline over its picture, in
   dark. Take one again when either changes.

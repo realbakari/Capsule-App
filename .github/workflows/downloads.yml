@@ -1,0 +1,46 @@
+name: Download totals
+
+# GitHub shows how often each file was downloaded until now, and keeps no
+# history. This writes the totals down once a day, on the `stats` branch.
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+# Pushing the `stats` branch needs a token that can write. So nothing here runs
+# code from outside the repository, apart from GitHub's own checkout.
+permissions:
+  contents: write
+
+concurrency:
+  group: downloads
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        # Unlike the default, this stops when the first command of a pipe fails.
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Open the stats branch, or begin it
+        run: |
+          if [ -n "$(git ls-remote origin refs/heads/stats)" ]; then
+            git fetch origin stats
+            git worktree add -B stats stats FETCH_HEAD
+          else
+            git worktree add --orphan -b stats stats
+          fi
+      - name: Write down today's totals
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | node scripts/record-downloads.mjs stats
+      - name: Push them
+        working-directory: stats
+        run: |
+          git add .
+          git diff --cached --quiet && exit 0
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Download totals, $(date -u +%F)"
+          git push origin stats
