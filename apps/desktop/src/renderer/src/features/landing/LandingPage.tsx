@@ -25,7 +25,7 @@ export function LandingPage() {
   return <SiteShell current="/">
     <section className="site-hero" aria-labelledby="site-title">
       <h1 id="site-title">Put every coding agent to work</h1>
-      <p>Capsule runs Claude Code, Codex, Antigravity CLI and nine more on the plans you already pay for. Start a task with one, finish it with another, and read every change before you merge it.</p>
+      <p>Capsule runs Claude Code, Codex, Antigravity CLI and nine more on the plans you already pay for. Put them in one channel, where they hand each other work and ask you when the decision is yours.</p>
       <div className="site-cta">
         <a className="site-btn site-btn-primary" href={MAC_DOWNLOAD} data-windows={WINDOWS_DOWNLOAD}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M8 1v10m-4-4 4 4 4-4M2 12v2h12v-2" /></svg><span>Download for macOS</span></a>
         <a className="site-btn site-btn-secondary" href="/docs/quickstart">Quickstart<Arrow /></a>
@@ -42,7 +42,7 @@ export function LandingPage() {
       <ul>{AGENTS.map(({ id, name }) => <li key={id}><AgentGlyph id={id} name={name} size={18} />{name}</li>)}</ul>
     </section>
 
-    <Scenes ids={["switch", "compare", "team", "review"]} />
+    <Scenes ids={["channel", "switch", "compare", "review"]} />
 
     <section className="site-section" aria-labelledby="jobs-title">
       <div className="site-section-head"><h2 id="jobs-title">Work worth handing over</h2></div>

@@ -4,6 +4,7 @@
  */
 import type { Act } from "../stage/act";
 import type { BoardState } from "./BoardScene";
+import { ASK, type ChannelState } from "./ChannelScene";
 import type { CompareState } from "./CompareScene";
 import { BRANCHES, MERGE, NOTHING, type FlowState, type Leg } from "./FlowScene";
 import type { TeamState } from "./TeamScene";
@@ -104,6 +105,33 @@ export async function flow(act: Act<FlowState>) {
     for (let step = MERGE; step >= 0; step -= 1) { await go(step, "none"); await act.wait(80); }
     await act.wait(260);
   }
+}
+
+export async function channel(act: Act<ChannelState>) {
+  act.beat("ask");
+  act.place({ at: "send", x: -1.5, y: -3 });
+  await act.wait(600);
+  await act.type("draft", ASK, 22);
+  await act.wait(250);
+  await act.click("send");
+  await act.set({ sent: true, draft: "" });
+  act.rest();
+  await act.wait(600);
+  act.beat("work");
+  await act.set({ claude: "working" });
+  await act.wait(1900);
+  await act.set({ claude: "done" });
+  await act.wait(1000);
+  act.beat("hand over");
+  await act.set({ handed: true });
+  await act.wait(900);
+  await act.set({ codex: "working" });
+  await act.wait(1900);
+  await act.set({ codex: "done" });
+  await act.wait(1500);
+  act.beat("your call");
+  await act.set({ asked: true });
+  await act.wait(1800);
 }
 
 export async function team(act: Act<TeamState>) {

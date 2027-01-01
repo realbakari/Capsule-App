@@ -44,7 +44,6 @@ const MORE = [
   { title: "Automations", text: "Send a prompt or a command on a schedule. Each run starts a new conversation.", file: "automations.md" },
   { title: "Skills", text: "Attach written instructions to a message so the agent follows them.", file: "skills.md" },
   { title: "Commands and hooks", text: "Save prompts as commands, and run scripts when something happens in a conversation.", file: "commands.md" },
-  { title: "Channels", text: "Work with several agents in one place, across projects, for as long as you need.", file: "channels.md" },
   { title: "Simulator", text: "Run your iOS app in Simulator beside the conversation. Needs a Mac with Xcode.", file: "simulator.md" },
   { title: "Paired browsers", text: "Follow a conversation from another browser. It is read-only until you allow replies.", file: "reading-from-another-device.md" },
   { title: "Settings files", text: "Keep project settings in Git and your own on your computer.", file: "settings-files.md" },
@@ -52,7 +51,7 @@ const MORE = [
 
 function Features() {
   return <>
-    <Scenes ids={["switch", "compare", "team", "review", "board", "phone"]} detailed />
+    <Scenes ids={["channel", "switch", "compare", "team", "review", "board", "phone"]} detailed />
     <section className="site-section" aria-labelledby="features-more">
       <div className="site-section-head"><h2 id="features-more">Also in Capsule</h2></div>
       <ul className="site-more">{MORE.map((item) => <li key={item.file}><a href={guidePath(item.file)}><strong>{item.title}<Arrow /></strong><span>{item.text}</span></a></li>)}</ul>

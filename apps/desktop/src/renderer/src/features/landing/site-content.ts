@@ -85,10 +85,10 @@ export const THEME_KEY = "capsule.site-theme";
  */
 export const HOME = {
   search: "Capsule: run Claude Code, Codex and Antigravity in one app",
-  description: "Put every coding agent to work in one free, open source app. Start a task with Claude Code, finish it with Codex, compare their work and review each change.",
+  description: "A free, open source desktop app where Claude Code, Codex and other coding agents work in one channel, hand each other tasks and ask you to decide.",
 };
 export const PUBLIC_PAGES = [
-  { slug: "features", title: "Features", search: "Features: switch, compare and review coding agents · Capsule", description: "Switch agents halfway through a task, compare two on the same one, and review what they wrote before you merge it." },
+  { slug: "features", title: "Features", search: "Features: channels, switching, comparing and review · Capsule", description: "Put agents in a channel, switch between them halfway through a task, compare two on the same one, and review what they wrote before you merge it." },
   { slug: "updates", title: "Changelog", search: "Changelog · Capsule", description: "What changed in each release of Capsule, with downloads and checksums." },
   { slug: "faq", title: "Questions", search: "Questions about accounts, cost, privacy and platforms · Capsule", description: "What Capsule costs, which agent accounts it uses, where your code and conversations go, and what it runs on." },
   { slug: "support", title: "Support", search: "Support · Capsule", description: "Get help, report a bug, or report a security issue in private." },

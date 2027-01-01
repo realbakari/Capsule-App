@@ -147,7 +147,7 @@ app.whenReady().then(async () => {
       // One that ends can be replayed.
       await open("/features");
       await waitFor(`${scene("the board")}`);
-      assert.equal(await evaluate("document.querySelectorAll('[data-scene]').length"), 6);
+      assert.equal(await evaluate("document.querySelectorAll('[data-scene]').length"), 7);
       await center("the board");
       await waitFor(`${scene("the board")}.dataset.phase === "done"`, 14_000);
       assert.match(await evaluate(`${scene("the board")}.querySelector(".stage-control").textContent`), /Replay/);

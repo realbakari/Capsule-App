@@ -15,6 +15,12 @@ interface SceneSection {
 
 const SECTIONS: readonly SceneSection[] = [
   {
+    id: "channel", title: "Put them in a channel. They hand each other work.", wide: true,
+    text: "Name an agent and it starts. It can pass a task to another, have its work checked, and write @you when the decision is yours.",
+    points: ["Up to eight agents from different makers, each in its own project.", "See who has each task, what they changed, and who is working now.", "After 20 turns among themselves, they stop and wait for you."],
+    guide: { file: "channels.md", label: "Channels" },
+  },
+  {
     id: "switch", title: "Hit a limit? Let another agent finish.", wide: true,
     text: "Pick a different agent in the message box and keep going. It gets your messages and the replies so far, and works on the same files.",
     points: ["Change the agent, the model or the effort between any two turns.", "Or have Capsule send the message again when the limit resets.", "See how much of your Claude Code and Codex limits you have used."],

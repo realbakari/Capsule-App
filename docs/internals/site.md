@@ -20,7 +20,7 @@ and agent marks, and nothing else from the renderer.
 
 | Address | Page |
 | --- | --- |
-| `/` | Home, with six animated scenes |
+| `/` | Home, with six animated scenes, channels first |
 | `/features`, `/updates`, `/faq`, `/support` | Marketing pages |
 | `/use/<name>` | Answers to a search, such as how to run agents in parallel |
 | `/privacy`, `/security`, `/terms` | Policies |
@@ -83,10 +83,11 @@ web app is copied from the desktop renderer, so the whole script runs after
 
 ## The animated scenes
 
-`scenes/` holds eight. The home page has a request through to a
-pull request, twelve agents on one branch, another agent taking over at a limit, two agents compared, a team on
-one goal, and a review note that becomes a fix. `/features` drops the first two and
-adds the board and an approval on an iPhone. `stage/` is the player, under its own
+`scenes/` holds nine. The home page has a request through to a pull request, twelve
+agents on one branch, a channel where agents hand over work, another agent taking
+over at a limit, two agents compared, and a review note that becomes a fix.
+`/features` drops the first two and adds a team, the board and an approval on an
+iPhone. `stage/` is the player, under its own
 MIT licence.
 
 - **A scene shows only what the app does.** Its labels and order match the real
