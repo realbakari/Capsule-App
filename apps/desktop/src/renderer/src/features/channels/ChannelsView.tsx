@@ -96,16 +96,16 @@ function OpenChannel({ view }: { view: ChannelView }) {
   const [opened, setOpened] = useState<ReadonlySet<number>>(new Set());
   useBoardReads(() => api.readChannel(id, limit), (value) => { setPage(value); setError(undefined); }, limit, (reason) => setError(formatUserError(reason)));
 
+  const posts = page?.posts ?? [];
+  const { feed, left, toEnd } = useFollowedEnd(posts.at(-1)?.seq);
   useEffect(() => {
-    if (!writable || !unread || !page) return undefined;
+    if (!writable || !unread || !page || left !== undefined) return undefined;
     const seen = () => { if (!document.hidden) void apply(id, { type: "seen" }); };
     seen();
     document.addEventListener("visibilitychange", seen);
     return () => document.removeEventListener("visibilitychange", seen);
-  }, [writable, unread, Boolean(page), id, apply]);
+  }, [writable, unread, Boolean(page), left, id, apply]);
 
-  const posts = page?.posts ?? [];
-  const { feed, left, toEnd } = useFollowedEnd(posts.at(-1)?.seq);
   const work = useChannelWork(view);
   /* Older messages are put above; what was being read stays where it is. */
   const height = useRef<number>(undefined);

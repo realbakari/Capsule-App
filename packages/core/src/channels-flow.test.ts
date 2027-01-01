@@ -430,6 +430,19 @@ describe("channels", { timeout: 60_000 }, () => {
     expect(await engine.updateChannel(channel.id, { type: "seen" })).toMatchObject({ unread: 0, asked: 0 });
   });
 
+  it("keeps a question unread when the person writes elsewhere in the channel", async () => {
+    const { engine, channel, claude, say, posts } = await open();
+    await say("Notes on the title");
+    await engine.updateChannel(channel.id, { type: "seen" });
+    await engine.callTeamTool(claude, "channel_post", { text: "@you is the title right?", reply_to: posts()[0]!.seq });
+    await say("Something else");
+    expect(engine.listChannels()[0]).toMatchObject({ unread: 1, asked: 1 });
+    expect(await engine.updateChannel(channel.id, { type: "seen" })).toMatchObject({ unread: 0, asked: 0 });
+    // The person's own message is never news to them.
+    await say("And another thing");
+    expect(engine.listChannels()[0]).toMatchObject({ unread: 0, asked: 0 });
+  });
+
   it("stays when a project or a conversation goes, and after a restart", async () => {
     const { engine, api, channel, claude, codex, say, reopen } = await open();
     await say("@all hello");

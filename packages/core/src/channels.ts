@@ -224,9 +224,7 @@ export class Channels {
     const thread = op.replyTo === undefined ? undefined : this.root(channel, op.replyTo);
     if (op.replyTo !== undefined && !thread) throw new Error("The message you are answering no longer exists.");
     const to = channelRecipients(op.text, channel, thread ? this.host.thread(channel.id, thread) : []);
-    const message = this.teams.say(channel, op.text, to, { thread, ...(op.task ? { task: newTask(to) } : {}) });
-    // Their own words are not news to them, nor what they were answering.
-    if (!thread) this.teams.save({ ...this.require(channel.id), seenTo: message.seq });
+    this.teams.say(channel, op.text, to, { thread, ...(op.task ? { task: newTask(to) } : {}) });
   }
 
   private setTask(channel: Channel, seq: number, state: TeamTask["state"]): void {

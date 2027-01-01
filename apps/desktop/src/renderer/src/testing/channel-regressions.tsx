@@ -96,7 +96,7 @@ function fixture(more: { empty?: boolean; none?: boolean; /** How many requests 
     setView: (view: string) => calls.push(`view:${view}`), setProjectId: (_project: string, id: string) => calls.push(`open:${id}`), openInspector: (tab: string) => calls.push(`inspect:${tab}`),
     setConfirm: (confirm?: { title: string; onConfirm: () => void }) => { if (confirm) { calls.push(`confirm:${confirm.title}`); confirm.onConfirm(); } },
   };
-  return { workspace, ops, created, calls, change, refuse: (why?: string) => { refuse = why; }, hear: (from: string, text: string) => { messages.push(say(from, text, 0)); change(); }, view: () => view };
+  return { workspace, ops, created, calls, change, refuse: (why?: string) => { refuse = why; }, hear: (from: string, text: string) => { messages.push(say(from, text, 0)); place({ ...view, unread: view.unread + 1 }); change(); }, view: () => view };
 }
 
 const click = (scope: ParentNode, label: string) => {
@@ -190,9 +190,12 @@ export async function runChannelRegressions(host: HTMLElement) {
     feed.style.maxHeight = "12rem"; await until(() => feed.scrollHeight - feed.scrollTop - feed.clientHeight < 2, "The feed did not keep its end in view");
     assert(!host.querySelector(".channel-latest"), "The end is offered to someone who is there");
     feed.scrollTop = 0; await until(() => host.querySelector(".channel-latest")?.textContent === "Latest", "There is no way back to the end");
+    const told = () => live.ops.filter((op) => op.type === "seen").length, before = told();
     live.hear("codex", "Down to 11 seconds."); await until(() => host.querySelector(".channel-latest")?.textContent === "1 new", "What came meanwhile is not counted");
     assert(feed.scrollTop === 0, "A message moved what was being read");
+    await settle(); assert(told() === before, "A message below what is on screen was marked read");
     click(host, "1 new"); await until(() => !host.querySelector(".channel-latest") && feed.scrollHeight - feed.scrollTop - feed.clientHeight < 2, "The end was not reached");
+    await until(() => told() > before, "Going to the end did not mark the message read");
     feed.style.maxHeight = "";
 
     // A number leads to the message it names, in its thread.

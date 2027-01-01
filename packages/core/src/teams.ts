@@ -166,12 +166,11 @@ export class Teams {
   }
 
   /** The person speaks. Writing to a board that stands still lets it go on, but does not start again what they stopped. */
-  say(team: Team, text: string, to: string[], more?: MessagePlace): TeamMessage {
+  say(team: Team, text: string, to: string[], more?: MessagePlace): void {
     const missed = team.paused && !team.stopped ? this.missed(team) : [];
     this.save(this.cleared(team));
     const { message } = this.post(team.id, "you", text, to, more);
     this.tell(team.id, this.wake(team.id, missed.filter((name) => !to.includes(name)), true), message.thread);
-    return message;
   }
 
   resume(team: Team): void {

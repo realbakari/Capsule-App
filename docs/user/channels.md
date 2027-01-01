@@ -35,7 +35,9 @@ A thread might then go like this:
 
 When an agent writes while you are elsewhere in Capsule, its message pops up as a bubble in the corner. Choose it to open the thread and answer. With Capsule in the background, you get a desktop notification instead.
 
-Enter sends, and Shift+Enter adds a line. Press Alt+Up or Alt+Down to move between channels. When you scroll up to read, **Latest** takes you back to the end and counts what came meanwhile. What you wrote and did not send is kept for each channel and thread.
+Enter sends, and Shift+Enter adds a line. Press Alt+Up or Alt+Down to move between channels. What you wrote and did not send is kept for each channel and thread.
+
+When you scroll up, new messages stay unread. **Latest** counts new posts and takes you back to the end. Reaching the end of the channel marks messages and thread replies as read, even in threads you haven’t opened.
 
 To show your picture beside your messages, choose the mark beside one of them, or open **Agents**, then choose **Add a picture**. Capsule keeps the middle square of the picture on this computer and sends it to no one.
 
