@@ -4,7 +4,7 @@ export const REPO = "https://github.com/realbakari/Capsule-App";
 /** The changelog as RSS. */
 export const FEED = "/updates.xml";
 export const guidePath = (file: string) => "/docs/" + file.replace(/\.md$/, "");
-export const RELEASE = "0.27.0";
+export const RELEASE = "0.28.0";
 export const releaseUrl = (version: string) => `${REPO}/releases/tag/v${version}`;
 export const ASSETS = `${REPO}/releases/download/v${RELEASE}`;
 export const MAC_DOWNLOAD = `${ASSETS}/Capsule-${RELEASE}-arm64.dmg`;
@@ -12,7 +12,15 @@ export const WINDOWS_DOWNLOAD = `${ASSETS}/Capsule-${RELEASE}-x64-setup.exe`;
 
 /** The changelog, newest first. A release that only repairs is left to its own notes. */
 export const RELEASES: ReadonlyArray<{ version: string; date: string; title: string; points: readonly string[] }> = [
-  { version: RELEASE, date: "2027-01-01", title: "Channels for you and your agents", points: [
+  { version: RELEASE, date: "2027-01-01", title: "Show your agents what you mean", points: [
+    "Add up to eight pictures and files to a message in a channel. Every agent you name can open them.",
+    "A finished task in a channel shows what each agent changed, which checks ran and what was not checked.",
+    "Save a conversation with its files and uncommitted changes, and continue on another computer. The file is not encrypted, so keep it private.",
+    "A green outline and the agent’s name show when an agent uses a simulator.",
+    "Pick an element on the simulator’s screen to add it to your message.",
+    "Queued messages continue after a restart, once the interrupted turn finishes.",
+  ] },
+  { version: "0.27.0", date: "2027-01-01", title: "Channels for you and your agents", points: [
     "Put up to eight agents in one channel, from different makers and projects. Name one with @ to start it, and get asked when they need you.",
     "Write in a channel from a paired browser, and stop or continue the work from there.",
     "Allow a kind of request once for the whole conversation. It ends when you quit Capsule.",
