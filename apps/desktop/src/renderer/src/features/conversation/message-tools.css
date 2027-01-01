@@ -12,8 +12,8 @@
   transition: opacity var(--motion-fast) var(--motion-ease);
 }
 .md-table-block:is(:hover, :focus-within) .md-table-copy, .md-table-copy[data-result] { opacity: 1; }
-/* A narrow conversation has no margin to hold it, and only the scrollbar beyond. */
-@container (max-width: 45rem) { .md-table-copy { left: auto; right: 0; background: var(--bg-elevated); } }
+/* A narrow conversation has no margin to hold it, so it takes the space after the last column and a little beyond. */
+@container (max-width: 45rem) { .md-table-copy { left: auto; right: -0.4rem; background: var(--bg-elevated); } }
 .md-table-copy[data-result="failed"] { color: var(--red); }
 @media (hover: none) { .md-table-copy { opacity: 1; } }
 

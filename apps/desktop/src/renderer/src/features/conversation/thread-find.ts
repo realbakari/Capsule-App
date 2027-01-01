@@ -137,6 +137,7 @@ function writeNode(out: Segments, node: MarkdownNode, inLink: boolean): void {
     }
     case "html_inline":
       if (/^<br\b/i.test(token.content)) out.flush();
+      else if (children.length) writeNodes(out, children, inLink);
       else if (tagIsText(token.content)) out.add(token.content);
       else writeHtml(out, token.content, true, inLink);
       return;

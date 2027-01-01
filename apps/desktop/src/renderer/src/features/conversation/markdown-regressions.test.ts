@@ -128,3 +128,30 @@ describe("words in angle brackets", () => {
     expect(text(render("Press <kbd>Ctrl</kbd> and <sub>small</sub>."))).toBe("Press Ctrl and small.");
   });
 });
+
+describe("Words an agent marks with HTML", () => {
+  it("keep what the mark means: raised, lowered, a key, bold", () => {
+    const html = render("10<sup>3</sup> of H<sub>2</sub>O. Press <kbd>⌘</kbd> <KBD>K</KBD>, <b>**now** or `later`</b>.");
+    expect(html).toContain("10<sup>3</sup> of H<sub>2</sub>O");
+    expect(html).toContain("<kbd>⌘</kbd> <kbd>K</kbd>");
+    expect(html).toMatch(/<b><strong>now<\/strong> or <code[^>]*>later<\/code><\/b>/);
+  });
+
+  it("stay plain when the mark is not closed, closes early or carries anything else", () => {
+    expect(render("10<sup>3 and more")).not.toContain("<sup");
+    expect(render("10</sup>3<sup></sup>")).not.toContain("<sup");
+    expect(render('10<sup onclick="bad()">3</sup>')).not.toMatch(/<sup|onclick/);
+    expect(render("<b>one **two</b> three** four")).toContain("four");
+  });
+});
+
+it("keeps a date, time or amount in a table on one line, and lets words wrap", () => {
+  const html = render("| When | Size | What |\n| --- | --- | --- |\n| 2026-01-04 | −0.31 m | north-harbour sensor |\n| 3 readings were missing in March |  | `7` |");
+  expect(html.match(/class="is-figure"/g)).toHaveLength(2);
+  expect(html).toContain('<td class="is-figure">2026-01-04</td>');
+  expect(html).toContain('<td class="is-sentence">3 readings were missing in March</td>');
+});
+
+it("names a code block that was given no language", () => {
+  expect(render("```\nplain\n```")).toContain('<span class="msg-code-lang">text</span>');
+});

@@ -578,7 +578,7 @@ export function Conversation() {
     };
     setConfirm({
       title: "Edit from here?",
-      detail: "This prompt and every reply after it leave the conversation, and the prompt goes back into the composer. The agent starts a fresh session on the next turn that is given the turns you keep, not the ones removed. Files stay as they are unless you also restore them to how they were when you sent it. Redo puts everything back until you send another message.",
+      detail: "The prompt goes back into the composer. It and everything after it leave the conversation, and the agent forgets them. Files stay as they are, unless you restore them too. Redo brings it all back until you send another message.",
       confirmLabel: "Edit from here",
       danger: true,
       onConfirm: () => void perform(false),

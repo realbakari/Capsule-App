@@ -11,6 +11,7 @@ import { FencedCode } from "./FencedCode";
 import { InlineCode } from "./InlineCode";
 import { MarkdownImage, type LoadImage } from "./MarkdownImage";
 import { MarkdownTable } from "./MarkdownTable";
+import { CheckIcon } from "../shell/icons";
 import { MathTex } from "./MathTex";
 import { openInSystemBrowser } from "./link-actions";
 
@@ -44,15 +45,28 @@ export interface MarkdownNode {
   text?: string;
 }
 
-/** Pair parser tokens once, without rescanning the rest of a list or quote. */
+/** HTML that only says how its words are set. Written bare: a tag with attributes is read for its words alone. */
+const WORD_TAG = /^<(b|strong|i|em|u|s|del|ins|kbd|sub|sup)>$/i;
+
+/**
+ * Pair parser tokens once, without rescanning the rest of a list or quote.
+ * A word tag holds what is inside it when it is closed soon after.
+ */
 export function tokenTree(tokens: Token[]): MarkdownNode[] {
   const roots: MarkdownNode[] = [];
   const stack = [roots];
-  for (const token of tokens) {
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index]!;
     if (token.nesting === -1) { if (stack.length > 1) stack.pop(); continue; }
     const node = { token, children: token.children ? tokenTree(token.children) : [] };
     stack[stack.length - 1]!.push(node);
     if (token.nesting === 1) stack.push(node.children);
+    const tag = token.type === "html_inline" && WORD_TAG.exec(token.content)?.[1];
+    if (!tag) continue;
+    const end = tokens.slice(index + 1, index + 64).findIndex((next) => next.content.toLowerCase() === `</${tag.toLowerCase()}>`);
+    if (end < 0) continue;
+    node.children = tokenTree(tokens.slice(index + 1, index + 1 + end));
+    index += end + 1;
   }
   return roots;
 }
@@ -210,6 +224,7 @@ function renderNode(node: MarkdownNode, { taskText, ...actions }: MarkdownAction
       baseUrl={actions.githubBaseUrl} inLink={actions.inLink} loadImage={actions.loadImage} onOpenFile={actions.onOpenFile} onOpenLink={actions.onOpenLink} />;
     case "html_inline":
       if (/^<br\b/i.test(token.content)) return <br />;
+      if (children.length) return createElement(token.content.slice(1, -1).toLowerCase(), null, renderNodes(children, actions));
       // Its attributes are words too, so they are not read as Markdown.
       if (tagIsText(token.content)) return token.content;
       return presentationHtml(token.content, actions, true);
@@ -248,7 +263,7 @@ function renderNode(node: MarkdownNode, { taskText, ...actions }: MarkdownAction
       const [first, ...rest] = withoutPrefix(node, TASK_MARKER).children;
       const line = first?.token.type === "paragraph_open";
       return <li className={`md-task${done ? " is-done" : ""}`}>
-        <span className="md-task-mark" role="img" aria-label={done ? "Completed" : "Not completed"} style={{ userSelect: "none", WebkitUserSelect: "none" }}>{done ? "✓" : ""}</span>
+        <span className="md-task-mark" role="img" aria-label={done ? "Completed" : "Not completed"} style={{ userSelect: "none", WebkitUserSelect: "none" }}>{done && <CheckIcon size={9} strokeWidth={3} />}</span>
         <div>
           {line ? renderNode(first, { ...actions, taskText: text }) : <TaskText text={text} />}
           {renderNodes(line || !first ? rest : [first, ...rest], actions)}
@@ -259,7 +274,10 @@ function renderNode(node: MarkdownNode, { taskText, ...actions }: MarkdownAction
     case "th_open":
     case "td_open": {
       const align = attribute(token, "style")?.match(/^text-align:(left|center|right)$/)?.[1] as "left" | "center" | "right" | undefined;
-      return createElement(token.type === "th_open" ? "th" : "td", { dir: blockDirection(node) === "rtl" ? "rtl" : undefined, style: align ? { textAlign: align } : undefined }, renderNodes(children, actions));
+      const cell = children[0]?.token.content ?? "";
+      // A date or an amount cut in two is hard to read down a column, and so is a sentence one word wide.
+      const className = /^[-+−~≈<>$€£]?\d.{1,19}$/.test(cell) ? "is-figure" : cell.length > 28 && cell.includes(" ") ? "is-sentence" : undefined;
+      return createElement(token.type === "th_open" ? "th" : "td", { className, dir: blockDirection(node) === "rtl" ? "rtl" : undefined, style: align ? { textAlign: align } : undefined }, renderNodes(children, actions));
     }
     case "hr": return <hr className="md-hr" />;
     case "thead_open": case "tbody_open": case "tr_open":

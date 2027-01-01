@@ -142,7 +142,7 @@ export async function runMarkdownRegressions(host: HTMLElement) {
     };
     const tight = await selected("Before\n\n- [x] Parsing verified\n- [ ] Ready for `review`\n- [ ] **Bold**\n- Plain", "Ready for");
     assert(tight === "Before|[x] Parsing verified|[ ] Ready for review|[ ] Bold|Plain", `A tight task list was copied as ${tight}`);
-    const mark = host.querySelector<HTMLElement>('.md-task [aria-hidden="true"]')!;
+    const mark = host.querySelector<HTMLElement>('.md-task > div [aria-hidden="true"]')!;
     assert(mark.getBoundingClientRect().width === 0, "The copied box takes up room on screen");
     const loose = await selected("- [x] First\n\n  More\n\n- [ ] Second", "Second");
     assert(loose === "[x] First|More|[ ] Second", `A spaced task list was copied as ${loose}`);

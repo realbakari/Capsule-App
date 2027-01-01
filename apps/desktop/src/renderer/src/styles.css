@@ -1321,21 +1321,22 @@ input[type="search"]::-webkit-search-cancel-button {
   list-style: none;
 }
 .md-task-mark {
-  width: 0.75rem;
-  height: 0.75rem;
-  margin-top: 0.28em;
-  border: 1px solid var(--border-color);
+  box-sizing: border-box;
+  width: 0.85rem;
+  height: 0.85rem;
+  /* Centered on the first line of its task. */
+  margin-top: calc((1lh - 0.85rem) / 2);
+  border: 1px solid var(--overlay-0);
   border-radius: var(--radius-xs);
   display: grid;
   place-items: center;
-  font-size: var(--text-3xs);
-  line-height: 1;
   color: var(--green);
 }
 .md-task.is-done {
   color: var(--text-muted);
 }
 .md-task.is-done .md-task-mark {
+  border-color: transparent;
   background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 .body a, .body .md-file-link {
@@ -7002,10 +7003,11 @@ button.shortcut-keys.capturing {
 .md-table tr:last-child td {
   border-bottom: 0;
 }
-.md-table code {
+.md-table code, .md-table .is-figure {
   white-space: nowrap;
 }
 .md-table code.code-long { white-space: normal; }
+.md-table .is-sentence { min-width: 10rem; }
 
 /* Enough for a process name, and the table scrolls when the window is not. */
 .process-table td:first-child {
@@ -8466,11 +8468,13 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
   border-radius: var(--control-radius);
   background: var(--inline-code-bg);
 }
+.md-alert > :last-child { margin-bottom: 0; }
 .md-alert-title {
   display: block;
   margin-bottom: 0.25rem;
   font-size: 0.95em;
 }
+.md-alert-title + * { margin-top: 0; }
 .md-alert--note { --alert-tone: var(--markdown-note); }
 .md-alert--tip { --alert-tone: var(--markdown-tip); }
 .md-alert--important { --alert-tone: var(--markdown-important); }
@@ -9260,7 +9264,8 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
 .shortcuts-row kbd,
 .palette-hints kbd,
 .app-tooltip kbd,
-.terminal-add-to-chat kbd {
+.terminal-add-to-chat kbd,
+.body kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -9631,6 +9636,8 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
 .msg.user + .turn-work { margin-top: 0.25rem; }
 
 /* Every kind of block in a reply keeps the same distance from the next. Headings set their own. */
+/* Raised and lowered words leave the height of their line alone. */
+.body :is(sub, sup) { font-size: 0.75em; line-height: 0; }
 .body > :is(.md-p, .md-list, .md-table-wrap, .msg-code-wrap, .md-quote, .md-alert, .md-hr) { margin-block: 0.8em; }
 .body > :first-child { margin-top: 0; }
 .body > :last-child { margin-bottom: 0; }

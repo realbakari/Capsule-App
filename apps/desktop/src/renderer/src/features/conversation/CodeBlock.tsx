@@ -58,7 +58,7 @@ export const CodeBlock = memo(function CodeBlock({ code, language, file, info, c
   return (
     <div className="msg-code-wrap" dir="ltr" data-folded={foldable && !open ? "true" : undefined} data-fence={info}>
       <div className="msg-code-bar">
-        <span className="msg-code-lang" title={file}>{file ?? language}</span>
+        <span className="msg-code-lang" title={file}>{file ?? (language || "text")}</span>
         <span className="md-diagram-tools">
           {html && code.trim() && <HtmlPreviewButton html={code} />}
           {command && <button type="button" className="md-media-button" title="Type this command into a new terminal. Press Return there to run it."

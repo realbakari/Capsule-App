@@ -37,6 +37,7 @@ function parseHtml(html: string): TestNode {
 const mounted = (content: string, asTyped = false) => collectTextSegments(parseHtml(renderToStaticMarkup(createElement(MarkdownBody, { content, asTyped, onOpenFile: () => {}, onOpenLink: () => {} }))));
 
 const REPLIES = [
+  "10<sup>3</sup> of H<sub>2</sub>O, then <kbd>⌘</kbd> <kbd>K</kbd> and an open <sup>tag.",
   "Plain text on\none paragraph with a soft break.",
   "Some **bold**, _emphasis_, ~~struck~~ and `inline code`.",
   "Open `src/app.ts:12` and `README.md`, not `fix/login` or `Node.js`.",
