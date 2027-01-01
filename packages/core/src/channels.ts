@@ -79,8 +79,11 @@ export class Channels {
       case "restore": this.teams.save({ ...this.teams.cleared(channel), endedAt: undefined }); break;
       case "remove": {
         const member = channel.members.find((item) => item.name === op.name);
-        if (member) this.host.dropWake(member.sessionId);
-        this.teams.save({ ...channel, members: channel.members.filter((item) => item !== member) });
+        if (!member) break;
+        this.host.dropWake(member.sessionId);
+        this.teams.leave(channel, member.sessionId);
+        // Last, because a turn that ends at once must not be told of a second time.
+        void this.host.stopTurn(member.sessionId, true).catch((error: unknown) => this.teams.note(id, `@${member.name} could not be stopped: ${error instanceof Error ? error.message : String(error)}`));
         break;
       }
       case "task": this.setTask(channel, op.seq, op.state); break;

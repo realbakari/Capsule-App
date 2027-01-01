@@ -137,6 +137,43 @@ describe("channels", { timeout: 60_000 }, () => {
     expect(engine.getRun(privateRun.id)?.status).toBe("completed");
   });
 
+  it("removing an agent mid-turn stops its channel work, tells the thread, and leaves private work running", async () => {
+    const { engine, channel, claude, codex, say, posts, thread } = await open();
+    await say("@claude draft the spec [long]");
+    const root = posts()[0]!.seq;
+    await vi.waitFor(() => expect(engine.listRuns(claude)[0]?.status).toBe("running"), { timeout: 15_000 });
+    const { run: privateRun } = await engine.sendMessage({ sessionId: codex, content: "Private notes [long]" });
+    expect([engine.listRuns(claude)[0]?.status, engine.getRun(privateRun.id)?.status]).toEqual(["running", "running"]);
+
+    await engine.updateChannel(channel.id, { type: "remove", name: "claude" });
+    await engine.updateChannel(channel.id, { type: "remove", name: "codex" });
+    await quiet(engine, [claude, codex]);
+
+    expect(engine.getRun(privateRun.id)?.status).toBe("completed");
+    expect(engine.listRuns(claude).map((run) => run.status)).toEqual(["cancelled"]);
+    expect(thread(root)).toHaveLength(2);
+    expect(thread(root)[1]).toMatchObject({ from: "capsule", thread: root, text: expect.stringContaining("@claude") });
+  });
+
+  it.each(["remove", "delete"] as const)("tells every thread that waited, and the agent that asked, when an agent goes by %s", async (how) => {
+    const { engine, channel, claude, codex, say, posts, thread } = await open();
+    await say("@codex [long] draft the spec");
+    await vi.waitFor(() => expect(engine.listRuns(codex)[0]?.status).toBe("running"), { timeout: 15_000 });
+    await engine.callTeamTool(claude, "channel_post", { text: "@codex which port?" });
+    await say("@codex check the links");
+    const [running, asked, waiting] = posts().map((post) => post.seq) as [number, number, number];
+    if (how === "remove") await engine.updateChannel(channel.id, { type: "remove", name: "codex" });
+    else await engine.deleteSession(codex);
+    for (const root of [asked, waiting]) expect(thread(root)[1]).toMatchObject({ from: "capsule", text: "@codex was removed before answering." });
+    expect(thread(running).slice(1)).toMatchObject([{ from: "capsule", text: expect.stringContaining("@codex was") }]);
+    await quiet(engine, how === "remove" ? [claude, codex] : [claude]);
+    // Only the agent that asked gets a turn, and nothing more starts the one that left.
+    expect(engine.listRuns(claude)).toHaveLength(1);
+    expect(engine.listRuns(claude)[0]!.prompt).toContain("@codex was removed before answering.");
+    if (how === "remove") expect(engine.listRuns(codex).map((run) => run.status)).toEqual(["cancelled"]);
+    expect(thread(running)).toHaveLength(2);
+  });
+
   it("picks up what Stop cut off on Continue, and drops it once the person writes instead", async () => {
     const { engine, channel, claude, codex, say, posts, thread } = await open();
     const stopWork = async (text: string) => {

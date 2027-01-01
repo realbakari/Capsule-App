@@ -323,11 +323,7 @@ export class Teams {
     const reply = run.status === "completed" ? (this.host.replyOf(run) ?? "").trim() : "";
     for (const [root, group] of unanswered) {
       const place = { thread: root };
-      // An answer Capsule posted names whom it is for without saying so in its text. Answering that one too would never end.
-      const waiting = [...new Set(group.flatMap((tag) =>
-        tag.from !== "capsule" && readMentions(tag.text, team.members, tag.from).includes(me.name)
-          ? team.members.filter((member) => member.name === tag.from).map((member) => member.name) : [],
-      ))];
+      const waiting = askers(team, me, group);
       if (run.status === "completed") {
         // Never copy a private non-channel turn's final reply into the channel.
         if (unanswered.length > 1 || !readWake(run.prompt)) this.post(team.id, "capsule", `@${me.name} finished without answering this thread.`, waiting, place);
@@ -406,14 +402,33 @@ export class Teams {
 
   /** A deleted conversation leaves its team. A team without a lead, or alone, is over. */
   forget(sessionId: string): void {
-    this.edits.delete(sessionId);
-    this.editing.delete(sessionId);
     const team = this.of(sessionId);
-    if (!team) return;
-    const members = team.members.filter((member) => member.sessionId !== sessionId);
-    const over = !isChannel(team) && (team.members[0]!.sessionId === sessionId || members.length < 2);
+    if (team) this.leave(team, sessionId);
+    else this.forgetEdits(sessionId);
+  }
+
+  /** Take a member off its board. Its channel work ends, and each thread still waiting for it is told. */
+  leave(team: Team, sessionId: string): void {
+    this.forgetEdits(sessionId);
+    const me = team.members.find((member) => member.sessionId === sessionId);
+    if (!me) return;
+    const run = this.host.latestRun(sessionId);
+    const unanswered = isChannel(team) ? this.messagesAt(team.id, uniqueSorted([
+      ...this.pendingTags(team, me),
+      ...(run && !run.completedAt ? this.unansweredTags(team, me, run).map((tag) => tag.seq) : []),
+    ])) : [];
+    const members = team.members.filter((member) => member !== me);
+    const over = !isChannel(team) && (team.members[0] === me || members.length < 2);
     if (over) for (const member of members) this.host.dropWake(member.sessionId);
     this.save({ ...team, members, ...(over ? { endedAt: this.host.now(), paused: undefined } : {}) });
+    for (const [root, group] of groupByThread(unanswered)) {
+      this.post(team.id, "capsule", `@${me.name} was removed before answering.`, askers(team, me, group), { thread: root });
+    }
+  }
+
+  private forgetEdits(sessionId: string): void {
+    this.edits.delete(sessionId);
+    this.editing.delete(sessionId);
   }
 
   private add(team: Team, candidate: TeamCandidate): TeamView {
@@ -766,6 +781,12 @@ export class Teams {
 }
 
 const STOPPED: ReadonlySet<Run["status"]> = new Set(["failed", "blocked", "cancelled"]);
+
+/** The agents that asked `me` in these messages. One Capsule posted names whom it is for; answering that too would never end. */
+function askers(team: Team, me: TeamMember, tags: readonly TeamMessage[]): string[] {
+  const from = new Set(tags.filter((tag) => tag.from !== "capsule" && readMentions(tag.text, team.members, tag.from).includes(me.name)).map((tag) => tag.from));
+  return team.members.filter((member) => from.has(member.name)).map((member) => member.name);
+}
 
 /** The pins a member knows once it has read these wakes: only what they named, since more may have been pinned meanwhile. */
 function pinsTold(team: Team, me: TeamMember, wakes: readonly string[]): number[] | undefined {
