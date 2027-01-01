@@ -2775,6 +2775,7 @@ function registerIpc(): void {
     requireEngine().readChannel(id(channelId, IPC_CHANNELS.readChannel, 0), Number.isSafeInteger(limit) ? limit as number : undefined));
   handle(IPC_CHANNELS.readChannelThread, (channelId, root) =>
     requireEngine().readChannelThread(id(channelId, IPC_CHANNELS.readChannelThread, 0), Number.isSafeInteger(root) ? root as number : 0));
+  handleArgs(IPC_CHANNELS.readTaskReport, [id, num], (channelId: string, seq: number) => requireEngine().readTaskReport(channelId, seq));
   handle(IPC_CHANNELS.createChannel, (input) => {
     const parsed = readCreateChannel(input);
     if (!parsed) throw new Error("Give the channel a name and pick at least one agent.");

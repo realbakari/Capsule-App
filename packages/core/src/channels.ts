@@ -1,6 +1,6 @@
 import {
   CHANNEL_DOORBELL, channelRecipients, createId, isChannel, isChannelTurn, memberName, messageNumbers, messagePreview, readMentions, sender,
-  CHANNEL_MEMBER_MAX, CHANNEL_PAGE, CHANNEL_PAGE_MAX, CHANNEL_PIN_MAX, TEAM_MESSAGE_LIMIT,
+  CHANNEL_MEMBER_MAX, CHANNEL_PAGE, CHANNEL_PAGE_MAX, CHANNEL_PIN_MAX, TASK_NOT_CHECKED_LIMIT, TEAM_MESSAGE_LIMIT,
   type Channel, type ChannelCandidate, type ChannelOp, type ChannelPage, type ChannelPost, type ChannelView,
   type CreateChannelInput, type TeamMember, type TeamMessage, type TeamTask,
 } from "@capsule/shared";
@@ -162,6 +162,9 @@ export class Channels {
             return { ok: false, detail: finishing.task.owner ? `Task ${finishing.seq} is @${finishing.task.owner}'s to finish.` : `Task ${finishing.seq} has no owner; only the person or the agent that asked can finish it.` };
           }
         }
+        const notChecked = typeof args.not_checked === "string" ? args.not_checked.trim() : "";
+        if (notChecked && !finishing) return { ok: false, detail: "not_checked goes with finish_task." };
+        if (notChecked.length > TASK_NOT_CHECKED_LIMIT) return { ok: false, detail: `Keep not_checked under ${TASK_NOT_CHECKED_LIMIT} characters.` };
         const replyTo = typeof args.reply_to === "number" ? args.reply_to : undefined;
         const replyThread = replyTo !== undefined ? this.root(channel, replyTo) : undefined;
         if (args.reply_to !== undefined && !replyThread) return { ok: false, detail: `There is no message ${String(args.reply_to)} in this channel.` };
@@ -170,7 +173,7 @@ export class Channels {
         const thread = replyThread ?? taskThread;
         const asker = finishing ? channel.members.filter((member) => member.name === finishing.from && member !== me).map((member) => member.name) : [];
         const mentions = [...new Set([...readMentions(text, channel.members, me.name), ...asker])];
-        if (finishing) this.host.saveTask(channel.id, finishing.seq, { state: "done", owner: finishing.task!.owner ?? me.name, result: text });
+        if (finishing) this.host.saveTask(channel.id, finishing.seq, { state: "done", owner: finishing.task!.owner ?? me.name, result: text, ...(notChecked ? { notChecked } : {}) });
         const { message, stuck } = this.teams.post(channel.id, me.name, text, mentions, { thread, runId: this.host.latestRun(sessionId)?.id, ...(args.task === true ? { task: newTask(mentions) } : {}) });
         if (thread !== undefined) this.teams.settle(channel.id, sessionId, thread, finishing ? Math.max(replyTo ?? 0, finishing.seq) : replyTo);
         if (finishing) this.teams.refresh(channel.id, finishing.task!.owner ?? me.name);

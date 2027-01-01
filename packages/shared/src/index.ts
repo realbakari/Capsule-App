@@ -53,6 +53,7 @@ export * from "./tool-activity.js";
 export * from "./tool-pictures.js";
 export * from "./tool-changes.js";
 export * from "./tool-run-summary.js";
+export { insideShell } from "./command-title.js";
 export * from "./tool-step.js";
 export * from "./own-tools.js";
 export * from "./prompt-index.js";

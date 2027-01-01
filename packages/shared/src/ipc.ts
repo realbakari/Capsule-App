@@ -266,6 +266,7 @@ export const IPC_CHANNELS = {
   listChannels: "capsule:listChannels",
   readChannel: "capsule:readChannel",
   readChannelThread: "capsule:readChannelThread",
+  readTaskReport: "capsule:readTaskReport",
   createChannel: "capsule:createChannel",
   updateChannel: "capsule:updateChannel",
   deleteChannel: "capsule:deleteChannel",

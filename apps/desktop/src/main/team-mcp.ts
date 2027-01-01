@@ -1,4 +1,4 @@
-import { GUIDES, NOTE_TEXT_LIMIT, TEAM_MESSAGE_LIMIT } from "@capsule/shared";
+import { GUIDES, NOTE_TEXT_LIMIT, TASK_NOT_CHECKED_LIMIT, TEAM_MESSAGE_LIMIT } from "@capsule/shared";
 import { AT_HAND, READS, toolSchema } from "./local-mcp";
 import { startThreadMcpServer } from "./tasks-mcp";
 
@@ -72,6 +72,7 @@ export const CHANNEL_TOOLS = [
       reply_to: { type: "integer", minimum: 1, description: "The number of the message you are answering. Leave it out to begin a new thread, or when finishing a task." },
       task: { type: "boolean", description: "True when this asks for one job. Post a separate task for each job. The first agent you name has it." },
       finish_task: { type: "integer", minimum: 1, description: "The number of an open task to mark done with this message as its result. Only its owner or the agent that asked may finish it." },
+      not_checked: { type: "string", maxLength: TASK_NOT_CHECKED_LIMIT, description: "With finish_task: what you could not check or left out, in a sentence. The person sees it beside what you changed and the checks that ran." },
     }, ["text"]),
   },
   {

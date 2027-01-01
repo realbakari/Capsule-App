@@ -106,6 +106,7 @@ const READ_CHANNELS: ChannelName[] = [
   "listChannels",
   "readChannel",
   "readChannelThread",
+  "readTaskReport",
   "rendererReady",
   "windowBackground",
   // Names and icons of installed apps the system reports; opening one is a write.

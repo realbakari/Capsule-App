@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { checkRun } from "./run-verification.js";
 import { checkedLine } from "./git-text.js";
 import { FolderActivity, folderKey, foldersOverlap } from "./folder-activity.js";
-import { directAttachmentProblem, isAgentCommand, trimMessage, mcpDelivery, notesForAgent, ownToolKind, ownToolQuestion, isChannel, isChannelTurn, readableToolName, readWake, wakeMessageSeqs, type ChannelOp, type ChannelPage, type ChannelView, type CreateChannelInput, type TeamMessage, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type ToolStatus, type VerificationResult, type LogNote, withoutApostrophes } from "@capsule/shared";
+import { directAttachmentProblem, isAgentCommand, trimMessage, mcpDelivery, notesForAgent, ownToolKind, ownToolQuestion, isChannel, isChannelTurn, readableToolName, readWake, wakeMessageSeqs, type ChannelOp, type ChannelPage, type ChannelView, type CreateChannelInput, type TaskReport, type TeamMessage, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type ToolStatus, type VerificationResult, type LogNote, withoutApostrophes } from "@capsule/shared";
 import { ACTIVE_RUN_STATUSES, commandLoss, type CommandReach, describeDecision, ENDED_RUN_STATUSES, limitResetsAt, requestedTool, relaysOthers, rulesForRequest, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
 import { cleanReply, failureText, localTimings, TextBudget, OUTPUT_LIMIT_ERROR, foldText, searchSessionTitles, searchTerms } from "@capsule/shared";
 import type { FollowUpOp, FollowUps } from "@capsule/shared";
@@ -23,6 +23,7 @@ import { recentSessionSightings, repositoryRoot, suggestProjects, SUGGESTION_WIN
 import { Handoff } from "./handoff.js";
 import { ProjectMemory, type ToolResult } from "./project-memory.js";
 import { SecondOpinion } from "./second-opinion.js";
+import { readTaskReport } from "./task-report.js";
 import { McpSignIn } from "./mcp-sign-in.js";
 import { Channels } from "./channels.js";
 import { Teams } from "./teams.js";
@@ -2929,6 +2930,19 @@ export class CapsuleEngine {
 
   readChannelThread(id: string, root: number): TeamMessage[] {
     return this.channels.readThread(id, root);
+  }
+
+  /** What came of a channel's task, from the turns in its thread. */
+  readTaskReport(id: string, seq: number): Promise<TaskReport> {
+    const message = this.repos.getTeamMessage(id, seq);
+    return readTaskReport({
+      run: (runId) => this.repos.getRun(runId),
+      events: (runId) => this.repos.listRunEvents(runId),
+      session: (sessionId) => this.repos.getSession(sessionId),
+      changed: (runId) => this.turnDiff(runId, { summaryOnly: true }),
+      // A folder Git cannot read now still has its turns to show. Review says what is wrong with it.
+      uncommitted: async (projectId) => (await readGitStatus(this.repos.getProject(projectId)?.workingDirectory).catch(() => undefined))?.files.map((file) => file.path) ?? [],
+    }, message ? this.repos.listTeamThread(id, message.thread ?? seq) : []);
   }
 
   deleteChannel(id: string): void {
@@ -7314,6 +7328,8 @@ export class CapsuleEngine {
 
   /** The patch a single turn produced, from the folder it found to the one it left. */
   async turnDiff(runId: string, options?: import("@capsule/shared").TurnDiffOptions): Promise<import("@capsule/shared").TurnDiffResult> {
+    // A turn is over a moment before its snapshot is saved.
+    if (this.checkpointCapturing.has(runId)) await this.checkpointPending.get(this.repos.getRun(runId)?.workingDirectory ?? "");
     const run = this.repos.getRun(runId);
     if (!run?.checkpointRef) {
       const failed = run && this.repos.listRunEvents(run.id).filter((event) => event.type === "snapshot" && event.data?.status === "failed").at(-1);

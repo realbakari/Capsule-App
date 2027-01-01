@@ -73,6 +73,8 @@ export interface TeamTask {
   /** The member who has it. */
   owner?: string;
   result?: string;
+  /** What the agent that finished it says it did not check. */
+  notChecked?: string;
 }
 
 /** A message another one points to: its number, the message its thread began with, and how it begins. */
@@ -112,6 +114,7 @@ export type TeamOp = { type: "post"; text: string } | { type: "add"; member: Tea
 export const TEAM_MIN = 2;
 export const TEAM_MAX = 4;
 export const TEAM_MESSAGE_LIMIT = 4_000;
+export const TASK_NOT_CHECKED_LIMIT = 400;
 export const TEAM_ROLE_LIMIT = 80;
 /** Turns members may start for each other before the team waits for the person. Each one costs a turn on an account. */
 export const TEAM_WAKE_LIMIT = 20;
