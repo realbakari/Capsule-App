@@ -137,7 +137,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
     openFolder, view, pickFilesToMention, projects, settings, updateSettings,
     sessions, session, setProjectId, setAboutOpen, openInspector, setFilePicker, setContentSearch,
     project, terminalOpen, setTerminalOpen, sidebarCollapsed, setSidebarCollapsed, inspectorOpen, setInspectorOpen, inspectorTab, refresh,
-    setPromptJump, runs, turnMode, setTurnMode, attachContext, setNotice, setPermissionProfile, draftApproval, setDraftApproval,
+    setPromptJump, messages, runs, turnMode, setTurnMode, attachContext, setNotice, setPermissionProfile, draftApproval, setDraftApproval,
     setDraft, setAsideDraft, commands, config, setSettingsTab, openAgents, startWithProfile, keyBindings, projectRuns, findInThread,
   } = workspace;
   const { draft } = useComposerDraft();
@@ -436,7 +436,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
       { id: "back", label: "Back", group: "Go to", icon: icon(ArrowLeftIcon), command: "history-back", disabledReason: canGoBack ? undefined : "No earlier conversation to go back to.", run: goBack },
       { id: "forward", label: "Forward", group: "Go to", icon: icon(ArrowRightIcon), command: "history-forward", disabledReason: canGoForward ? undefined : "No later conversation to go forward to.", run: goForward },
       { id: "find-in-thread", label: "Find in conversation", group: "Workspace", icon: icon(SearchIcon), command: "find-in-thread", disabledReason: !session ? "Open a conversation first." : undefined, run: () => { setView("chat"); setThreadFind(true); } },
-      { id: "jump-to-prompt", label: "Jump to a prompt…", group: "Workspace", icon: icon(ListIcon), command: "jump-to-prompt", disabledReason: !session ? "Open a conversation first." : undefined, run: () => { setView("chat"); setPromptJump(true); } },
+      { id: "jump-to-prompt", label: "Jump to a prompt…", group: "Workspace", icon: icon(ListIcon), command: "jump-to-prompt", disabledReason: !session ? "Open a conversation first." : messages.length ? undefined : "There are no prompts yet.", run: () => { setView("chat"); setPromptJump(true); } },
       ...(["previous-turn", "next-turn"] as const).map((id): Entry => ({
         id, label: id === "previous-turn" ? "Previous turn" : "Next turn", group: "Workspace", icon: icon(id === "previous-turn" ? ArrowUpIcon : ArrowDownIcon), command: id, keywords: "prompt scroll",
         disabledReason: !session ? "Open a conversation first." : undefined,
@@ -527,12 +527,12 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
       keepOpen: entry.keepOpen, onSelect: entry.run,
     }));
     /* A hit opens its thread with find on the words, so it lands on the message rather than the top. */
-    const messages: SearchDialogItem[] = messageSearch.messages.map((message) => ({
+    const found: SearchDialogItem[] = messageSearch.messages.map((message) => ({
       id: `message-${message.id}`, label: message.sessionTitle, detail: message.excerpt,
       ...(message.archived ? { group: "Archived messages", icon: icon(HistoryIcon) } : { group: "Messages", icon: icon(SearchIcon) }),
       onSelect: () => findInThread(message.projectId, message.sessionId, message.match ?? query, message.id),
     }));
-    return [...rows, ...messages, ...archivedMatches()];
+    return [...rows, ...found, ...archivedMatches()];
   }
 
   const items = buildItems();

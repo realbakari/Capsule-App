@@ -1,5 +1,7 @@
 import MarkdownIt from "markdown-it";
 import { fixtureMessage, fixtureRun, fixtureSession, openApp } from "./app-fixture";
+import { requestClone } from "../lib/clone-request";
+import { isMac } from "../lib/keybindings";
 import { assert, each, fill, settle, until } from "./control-harness";
 
 declare global { interface Window { runControlRegressions: () => Promise<string> } }
@@ -267,6 +269,42 @@ async function keepsASettingLeftHalfway() {
   } finally { app.close(); }
 }
 
+/** Opening the side chat puts the cursor in it, and closing it leaves the message box alone. */
+async function opensTheSideChatReadyToType() {
+  const app = await openApp({ ...running() });
+  try {
+    await app.open("b");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "K", code: "KeyK", shiftKey: true, metaKey: isMac(), ctrlKey: !isMac(), bubbles: true, cancelable: true }));
+    await until(() => document.activeElement?.classList.contains("side-chat-field"), "the side chat opened without the cursor in it");
+  } finally { app.close(); }
+}
+
+/** Asked for where there is no prompt yet, the list once waited and opened itself over the first message. */
+async function jumpsOnlyToPromptsThatAreThere() {
+  const app = await openApp({ sessions: [fixtureSession("a")] }, { sendMessage: async () => undefined });
+  const jump = async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "J", code: "KeyJ", shiftKey: true, metaKey: isMac(), ctrlKey: !isMac(), bubbles: true, cancelable: true })); await settle(); };
+  try {
+    await app.open("a");
+    await jump();
+    const field = await until(() => app.host.querySelector<HTMLTextAreaElement>(".composer-field"), "the message box");
+    fill(field, "Look at this"); await settle();
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await until(() => !app.host.querySelector(".conversation-empty"), "the message is not shown"); await settle();
+    assert(!document.querySelector(".prompt-jump input"), "the list of prompts opened by itself");
+    await jump();
+    await until(() => document.querySelector(".prompt-jump input"), "the list of prompts does not open");
+  } finally { app.close(); }
+}
+
+/** The palette asks for the dialog without an address, and that once took the workspace down. */
+async function opensTheCloneDialogFromThePalette() {
+  const app = await openApp({ ...running() });
+  try {
+    requestClone();
+    await until(() => document.querySelector(".clone-repository-dialog input"), "the clone dialog did not open");
+  } finally { app.close(); }
+}
+
 /** Return pressed while a file is still being added sends once it is there, and never sends anything else. */
 async function sendsWhenTheFileIsReady() {
   const sent: Array<Record<string, any>> = [];
@@ -421,6 +459,9 @@ window.runControlRegressions = async () => {
     ["Typing", typingReadsNoMessageAgain],
     ["Sending while a file is added", sendsWhenTheFileIsReady],
     ["Settings left halfway", keepsASettingLeftHalfway],
+    ["Opening the side chat", opensTheSideChatReadyToType],
+    ["Jumping to a prompt", jumpsOnlyToPromptsThatAreThere],
+    ["Cloning from the palette", opensTheCloneDialogFromThePalette],
     ["Copying part of a reply", copiesWhatWasWritten],
     ["Earlier steps of a long turn", opensEarlierSteps],
     ["The terminal and the panel", showsTheTerminalOverThePanel],

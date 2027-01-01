@@ -4,7 +4,7 @@ import { shouldFollowLatest } from "../../lib/composer-rest";
 import { formatStamp, formatFullStamp } from "../../lib/display-prefs";
 import { harnessDisplayName } from "../../lib/harness";
 import { dictationUnavailableReason, isDictating } from "../../lib/dictation";
-import { sideChatsFor, workingRun } from "../../lib/side-chats";
+import { focusSideChat, sideChatsFor, workingRun } from "../../lib/side-chats";
 import { requestsFor } from "../../lib/thread-waiting";
 import { turnTranscript, type TranscriptRow } from "../../lib/turn-timeline";
 import { useWorkspace } from "../../lib/workspace";
@@ -17,7 +17,7 @@ import { Quotes, useQuoteRemoval } from "../conversation/Quotes";
 import { TurnTranscript } from "../conversation/TurnTranscript";
 import { ArrowUpIcon, QuoteIcon, StopIcon } from "../shell/icons";
 import { useThreadActions } from "../threads/ThreadActions";
-import { focusSideChat, useSideChat } from "./use-side-chat";
+import { useSideChat } from "./use-side-chat";
 import "./side-chat.css";
 
 interface Turn { id: string; run?: Run; rows: TranscriptRow[]; partial?: boolean }

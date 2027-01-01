@@ -12,11 +12,6 @@ export function useSideChat(parentId: string | undefined): SideChatState {
   return useSyncExternalStore(store.subscribe, () => store.get(parentId), () => store.get(parentId));
 }
 
-/** Focus the panel's field once it is there. */
-export function focusSideChat(): void {
-  requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".side-chat-field")?.focus()));
-}
-
 /** Opens the side chat, and asks or drafts there what it is given. */
 export function useAskOnTheSide() {
   const { api, session, openInspector, setNotice } = useWorkspace();
@@ -26,7 +21,6 @@ export function useAskOnTheSide() {
     const store = sideChatsFor(api);
     const { draft, asking } = store.get(parentId);
     openInspector("side");
-    focusSideChat();
     if (!text.trim()) return true;
     if (options.send && asking === undefined && !workingRun(store.get(parentId))) void store.ask(parentId, text);
     // Something is already typed or being answered there: the new text joins the draft.

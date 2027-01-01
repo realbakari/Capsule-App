@@ -8,6 +8,7 @@ import { requestsFor } from "./thread-waiting";
 import { discardWording } from "./discard";
 import { SingleFlight } from "./single-flight";
 import { projectForFolder } from "./paths";
+import { focusSideChat } from "./side-chats";
 import { movePinned, oldestWaitingSession } from "./sidebar";
 import { DEFAULT_SIDEBAR_WIDTH, clampSidebarWidth } from "./panel-resize";
 import { HarnessStatusCache, harnessStatusIdentity } from "./harness-status-cache";
@@ -3078,6 +3079,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     if (tab) setInspectorTab(tab);
     setInspectorOpen(true);
     setView("chat");
+    // It is only ever opened to ask something.
+    if (tab === "side") focusSideChat();
   }
 
   async function setConfigValue(input: SetConfigValueInput): Promise<ConfigSnapshot> {
@@ -3348,6 +3351,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         }
         break;
       case "jump-to-prompt":
+        if (!messages.length) break;
         setView("chat");
         setPromptJump((open) => !open);
         break;

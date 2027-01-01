@@ -139,7 +139,7 @@ async function updates(root: Root) {
 
 function bar(values: Values = {}, api: Values = {}) {
   return workspace({
-    view: "chat", project: { id: "p", name: "Alpha", workingDirectory: "/tmp/alpha" }, projectId: "p", session: { id: "open", projectId: "p", title: "Open" },
+    view: "chat", messages: [], project: { id: "p", name: "Alpha", workingDirectory: "/tmp/alpha" }, projectId: "p", session: { id: "open", projectId: "p", title: "Open" },
     files: [], git: { isRepo: true, available: true, branch: "main", branches: ["main"], dirty: true, changed: 2, added: 3, removed: 2, files: [{ path: "src/cart.ts", code: " M" }, { path: "src/price.ts", code: " M" }] }, keyBindings: [],
     inspectorOpen: false, inspectorTab: "launcher", openInspector: () => {}, setInspectorOpen: () => {}, setTerminalOpen: () => {}, openTerminal: async () => {}, gitFetch: async () => {}, gitPull: async () => true, runProjectAction: () => {}, ...values,
   }, { platform: "darwin", redoPoint: async () => null, listProjectActionRuns: async () => [], listOpenInApps: async () => ({ apps: [], discovery: "system" }), ...api });

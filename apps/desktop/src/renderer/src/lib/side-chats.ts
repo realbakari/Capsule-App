@@ -169,3 +169,8 @@ export function sideChatsFor(api: CapsuleApi): SideChats {
   stores.set(api, store);
   return store;
 }
+
+/** Puts the cursor in the side chat's field once the panel has drawn it, and after a palette has put focus back. */
+export function focusSideChat(): void {
+  requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".side-chat-field")?.focus()));
+}

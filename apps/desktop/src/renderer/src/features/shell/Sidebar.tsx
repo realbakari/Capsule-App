@@ -338,7 +338,7 @@ export function Sidebar() {
   }
   const [cloneOpen, setCloneOpen] = useState<{ source: "git-url" | "github"; address?: string }>();
   useEffect(() => {
-    const show = (event: Event) => setCloneOpen({ source: "git-url", address: (event as CustomEvent<string | undefined>).detail });
+    const show = (event: Event) => setCloneOpen({ source: "git-url", address: (event as CustomEvent<string>).detail });
     window.addEventListener(CLONE_REPOSITORY_EVENT, show);
     return () => window.removeEventListener(CLONE_REPOSITORY_EVENT, show);
   }, []);
