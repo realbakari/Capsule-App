@@ -1,6 +1,6 @@
 # Capsule downloads
 
-On 2027-01-01, all versions together: **115** Mac installers, **81** Windows installers, **91** Mac updates.
+On 2027-01-01, all versions together: **119** Mac installers, **83** Windows installers, **94** Mac updates.
 
 ![Installers downloaded so far, for Mac and for Windows](chart.svg)
 

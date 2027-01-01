@@ -12,6 +12,6 @@
 <line class="grid" x1="52" x2="660" y1="88" y2="88"/><text x="42" y="92" text-anchor="end">150</text>
 <line class="grid" x1="52" x2="660" y1="24" y2="24"/><text x="42" y="28" text-anchor="end">200</text>
 <text x="52" y="304">2027-01-01</text>
-<polyline class="mac" style="fill: none" points="52.0,132.8"/><circle class="mac" cx="52" cy="132.8" r="4"/><text class="name" x="64" y="136.8">Mac 115</text>
-<polyline class="windows" style="fill: none" points="52.0,176.3"/><circle class="windows" cx="52" cy="176.32" r="4"/><text class="name" x="64" y="180.32">Windows 81</text>
+<polyline class="mac" style="fill: none" points="52.0,127.7"/><circle class="mac" cx="52" cy="127.68" r="4"/><text class="name" x="64" y="131.68">Mac 119</text>
+<polyline class="windows" style="fill: none" points="52.0,173.8"/><circle class="windows" cx="52" cy="173.76" r="4"/><text class="name" x="64" y="177.76">Windows 83</text>
 </svg>
