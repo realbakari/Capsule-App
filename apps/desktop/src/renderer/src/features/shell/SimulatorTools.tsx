@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import type { SimulatorAction, SimulatorApp, SimulatorDeviceSettings } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
+import { Switch } from "../settings/controls";
+import { XIcon } from "./icons";
 
 const PRIVACY_SERVICES: Array<[service: string, label: string]> = [
   ["location", "Location while using"], ["location-always", "Location always"], ["photos", "Photos"], ["photos-add", "Add to Photos"],
@@ -52,71 +54,74 @@ export function SimulatorTools({ udid, apps, touchReady, agentAccess, onDetach, 
   }, [privacyApp, pushApp, userApps]);
 
   const change = (action: SimulatorAction, label?: string) => void act(action, label).then(read);
+  const privacy = (action: "grant" | "revoke" | "reset") => change({ type: "privacy", action, service: privacyService, bundleId: privacyApp });
+  const choices = <T extends string>(name: string, value: T | undefined, options: ReadonlyArray<readonly [T, string, string?]>, choose: (value: T) => void) => (
+    <div className="simulator-choice" role="group" aria-label={name}>
+      {options.map(([option, label, full]) => <button key={option} type="button" aria-label={full ?? label} aria-pressed={value === option} onClick={() => choose(option)}>{label}</button>)}
+    </div>
+  );
 
   return (
-    <div className="simulator-tools" role="dialog" aria-label="Simulator tools" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onClose(); } }}>
-      <div className="browser-controls-heading"><strong>Tools</strong><button type="button" className="ghost" onClick={onClose}>Close</button></div>
+    <div className="simulator-tools" role="dialog" aria-label="Device tools" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onClose(); } }}>
+      <header>
+        <strong>Device tools</strong>
+        <button type="button" className="icon-btn" title="Close" aria-label="Close device tools" onClick={onClose}><XIcon size={14} /></button>
+      </header>
       {error && <p className="error-text" role="alert">{error}</p>}
 
-      <section>
-        <h5>Appearance</h5>
-        <div className="simulator-tools-row">
-          <button type="button" className="chip" aria-pressed={settings?.appearance === "light"} onClick={() => change({ type: "appearance", style: "light" })}>Light</button>
-          <button type="button" className="chip" aria-pressed={settings?.appearance === "dark"} onClick={() => change({ type: "appearance", style: "dark" })}>Dark</button>
+      <div className="simulator-tools-row">
+        <span>Appearance</span>
+        {choices("Appearance", settings?.appearance, [["light", "Light"], ["dark", "Dark"]], (style) => change({ type: "appearance", style }))}
+      </div>
+      <div className="simulator-tools-row">
+        <span>Rotation</span>
+        {touchReady
+          ? choices("Rotation", settings?.orientation, [["portrait", "Portrait"], ["landscapeLeft", "Left", "Landscape left"], ["landscapeRight", "Right", "Landscape right"]], (orientation) => change({ type: "rotate", orientation }))
+          : <small>Needs touch input</small>}
+      </div>
+      <div className="simulator-tools-row">
+        <span>Text size</span>
+        <div className="simulator-tools-stepper">
+          <button type="button" className="icon-btn" aria-label="Smaller text" onClick={() => change({ type: "contentSize", size: "decrement" })}>−</button>
+          <span>{settings?.contentSize ? TEXT_SIZES[settings.contentSize] ?? settings.contentSize : "…"}</span>
+          <button type="button" className="icon-btn" aria-label="Larger text" onClick={() => change({ type: "contentSize", size: "increment" })}>+</button>
         </div>
-      </section>
-
-      <section>
-        <h5>Text size</h5>
-        <div className="simulator-tools-row">
-          <button type="button" className="chip" aria-label="Smaller text" onClick={() => change({ type: "contentSize", size: "decrement" })}>−</button>
-          <span className="simulator-tools-value">{settings?.contentSize ? TEXT_SIZES[settings.contentSize] ?? settings.contentSize : "…"}</span>
-          <button type="button" className="chip" aria-label="Larger text" onClick={() => change({ type: "contentSize", size: "increment" })}>+</button>
+      </div>
+      <div className="simulator-tools-row">
+        <span>Increase contrast</span>
+        <Switch label="Increase contrast" checked={settings?.increaseContrast ?? false} onChange={(enabled) => change({ type: "contrast", enabled })} />
+      </div>
+      <div className="simulator-tools-row">
+        <span>Status bar</span>
+        <div>
+          <button type="button" className="chip" title="9:41, full signal and a charged battery" aria-label="Clean for screenshots" onClick={() => change({ type: "statusBar", mode: "clean" })}>Clean up</button>
+          <button type="button" className="chip" aria-label="Show the real status bar" onClick={() => change({ type: "statusBar", mode: "clear" })}>Show real</button>
         </div>
-        <label className="simulator-tools-check">
-          <input type="checkbox" checked={settings?.increaseContrast ?? false} onChange={(event) => change({ type: "contrast", enabled: event.target.checked })} />
-          Increase contrast
-        </label>
-      </section>
+      </div>
 
-      <section>
-        <h5>Rotation</h5>
-        {touchReady ? (
-          <div className="simulator-tools-row">
-            {([["portrait", "Portrait"], ["landscapeLeft", "Landscape left"], ["landscapeRight", "Landscape right"]] as const).map(([orientation, label]) => (
-              <button key={orientation} type="button" className="chip" aria-pressed={settings?.orientation === orientation} onClick={() => change({ type: "rotate", orientation })}>{label}</button>
-            ))}
-          </div>
-        ) : <p className="faint">Rotation needs touch input to be connected.</p>}
-      </section>
-
-      <section>
-        <h5>Status bar</h5>
-        <div className="simulator-tools-row">
-          <button type="button" className="chip" title="9:41, full signal and a charged battery, for screenshots" onClick={() => change({ type: "statusBar", mode: "clean" })}>Clean for screenshots</button>
-          <button type="button" className="chip" onClick={() => change({ type: "statusBar", mode: "clear" })}>Show the real status bar</button>
-        </div>
-      </section>
-
-      <section>
-        <h5>Location</h5>
-        <form className="simulator-tools-row" onSubmit={(event) => {
+      <details>
+        <summary>Location</summary>
+        <form onSubmit={(event) => {
           event.preventDefault();
           const lat = Number(latitude), lon = Number(longitude);
           if (!Number.isFinite(lat) || !Number.isFinite(lon)) { setNotice("Enter a latitude and a longitude."); return; }
           change({ type: "location", latitude: lat, longitude: lon });
         }}>
-          <input className="preview-address-input" aria-label="Latitude" value={latitude} onChange={(event) => setLatitude(event.target.value)} placeholder="Latitude" />
-          <input className="preview-address-input" aria-label="Longitude" value={longitude} onChange={(event) => setLongitude(event.target.value)} placeholder="Longitude" />
-          <button type="submit" className="chip">Set</button>
-          <button type="button" className="chip" onClick={() => change({ type: "clearLocation" })}>Clear</button>
+          <div className="simulator-tools-pair">
+            <input className="preview-address-input" aria-label="Latitude" value={latitude} onChange={(event) => setLatitude(event.target.value)} placeholder="Latitude" />
+            <input className="preview-address-input" aria-label="Longitude" value={longitude} onChange={(event) => setLongitude(event.target.value)} placeholder="Longitude" />
+          </div>
+          <div className="simulator-tools-actions">
+            <button type="submit" className="chip">Set location</button>
+            <button type="button" className="chip" onClick={() => change({ type: "clearLocation" })}>Clear</button>
+          </div>
         </form>
-      </section>
+      </details>
 
-      <section>
-        <h5>Push notification</h5>
-        {userApps.length === 0 ? <p className="faint">Install one of your apps first.</p> : (
-          <form className="simulator-tools-stack" onSubmit={(event) => {
+      <details>
+        <summary>Push notification</summary>
+        {userApps.length === 0 ? <p>Install one of your apps first.</p> : (
+          <form onSubmit={(event) => {
             event.preventDefault();
             change({ type: "push", bundleId: pushApp, title: pushTitle, body: pushBody }, "push");
           }}>
@@ -125,36 +130,37 @@ export function SimulatorTools({ udid, apps, touchReady, agentAccess, onDetach, 
             </select>
             <input className="preview-address-input" aria-label="Notification title" value={pushTitle} onChange={(event) => setPushTitle(event.target.value)} placeholder="Title" />
             <input className="preview-address-input" aria-label="Notification body" value={pushBody} onChange={(event) => setPushBody(event.target.value)} placeholder="Body" />
-            <button type="submit" className="chip" disabled={!pushApp || (!pushTitle.trim() && !pushBody.trim())}>Send</button>
+            <div className="simulator-tools-actions"><button type="submit" className="chip" disabled={!pushApp || (!pushTitle.trim() && !pushBody.trim())}>Send</button></div>
           </form>
         )}
-      </section>
+      </details>
 
-      <section>
-        <h5>Permissions</h5>
-        {userApps.length === 0 ? <p className="faint">Install one of your apps first.</p> : (
-          <div className="simulator-tools-stack">
-            <select className="preview-viewport" aria-label="App for permissions" value={privacyApp} onChange={(event) => setPrivacyApp(event.target.value)}>
-              {userApps.map((app) => <option key={app.bundleId} value={app.bundleId}>{app.name}</option>)}
-            </select>
-            <select className="preview-viewport" aria-label="Permission" value={privacyService} onChange={(event) => setPrivacyService(event.target.value)}>
-              {PRIVACY_SERVICES.map(([service, label]) => <option key={service} value={service}>{label}</option>)}
-            </select>
-            <div className="simulator-tools-row">
-              <button type="button" className="chip" onClick={() => change({ type: "privacy", action: "grant", service: privacyService, bundleId: privacyApp })}>Grant</button>
-              <button type="button" className="chip" onClick={() => change({ type: "privacy", action: "revoke", service: privacyService, bundleId: privacyApp })}>Revoke</button>
-              <button type="button" className="chip" onClick={() => change({ type: "privacy", action: "reset", service: privacyService, bundleId: privacyApp })}>Reset</button>
+      <details>
+        <summary>App permissions</summary>
+        {userApps.length === 0 ? <p>Install one of your apps first.</p> : (
+          <form onSubmit={(event) => event.preventDefault()}>
+            <div className="simulator-tools-pair">
+              <select className="preview-viewport" aria-label="App for permissions" value={privacyApp} onChange={(event) => setPrivacyApp(event.target.value)}>
+                {userApps.map((app) => <option key={app.bundleId} value={app.bundleId}>{app.name}</option>)}
+              </select>
+              <select className="preview-viewport" aria-label="Permission" value={privacyService} onChange={(event) => setPrivacyService(event.target.value)}>
+                {PRIVACY_SERVICES.map(([service, label]) => <option key={service} value={service}>{label}</option>)}
+              </select>
             </div>
-            <p className="faint">Changing a permission may quit the app if it is running.</p>
-          </div>
+            <div className="simulator-tools-actions">
+              <button type="button" className="chip" onClick={() => privacy("grant")}>Grant</button>
+              <button type="button" className="chip" onClick={() => privacy("revoke")}>Revoke</button>
+              <button type="button" className="chip" onClick={() => privacy("reset")}>Reset</button>
+            </div>
+            <p>Changing a permission may quit the app if it is running.</p>
+          </form>
         )}
-      </section>
+      </details>
 
-      <section>
-        <h5>Agent access</h5>
-        <p className="faint">{agentAccess ? "This conversation’s agent can see and drive this simulator while it stays attached." : "Agent simulator access is off in Settings. You can still watch and tap."}</p>
-        <button type="button" className="chip" onClick={onDetach}>Detach simulator</button>
-      </section>
+      <footer>
+        <p>{agentAccess ? "This conversation’s agent can see and drive this simulator while it is attached." : "Agent simulator access is off in Settings. You can still watch and tap."}</p>
+        <button type="button" className="chip" onClick={onDetach} aria-label="Detach simulator">Detach</button>
+      </footer>
     </div>
   );
 }

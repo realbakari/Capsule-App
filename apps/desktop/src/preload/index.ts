@@ -370,6 +370,7 @@ const api = {
   listSimulatorApps: (udid: string): Promise<import("@capsule/shared").SimulatorApp[]> => ipcRenderer.invoke(IPC_CHANNELS.listSimulatorApps, udid),
   simulatorScreen: (udid: string): Promise<import("@capsule/shared").SimulatorFrame> => ipcRenderer.invoke(IPC_CHANNELS.simulatorScreen, udid),
   simulatorAction: (udid: string, action: import("@capsule/shared").SimulatorAction): Promise<import("@capsule/shared").SimulatorActionResult | undefined> => ipcRenderer.invoke(IPC_CHANNELS.simulatorAction, udid, action),
+  simulatorElements: (udid: string): Promise<import("@capsule/shared").SimulatorElement[]> => ipcRenderer.invoke(IPC_CHANNELS.simulatorElements, udid),
   readSimulatorSettings: (udid: string): Promise<import("@capsule/shared").SimulatorDeviceSettings> => ipcRenderer.invoke(IPC_CHANNELS.readSimulatorSettings, udid),
   attachSimulator: (threadId: string, udid: string | undefined): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.attachSimulator, threadId, udid),
   openPath: (target: string) => ipcRenderer.invoke(IPC_CHANNELS.openPath, target),

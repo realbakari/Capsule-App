@@ -472,6 +472,22 @@ export interface SimulatorApp {
   type: "User" | "System";
 }
 
+/** One thing on a simulator's screen, as assistive technology reads it. In points from the top left. */
+export interface SimulatorElement {
+  /** "button", "text field", "switch" and so on. */
+  role: string;
+  label?: string;
+  value?: string;
+  /** The identifier the app's own tests use for it. */
+  id?: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  disabled?: boolean;
+  selected?: boolean;
+}
+
 /** Every operation the desktop performs on a simulator: one typed action per control. */
 export type SimulatorAction =
   | { type: "boot" }
@@ -486,6 +502,8 @@ export type SimulatorAction =
   | { type: "tap"; x: number; y: number }
   | { type: "press"; x: number; y: number; durationMs?: number }
   | { type: "swipe"; fromX: number; fromY: number; toX: number; toY: number; durationMs?: number }
+  /** Two fingers on the app in front: a scale below 1 zooms out, above 1 zooms in. */
+  | { type: "pinch"; scale: number }
   | { type: "text"; text: string }
   | { type: "key"; key: "return" | "delete" }
   | { type: "button"; name: "HOME" }

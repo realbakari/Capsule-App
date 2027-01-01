@@ -910,8 +910,18 @@ Xcode.
 - A capture goes through a temporary file, because `simctl io screenshot -` writes a
   file named `-`.
 - Bridge processes that Capsule did not start are never stopped.
-- The banner that says an agent is using the simulator is worked out from its steps, not
-  reported.
+- The outline and the name above the phone come from the agent's own tool calls
+  (`simulator-used`), and last 20 seconds after the last one. An agent that runs
+  `simctl` itself is noticed from its steps instead.
+- Notes have a line of their own above the phone. They never cover it or move it.
+- The bridge takes the live pictures when it is connected (about 0.1 s, against 0.4 s for
+  `simctl`). It also turns them: a phone's framebuffer and home screen stay upright when
+  the phone is turned, and only the app lies sideways. Everything outside the bridge
+  works in points as the app sees them.
+- Capsule shuts down only devices it started: after an hour without use, ten minutes
+  after detaching, or on quit, and never while Apple's own app is open.
+- Folding an iPhone, Lock and the volume buttons have no public command, so there is no
+  control for them.
 
 ### Terminal
 

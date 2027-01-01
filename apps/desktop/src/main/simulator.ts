@@ -1,6 +1,7 @@
+import { spawn } from "node:child_process";
 import path from "node:path";
 import { app, nativeImage } from "electron";
-import type { Simulator, SimulatorAction, SimulatorActionResult, SimulatorApp, SimulatorDeviceSettings, SimulatorFrame, SimulatorInventory, SimulatorOrientation } from "@capsule/shared";
+import type { Simulator, SimulatorAction, SimulatorActionResult, SimulatorApp, SimulatorElement, SimulatorDeviceSettings, SimulatorFrame, SimulatorInventory, SimulatorOrientation } from "@capsule/shared";
 import {
   SimulatorBridge,
   appearance,
@@ -15,7 +16,9 @@ import {
   listDevices,
   openUrl,
   push,
+  readElements,
   reveal,
+  revealed,
   screenshot,
   setAppearance,
   setContentSize,
@@ -66,9 +69,40 @@ export async function touchReady(udid: string): Promise<{ width: number; height:
   return touch.ensure(udid);
 }
 
-export function stopSimulatorBridges(): void {
+export async function stopSimulators(): Promise<void> {
   bridge?.stopAll();
   stopAllRecordings();
+  clearInterval(idleTimer);
+  if (!started.size || await revealed()) return;
+  // Not waited for: a shutdown takes longer than quitting should.
+  for (const udid of started.keys()) spawn("xcrun", ["simctl", "shutdown", udid], { detached: true, stdio: "ignore" }).unref();
+}
+
+/*
+ * Simulators Capsule started, and when each was last watched or used. One takes
+ * gigabytes of memory, so it is shut down again once nobody needs it. A device
+ * somebody else started is never in here.
+ */
+const started = new Map<string, number>();
+const IDLE_MS = { attached: 60 * 60_000, detached: 10 * 60_000 };
+let idleTimer: NodeJS.Timeout | undefined;
+
+export function usedSimulator(udid: string): void {
+  if (started.has(udid)) started.set(udid, Date.now());
+}
+
+let agentsWorking: () => boolean = () => false;
+/** An agent may be using a device through its own commands, which Capsule cannot see. */
+export function watchAgentsWorking(working: () => boolean): void {
+  agentsWorking = working;
+}
+
+/** Shuts down what Capsule started and nobody has used for a while. */
+export async function shutIdleSimulators(now = Date.now()): Promise<void> {
+  const kept = new Set(attached.values());
+  const idle = [...started].filter(([udid, at]) => now - at >= (kept.has(udid) ? IDLE_MS.attached : IDLE_MS.detached) && !isRecording(udid)).map(([udid]) => udid);
+  if (!idle.length || agentsWorking() || await revealed()) return;
+  for (const udid of idle) await perform(udid, { type: "shutdown" }).catch(() => undefined);
 }
 
 /*
@@ -98,7 +132,7 @@ export async function simulatorSettings(udid: unknown): Promise<SimulatorDeviceS
   const touch = bridge?.status(id);
   let orientation: SimulatorOrientation | undefined;
   if (touch?.state === "ready") {
-    const status = await bridge!.command(id, { type: "status" }).catch(() => undefined);
+    const status = await bridge!.command(id, { type: "status", candidates: await appsInFront(id) }).catch(() => undefined);
     if (typeof status?.orientation === "string") orientation = status.orientation as SimulatorOrientation;
   }
   return {
@@ -133,14 +167,26 @@ export async function simulatorApps(udid: unknown): Promise<SimulatorApp[]> {
   return apps;
 }
 
-/** User apps, since the foreground one is where the keyboard is, then the system apps a person is likely to be typing into. */
-export const keyboardApps = (apps: readonly SimulatorApp[]): string[] =>
-  [...apps.filter((item) => item.type === "User").map((item) => item.bundleId), "com.apple.Preferences", "com.apple.mobilesafari", "com.apple.MobileSMS", "com.apple.mobilenotes"];
-
-async function typingCandidates(udid: string): Promise<string[]> {
+/** Apps that may be in front: the person's own, then the system apps they are likely to be using. Kept for a moment only, so that one just installed is seen. */
+export async function appsInFront(udid: string, keptMs = 5_000): Promise<string[]> {
   const cached = appCache.get(udid);
-  const apps = cached && Date.now() - cached.at < 60_000 ? cached.apps : await simulatorApps(udid).catch(() => cached?.apps ?? []);
-  return keyboardApps(apps).slice(0, 40);
+  const apps = cached && Date.now() - cached.at < keptMs ? cached.apps : await simulatorApps(udid).catch(() => cached?.apps ?? []);
+  const own = apps.filter((item) => item.type === "User").map((item) => item.bundleId);
+  return [...own, "com.apple.Preferences", "com.apple.mobilesafari", "com.apple.MobileSMS", "com.apple.mobilenotes"].slice(0, 40);
+}
+
+/** The screen as a PNG, by the quicker way when there is one. */
+export async function simulatorPicture(udid: string): Promise<Buffer> {
+  if (bridge?.status(udid).state !== "ready") return screenshot(udid);
+  return await bridge.frame(udid, await appsInFront(udid, 60_000)).catch(() => undefined) ?? screenshot(udid);
+}
+
+/** What is on the screen of the app in front, or of the alert over it. */
+export async function simulatorElements(udid: unknown): Promise<SimulatorElement[]> {
+  const id = assertUdid(udid);
+  usedSimulator(id);
+  await touchReady(id);
+  return readElements((await touchBridge().command(id, { type: "screen", candidates: await appsInFront(id) })).elements);
 }
 
 /** Coalesce: a renderer asking twice while a capture runs gets the same frame. */
@@ -148,8 +194,9 @@ export function simulatorFrame(udid: unknown): Promise<SimulatorFrame> {
   const id = assertUdid(udid);
   const pending = inFlight.get(id);
   if (pending) return pending;
+  usedSimulator(id);
   const capture = (async () => {
-    const png = await screenshot(id);
+    const png = await simulatorPicture(id);
     const image = nativeImage.createFromBuffer(png);
     const { width, height } = image.getSize();
     if (!width || !height) throw new Error("The simulator did not return a frame. Is it booted?");
@@ -191,13 +238,14 @@ function recordingFile(id: string): string {
   return path.join(app.getPath("downloads"), `Simulator ${id.slice(0, 8)} ${stamp}.mp4`);
 }
 
-const INPUT: ReadonlySet<string> = new Set(["tap", "press", "swipe", "text", "key", "button"]);
+const INPUT: ReadonlySet<string> = new Set(["tap", "press", "swipe", "pinch", "text", "key", "button"]);
 const inputs = new Map<string, Promise<unknown>>();
 
 /** Taps and keys reach a device in the order they were made, though typing sometimes has to look up its apps first. */
 export async function simulatorAct(udid: unknown, action: unknown): Promise<SimulatorActionResult | void> {
   const id = assertUdid(udid);
   if (!isAction(action)) throw new Error("Unknown simulator action.");
+  usedSimulator(id);
   if (!INPUT.has(action.type)) return perform(id, action);
   const turn = (inputs.get(id) ?? Promise.resolve()).catch(() => undefined).then(() => perform(id, action));
   inputs.set(id, turn);
@@ -208,14 +256,19 @@ export async function simulatorAct(udid: unknown, action: unknown): Promise<Simu
 async function perform(id: string, action: SimulatorAction): Promise<SimulatorActionResult | void> {
   const touch = touchBridge();
   switch (action.type) {
-    case "boot": return boot(id);
+    case "boot":
+      if (!await boot(id)) return;
+      started.set(id, Date.now());
+      idleTimer ??= setInterval(() => void shutIdleSimulators(), 60_000).unref();
+      return;
     case "shutdown":
+      started.delete(id);
       touch.stop(id);
       if (isRecording(id)) await stopRecording(id).catch(() => undefined);
       return shutdown(id);
     case "rotate":
       if (!ORIENTATIONS.includes(action.orientation)) throw new Error("Unknown orientation.");
-      await touch.command(id, { type: "orientation", value: action.orientation });
+      await touch.command(id, { type: "orientation", value: action.orientation, candidates: await appsInFront(id) });
       return;
     case "contentSize":
       if (action.size !== "increment" && action.size !== "decrement") throw new Error("Text size changes one step at a time.");
@@ -247,13 +300,17 @@ async function perform(id: string, action: SimulatorAction): Promise<SimulatorAc
     case "swipe":
       await touch.command(id, { type: "swipe", x: point(action.fromX, "x"), y: point(action.fromY, "y"), toX: point(action.toX, "x"), toY: point(action.toY, "y"), duration: seconds(action.durationMs, 100, 5_000) });
       return;
+    case "pinch":
+      if (typeof action.scale !== "number" || !Number.isFinite(action.scale)) throw new Error("A pinch needs a scale.");
+      await touch.command(id, { type: "pinch", scale: Math.min(Math.max(action.scale, 0.1), 10), candidates: await appsInFront(id) });
+      return;
     case "text":
       if (typeof action.text !== "string" || action.text.length === 0 || action.text.length > 2_000) throw new Error("Type up to 2,000 characters at a time.");
-      await touch.command(id, { type: "text", text: action.text, candidates: await typingCandidates(id) });
+      await touch.command(id, { type: "text", text: action.text, candidates: await appsInFront(id) });
       return;
     case "key":
       if (action.key !== "return" && action.key !== "delete") throw new Error("Unknown key.");
-      await touch.command(id, { type: "key", key: action.key, candidates: await typingCandidates(id) });
+      await touch.command(id, { type: "key", key: action.key, candidates: await appsInFront(id) });
       return;
     case "button":
       if (action.name !== "HOME") throw new Error("Unknown simulator button.");

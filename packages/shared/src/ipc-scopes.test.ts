@@ -56,6 +56,7 @@ describe("ipc scopes", () => {
       "listSimulatorApps",
       "simulatorScreen",
       "simulatorAction",
+      "simulatorElements",
       "readSimulatorSettings",
       "attachSimulator",
       "rewindSession",

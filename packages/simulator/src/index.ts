@@ -12,6 +12,7 @@ export {
   parseAppList,
   parseDeviceList,
   reveal,
+  revealed,
   runtimeLabel,
   screenshot,
   setAppearance,
@@ -34,4 +35,5 @@ export {
   type SimctlSupport,
 } from "./simctl.js";
 export { SimulatorBridge } from "./bridge.js";
+export { describeElements, readElements } from "./screen.js";
 export { isRecording, startRecording, stopAllRecordings, stopRecording } from "./recording.js";

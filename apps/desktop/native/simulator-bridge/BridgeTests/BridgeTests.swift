@@ -54,6 +54,7 @@ struct Command: Decodable {
   let key: String?
   let candidates: [String]?
   let value: String?
+  let scale: Double?
 }
 
 enum BridgeError: Error {
@@ -65,9 +66,38 @@ enum BridgeError: Error {
 final class Gestures {
   private lazy var springboard = XCUIApplication(bundleIdentifier: springboardId)
 
+  /**
+   * The landscape the app in front was last seen in, or nil while it is upright. A phone's
+   * picture and its home screen stay upright when it is turned, while the app lays itself
+   * out sideways on them. Everything outside this class sees the app the right way up, so
+   * pictures are turned here. Points need nothing: XCTest takes them as the app sees them.
+   */
+  private var turned: UIDeviceOrientation?
+
+  /** Looks at how the app in front lies, and says how large the screen is that way up. */
+  private func look(_ candidates: [String]?) -> CGSize {
+    let orientation = XCUIDevice.shared.orientation
+    turned = nil
+    // Asking an app for its frame is slow, and an upright device needs no asking.
+    guard orientation.isLandscape else { return springboard.frame.size }
+    let frame = foreground(candidates).frame
+    guard frame.width > frame.height else { return springboard.frame.size }
+    turned = orientation
+    return frame.size
+  }
+
   private func point(_ x: Double?, _ y: Double?) throws -> XCUICoordinate {
     guard let x, let y, x.isFinite, y.isFinite, x >= 0, y >= 0 else { throw BridgeError.invalid("A tap needs x and y in points.") }
     return springboard.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
+  }
+
+  private func picture() -> Data {
+    let screenshot = XCUIScreen.main.screenshot()
+    guard let turned, let image = screenshot.image.cgImage, image.height > image.width else { return screenshot.pngRepresentation }
+    let upright = UIImage(cgImage: image, scale: 1, orientation: turned == .landscapeLeft ? .left : .right)
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    return UIGraphicsImageRenderer(size: upright.size, format: format).pngData { _ in upright.draw(at: .zero) }
   }
 
   /** The app with keyboard focus: the first running candidate in the foreground, else the home screen. */
@@ -98,16 +128,48 @@ final class Gestures {
     }
   }
 
+  /** What assistive technology would read, in the order it would read it. At most 800, and only what has something to say or can be used. */
+  private static func collect(_ element: XCUIElementSnapshot, within screen: CGRect, into elements: inout [[String: Any]]) {
+    guard elements.count < 800 else { return }
+    let frame = element.frame.intersection(screen)
+    let role = roles[element.elementType]
+    let label = String(element.label.prefix(300))
+    let value = String((element.value.map { "\($0)" } ?? element.placeholderValue ?? "").prefix(300))
+    if let role, !frame.isEmpty, usable.contains(element.elementType) || !label.isEmpty || !value.isEmpty {
+      var row: [String: Any] = ["role": role, "x": Double(frame.minX), "y": Double(frame.minY), "width": Double(frame.width), "height": Double(frame.height)]
+      if !label.isEmpty { row["label"] = label }
+      if !value.isEmpty { row["value"] = value }
+      if !element.identifier.isEmpty { row["id"] = String(element.identifier.prefix(200)) }
+      if !element.isEnabled { row["disabled"] = true }
+      if element.isSelected { row["selected"] = true }
+      elements.append(row)
+    }
+    // Its keys say nothing about the app, and there are dozens.
+    if element.elementType == .keyboard { return }
+    for child in element.children { collect(child, within: screen, into: &elements) }
+  }
+
+  /** Windows and the app itself are left out: they are the whole screen. */
+  private static let roles: [XCUIElement.ElementType: String] = [
+    .other: "group", .button: "button", .staticText: "text", .image: "image", .icon: "icon", .link: "link", .cell: "row",
+    .textField: "text field", .secureTextField: "secure text field", .searchField: "search field", .textView: "text view",
+    .switch: "switch", .toggle: "toggle", .checkBox: "checkbox", .slider: "slider", .stepper: "stepper", .segmentedControl: "segmented control",
+    .picker: "picker", .pickerWheel: "picker wheel", .datePicker: "date picker", .tab: "tab", .tabBar: "tab bar", .navigationBar: "navigation bar", .toolbar: "toolbar",
+    .alert: "alert", .sheet: "sheet", .popover: "popover", .menu: "menu", .menuItem: "menu item", .keyboard: "keyboard", .webView: "web view",
+    .progressIndicator: "progress", .activityIndicator: "spinner", .pageIndicator: "page indicator", .table: "table", .collectionView: "collection", .scrollView: "scroll area", .map: "map",
+  ]
+  private static let usable: Set<XCUIElement.ElementType> = [.button, .link, .textField, .secureTextField, .searchField, .textView, .switch, .toggle, .checkBox, .slider, .stepper, .pickerWheel, .tab, .menuItem, .keyboard, .icon]
+
   func run(_ command: Command) throws -> [String: Any] {
     switch command.type {
     case "status":
-      let size = springboard.frame.size
+      let size = look(command.candidates)
       return ["width": Double(size.width), "height": Double(size.height), "orientation": Self.orientationName(XCUIDevice.shared.orientation)]
     case "orientation":
       guard let value = command.value, let orientation = Self.orientation(named: value) else { throw BridgeError.invalid("Orientation must be portrait, landscapeLeft, landscapeRight or portraitUpsideDown.") }
       XCUIDevice.shared.orientation = orientation
       // The frame follows the rotation; report the new size so taps keep mapping.
-      let rotated = springboard.frame.size
+      let rotated = look(command.candidates)
       return ["width": Double(rotated.width), "height": Double(rotated.height), "orientation": Self.orientationName(XCUIDevice.shared.orientation)]
     case "tap":
       try point(command.x, command.y).tap()
@@ -140,6 +202,22 @@ final class Gestures {
     case "home":
       XCUIDevice.shared.press(.home)
       return [:]
+    case "pinch":
+      guard let scale = command.scale, scale.isFinite, scale >= 0.1, scale <= 10, scale != 1 else { throw BridgeError.invalid("A pinch needs a scale from 0.1 to 10: below 1 zooms out, above 1 zooms in.") }
+      // XCTest fails the test when the velocity's sign disagrees with the scale.
+      foreground(command.candidates).pinch(withScale: scale, velocity: scale < 1 ? -2 : 2)
+      return [:]
+    case "screen":
+      // The system's own alerts belong to the home screen, and nothing under one can be used until it is answered.
+      let alert = springboard.alerts.firstMatch
+      let top = alert.exists ? alert : foreground(command.candidates)
+      var elements: [[String: Any]] = []
+      let size = look(command.candidates)
+      Self.collect(try top.snapshot(), within: CGRect(origin: .zero, size: size), into: &elements)
+      return ["elements": elements, "width": Double(size.width), "height": Double(size.height)]
+    case "frame":
+      let size = look(command.candidates)
+      return ["png": picture().base64EncodedString(), "width": Double(size.width), "height": Double(size.height)]
     case "stop":
       return ["stopping": true]
     default:

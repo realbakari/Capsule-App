@@ -8,7 +8,7 @@ import { assert, click, settle, until } from "./control-harness";
 function Inspector() {
   return <ToastProvider><Panel /><Toasts /></ToastProvider>;
 }
-import type { Simulator, SimulatorAction, SimulatorFrame, SimulatorInventory, SimulatorTouch } from "@capsule/shared";
+import type { ResolvedContext, Simulator, SimulatorAction, SimulatorElement, SimulatorFrame, SimulatorInventory, SimulatorTouch } from "@capsule/shared";
 
 /** Open one of the pane's header menus and choose an item in it. */
 const choose = async (menu: string, item: string) => {
@@ -47,11 +47,19 @@ export async function runSimulatorRegressions(host: HTMLElement, base: Record<st
   const withTouch = (touch: SimulatorTouch, devices: Simulator[] = [booted, asleep]): SimulatorInventory => ({ supported: true, devices: devices.map((device) => device.udid === booted.udid ? { ...device, touch, recording } : device) });
   let inventory: SimulatorInventory = withTouch(unavailable);
   const tabs: string[] = [];
+  const listeners = new Set<(payload: unknown) => void>();
+  const picked: ResolvedContext[] = [];
+  const pictures: Uint8Array[] = [];
   const api = {
     ...(base.api as object), isDesktop: true, platform: "darwin",
     listSimulators: async () => inventory,
     listSimulatorApps: async () => [{ bundleId: "com.example.Demo", name: "Demo", type: "User" }, { bundleId: "com.apple.Preferences", name: "Settings", type: "System" }],
     readSimulatorSettings: async () => ({ appearance: "light", contentSize: "medium", increaseContrast: false, recording }),
+    on: (channel: string, listener: (payload: unknown) => void) => { if (channel === "state") listeners.add(listener); return () => listeners.delete(listener); },
+    simulatorElements: async (): Promise<SimulatorElement[]> => [
+      { role: "button", label: "Tide table", id: "tides", x: 20, y: 400, width: 400, height: 160 },
+      { role: "text", label: "High water", x: 180, y: 460, width: 80, height: 36 },
+    ],
     attachSimulator: async (_thread: string, udid: string | undefined) => { attachments.push(udid); },
     simulatorScreen: async (udid: string): Promise<SimulatorFrame> => {
       frames += 1;
@@ -65,9 +73,10 @@ export async function runSimulatorRegressions(host: HTMLElement, base: Record<st
     },
   };
   const fixture = {
-    ...base, project: undefined, projectId: undefined, session: { id: "thread-sim" }, files: [{ name: "App.xcodeproj", path: "App.xcodeproj", type: "directory" }], steps: [], artifacts: [], harnesses: [], harnessSessions: [],
+    ...base, project: undefined, projectId: undefined, session: { id: "thread-sim" }, files: [{ name: "App.xcodeproj", path: "App.xcodeproj", type: "directory" }], steps: [], artifacts: [], sessions: [{ id: "thread-sim", title: "This one" }, { id: "thread-other", title: "Fix the harbour map" }], harnesses: [], harnessSessions: [],
     git: undefined, settings: { agentSimulatorAccess: true }, inspectorOpen: true, inspectorTab: "launcher", requestedFile: undefined, clearRequestedFile: () => {},
     toggleInspector: () => { cancelled = true; }, setInspectorOpen: () => {}, setInspectorTab: (tab: string) => { tabs.push(tab); window.testWorkspace = { ...window.testWorkspace, inspectorTab: tab }; root.render(<Inspector />); },
+    attachContext: async (context: ResolvedContext) => { picked.push(context); return true; }, attachImage: async (png: Promise<Uint8Array>) => { pictures.push(await png); return true; },
     setNotice: (notice: string) => notices.push(notice), openPath: async (target: string) => { opened.push(target); }, api,
   };
   try {
@@ -216,6 +225,43 @@ export async function runSimulatorRegressions(host: HTMLElement, base: Record<st
     click("Fit to the pane"); await settle();
     const fitted = document.querySelector<HTMLElement>(".simulator-screen")!.getBoundingClientRect();
     assert(fitted.width < 440 && Math.abs(fitted.width / fitted.height - 440 / 956) < 0.01, "Fit did not keep the device's shape inside the pane");
+
+    // Two fingers scroll the app once, and a pinch is a pinch.
+    const swipes = () => actions.filter((entry) => entry.action.type === "swipe").length;
+    const before = swipes();
+    const centre = image.getBoundingClientRect();
+    const wheel = (init: WheelEventInit) => image.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, clientX: centre.left + centre.width / 2, clientY: centre.top + centre.height / 2, ...init }));
+    for (let i = 0; i < 4; i += 1) assert(!wheel({ deltaY: 10 }), "Scrolling over the phone also scrolled the panel");
+    await until(() => swipes() === before + 1, "Two fingers did not scroll the app once");
+    wheel({ deltaY: -30, ctrlKey: true });
+    await until(() => actions.some((entry) => entry.action.type === "pinch" && entry.action.scale > 1), "Spreading two fingers did not pinch the app");
+
+    // Whoever uses the device is named above it, and the phone is outlined: any call counts, a picture too.
+    const used = (udid: string, threadId: string) => listeners.forEach((listener) => listener({ command: "simulator-used", udid, threadId }));
+    used(asleep.udid, "thread-other"); await settle();
+    assert(!host.querySelector("[data-in-use]"), "An agent on another device outlined this one");
+    const place = image.getBoundingClientRect().top;
+    used(booted.udid, "thread-other");
+    await until(() => host.querySelector(".simulator-bezel[data-in-use]"), "An agent's call did not outline the phone");
+    const note = host.querySelector(".simulator-banner.agent")!;
+    assert(note.textContent === "The agent is using this device in “Fix the harbour map”", `The note does not say who: ${note.textContent}`);
+    assert(image.getBoundingClientRect().top === place && note.getBoundingClientRect().bottom <= host.querySelector(".simulator-bezel")!.getBoundingClientRect().top, "The note moved or covered the phone");
+
+    // Picking: the smallest thing under the pointer, added with its picture. Escape leaves without adding.
+    click("Pick an element");
+    await until(() => host.querySelector(".simulator-pick"));
+    const acted = actions.length;
+    const word = host.querySelector<HTMLElement>('.simulator-pick [aria-label="Text “High water”"]')!.getBoundingClientRect();
+    const hit = document.elementFromPoint(word.left + word.width / 2, word.top + word.height / 2)!;
+    assert(hit.getAttribute("aria-label") === "Text “High water”", "The larger element covers the one inside it");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await until(() => !host.querySelector(".simulator-pick"), "Escape did not stop picking");
+    assert(!picked.length, "Escape added something");
+    click("Pick an element");
+    (await until(() => host.querySelector<HTMLElement>('.simulator-pick [aria-label="Button “Tide table”"]'))).click();
+    await until(() => pictures.length === 1, "The picked element's picture was not added");
+    assert(picked[0]!.text.includes("Accessibility identifier: tides") && picked[0]!.text.includes("Position: 20, 400 pt"), `The agent is not told what was picked: ${picked[0]!.text}`);
+    assert(actions.length === acted, "Picking touched the app");
 
     // The Tools drawer reads the device back, changes one setting per action, and can detach.
     await choose("Device", "Device tools…");

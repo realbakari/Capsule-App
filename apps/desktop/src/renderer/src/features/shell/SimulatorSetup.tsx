@@ -14,7 +14,7 @@ export function SimulatorSetup({ inventory, onCopy }: { inventory: SimulatorInve
   const steps = [
     { done: xcode, title: "Install Xcode", detail: "From the Mac App Store. Open it once so it can finish installing its tools." },
     { done: devices, title: "Download the iOS platform", detail: "In Xcode, Settings → Components, or run this in a terminal:", command: DOWNLOAD_COMMAND },
-    { done: devices, title: "Create a simulator", detail: "In Xcode, Window → Devices and Simulators. It appears here as soon as it exists." },
+    { done: devices, title: "Create a simulator", detail: "In Xcode, open Window → Devices and Simulators, or Device Hub. It appears here as soon as it exists." },
   ];
   const current = steps.findIndex((step) => !step.done);
   return (

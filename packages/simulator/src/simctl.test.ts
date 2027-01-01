@@ -85,6 +85,7 @@ describe("parseAppList", () => {
     "com.example.Zeta": { CFBundleName: "Zeta", ApplicationType: "User" },
     "com.example.Alpha": { CFBundleDisplayName: "Alpha", ApplicationType: "User" },
     "com.example.Bare": { ApplicationType: "User" },
+    "com.example.AlphaUITests.xctrunner": { CFBundleName: "AlphaUITests-Runner", ApplicationType: "User" },
   });
 
   it("lists user apps before system apps, alphabetically within each", () => {
@@ -93,6 +94,7 @@ describe("parseAppList", () => {
 
   it("prefers the display name and falls back to the bundle id", () => {
     const byId = Object.fromEntries(parseAppList(apps).map((a) => [a.bundleId, a]));
+    expect(Object.keys(byId).some((id) => id.endsWith(".xctrunner"))).toBe(false);
     expect(byId["com.apple.Passbook"]?.name).toBe("Wallet");
     expect(byId["com.example.Bare"]?.name).toBe("com.example.Bare");
     expect(byId["com.apple.Passbook"]?.type).toBe("System");

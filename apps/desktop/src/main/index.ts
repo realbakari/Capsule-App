@@ -2134,6 +2134,7 @@ function registerIpc(): void {
   handle(IPC_CHANNELS.listSimulatorApps, async (udid) => (await import("./simulator.js")).simulatorApps(udid));
   handle(IPC_CHANNELS.simulatorScreen, async (udid) => (await import("./simulator.js")).simulatorFrame(udid));
   handle(IPC_CHANNELS.simulatorAction, async (udid, action) => (await import("./simulator.js")).simulatorAct(udid, action));
+  handle(IPC_CHANNELS.simulatorElements, async (udid) => (await import("./simulator.js")).simulatorElements(udid));
   handle(IPC_CHANNELS.readSimulatorSettings, async (udid) => (await import("./simulator.js")).simulatorSettings(udid));
   handle(IPC_CHANNELS.attachSimulator, async (threadId, udid) => (await import("./simulator.js")).attachSimulator(threadId, udid));
   handle(IPC_CHANNELS.openPath, async (target) => {
@@ -3196,6 +3197,7 @@ async function startEngineOnce(): Promise<void> {
     const unavailable = (what: string) => (error: unknown) => { console.warn(`${what} unavailable:`, error instanceof Error ? error.message : error); return undefined; };
     browserMcp = await startBrowserMcpServer((operation) => updateAdmission.run(IPC_CHANNELS.setBrowserControl, operation));
     if (process.platform === "darwin") {
+      (await import("./simulator.js")).watchAgentsWorking(desktopHasWork);
       simulatorMcp = await startSimulatorMcpServer((operation) => updateAdmission.run(IPC_CHANNELS.simulatorAction, operation)).catch(unavailable("Simulator tools"));
     }
     /* Board tasks an agent may create from its thread; the engine scopes each call to that thread's project. */
@@ -3227,6 +3229,8 @@ async function startEngineOnce(): Promise<void> {
       const simulator = engine?.getSettings().agentSimulatorAccess === false ? undefined : simulatorMcp?.register({
         threadId,
         allowed: () => engine?.getSettings().agentSimulatorAccess === true,
+        used: (udid) => desktopEvents.toWindow(IPC_EVENTS.state, { command: "simulator-used", udid, threadId }),
+        wanted: () => desktopEvents.toWindow(IPC_EVENTS.state, { command: "simulator-wanted", threadId }),
       });
       return { servers: [...local("capsule-browser", connection), ...local("capsule-simulator", simulator), ...local("capsule-tasks", tasks), ...local("capsule-notes", notes), ...(board ? local(board.server, board.connection) : [])], dispose: () => { connection.dispose(); simulator?.dispose(); tasks?.dispose(); notes?.dispose(); board?.connection?.dispose(); backgroundBrowsers.revokeAgent(threadId); browserAccess.revoke(threadId); } };
     });
@@ -3459,7 +3463,7 @@ const shutdown = new Shutdown(async () => {
   backgroundBrowsers.closeAll();
   const results = await Promise.allSettled([
     ...endingTerminals,
-    engine?.stop(), browserMcp?.close(), simulatorMcp?.close(), tasksMcp?.close(), notesMcp?.close(), teamMcp?.close(), channelMcp?.close(), remoteAccess.set("off"), terminalAccess.stop(), import("./simulator.js").then((m) => m.stopSimulatorBridges()),
+    engine?.stop(), browserMcp?.close(), simulatorMcp?.close(), tasksMcp?.close(), notesMcp?.close(), teamMcp?.close(), channelMcp?.close(), remoteAccess.set("off"), terminalAccess.stop(), import("./simulator.js").then((m) => m.stopSimulators()),
   ]);
   for (const result of results) {
     if (result.status === "rejected") console.error("Capsule shutdown cleanup failed", result.reason);

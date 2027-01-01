@@ -25,7 +25,7 @@ export const CONTEXT_SOURCES: readonly ContextSourceSpec[] = [
   { kind: "url", keyword: "url", label: "Web page", detail: "Fetch a page and attach its readable text" },
   { kind: "selection", label: "Selection", detail: "Quote selected text from the terminal, a file or the browser" },
   { kind: "command", label: "Command output", detail: "Run a shell command and attach its output" },
-  { kind: "element", label: "Page element", detail: "Pick an element in the Browser page and attach its selector, HTML, styles and a screenshot" },
+  { kind: "element", label: "Element", detail: "Pick an element in the browser or a simulator and attach what it is, with a picture" },
 ];
 
 export function contextSource(kind: ContextKind): ContextSourceSpec {

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -118,6 +119,8 @@ export function parseAppList(json: string): SimulatorApp[] {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("The installed app list could not be read.");
   const apps: SimulatorApp[] = [];
   for (const [bundleId, value] of Object.entries(parsed as Record<string, unknown>)) {
+    // Xcode installs one to run UI tests, Capsule's touch bridge included. It is not an app to open.
+    if (bundleId.endsWith(".xctrunner")) continue;
     const row = value as { CFBundleDisplayName?: unknown; CFBundleName?: unknown; ApplicationType?: unknown };
     const name =
       (typeof row?.CFBundleDisplayName === "string" && row.CFBundleDisplayName) ||
@@ -173,12 +176,15 @@ export async function listApps(udid: string): Promise<SimulatorApp[]> {
   return parseAppList(json.stdout);
 }
 
-export async function boot(udid: string): Promise<void> {
+/** True when this call started it, false when it was running already. */
+export async function boot(udid: string): Promise<boolean> {
   try {
     await simctl(["boot", assertUdid(udid)], 60_000);
+    return true;
   } catch (error) {
     // Booting an already-booted device is an error to simctl and a no-op to us.
     if (!/current state: Booted/i.test(error instanceof Error ? error.message : "")) throw error;
+    return false;
   }
 }
 
@@ -190,9 +196,18 @@ export async function shutdown(udid: string): Promise<void> {
   }
 }
 
-/** Bring the Simulator app forward on this device. The screen also works headless. */
+/** Opens Apple's own window for simulators: the Simulator app, which Xcode 27 replaced with Device Hub. */
 export async function reveal(udid: string): Promise<void> {
-  await run("open", ["-a", "Simulator", "--args", "-CurrentDeviceUDID", assertUdid(udid)]);
+  const id = assertUdid(udid);
+  const developer = (await run("/usr/bin/xcode-select", ["-p"], 5_000)).stdout.trim();
+  const simulator = path.join(developer, "Applications", "Simulator.app");
+  if (existsSync(simulator)) await run("open", ["-a", simulator, "--args", "-CurrentDeviceUDID", id]);
+  else await run("open", ["-a", path.join(developer, "..", "Applications", "DeviceHub.app")]);
+}
+
+/** Whether Apple's own window is open, where somebody may be using a device Capsule cannot see them use. */
+export async function revealed(): Promise<boolean> {
+  return run("/usr/bin/pgrep", ["-x", "Simulator|DeviceHub"], 5_000).then(() => true, () => false);
 }
 
 export async function appearance(udid: string): Promise<"light" | "dark" | "unknown"> {

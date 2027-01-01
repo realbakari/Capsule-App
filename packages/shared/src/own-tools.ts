@@ -28,6 +28,8 @@ const OWN_TOOLS: Record<string, { words: Words; kind?: ToolKind }> = {
   browser_diagnostics: { words: ["Check the page for errors", "Checking the page for errors", "Checked the page for errors"], kind: "browse" },
   simulator_status: { words: ["Check the simulator", "Checking the simulator", "Checked the simulator"] },
   simulator_screenshot: { words: ["Take a picture of the simulator", "Taking a picture of the simulator", "Took a picture of the simulator"] },
+  simulator_read: { words: ["Read the simulator’s screen", "Reading the simulator’s screen", "Read the simulator’s screen"] },
+  simulator_pinch: { words: ["Pinch in the simulator", "Pinching in the simulator", "Pinched in the simulator"] },
   simulator_tap: { words: ["Tap in the simulator", "Tapping in the simulator", "Tapped in the simulator"] },
   simulator_swipe: { words: ["Swipe in the simulator", "Swiping in the simulator", "Swiped in the simulator"] },
   simulator_type: { words: ["Type in the simulator", "Typing in the simulator", "Typed in the simulator"] },

@@ -1,16 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("electron", () => ({ nativeImage: { createFromBuffer: () => ({ getSize: () => ({ width: 0, height: 0 }) }) } }));
+vi.mock("electron", () => ({ app: { getPath: () => "/tmp" }, nativeImage: { createFromBuffer: () => ({ getSize: () => ({ width: 0, height: 0 }) }) } }));
 
-const command = vi.hoisted(() => vi.fn(async () => ({})));
+const command = vi.hoisted(() => vi.fn(async (_udid: string, _command: { type: string }): Promise<Record<string, unknown>> => ({})));
+const PHONE = vi.hoisted(() => "1F0BAB41-6C6A-48F4-8D60-A0FA315A06B7");
 vi.mock("@capsule/simulator", async (original) => ({
   ...await original<typeof import("@capsule/simulator")>(),
-  listDevices: async () => [{ udid: "booted", name: "Phone", state: "Booted" }],
+  listDevices: async () => [{ udid: PHONE, name: "Phone", state: "Booted" }],
+  SimulatorBridge: class { status = () => ({ state: "ready", width: 440, height: 956 }); command = command; },
   listApps: async () => [{ bundleId: "dev.example.app", type: "User" }, { bundleId: "com.apple.Maps", type: "System" }],
 }));
 vi.mock("./simulator", async (original) => ({
   ...await original<typeof import("./simulator")>(),
-  attachedSimulator: (thread: string) => thread === "thread-attached" ? "booted" : undefined,
+  attachedSimulator: (thread: string) => thread === "thread-attached" ? PHONE : undefined,
   touchReady: async () => {},
   touchBridge: () => ({ command }),
 }));
@@ -102,8 +104,31 @@ describe("simulator tools", () => {
     for (const [name, args] of [["simulator_type", { text: "hi" }], ["simulator_key", { key: "return" }]] as const) {
       command.mockClear();
       expect(await callSimulatorTool(attached, name, args)).toMatchObject({ ok: true });
-      expect(command).toHaveBeenCalledWith("booted", expect.objectContaining({ candidates: expect.arrayContaining(["dev.example.app", "com.apple.mobilesafari"]) }));
+      expect(command).toHaveBeenCalledWith(PHONE, expect.objectContaining({ candidates: expect.arrayContaining(["dev.example.app", "com.apple.mobilesafari"]) }));
     }
+  });
+
+  it("reads the screen as lines that say where to tap, and pinches the app in front", async () => {
+    const attached: SimulatorTarget = { threadId: "thread-attached", allowed: () => true };
+    command.mockResolvedValueOnce({ elements: [{ role: "button", label: "Save", x: 20, y: 500, width: 400, height: 52 }] });
+    expect(await callSimulatorTool(attached, "simulator_read", {})).toEqual({ ok: true, detail: 'button "Save" at 220,526 (400×52)' });
+    expect(command).toHaveBeenLastCalledWith(PHONE, expect.objectContaining({ type: "screen", candidates: expect.arrayContaining(["dev.example.app"]) }));
+    expect(await callSimulatorTool(attached, "simulator_pinch", { scale: 2 })).toMatchObject({ ok: true });
+    expect(command).toHaveBeenLastCalledWith(PHONE, expect.objectContaining({ type: "pinch", scale: 2 }));
+    expect(await callSimulatorTool(attached, "simulator_pinch", { scale: 1 })).toMatchObject({ ok: false });
+  });
+
+  it("says which device each call uses, a picture included, and asks the person for one when there is none", async () => {
+    const used = vi.fn(), wanted = vi.fn();
+    for (const name of ["simulator_screenshot", "simulator_read", "simulator_home"]) await callSimulatorTool({ threadId: "thread-attached", allowed: () => true, used, wanted }, name, {}).catch(() => undefined);
+    expect(used.mock.calls).toEqual([[PHONE], [PHONE], [PHONE]]);
+    expect(wanted).not.toHaveBeenCalled();
+    await callSimulatorTool({ threadId: "thread-none", allowed: () => true, used, wanted }, "simulator_read", {});
+    expect(wanted).toHaveBeenCalledOnce();
+    // Switched off in Settings is an answer already given.
+    await callSimulatorTool({ threadId: "thread-none", allowed: () => false, used, wanted }, "simulator_read", {});
+    expect(wanted).toHaveBeenCalledOnce();
+    expect(used).toHaveBeenCalledTimes(3);
   });
 
   it("counts a refused tool as failed, and only tools", async () => {

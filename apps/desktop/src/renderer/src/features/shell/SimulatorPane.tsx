@@ -1,21 +1,24 @@
 import { useToasts } from "../../lib/toasts";
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import type { Simulator, SimulatorAction, SimulatorApp, SimulatorFrame, SimulatorInventory, SimulatorOrientation } from "@capsule/shared";
+import { resolvedContext, type Simulator, type SimulatorAction, type SimulatorApp, type SimulatorElement, type SimulatorFrame, type SimulatorInventory, type SimulatorOrientation } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
+import { harnessDisplayName } from "../../lib/harness";
 import { useWorkspace } from "../../lib/workspace";
 import { copyText } from "../share/copy-text";
 import { SimulatorAttach, simulatorStateLabel } from "./SimulatorAttach";
 import { SimulatorTools } from "./SimulatorTools";
 import { renderAnnotated, SimulatorAnnotator } from "./SimulatorAnnotator";
+import { elementName, elementNote, elementPicture, SimulatorPicker } from "./SimulatorPicker";
 import { InspectorHeadSlot } from "./inspector-slot";
 import { SimulatorSetup } from "./SimulatorSetup";
-import { agentSimulatorActivity } from "../../lib/simulator-activity";
+import { AGENT_SIMULATOR_WINDOW_MS, agentSimulatorActivity } from "../../lib/simulator-activity";
 import { deviceGeometry, devicePoints, pointOnScreen, rotateClockwise, stepZoom, type SimulatorZoom, type Size } from "./simulator-geometry";
 import {
   CameraIcon,
   ChevronDownIcon,
   HomeIcon,
+  MousePointerClickIcon,
   PencilIcon,
   RotateClockwiseIcon,
   SmartphoneIcon,
@@ -31,21 +34,26 @@ import {
  * what fills it depends on the device. Before the user attaches a device the
  * screen is the attach card, which is also the consent for this thread's
  * agent to see and drive it. Attached and booted, the screen is a stream of
- * still frames captured by `simctl`, a few per second; it is not video, and
- * the panel never pretends otherwise.
+ * still pictures, a few a second; it is not video, and the panel never
+ * pretends otherwise. What there is to say about the device goes on a line kept
+ * free above it, so that nothing covers the app and the phone never moves.
  */
 
 const LAST_DEVICE_KEY = "capsule.simulator.udid";
 const ATTACHED_KEY = "capsule.simulator.attached";
-/** Pause between one frame landing and the next request. ~2 frames/second with capture time. */
-const FRAME_GAP_MS = 350;
+/** Pause between one frame landing and the next request: about five pictures a second once the touch bridge takes them, about one before. */
+const FRAME_GAP_MS = { bridge: 100, simctl: 350 };
 const INVENTORY_POLL_MS = 5_000;
 /** Pointer travel below this is a tap; above it, a swipe. */
 const SWIPE_THRESHOLD_PX = 8;
 /** Keystrokes typed into the focused screen go out together after this pause. */
 const TYPE_FLUSH_MS = 120;
 /** Room kept below the device for the floating toolbar, in CSS pixels. */
-const TOOLBAR_ROOM = 60;
+const TOOLBAR_ROOM = 68;
+/** Room kept above it for the line that says what is going on. */
+const NOTE_ROOM = 38;
+/** A trackpad gesture is sent once the fingers have rested this long, since the device takes one at a time. */
+const WHEEL_REST_MS = 120;
 const STAGE_PADDING = 12;
 
 type Tool = "none" | "url" | "apps" | "type" | "tools";
@@ -98,7 +106,7 @@ interface PointerTrack {
 }
 
 export function SimulatorPane() {
-  const { api, session, settings, toggleInspector, setNotice, openPath, attachImage, activeRun, events } = useWorkspace();
+  const { api, session, settings, toggleInspector, setNotice, openPath, attachImage, attachContext, activeRun, events, sessions, harnesses } = useWorkspace();
   const { show: showToast } = useToasts();
   const headSlot = useContext(InspectorHeadSlot);
   const threadId = session?.id;
@@ -126,6 +134,10 @@ export function SimulatorPane() {
   const [stage, setStage] = useState<Size>({ width: 0, height: 0 });
   const [orientation, setOrientation] = useState<SimulatorOrientation>("portrait");
   const [menu, setMenu] = useState<"edit" | "device" | "view">();
+  /* The frame held still while picking something on it. */
+  const [picking, setPicking] = useState<{ frame: SimulatorFrame; elements: SimulatorElement[] }>();
+  /* The last call an agent's simulator tools made, until it is long enough ago. */
+  const [agentCall, setAgentCall] = useState<{ udid: string; threadId: string }>();
   /* The frame held still while marking it up; undefined when not annotating. */
   const [annotating, setAnnotating] = useState<SimulatorFrame>();
   const stageRef = useRef<HTMLDivElement>(null);
@@ -151,6 +163,22 @@ export function SimulatorPane() {
     () => agentSimulatorActivity(events ?? [], activeRun?.id, device ? { udid: device.udid, name: device.name } : undefined, Date.now()),
     [events, activeRun?.id, device, clock],
   );
+  useEffect(() => {
+    let timer = 0;
+    const off = api.on?.("state", (payload: unknown) => {
+      const message = payload as { command?: string; udid?: string; threadId?: string };
+      if (message.command !== "simulator-used" || !message.udid || !message.threadId) return;
+      setAgentCall({ udid: message.udid, threadId: message.threadId });
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setAgentCall(undefined), AGENT_SIMULATOR_WINDOW_MS);
+    });
+    return () => { window.clearTimeout(timer); off?.(); };
+  }, [api]);
+  /* Who is using this device now: this conversation's agent while its turn runs, or another's. */
+  const caller = agentCall && agentCall.udid === udid && (agentCall.threadId !== threadId || activeRun) ? sessions?.find((item) => item.id === agentCall.threadId) ?? session : undefined;
+  const agent = caller ?? (agentUsing.active ? session : undefined);
+  const inUse = Boolean(caller || agentUsing.device);
+  const agentNote = agent && `${harnessDisplayName(harnesses ?? [], agent.harnessId, "The agent")} is ${inUse ? "using this device" : "working with a simulator"}${agent.id === threadId ? "" : ` in “${agent.title}”`}`;
   /* Running devices first, then the rest by newest runtime: the device being worked on is near the top. */
   const grouped = useMemo(() => {
     const byRuntime = (a: Simulator, b: Simulator) => b.runtime.localeCompare(a.runtime, undefined, { numeric: true }) || a.name.localeCompare(b.name);
@@ -169,6 +197,7 @@ export function SimulatorPane() {
   const showScreen = Boolean(device && booted && isAttached);
   const showControls = showScreen || Boolean(device?.recording);
   const toolbarRoom = showControls ? TOOLBAR_ROOM : 0;
+  const noteRoom = showScreen ? NOTE_ROOM : 0;
   const agentAccess = settings?.agentSimulatorAccess !== false;
 
   /* Inventory: on open and every few seconds, single-flight, keeping the last good list on failure. */
@@ -224,7 +253,14 @@ export function SimulatorPane() {
   /* Marking up belongs to the frame's own device, and ends when its screen goes, even if the frame arrives late. */
   useEffect(() => {
     if (annotating && (!showScreen || annotating.udid !== udid)) setAnnotating(undefined);
-  }, [annotating, showScreen, udid]);
+    if (picking && (!showScreen || picking.frame.udid !== udid)) setPicking(undefined);
+  }, [annotating, picking, showScreen, udid]);
+  useEffect(() => {
+    if (!picking) return;
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); setPicking(undefined); } };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [picking]);
 
   /* The screen: request a frame, wait a beat after it lands, request the next. */
   useEffect(() => {
@@ -237,11 +273,11 @@ export function SimulatorPane() {
       void api.simulatorScreen(udid)
         .then((next) => { if (!disposed) { setFrame(next); setFrameError(undefined); } })
         .catch((error) => { if (!disposed) setFrameError(formatUserError(error)); })
-        .finally(() => { if (!disposed) timer = window.setTimeout(tick, FRAME_GAP_MS); });
+        .finally(() => { if (!disposed) timer = window.setTimeout(tick, canTouch ? FRAME_GAP_MS.bridge : FRAME_GAP_MS.simctl); });
     };
     tick();
     return () => { disposed = true; clearTimeout(timer); };
-  }, [api, udid, booted, live, isAttached]);
+  }, [api, udid, booted, live, isAttached, canTouch]);
 
   /** Runs an action, showing why when it fails. Resolves to false then, so what was typed can be kept. */
   const act = useCallback(async (action: SimulatorAction, label?: string): Promise<unknown> => {
@@ -326,12 +362,12 @@ export function SimulatorPane() {
   useEffect(() => {
     const element = stageRef.current;
     if (!element) return;
-    const measure = () => setStage({ width: element.clientWidth - 2 * STAGE_PADDING, height: element.clientHeight - 2 * STAGE_PADDING - toolbarRoom });
+    const measure = () => setStage({ width: element.clientWidth - 2 * STAGE_PADDING, height: element.clientHeight - 2 * STAGE_PADDING - toolbarRoom - noteRoom });
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [device?.udid, toolbarRoom]);
+  }, [device?.udid, toolbarRoom, noteRoom]);
   const geometry = deviceGeometry(points, family, stage, zoom);
   const zoomStep = (direction: "in" | "out") => setZoom(stepZoom(geometry.scale, direction));
 
@@ -381,6 +417,38 @@ export function SimulatorPane() {
     }
   };
 
+  /* Two fingers on the trackpad scroll the app or pinch it, unless the device is drawn larger than the panel, where they move the panel. */
+  const gesture = useRef<{ x: number; y: number; dx: number; dy: number; scale: number; sent: boolean } | undefined>(undefined);
+  const screenBox = useRef<HTMLDivElement>(null);
+  const wheel = useRef<(event: WheelEvent) => void>(() => {});
+  const wheelTimer = useRef(0);
+  wheel.current = (event) => {
+    const at = canTouch && zoom === "fit" && !annotating && !picking ? toPoints(event.clientX, event.clientY) : undefined;
+    if (!at) return;
+    event.preventDefault();
+    const now = (gesture.current ??= { ...at, dx: 0, dy: 0, scale: 1, sent: false });
+    if (event.ctrlKey) now.scale *= Math.exp(-event.deltaY / 100);
+    else { now.dx += event.deltaX / geometry.scale; now.dy += event.deltaY / geometry.scale; }
+    const send = () => {
+      if (now.sent) return;
+      now.sent = true;
+      const within = (value: number, size: number) => Math.min(Math.max(value, 1), size - 1);
+      if (Math.abs(Math.log(now.scale)) > 0.05) void act({ type: "pinch", scale: now.scale });
+      else if (Math.hypot(now.dx, now.dy) >= SWIPE_THRESHOLD_PX) void act({ type: "swipe", fromX: now.x, fromY: now.y, toX: within(now.x - now.dx, points.width), toY: within(now.y - now.dy, points.height) });
+    };
+    // A flick goes on for a second after the fingers leave, so a long scroll is not waited out.
+    if (Math.abs(now.dy) > points.height * 0.4) send();
+    window.clearTimeout(wheelTimer.current);
+    wheelTimer.current = window.setTimeout(() => { send(); gesture.current = undefined; }, WHEEL_REST_MS);
+  };
+  useEffect(() => {
+    const box = screenBox.current;
+    // React listens passively, and the panel would scroll too.
+    const onWheel = (event: WheelEvent) => wheel.current(event);
+    box?.addEventListener("wheel", onWheel, { passive: false });
+    return () => { box?.removeEventListener("wheel", onWheel); window.clearTimeout(wheelTimer.current); };
+  }, [showScreen]);
+
   /*
    * With the screen focused, the keyboard types into the device: characters
    * go out together after a short pause, Return and Delete as keys.
@@ -394,13 +462,14 @@ export function SimulatorPane() {
   useEffect(() => () => window.clearTimeout(typeTimer.current), []);
   const onScreenKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
     // The attach card and the mark-up toolbar sit on the screen too, and their keys are their own.
-    if (!showScreen || annotating) return;
-    /* Device keys while the screen has focus: ⌘⇧H Home, ⌘→ rotate, ⌘S screenshot into the message. */
+    if (!showScreen || annotating || picking) return;
+    /* Device keys while the screen has focus: ⌘⇧H Home, ⌘→ rotate, ⌘S screenshot into the message, ⌘R record. */
     if (event.metaKey && !event.altKey && !event.ctrlKey) {
       const key = event.key.toLowerCase();
       if (event.shiftKey && key === "h" && canTouch) { event.preventDefault(); void act({ type: "button", name: "HOME" }, "home"); return; }
       if (!event.shiftKey && event.key === "ArrowRight" && canTouch) { event.preventDefault(); rotate(); return; }
       if (!event.shiftKey && key === "s") { event.preventDefault(); void screenshot(addPng); return; }
+      if (!event.shiftKey && key === "r") { event.preventDefault(); void toggleRecording(); return; }
     }
     if (!canTouch || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key === "Enter") { event.preventDefault(); flushTyped(); void act({ type: "key", key: "return" }); return; }
@@ -446,6 +515,33 @@ export function SimulatorPane() {
     try {
       await send(png);
       setAnnotating(undefined);
+    } catch (error) {
+      setNotice(formatUserError(error));
+    }
+  };
+
+  const togglePicking = async () => {
+    if (!udid) return;
+    setMenu(undefined);
+    if (picking) { setPicking(undefined); return; }
+    setBusy("pick");
+    try {
+      const [held, elements] = [await api.simulatorScreen(udid), await api.simulatorElements(udid)];
+      if (elements.length) setPicking({ frame: held, elements });
+      else setNotice("Nothing on this screen has a name to pick it by. Add a screenshot instead.");
+    } catch (error) {
+      setNotice(formatUserError(error));
+    } finally {
+      if (mounted.current) setBusy(undefined);
+    }
+  };
+  const pick = async (element: SimulatorElement) => {
+    if (!picking || !device) return;
+    setPicking(undefined);
+    try {
+      if (!await attachContext(resolvedContext("element", elementName(element), elementNote(element, `${device.name}, ${device.runtime}`)))) return;
+      await attachImage(elementPicture(picking.frame, element, points));
+      showToast({ key: "simulator", tone: "success", title: "Added to your message", detail: elementName(element) });
     } catch (error) {
       setNotice(formatUserError(error));
     }
@@ -506,6 +602,7 @@ export function SimulatorPane() {
     edit: { label: "Edit", items: [
       { label: "Copy a screenshot", disabled: !showScreen, run: run(() => void screenshot(copyPng)) },
       { label: "Add a screenshot to your message", disabled: !showScreen, run: run(() => void screenshot(addPng)) },
+      { label: "Pick an element", disabled: !showScreen || !canTouch, run: () => void togglePicking() },
       { label: "Mark up the screen", disabled: !showScreen, run: () => void startAnnotating() },
       "separator",
       { label: "Type text…", disabled: !showScreen || !canTouch, run: () => openTool("type") },
@@ -518,7 +615,7 @@ export function SimulatorPane() {
       { label: "Installed apps…", disabled: !showScreen, run: () => openTool("apps") },
       { label: "Device tools…", disabled: !showScreen, run: () => openTool("tools") },
       "separator",
-      { label: "Open in the Simulator app", disabled: !udid, run: run(() => void act({ type: "reveal" }, "reveal")) },
+      { label: "Open in its own window", disabled: !udid, run: run(() => void act({ type: "reveal" }, "reveal")) },
       { label: "Detach simulator", disabled: !isAttached, run: run(detach) },
       booted
         ? { label: "Shut down", disabled: busy === "shutdown", run: run(() => void act({ type: "shutdown" }, "shutdown").then(() => refreshInventory.current())) }
@@ -534,7 +631,7 @@ export function SimulatorPane() {
       { label: "Capture one frame", disabled: !showScreen || live, run: run(() => { if (udid) void api.simulatorScreen(udid).then(setFrame).catch((error) => setFrameError(formatUserError(error))); }) },
     ] },
   };
-  const shown = annotating ?? frame;
+  const shown = annotating ?? picking?.frame ?? frame;
   const zoomLabel = zoom === "fit" ? "Fit" : `${Math.round(zoom * 100)}%`;
   /* In the panel the menus share the header row with expand and close; elsewhere they sit in the device row. */
   const menubar = (
@@ -609,17 +706,12 @@ export function SimulatorPane() {
         </div>
       )}
 
-      {agentUsing.active && (
-        <div className="simulator-banner agent" role="status">
-          {agentUsing.device ? "The agent is using this device." : "The agent is working with a simulator."} Taps now change what it sees.
-        </div>
-      )}
-
       {device && (
         <div className="simulator-stage" ref={stageRef} data-zoom={zoom === "fit" ? "fit" : "scaled"}>
-          <div className="simulator-stage-inner" style={{ padding: `${STAGE_PADDING}px ${STAGE_PADDING}px ${STAGE_PADDING + toolbarRoom}px` }}>
+          <div className="simulator-stage-inner" style={{ padding: `${STAGE_PADDING + noteRoom}px ${STAGE_PADDING}px ${STAGE_PADDING + toolbarRoom}px` }}>
             <div
               className="simulator-bezel"
+              data-in-use={(showScreen && inUse) || undefined}
               style={{ width: geometry.frame.width, height: geometry.frame.height, padding: geometry.border, borderRadius: geometry.screenRadius + geometry.border }}
             >
               {family === "iPhone" && (
@@ -629,6 +721,7 @@ export function SimulatorPane() {
               )}
               <div
                 className="simulator-screen"
+                ref={screenBox}
                 style={{ borderRadius: geometry.screenRadius }}
                 tabIndex={showScreen && canTouch ? 0 : undefined}
                 aria-label={showScreen ? `${device.name} screen. Click to tap, drag to swipe, type to enter text.` : undefined}
@@ -653,7 +746,7 @@ export function SimulatorPane() {
                     src={shown.dataUrl}
                     alt={`${device.name} screen`}
                     draggable={false}
-                    className={canTouch && !annotating ? "touchable" : undefined}
+                    className={canTouch && !annotating && !picking ? "touchable" : undefined}
                     onPointerDown={annotating ? undefined : onPointerDown}
                     onPointerUp={annotating ? undefined : onPointerUp}
                     onPointerCancel={() => { track.current = undefined; }}
@@ -661,6 +754,7 @@ export function SimulatorPane() {
                 ) : (
                   <div className="simulator-waiting"><span className="simulator-spinner" role="status" aria-label="Waiting for the first frame" /></div>
                 )}
+                {picking && showScreen && <SimulatorPicker elements={picking.elements} points={points} onPick={(element) => void pick(element)} />}
                 {annotating && showScreen && (
                   <SimulatorAnnotator frame={annotating} onAdd={finishAnnotating(addPng)} onCopy={finishAnnotating(copyPng)} onCancel={() => setAnnotating(undefined)} />
                 )}
@@ -683,6 +777,9 @@ export function SimulatorPane() {
 
           {showScreen && !annotating && (
             <div className="simulator-dock">
+              {agentNote && (
+                <div className="simulator-banner agent" role="status" title="Taps now change what the agent sees">{agentNote}</div>
+              )}
               {frameError ? (
                 <div className="simulator-banner error" role="alert">{frameError}</div>
               ) : !canTouch && touch ? (
@@ -690,9 +787,9 @@ export function SimulatorPane() {
                   {connectError
                     ? `Touch input failed: ${connectError}`
                     : touch.state === "building"
-                      ? "Preparing touch input. Xcode is building a small helper, which takes a minute or two the first time."
+                      ? "Preparing touch input. The first time takes a minute or two."
                       : touch.state === "starting" || touch.state === "idle"
-                        ? "Connecting touch input to this simulator…"
+                        ? "Connecting touch input…"
                         : touch.state === "failed"
                           ? `Touch input failed: ${touch.detail}`
                           : touch.state === "unavailable"
@@ -777,10 +874,13 @@ export function SimulatorPane() {
               <button type="button" className="preview-chrome-btn" title="Add a screenshot to your message (⌘S)" aria-label="Add a screenshot to your message" disabled={!showScreen || busy === "screenshot"} onClick={() => void screenshot(addPng)}>
                 <CameraIcon size={16} />
               </button>
-              <button type="button" className={`preview-chrome-btn${device.recording ? " recording" : ""}`} title={device.recording ? "Stop recording" : "Record the screen"} aria-label={device.recording ? "Stop recording" : "Record the screen"} aria-pressed={device.recording} disabled={busy === "record" || (!device.recording && !showScreen)} onClick={() => void toggleRecording()}>
+              <button type="button" className={`preview-chrome-btn${device.recording ? " recording" : ""}`} title={device.recording ? "Stop recording (⌘R)" : "Record the screen (⌘R)"} aria-label={device.recording ? "Stop recording" : "Record the screen"} aria-pressed={device.recording} disabled={busy === "record" || (!device.recording && !showScreen)} onClick={() => void toggleRecording()}>
                 <VideoIcon size={16} />
               </button>
               <span className="simulator-toolbar-sep" />
+              <button type="button" className={`preview-chrome-btn${picking ? " active" : ""}`} title={canTouch ? picking ? "Stop picking (Esc)" : "Pick an element and add it to your message" : "Picking needs touch input"} aria-label="Pick an element" aria-pressed={Boolean(picking)} disabled={!showScreen || !canTouch || busy === "pick"} onClick={() => void togglePicking()}>
+                <MousePointerClickIcon size={16} />
+              </button>
               <button type="button" className="preview-chrome-btn" title="Mark up the screen" aria-label="Mark up the screen" disabled={!showScreen} onClick={() => void startAnnotating()}>
                 <PencilIcon size={16} />
               </button>

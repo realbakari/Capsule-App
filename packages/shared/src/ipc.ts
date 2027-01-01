@@ -148,6 +148,7 @@ export const IPC_CHANNELS = {
   listSimulatorApps: "capsule:listSimulatorApps",
   simulatorScreen: "capsule:simulatorScreen",
   simulatorAction: "capsule:simulatorAction",
+  simulatorElements: "capsule:simulatorElements",
   readSimulatorSettings: "capsule:readSimulatorSettings",
   /* Which simulator a thread's agent may see and drive: set from the panel, never by the agent. */
   attachSimulator: "capsule:attachSimulator",

@@ -25,7 +25,7 @@ export type BridgeStatus =
   | { state: "failed"; detail: string };
 
 export interface BridgeCommand {
-  type: "status" | "tap" | "press" | "swipe" | "text" | "key" | "home" | "orientation" | "stop";
+  type: "status" | "tap" | "press" | "swipe" | "text" | "key" | "home" | "orientation" | "pinch" | "screen" | "frame" | "stop";
   value?: string;
   x?: number;
   y?: number;
@@ -35,6 +35,8 @@ export interface BridgeCommand {
   text?: string;
   key?: "return" | "delete";
   candidates?: string[];
+  /** For a pinch: below 1 zooms out, above 1 zooms in. */
+  scale?: number;
 }
 
 export interface BridgeOptions {
@@ -53,6 +55,8 @@ interface Session {
   size?: { width: number; height: number };
   startedAt: number;
   failure?: string;
+  /** Commands it has been sent and not answered. It does one at a time. */
+  waiting: number;
 }
 
 const SCHEME = "CapsuleSimulatorBridge";
@@ -252,7 +256,7 @@ export class SimulatorBridge {
       "-parallel-testing-enabled", "NO", "-test-timeouts-enabled", "NO", "-derivedDataPath", derived,
     ], { stdio: ["ignore", logFile.fd, logFile.fd], env: { ...process.env, TEST_RUNNER_CAPSULE_BRIDGE_PORT: String(port), TEST_RUNNER_CAPSULE_BRIDGE_TOKEN: token } });
     void logFile.close();
-    const session: Session = { child, port, token, startedAt: Date.now(), ready: Promise.resolve({ width: 0, height: 0 }) };
+    const session: Session = { child, port, token, startedAt: Date.now(), waiting: 0, ready: Promise.resolve({ width: 0, height: 0 }) };
     let exited = false;
     child.on("exit", (code) => {
       exited = true;
@@ -287,15 +291,31 @@ export class SimulatorBridge {
   async command(udid: string, command: BridgeCommand): Promise<Record<string, unknown>> {
     const session = this.sessions.get(udid);
     if (!session?.size) throw new Error("Touch input is not connected to this simulator yet.");
+    session.waiting++;
     try {
       const result = await post(session.port, session.token, command, 30_000);
-      if (command.type === "orientation" && typeof result.width === "number" && typeof result.height === "number") session.size = { width: result.width, height: result.height };
+      // The app in front may have turned, by itself or with the device.
+      if (typeof result.width === "number" && typeof result.height === "number") session.size = { width: result.width, height: result.height };
       return result;
     } catch (error) {
       // A runner that is gone is reported as such; the next use restarts it.
       if (session.child.exitCode !== null && this.sessions.get(udid) === session) this.sessions.delete(udid);
       throw error;
+    } finally {
+      session.waiting--;
     }
+  }
+
+  /**
+   * The screen as a PNG, in about 100 ms where `simctl` takes over 400. Nothing
+   * while the bridge is not connected or is part way through a gesture, which
+   * would hold the picture back until the gesture ends.
+   */
+  async frame(udid: string, candidates: string[]): Promise<Buffer | undefined> {
+    const session = this.sessions.get(udid);
+    if (!session?.size || session.waiting) return undefined;
+    const { png } = await this.command(udid, { type: "frame", candidates });
+    return typeof png === "string" ? Buffer.from(png, "base64") : undefined;
   }
 
   stop(udid: string): void {

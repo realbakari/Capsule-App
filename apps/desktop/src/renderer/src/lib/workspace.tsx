@@ -1324,6 +1324,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
             action: { label: "Allow", run: () => { openInspector("browser"); requestBrowserCommand({ type: "allow-agent" }); } },
           });
         }
+        if (command === "simulator-wanted") {
+          const owner = (payload as { threadId?: string }).threadId;
+          if (!owner || owner !== sessionId) return;
+          showToast({
+            key: `simulator-wanted:${owner}`, tone: "info", timeoutMs: 0,
+            title: "The agent wants to use a simulator",
+            detail: "Choose one in the Simulator panel and attach it. The agent can then see its whole screen and use it.",
+            action: { label: "Choose", run: () => openInspector("simulator") },
+          });
+        }
         if (command === "open-browser") {
           const owner = (payload as { threadId?: string }).threadId;
           if (owner && owner !== sessionId) return;

@@ -22,19 +22,31 @@ access** in **Settings > General**. You can still watch and tap.
 
 ## Use the device
 
-Click to tap, drag to swipe, and type into the focused field. A tap takes about
-a second to land, and the picture updates a few times a second, so animations
-look stepped.
+Click to tap, drag to swipe, and type into the focused field. On a trackpad,
+two fingers scroll the app and a pinch zooms it. A tap takes about a second to
+land, and the picture updates a few times a second, so animations look stepped.
+
+- **Pick an element** holds the screen still and outlines what is under the
+  pointer. Click it to add it to your message: what it is, its label, value and
+  position, and a picture of it. Press Esc to stop.
 
 - **Screenshot** (`⌘S`) adds the screen to your message. **Mark up** lets you
   draw on it first.
-- **Record** saves a video to your Downloads folder.
+- **Record** (`⌘R`) saves a video to your Downloads folder.
 - `⇧⌘H` presses Home and `⌘→` rotates.
 - The **Device** menu opens a URL or deep link, launches or quits your apps,
-  shuts the device down, and has **Open in the Simulator app**.
+  shuts the device down, and has **Open in its own window**.
 
-Hardware buttons other than Home, external displays and installing an app from a
-file are not available. Use the Simulator app for those.
+The shortcuts work after you click the device.
+
+Hardware buttons other than Home, folding an iPhone, external displays and
+installing an app from a file are not available. Choose **Open in its own
+window** to use Apple's app for those: Simulator, or Device Hub in newer
+versions of Xcode.
+
+A device that Capsule started shuts down when nobody has used it for an hour, or
+ten minutes after you detach it, and when you quit Capsule. Devices that you
+started yourself, and any device while Apple's app is open, are left running.
 
 ## Change device settings
 
@@ -44,10 +56,15 @@ push notification. Changing a permission may quit the app.
 
 ## What an agent can do
 
-An agent running on this computer can take screenshots, tap, swipe, type, press
-Home, open URLs, and list and launch your apps on the attached device. These
-tools cannot start, shut down or switch devices. Avoid tapping while the panel
-says that the agent is using the device.
+An agent running on this computer can take screenshots, read what is on the
+screen and where it is, tap, swipe, pinch, type, press Home, open URLs, and list
+and launch your apps on the attached device. These tools cannot start, shut down
+or switch devices. If an agent needs a device and none is attached, Capsule asks
+you to choose one.
+
+While an agent uses the device, even only to take a screenshot, the phone has a
+green outline and a line above it names the agent. Avoid tapping then, because it
+changes what the agent sees.
 
 Attach the device, open your app on it, then ask:
 

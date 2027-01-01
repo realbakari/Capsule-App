@@ -520,8 +520,12 @@ route gets none of them.
 
 A tool resolves, at call time, the device the user attached in that thread's
 Simulator panel. It refuses when none is attached, the device is off, or **Agent
-simulator access** is off. Agents get no tool to list, boot, shut down, install
-or change settings.
+simulator access** is off. With none attached, the person is asked to choose one.
+Agents get no tool to list, boot, shut down, install or change settings: an app in a
+simulator runs as an ordinary Mac program, outside the agent's own sandbox.
+
+`simulator_read` returns at most 800 elements, one a line, with the point to tap. Every
+call marks the device as in use in the panel.
 
 ### Task tools
 
