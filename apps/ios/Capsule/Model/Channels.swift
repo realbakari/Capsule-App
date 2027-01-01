@@ -129,7 +129,7 @@ nonisolated enum ChannelOp: Equatable, Sendable {
 nonisolated enum ChannelNaming {
     private static let named = try! NSRegularExpression(pattern: #"(?<![A-Za-z0-9_@.]|(?<!@[A-Za-z0-9_-]{1,64})/)@([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)(?![A-Za-z0-9_-]|/(?!@))"#, options: .caseInsensitive)
     /// Code, quoted lines and links, which only show a name. The same as `spokenText` on the computer.
-    private static let shown = try! NSRegularExpression(pattern: #"```[\s\S]*?```|(`+)[^`\n]+\1|^[ \t]*>.*$|\bhttps?://\S+"#, options: [.caseInsensitive, .anchorsMatchLines])
+    private static let shown = try! NSRegularExpression(pattern: #"(`{3,}|~{3,})[\s\S]*?\1|(?<!`)(`+)(?!`)[^\n]*?(?<!`)\2(?!`)|^[ \t]*>.*$|\[[^\]\n]*\]\([^)\n]*\)|\bhttps?://[^\s<>)]+"#, options: [.caseInsensitive, .anchorsMatchLines])
     /// Code first, so nothing inside it is taken for a name or a number.
     private static let marked = try! NSRegularExpression(pattern: #"```[\s\S]*?(?:```|\z)|`[^`\n]*`|\[[^\]\n]*\]\([^)\n]*\)|(?<![A-Za-z0-9_@/.*])@([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)(?![A-Za-z0-9_/*-])|(?<![A-Za-z0-9_#&/\[])#(\d{1,9})(?![A-Za-z0-9_-])"#, options: .caseInsensitive)
     static let refScheme = "capsule-message"

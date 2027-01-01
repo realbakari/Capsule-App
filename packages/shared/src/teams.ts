@@ -133,7 +133,7 @@ export function memberName(harnessId: string, taken: readonly string[]): string 
  * A message without what it only shows: code, quoted lines and links. A code block that is never closed is
  * kept, or it would hide every name after it. `ChannelNaming.shown` on the iPhone must match.
  */
-export const spokenText = (text: string): string => text.replace(/```[\s\S]*?```|(`+)[^`\n]+\1|^[ \t]*>.*$|\bhttps?:\/\/\S+/gimu, " ");
+export const spokenText = (text: string): string => text.replace(/(`{3,}|~{3,})[\s\S]*?\1|(?<!`)(`+)(?!`)[^\n]*?(?<!`)\2(?!`)|^[ \t]*>.*$|\[[^\]\n]*\]\([^)\n]*\)|\bhttps?:\/\/[^\s<>)]+/gimu, " ");
 
 /** Who a message is for. `@all` is every member but its author; `@you` asks the person. */
 export function readMentions(text: string, members: readonly Pick<TeamMember, "name">[], from: string): string[] {

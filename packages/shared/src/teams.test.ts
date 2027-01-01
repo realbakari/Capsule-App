@@ -34,6 +34,11 @@ describe("teams", () => {
     expect(readMentions("See https://example.test/@codex and https://example.test/?u=@codex", members, "you")).toEqual([]);
     expect(readMentions("See [profile](https://example.test/?u=@codex) and ask @claude", members, "you")).toEqual(["claude"]);
     expect(readMentions("@codex/@claude look at this", members, "you")).toEqual(["codex", "claude"]);
+    expect(readMentions("[@codex](https://example.test) wrote it", members, "you")).toEqual([]);
+    expect(readMentions("[help](https://example.test)@codex and (https://example.test)@claude", members, "you")).toEqual(["codex", "claude"]);
+    expect(readMentions("~~~ts\n@codex\n~~~\n@claude check this", members, "you")).toEqual(["claude"]);
+    expect(readMentions("````\n```\n@codex\n```\n@codex\n````\n@claude check this", members, "you")).toEqual(["claude"]);
+    expect(readMentions("``a ` @codex ` b`` for @claude", members, "you")).toEqual(["claude"]);
   });
 
   it("refuses a team that is too small, too large or names no agent", () => {
