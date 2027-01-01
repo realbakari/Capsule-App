@@ -32,7 +32,7 @@ function fixture(more: { empty?: boolean; none?: boolean; /** How many requests 
     say("you", "@claude build the settings page on top of it.", 42, { files: [{ name: "settings-page.png", path: "/work/shots/settings-page.png", size: 48_200, mimeType: "image/png" }, { name: "alert-copy.md", path: "/work/shots/alert-copy.md", size: 1_900, mimeType: "text/markdown" }], task: { state: "open", owner: "claude" } }),
     say("claude", "@codex does an alert keep its time zone, or do I send one?", 38, { thread: 3 }),
     say("codex", "Send one. I store it as given:\n\n```ts\n{ harbor: \"north\", before: 30, zone: \"Europe/Oslo\" }\n```", 35, { thread: 3, runId: "run-zone" }),
-    say("claude", "The page is up behind the `alerts` flag. Three states are left: empty, saving and refused.", 12, { runId: "run-page" }),
+    say("claude", "The page is up behind the `alerts` flag. Three states are left:\n\n- empty\n- saving\n- refused", 12, { runId: "run-page" }),
     say("claude", "@you should a refused alert keep what was typed? I would keep it.", 11, { runId: "run-page" }),
     say("cursor", "I’m drafting the guide. It needs two pictures once the page is final, with the time zone as in #5.", 4, { refs: [{ seq: 5, root: 3, from: "codex", text: "Send one. I store it as given" }] }),
   ];
@@ -184,6 +184,7 @@ export async function runChannelRegressions(host: HTMLElement) {
     assert(host.querySelectorAll(".channel-message[data-joined]").length === 1, "One author's messages a minute apart are not one block");
     assert(host.querySelector(".channel-new"), "Nothing marks where the new messages begin");
     assert(host.querySelector('.channel-mention[data-you]')?.textContent === "@you", "A name is not set apart");
+    assert(getComputedStyle(host.querySelector(".channel-message .md-list")!).listStyleType === "disc", "A list in a message has lost its bullets");
     await until(() => host.querySelectorAll(".channel-changes").length === 1, "What a turn changed is not shown once, or is told twice for a finished task");
     assert(host.querySelector(".channel-changes")!.textContent?.includes("2 files"), "The changes are not counted");
 

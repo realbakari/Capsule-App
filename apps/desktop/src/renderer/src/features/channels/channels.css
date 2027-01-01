@@ -5,7 +5,7 @@
  */
 .channels { container: channels / inline-size; position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; background: var(--bg); color: var(--text); font-size: var(--text-sm); }
 .channels :where(h2, h3, p, ul) { margin: 0; padding: 0; }
-.channels ul { list-style: none; }
+.channels ul:not(.md-list) { list-style: none; }
 .channels :where(.channel-link, .channel-tab, .channel-replies, .channel-changes, .channel-agent, .channel-check, .channel-ask, .channel-as-task, .channel-tasks li > button:last-child, .channel-pin-text, .channel-work, .channel-own) { border: 0; background: none; color: inherit; font: inherit; text-align: start; }
 .channels button:not(.chip, .send, .send-btn):focus-visible, .channels summary:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
 .channel-scroll:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
