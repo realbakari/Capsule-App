@@ -217,6 +217,40 @@ describe("channels", { timeout: 60_000 }, () => {
     await quiet(engine, [claude]);
   });
 
+  it("keeps Try again for a failed tag after private work succeeds, until the tag is answered", async () => {
+    const { engine, channel, claude, say, posts, thread } = await open();
+    const stalled = () => engine.listChannels()[0]!.stalled;
+    // Only the original wake includes the second line. A retry gets the one-line preview.
+    await say("@claude check the form\n[fail]");
+    const root = posts()[0]!.seq;
+    await vi.waitFor(() => expect(stalled()).toEqual(["claude"]), { timeout: 15_000 });
+    const { run } = await engine.sendMessage({ sessionId: claude, content: "Private work" });
+    await quiet(engine, [claude]);
+    expect(engine.getRun(run.id)?.status).toBe("completed");
+    expect(stalled()).toEqual(["claude"]);
+
+    await engine.updateChannel(channel.id, { type: "retry" });
+    await vi.waitFor(() => expect(thread(root).at(-1)?.from).toBe("claude"), { timeout: 15_000 });
+    await quiet(engine, [claude]);
+    expect(stalled()).toEqual([]);
+    await engine.updateChannel(channel.id, { type: "retry" });
+    await quiet(engine, [claude]);
+    expect(engine.listRuns(claude).filter((item) => item.prompt.includes("check the form"))).toHaveLength(2);
+    expect(thread(root).filter((message) => message.from === "claude")).toHaveLength(1);
+  });
+
+  it("clears Try again when the agent answers a failed tag directly in its thread", async () => {
+    const { engine, channel, claude, say, posts } = await open();
+    await say("@claude check the form\n[fail]");
+    await vi.waitFor(() => expect(engine.listChannels()[0]!.stalled).toEqual(["claude"]), { timeout: 15_000 });
+    const reply = await engine.callTeamTool(claude, "channel_post", { reply_to: posts()[0]!.seq, text: "Checked." });
+    expect(reply.ok).toBe(true);
+    expect(engine.listChannels()[0]!.stalled).toEqual([]);
+    await engine.updateChannel(channel.id, { type: "retry" });
+    await quiet(engine, [claude]);
+    expect(engine.listRuns(claude)).toHaveLength(1);
+  });
+
   it("counts what the person has not seen, and forgets it once they have", async () => {
     const { engine, channel, claude } = await open();
     await engine.callTeamTool(claude, "channel_post", { text: "The page is up" });

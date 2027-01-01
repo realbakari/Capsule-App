@@ -45,6 +45,8 @@ export interface TeamHost {
   /** When the account this conversation's agent uses has allowance again, while it is known to have none. */
   limitedUntil?(sessionId: string): number | undefined;
   wakeWaiting(sessionId: string): boolean;
+  /** Whether a queued wake in this conversation is held waiting for the person. */
+  wakeHeld?(sessionId: string): boolean;
   /** Whether a person's channel message may join this conversation's running turn right now. */
   canSteer?(sessionId: string, followUps?: FollowUpBehavior): boolean;
   /** Send a channel wake into the running turn; undefined if the turn could not take it. */
@@ -178,11 +180,14 @@ export class Teams {
     this.tell(team.id, this.wake(team.id, missed, true));
   }
 
-  /** Whose last turn did not finish and left something unanswered. That waits until the person says to try again. */
+  /** Members with unanswered tags that nothing is running or scheduled to answer. */
   stalled(team: Team): TeamMember[] {
+    if (team.endedAt || team.paused) return [];
     return team.members.filter((member) => {
-      const run = this.host.latestRun(member.sessionId);
-      return run && STOPPED.has(run.status) && this.pendingTags(team, member).length > 0;
+      if (this.pendingTags(team, member).length === 0) return false;
+      const state = this.state(member);
+      return state === "stopped" || state === "idle" || state === "not-started"
+        || (state === "queued" && Boolean(this.host.wakeHeld?.(member.sessionId)));
     });
   }
 
