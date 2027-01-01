@@ -5,7 +5,8 @@
     { "source": "/pricing", "destination": "/faq", "permanent": true },
     { "source": "/about", "destination": "/", "permanent": true },
     { "source": "/roadmap", "destination": "/updates", "permanent": true },
-    { "source": "/resources", "destination": "/docs", "permanent": true }
+    { "source": "/resources", "destination": "/docs", "permanent": true },
+    { "source": "/", "has": [{ "type": "header", "key": "accept", "value": ".*text/markdown.*" }], "destination": "/index.md", "permanent": false }
   ],
   "headers": [
     {
@@ -19,10 +20,13 @@
         { "key": "X-Frame-Options", "value": "DENY" }
       ]
     },
-    { "source": "/docs/:slug([a-z0-9-]+).md", "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }] }
+    { "source": "/(.*).md", "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }] },
+    { "source": "/llms-full.txt", "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }] },
+    { "source": "/((?:docs/|use/)?[a-z0-9-]*)", "headers": [{ "key": "Vary", "value": "Accept" }] }
   ],
   "rewrites": [
     { "source": "/app", "destination": "/app/index.html" },
+    { "source": "/((?:docs/|use/)?[a-z0-9-]+)", "has": [{ "type": "header", "key": "accept", "value": ".*text/markdown.*" }], "destination": "/$1.md" },
     { "source": "/use/:slug([a-z0-9-]+)", "destination": "/use/:slug/index.html" },
     { "source": "/docs", "destination": "/docs/index.html" },
     { "source": "/docs/:slug([a-z0-9-]+)", "destination": "/docs/:slug/index.html" },

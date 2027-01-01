@@ -261,7 +261,7 @@ export async function userGuides() {
       });
       text(body.length);
       const html = parts.map((part) => part.html ?? "").join("");
-      const markdown = raw.replace(/^<!-- figure: .* -->\n\n?/gm, "").replace(/\]\((?:\.\/)?([\w-]+)\.md(#[^)]*)?\)/g, (_, guide, id = "") => `](https://www.cpcl.dev${hrefFor(guide)}${id})`);
+      const markdown = raw.replace(/^<!-- figure: .* -->\n\n?/gm, "").replace("](../../PRIVACY.md)", "](https://www.cpcl.dev/privacy)").replaceAll("](#", `](https://www.cpcl.dev${hrefFor(slug)}#`).replace(/\]\((?:\.\/)?([\w-]+)\.md(#[^)]*)?\)/g, (_, guide, id = "") => `](https://www.cpcl.dev${hrefFor(guide)}${id})`);
       guides.push({ title, group, href: hrefFor(slug), html, parts, markdown, sections, description, result: { title: result[0], description: result[1] }, search });
     }
   }

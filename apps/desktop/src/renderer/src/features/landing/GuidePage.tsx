@@ -8,6 +8,8 @@ export interface Guide {
   description: string;
   /** What a search result says, to someone who may not know Capsule. */
   result: { title: string; description: string };
+  /** As it was written, with its links made whole. */
+  markdown: string;
   /** The page in order: its text, and the drawings between. */
   parts: Array<{ html?: string; figure?: string }>;
   sections: Array<{ id: string; heading: string; inner?: boolean }>;

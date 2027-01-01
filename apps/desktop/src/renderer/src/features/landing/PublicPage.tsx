@@ -1,14 +1,14 @@
 import { Questions } from "./Questions";
 import { Scenes } from "./SceneSections";
 import { Arrow, SiteShell } from "./SiteShell";
-import { guidePath, MAC_DOWNLOAD, PUBLIC_PAGES, RELEASE, RELEASES, releaseUrl, REPO, type PublicPageSlug } from "./site-content";
+import { FEED, guidePath, MAC_DOWNLOAD, PUBLIC_PAGES, RELEASE, RELEASES, releaseUrl, REPO, type PublicPageSlug } from "./site-content";
 
 const day = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" });
 
 function Updates() {
   return <div className="site-changelog">
     {RELEASES.map(({ version, date, title, points }) => <article className="site-release" id={`v${version}`} key={version}>
-      <aside><a className="site-release-version" href={`#v${version}`}>{version}</a><time dateTime={date}>{day.format(new Date(date))}</time></aside>
+      <header><a className="site-release-version" href={`#v${version}`}>{version}</a><time dateTime={date}>{day.format(new Date(date))}</time></header>
       <div>
         <h2>{title}</h2>
         <ul>{points.map((point) => <li key={point}>{point}</li>)}</ul>
@@ -16,7 +16,7 @@ function Updates() {
         <div className="site-release-links"><a className="site-text-link" href={releaseUrl(version)}>Full release notes and checksums<Arrow external /></a>{version === RELEASE ? <a className="site-text-link" href="/docs/updating">Updating Capsule<Arrow /></a> : null}</div>
       </div>
     </article>)}
-    <p className="site-fine site-changelog-more">Check for updates in Settings → About. <a href={`${REPO}/releases`}>Earlier releases</a> · <a href={`${REPO}/releases.atom`}>Subscribe to updates</a></p>
+    <p className="site-fine site-changelog-more">Check for updates in Settings → About. <a href={`${REPO}/releases`}>Earlier releases</a> · <a href={FEED}>Subscribe to updates</a></p>
   </div>;
 }
 

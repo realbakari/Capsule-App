@@ -24,6 +24,12 @@ const PAGES = [
   { slug: "terms", file: "TERMS.md", title: "Terms of use" },
 ];
 
+const FILES = "https://github.com/realbakari/Capsule-App/blob/main/";
+
+/** Each policy as it is written, by its page's name, with its links made whole. */
+export const policyMarkdown = () => Object.fromEntries(PAGES.map(({ slug, file }) =>
+  [slug, readFileSync(path.join(root, file), "utf8").replace(/\]\(([\w./-]+)\)/g, `](${FILES}$1)`)]));
+
 const parser = new MarkdownIt({ html: false, xhtmlOut: true });
 parser.renderer.rules.softbreak = () => " ";
 parser.renderer.rules.fence = (tokens, index) => `<pre><code>${parser.utils.escapeHtml(tokens[index].content.trimEnd())}</code></pre>\n`;
@@ -39,7 +45,7 @@ export function toHtml(markdown) {
         child.attrSet("target", "_blank");
         child.attrSet("rel", "noreferrer");
       } else if (/^[A-Za-z0-9._/-]+$/.test(href)) {
-        child.attrSet("href", `https://github.com/realbakari/Capsule-App/blob/main/${href}`);
+        child.attrSet("href", FILES + href);
       }
     }
   }

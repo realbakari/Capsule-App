@@ -47,8 +47,20 @@ web app is copied from the desktop renderer, so the whole script runs after
 
 - `site.tsx` lists the pages and writes each head: title, description, canonical
   address, share picture, and the facts that search engines read.
-- The build also writes `sitemap.xml`, `robots.txt`, `llms.txt`, the search index of
-  the guides and `404.html`.
+- `site-facts.ts` holds those facts as one schema.org graph for each page. Its nodes
+  name each other by `@id`. The app is described on the home page alone. Ratings and
+  dates that nobody can vouch for are left out.
+- `site-text.ts` writes the files for readers that are not a browser:
+  - `<page>.md` for every page, and `index.md` for the home page. Guides and policies
+    use the Markdown they were written in. `page-markdown.ts` reads the others from
+    their React elements, so a page's words are written once.
+  - `llms.txt`, the list of those files with what a model needs to know first, and
+    `llms-full.txt`, all of them in one.
+  - `updates.xml`, the changelog as RSS, `sitemap.xml` and `robots.txt`.
+- A request for a page with `Accept: text/markdown` gets its Markdown at the same
+  address. `vercel.json` does this, so it works on the host and not in a local build.
+  Text copies are `noindex`, so a search finds the page.
+- The build also writes the search index of the guides and `404.html`.
 - `sitemap.xml` gives a date only to the home page and the changelog, which change with
   a release. The host builds from a shallow clone, so Git cannot say when a guide
   changed, and a wrong date makes a crawler ignore all of them.
@@ -63,7 +75,7 @@ web app is copied from the desktop renderer, so the whole script runs after
   `Figures.tsx`. An unknown figure fails the build.
 - A sample prompt has no button that opens Capsule, because an App link can never
   write or send.
-- Each guide is also written as `/docs/<guide>.md`, which is what **Copy page** copies.
+- **Copy page** on a guide copies its `.md` file.
 - **`guide-examples.test.ts` reads every settings, rule, schedule and command example
   with Capsule's own readers**, so one that no longer works fails the tests.
 - Each page's content policy allows its own scripts and the theme script by hash.

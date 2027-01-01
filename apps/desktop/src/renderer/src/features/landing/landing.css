@@ -340,7 +340,7 @@ a:hover > strong > .site-arrow { color: var(--site-text); transform: translateX(
 
 .site-changelog { max-width: 56rem; }
 .site-release { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: 2.5rem; padding-top: 2rem; box-shadow: 0 -1px 0 var(--site-line-2); }
-.site-release aside { display: grid; align-content: start; gap: 0.25rem; }
+.site-release > header { display: grid; align-content: start; gap: 0.25rem; }
 .site-release-version { justify-self: start; text-decoration: none; font: 600 1.125rem var(--mono); font-variant-numeric: tabular-nums; }
 .site-release time { color: var(--site-text-3); font-size: 0.875rem; }
 .site-release h2 { margin: 0 0 1.25rem; font-size: 1.5rem; font-weight: 600; line-height: 1.25; letter-spacing: -0.025em; }

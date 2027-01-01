@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { policyMarkdown } from "./build-policy-pages.mjs";
 import { userGuides } from "./user-guides.mjs";
 import { WEB_APP_DOCUMENT_POLICY } from "./web-app-policy.mjs";
 
@@ -37,13 +38,13 @@ export async function buildPages(out) {
     const built = (entry) => "/" + path.relative(out, path.resolve(Object.keys(metafile.outputs).find((file) => metafile.outputs[file].entryPoint?.endsWith(entry))));
     const files = { css: built("/site.css"), js: built("/site-client.ts") };
 
-    const { GOOGLE_SCRIPT, renderPage, SITE, sitePages, THEME_SCRIPT } = createRequire(import.meta.url)(bundle);
+    const { GOOGLE_SCRIPT, renderPage, SITE, sitePages, textFiles, THEME_SCRIPT } = createRequire(import.meta.url)(bundle);
     const inline = (script) => `'sha256-${createHash("sha256").update(script).digest("base64")}'`;
     const allow = (scripts, reports) => `default-src 'none'; script-src 'self' ${inline(THEME_SCRIPT)}${scripts}; style-src 'self' 'unsafe-inline'; img-src 'self' data:${reports}; connect-src 'self'${reports}; base-uri 'none'; form-action 'none'`;
     const policy = allow("", "");
     const homePolicy = allow(` ${inline(GOOGLE_SCRIPT)} https://www.googletagmanager.com`, " https://www.googletagmanager.com https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com");
     const guides = await userGuides();
-    const pages = sitePages(guides);
+    const pages = sitePages(guides, policyMarkdown());
     await Promise.all(pages.map((page) => write(out, page.path === "/" ? "index.html" : page.path === "/404" ? "404.html" : `${page.path.slice(1)}/index.html`, renderPage(page, files, page.path === "/" ? homePolicy : policy))));
 
     await write(out, "docs/search.json", JSON.stringify(guides.flatMap((guide) => guide.search.map((section) => ({
@@ -51,14 +52,7 @@ export async function buildPages(out) {
       text: section.text.replace(/\s+/g, " ").trim(),
       href: guide.href + (section.id ? `#${section.id}` : ""),
     })))));
-    await Promise.all(guides.map((guide) => write(out, `${guide.href.slice(1)}.md`, guide.markdown)));
-    const listed = pages.filter((page) => !page.unlisted);
-    await write(out, "sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${listed.map((page) => `  <url><loc>${SITE}${page.path}</loc>${page.changed ? `<lastmod>${page.changed}</lastmod>` : ""}</url>`).join("\n")}\n</urlset>\n`);
-    await write(out, "robots.txt", `User-agent: *\nAllow: /\nSitemap: ${SITE}/sitemap.xml\n`);
-    // The same guides for a model that is asked about Capsule (llmstxt.org).
-    const [home] = listed;
-    const groups = [...new Set(guides.map((guide) => guide.group))];
-    await write(out, "llms.txt", `# Capsule\n\n> ${home.description}\n\n${groups.map((group) => `## ${group}\n\n${guides.filter((guide) => guide.group === group).map((guide) => `- [${guide.title}](${SITE}${guide.href}.md): ${guide.description}`).join("\n")}`).join("\n\n")}\n`);
+    await Promise.all(Object.entries(textFiles(pages.filter((page) => !page.unlisted))).map(([name, text]) => write(out, name, text)));
     await Promise.all([...["icon.png", "favicon.png"].map((name) => cp(path.join(desktop, "src/renderer/public", name), path.join(out, name))), ...["share", "pictures"].map((name) => cp(path.join(source, name), path.join(out, name), { recursive: true }))]);
     return { count: pages.length, SITE };
   } finally { await rm(temporary, { recursive: true, force: true }); }

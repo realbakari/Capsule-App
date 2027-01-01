@@ -1,6 +1,8 @@
 /** Where the public site is served. cpcl.dev redirects here, so every address the site writes uses this one. */
 export const SITE = "https://www.cpcl.dev";
 export const REPO = "https://github.com/realbakari/Capsule-App";
+/** The changelog as RSS. */
+export const FEED = "/updates.xml";
 export const guidePath = (file: string) => "/docs/" + file.replace(/\.md$/, "");
 export const RELEASE = "0.27.0";
 export const releaseUrl = (version: string) => `${REPO}/releases/tag/v${version}`;

@@ -60,8 +60,12 @@ it("tells search engines about every page once, at the address the site is serve
     }
   }
   // The host answers only the addresses it is told about, so a page it was not told about is a 404 there and nowhere else.
-  const hosted = JSON.parse(await readFile("apps/desktop/vercel.json", "utf8")).rewrites.map(({ source }) => new RegExp(`^${source.replace(/:\w+\(/g, "(")}$`));
+  const rewrites = JSON.parse(await readFile("apps/desktop/vercel.json", "utf8")).rewrites.map((rule) => ({ ...rule, source: new RegExp(`^${rule.source.replace(/:\w+\(/g, "(")}$`) }));
+  const hosted = rewrites.filter((rule) => !rule.has).map(({ source }) => source);
   expect(listed.map((address) => new URL(address).pathname).filter((address) => address !== "/" && !hosted.some((source) => source.test(address)))).toEqual([]);
+  // Whoever asks for Markdown at a page's own address gets the file beside it. The home page is a file already, so it is sent on.
+  const asked = rewrites.find((rule) => rule.has);
+  for (const address of listed.map((item) => new URL(item).pathname).filter((item) => item !== "/")) expect(address.replace(asked.source, asked.destination)).toBe(`${address}.md`);
   expect(await read("404.html")).toContain('name="robots" content="noindex"');
 });
 
@@ -73,9 +77,53 @@ it("links only to pages and sections that exist", async () => {
   const broken = [];
   for (const [from, html] of pages) for (const [, href] of html.matchAll(/<a [^>]*?href="([^"]+)"/g)) {
     const link = new URL(href.replaceAll("&amp;", "&"), `https://www.cpcl.dev${from}`);
-    if (link.origin !== "https://www.cpcl.dev" || link.pathname === "/app") continue;
+    if (link.origin !== "https://www.cpcl.dev" || ["/app", "/updates.xml"].includes(link.pathname)) continue;
     const page = pages.get(link.pathname);
     if (!page || (link.hash && !page.includes(`id="${decodeURIComponent(link.hash.slice(1))}"`))) broken.push(`${from} -> ${href}`);
   }
   expect(broken).toEqual([]);
+});
+
+it("gives every page as text, to a model or a person who asks for it", async () => {
+  const read = (file) => readFile(path.join(directory, "site", file), "utf8");
+  const listed = [...(await read("sitemap.xml")).matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, address]) => address);
+  const [index, whole] = await Promise.all([read("llms.txt"), read("llms-full.txt")]);
+  const plain = (html) => html.replace(/<svg.*?<\/svg>|<[^>]+>/gs, "").replaceAll("&#x27;", "'").replaceAll("&quot;", '"').replaceAll("&amp;", "&").trim();
+  for (const address of listed) {
+    const { pathname } = new URL(address);
+    const file = pathname === "/" ? "/index.md" : `${pathname}.md`;
+    const [html, text] = await Promise.all([read(path.join(pathname, "index.html")), read(file)]);
+    expect(html).toContain(`<link rel="alternate" type="text/markdown" href="${file}"/>`);
+    expect(index).toContain(`](https://www.cpcl.dev${file}): `);
+    expect(whole).toContain(`\nSource: ${address}\n`);
+    // It says where it is from, so that an answer links to the page and not to this file.
+    expect(text.split("\n").slice(0, 3)).toEqual([expect.stringMatching(/^# ./), "", expect.stringContaining(address)]);
+    const words = text.replace(/^```.*?^```$/gms, "").replace(/`[^`\n]+`/g, "");
+    expect(words.match(/^# .+/gm), address).toHaveLength(1);
+    expect(words, address).not.toMatch(/<\/?(a|p|b|div|span|figure|section|svg|strong)\b|\[object|undefined/);
+    expect(words, address).not.toMatch(/\]\((?!https:\/\/)/);
+    if (!/^\/(docs\/|privacy|security|terms)/.test(pathname)) for (const [, heading] of html.replace(/<(aside|nav|footer)\b.*?<\/\1>/gs, "").matchAll(/<h[123][^>]*>(.+?)<\/h[123]>/gs)) expect(text, address).toContain(plain(heading));
+  }
+});
+
+it("tells a search engine how the pages belong together, and a reader what is new", async () => {
+  const read = (file) => readFile(path.join(directory, "site", file), "utf8");
+  const listed = [...(await read("sitemap.xml")).matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, address]) => address);
+  for (const address of listed) {
+    const graph = JSON.parse(/<script type="application\/ld\+json">(.+?)<\/script>/.exec(await read(path.join(new URL(address).pathname, "index.html")))[1])["@graph"];
+    const nodes = new Map(graph.map((node) => [node["@id"], node]));
+    expect(nodes.size).toBe(graph.length);
+    const page = graph.find((node) => node.url === address && node.isPartOf);
+    expect(page, address).toMatchObject({ isPartOf: { "@id": "https://www.cpcl.dev/#website" }, publisher: { "@id": "https://www.cpcl.dev/#organization" } });
+    // A node that only names another has to find it on the same page.
+    JSON.stringify(graph, (_, value) => { if (value?.["@id"] && Object.keys(value).length === 1) expect([...nodes.keys()], address).toContain(value["@id"]); return value; });
+    if (new URL(address).pathname !== "/") expect(nodes.get(page.breadcrumb["@id"]).itemListElement.at(-1)).toMatchObject({ item: address });
+  }
+  const [feed, updates] = await Promise.all([read("updates.xml"), read("updates/index.html")]);
+  const links = [...feed.matchAll(/<guid>([^<]+)<\/guid>/g)].map(([, link]) => link);
+  expect(links).toEqual([...updates.matchAll(/id="(v[\d.]+)"/g)].map(([, id]) => `https://www.cpcl.dev/updates#${id}`));
+  for (const [, date] of feed.matchAll(/<pubDate>([^<]+)</g)) expect(Date.parse(date)).toBeGreaterThan(0);
+  expect(updates).toContain('<link rel="alternate" type="application/rss+xml"');
+  const changelog = await read("updates.md");
+  for (const link of links) expect(changelog).toContain(`](${link})`);
 });
