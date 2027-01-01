@@ -123,7 +123,7 @@
   color: var(--text);
 }
 .board-count { color: var(--text-faint); font-size: var(--text-xs); font-variant-numeric: tabular-nums; flex: 1; }
-.board-column.column-needs-you h2 { color: var(--yellow); }
+.board-column.column-needs-you:has(.board-card) h2 { color: var(--yellow); }
 
 .board-cards {
   flex: 1;

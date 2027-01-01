@@ -1,3 +1,4 @@
+import { threadShelf } from "./thread-state.js";
 import type { Run, Session, WorkspaceMode } from "./types.js";
 import { boundedText as text } from "./values.js";
 
@@ -121,7 +122,7 @@ export interface BoardCard {
   state: BoardCardState;
 }
 
-/** Cards grouped by column, in column order, each column most recently changed first. */
+/** Cards grouped by column, in column order, each column most recently changed first. A snoozed thread is left out until it wakes, unless it is working or waits for an answer. */
 export function groupBoardCards(
   sessions: readonly Session[],
   context: BoardContext,
@@ -131,7 +132,10 @@ export function groupBoardCards(
   for (const session of sessions) {
     if (session.state !== "active") continue;
     const state = boardCardState(session, context);
-    if (state) index.get(state.column)!.cards.push({ session, state });
+    if (!state) continue;
+    const live = state.column === "running" || (state.column === "needs-you" && state.reason === "approval");
+    if (!live && threadShelf(session) === "snoozed") continue;
+    index.get(state.column)!.cards.push({ session, state });
   }
   for (const column of columns) {
     column.cards.sort((left, right) => right.session.updatedAt.localeCompare(left.session.updatedAt)

@@ -92,6 +92,15 @@ describe("which column a card sits in", () => {
     expect(columns.map((column) => column.id)).toEqual(["draft", "queued", "running", "needs-you", "review", "done"]);
     expect(columns[0]!.cards.map((item) => item.session.id)).toEqual(["a"]);
   });
+
+  it("leaves a snoozed conversation out until it wakes, unless it is working or waiting for an answer", () => {
+    const snoozed = (id: string) => card(id, { snoozedUntil: new Date(Date.now() + 60_000).toISOString() });
+    const [quiet, working, asking] = [snoozed("quiet"), snoozed("working"), snoozed("asking")];
+    const awake = card("awake", { snoozedUntil: new Date(Date.now() - 60_000).toISOString() });
+    const all = [quiet, working, asking, awake];
+    const columns = groupBoardCards(all, context(all, { quiet: { status: "completed" }, awake: { status: "completed" }, working: { status: "running" }, asking: { status: "approval_required" } }));
+    expect(columns.flatMap((column) => column.cards.map((item) => `${column.id}:${item.session.id}`))).toEqual(["running:working", "needs-you:asking", "review:awake"]);
+  });
 });
 
 describe("when a chained card starts on its own", () => {

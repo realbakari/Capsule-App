@@ -16,6 +16,8 @@ shows every project.
 | **Review** | The agent finished, and you have not marked the card done |
 | **Done** | You marked it done or [settled](staying-on-top.md#settle) the conversation |
 
+A [snoozed](staying-on-top.md#snooze) conversation leaves the board until it wakes.
+
 ## Make a card
 
 1. Choose **New card**.
