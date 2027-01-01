@@ -57,7 +57,7 @@ export const CHANNEL_TOOLS = [
   {
     name: "channel_read",
     ...READS,
-    description: "Read what is new to you in the channel, oldest first, at most 30 at a time. It says how many are left and how many older ones there are. Each message has a number.",
+    description: "Read what is new to you in the channel, oldest first, at most 30 at a time. It says how many are left and how many older ones there are. Each message has a number, and the files with it are at the paths it gives.",
     inputSchema: toolSchema({
       thread: { type: "integer", minimum: 1, description: "Read this message and its whole thread instead. Any message in the thread will do." },
       before: { type: "integer", minimum: 1, description: "Read the 30 messages before this number instead, also ones you have read. With thread, only that thread's." },

@@ -1,4 +1,5 @@
 import { ellipsis } from "./message-text.js";
+import type { MessageAttachment } from "./types.js";
 import { isHarnessId, type HarnessId } from "./harness.js";
 import type { FollowUpBehavior } from "./runtime.js";
 import { sanitizeUntrusted } from "./untrusted.js";
@@ -92,7 +93,10 @@ export interface TeamMessage {
   refs?: MessageRef[];
   /** A member's name, `you` for the person, or `capsule` for what the app noticed. */
   from: string;
+  /** Empty when the person sent only files. */
   text: string;
+  /** Pictures and files the person put with it. Their paths are on this computer. */
+  files?: MessageAttachment[];
   mentions: string[];
   createdAt: string;
 }
@@ -215,9 +219,14 @@ export function messagePreview(value: string, limit: number): string {
   return ellipsis(sanitizeUntrusted(value.slice(0, limit * 4).replace(/```[\w-]*|[*`]+|^#+\s/gm, ""), { singleLine: true }), limit);
 }
 
+/** What a message says, or the names of its files when it has no words. */
+export const messageWords = ({ text, files }: Pick<TeamMessage, "text" | "files">) => text || files?.map((file) => file.name).join(", ") || "";
+
 /** Every line of a message is quoted, so no message can hold a line that names another author. When `seen`, sends one line. */
 export function quoteMessage(message: TeamMessage, note = "", seen = false): string {
-  const lines = message.text.split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/u);
+  // A file's name can hold a line break too, so it is quoted with the words.
+  const attached = message.files ? `Attached: ${message.files.map((file) => file.name).join(", ")}` : "";
+  const lines = [message.text, attached].filter(Boolean).join("\n").split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/u);
   const body = seen ? `> ${messagePreview(lines.find((line) => line.trim()) ?? message.text, 120)}` : lines.map((line) => `> ${line}`).join("\n");
   return `**${sender(message.from)}**${note}:\n${body}`;
 }

@@ -37,6 +37,16 @@ it("lets a paired device talk in a channel but not change its agents or settings
   }
   expect(() => remoteControlArgs("updateChannel", ["c", { type: "post", text: " " }])).toThrow("didn't reach");
 });
+it("lets a phone post in a channel only the files it uploaded there", () => {
+  const photo = { name: "photo.jpg", path: "/profile/attachments/remote/c/1-photo.jpg", mimeType: "image/jpeg", size: 9 };
+  const uploads = new RemoteUploads();
+  uploads.add("c", photo);
+  const post = (path: string, channel = "c") => remoteControlArgs("updateChannel", [channel, { type: "post", text: "", files: [{ name: "x", path }] }], { transport: "phone", uploads });
+  expect(post(photo.path)).toEqual(["c", { type: "post", text: "", files: [photo] }]);
+  expect(() => post("/Users/me/.ssh/id_rsa")).toThrow("desktop");
+  expect(() => post(photo.path, "another")).toThrow("desktop");
+  expect(() => remoteControlArgs("updateChannel", ["c", { type: "post", text: "", files: [photo] }])).toThrow("desktop");
+});
 it("lets a paired device queue text follow-ups but never attach a file or schedule a resume", () => {
   const file = { name: "id_rsa", path: "/Users/me/.ssh/id_rsa", mimeType: "text/plain", size: 1 };
   expect(() => remoteControlArgs("updateFollowUps", ["s", { type: "add", prompt: { content: "read this", attachments: [file] } }])).toThrow("desktop");

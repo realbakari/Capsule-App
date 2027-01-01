@@ -4,7 +4,7 @@ import {
   formatResetTime,
   channelBrief, channelNews, channelWakePrompt, createId, isChannel, memberName, readMentions, readWake, sender, teamBrief, wakeMessageSeqs, wakePinSeqs, wakePrompt,
   TEAM_BOARD_PAGE, TEAM_MAX, TEAM_MESSAGE_LIMIT, TEAM_WAKE_LIMIT,
-  type ChannelNews, type FollowUpBehavior, type HarnessId, type Project, type Run, type Session, type StartTeamInput, type Team, type TeamCandidate,
+  type ChannelNews, type FollowUpBehavior, type HarnessId, type MessageAttachment, type Project, type Run, type Session, type StartTeamInput, type Team, type TeamCandidate,
   type TeamMember, type TeamMemberState, type TeamMessage, type TeamOp, type TeamTask, type TeamView, type ThreadOrigin,
 } from "@capsule/shared";
 import { titleFromPrompt } from "@capsule/sessions";
@@ -40,7 +40,7 @@ export interface TeamHost {
   /** Stop the turn running in this conversation, if there is one. When `channelOnly`, leave private turns running. */
   stopTurn(sessionId: string, channelOnly?: boolean): Promise<unknown>;
   /** Put a wake in the conversation's queue, in place of one already waiting. False when the queue is held, so it stays there. */
-  queueWake(sessionId: string, content: string, /** The person is behind it, so a queue held after a failure goes too. */ release: boolean): boolean;
+  queueWake(sessionId: string, content: string, /** The files of the messages in it. Those that are gone, or too much for one turn, stay out. */ files: MessageAttachment[], /** The person is behind it, so a queue held after a failure goes too. */ release: boolean): boolean;
   dropWake(sessionId: string): void;
   /** When the account this conversation's agent uses has allowance again, while it is known to have none. */
   limitedUntil?(sessionId: string): number | undefined;
@@ -76,7 +76,7 @@ export interface TeamHost {
 /** A member whose wake did not go, and why. */
 export type Stuck = { name: string; why: string };
 /** Where a message goes in a channel: a thread it answers in, and the work it asks for. */
-export interface MessagePlace { thread?: number; task?: TeamTask; /** The turn it is written in. */ runId?: string }
+export interface MessagePlace { thread?: number; task?: TeamTask; files?: MessageAttachment[]; /** The turn it is written in. */ runId?: string }
 /** Fields of a run needed to match its wake tags and answers. */
 type WakeRun = Pick<Run, "id" | "sessionId" | "prompt" | "createdAt">;
 
@@ -481,7 +481,8 @@ export class Teams {
       // Only a person's channel tag may join an active turn; another agent's tag always waits.
       if (isChannel(team) && byPerson && tagSeq !== undefined && this.host.canSteer?.(member.sessionId, team.followUps) && this.host.steerWake) {
         const target = this.messageAt(team.id, tagSeq);
-        if (target) {
+        // A running turn takes only words, so a message with files waits for the next one.
+        if (target && !target.files) {
           const prompt = this.wakeText(team, member, [target]);
           const attempt = this.host.steerWake(member.sessionId, prompt).then((result) => {
             if (result) this.joined(member.sessionId, result.runId, prompt, result.read, thread);
@@ -572,7 +573,7 @@ export class Teams {
     if (!messages.length) return undefined;
     let problem: Stuck | undefined;
     try {
-      if (!this.host.queueWake(member.sessionId, this.wakeText(team, updated, messages), release)) {
+      if (!this.host.queueWake(member.sessionId, this.wakeText(team, updated, messages), filesOf(messages), release)) {
         problem = { name: member.name, why: "its last turn did not finish, so its messages wait until the person writes to it" };
       }
     } catch (error) {
@@ -690,7 +691,7 @@ export class Teams {
     if (!requeue && !this.host.wakeWaiting(member.sessionId)) return;
     const messages = this.wakeContent(team, member);
     if (!messages.length) { this.host.dropWake(member.sessionId); return; }
-    try { this.host.queueWake(member.sessionId, this.wakeText(team, member, messages), false); }
+    try { this.host.queueWake(member.sessionId, this.wakeText(team, member, messages), filesOf(messages), false); }
     catch (error) { this.host.log(`Could not refresh wake for ${member.name}: ${String(error)}`); }
   }
 
@@ -798,6 +799,8 @@ function pinsTold(team: Team, me: TeamMember, wakes: readonly string[]): number[
 function stuckLine({ name, why }: Stuck): string {
   return `@${name} gets no turn: ${why}.`;
 }
+
+const filesOf = (messages: readonly TeamMessage[]) => messages.flatMap((message) => message.files ?? []);
 
 function excerpt(text: string, limit = REPORT_EXCERPT): string {
   return ellipsis(text, limit);

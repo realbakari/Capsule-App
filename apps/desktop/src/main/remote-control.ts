@@ -21,7 +21,7 @@ export const UPLOAD_LIMIT_BYTES = 3 * 1024 * 1024;
 export const UPLOAD_TYPES: ReadonlySet<string> = new Set(["image/jpeg", "image/png", "application/pdf", "text/plain", "text/markdown", "application/json"]);
 
 /*
- * Files a phone uploaded, by thread. A phone attaches a file by naming the
+ * Files a phone uploaded, by thread or channel. A phone attaches a file by naming the
  * path this computer gave it back; the attachment that reaches the agent is
  * rebuilt from this record, never from what the phone sent.
  */
@@ -70,7 +70,8 @@ export function remoteControlArgs(channel: string, args: unknown[], { transport,
     const op = readChannelOp(args[1]);
     if (!op) throw new Error("That didn't reach the channel. Try again.");
     if (["add", "remove", "edit", "archive", "restore"].includes(op.type)) throw new Error("Change a channel's agents and settings on the computer.");
-    return [id(args[0], channel, 0), op];
+    const channelId = id(args[0], channel, 0);
+    return [channelId, op.type === "post" && op.files ? { ...op, files: uploadedAttachments(op.files, channelId, uploads) } : op];
   }
   if (channel === "updateFollowUps") return followUpArgs(args, uploads, outside);
   if (channel === "uploadAttachment") {
@@ -206,7 +207,7 @@ function followUpArgs(args: unknown[], uploads: RemoteUploads | undefined, outsi
   }
 }
 
-/** Attachments a phone named, each one a file this computer stored for that thread. */
+/** Attachments a phone named, each one a file this computer stored for that thread or channel. */
 function uploadedAttachments(value: unknown, sessionId: string, uploads: RemoteUploads | undefined): MessageAttachment[] {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > 8) throw new Error(NO_ATTACHMENTS);

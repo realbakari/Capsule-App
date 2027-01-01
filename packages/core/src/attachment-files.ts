@@ -20,7 +20,7 @@ const TOKEN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/iu;
 
 /**
  * Pasted images, long pasted text and phone uploads are copies Capsule made,
- * so they go with the last conversation that shows them.
+ * so they go with the last conversation or channel that shows them.
  */
 export class AttachmentFiles {
   constructor(private readonly repos: CapsuleRepositories, private readonly options: AttachmentFilesOptions | undefined, private readonly log: (message: string) => void) {}
@@ -33,6 +33,11 @@ export class AttachmentFiles {
       ...this.repos.listSessionEventData(id, "question.answered").flatMap(answeredFiles),
       ...this.repos.listRestorePoints(id).flatMap((point) => JSON.stringify(point.parkedRows).match(new RegExp(`[^"\\\\]*${TOKEN.source}[^"\\\\]*`, "giu")) ?? []),
     ]);
+    return this.saved(paths);
+  }
+
+  /** Of these paths, the files Capsule made. */
+  saved(paths: readonly unknown[]): string[] {
     return [...new Set(paths)].filter((file): file is string => typeof file === "string" && this.tokenOf(file) !== undefined);
   }
 
@@ -45,14 +50,14 @@ export class AttachmentFiles {
         let drafted: boolean;
         try { drafted = await this.options!.usedByDraft(token); }
         catch (error) {
-          this.log(`Kept the attachments of a deleted conversation: ${error instanceof Error ? error.message : String(error)}`);
+          this.log(`Kept the attachments of something deleted: ${error instanceof Error ? error.message : String(error)}`);
           return;
         }
         // Asked again: something may have been sent with it in the meantime.
         if (drafted || this.repos.attachmentReferences(token).length) continue;
         await this.remove(file);
       } catch (error) {
-        if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") this.log(`Could not remove an attachment of a deleted conversation: ${(error as NodeJS.ErrnoException)?.code ?? String(error)}`);
+        if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") this.log(`Could not remove an attachment of something deleted: ${(error as NodeJS.ErrnoException)?.code ?? String(error)}`);
       }
     }
   }

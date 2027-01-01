@@ -1,8 +1,8 @@
 import {
-  CHANNEL_DOORBELL, channelRecipients, createId, isChannel, isChannelTurn, memberName, messageNumbers, messagePreview, readMentions, sender,
+  CHANNEL_DOORBELL, channelRecipients, createId, isChannel, isChannelTurn, memberName, messageNumbers, messagePreview, messageWords, readMentions, sender,
   CHANNEL_MEMBER_MAX, CHANNEL_PAGE, CHANNEL_PAGE_MAX, CHANNEL_PIN_MAX, TASK_NOT_CHECKED_LIMIT, TEAM_MESSAGE_LIMIT,
   type Channel, type ChannelCandidate, type ChannelOp, type ChannelPage, type ChannelPost, type ChannelView,
-  type CreateChannelInput, type TeamMember, type TeamMessage, type TeamTask,
+  type CreateChannelInput, type MessageAttachment, type TeamMember, type TeamMessage, type TeamTask,
 } from "@capsule/shared";
 import { givenTo } from "./given.js";
 import type { ToolResult } from "./project-memory.js";
@@ -27,6 +27,8 @@ export interface ChannelHost extends TeamHost {
   countUnread(id: string, after: number): { unread: number; asked: number };
   remove(id: string): void;
   rename(sessionId: string, title: string): void;
+  /** Each file as it is on disk now. Throws for one that is gone, or that an agent cannot be given. */
+  checkFiles(files: readonly MessageAttachment[]): MessageAttachment[];
 }
 
 /** The most messages one read of the channel returns. */
@@ -125,7 +127,7 @@ export class Channels {
   private pointed<T extends TeamMessage>(id: string, messages: T[]): T[] {
     return messages.map((message) => {
       const refs = messageNumbers(message.text).map((seq) => this.host.message(id, seq)).filter((other) => other !== undefined)
-        .map(({ seq, thread, from, text }) => ({ seq, root: thread ?? seq, from, text: messagePreview(text, 160) }));
+        .map((other) => ({ seq: other.seq, root: other.thread ?? other.seq, from: other.from, text: messagePreview(messageWords(other), 160) }));
       return refs.length ? { ...message, refs } : message;
     });
   }
@@ -227,7 +229,7 @@ export class Channels {
     const thread = op.replyTo === undefined ? undefined : this.root(channel, op.replyTo);
     if (op.replyTo !== undefined && !thread) throw new Error("The message you are answering no longer exists.");
     const to = channelRecipients(op.text, channel, thread ? this.host.thread(channel.id, thread) : []);
-    this.teams.say(channel, op.text, to, { thread, ...(op.task ? { task: newTask(to) } : {}) });
+    this.teams.say(channel, op.text, to, { thread, ...(op.files?.length ? { files: this.host.checkFiles(op.files) } : {}), ...(op.task ? { task: newTask(to) } : {}) });
   }
 
   private setTask(channel: Channel, seq: number, state: TeamTask["state"]): void {
@@ -277,7 +279,7 @@ export class Channels {
     const states = this.teams.states(channel), last = this.host.messages(channel.id, 0, 1).at(-1);
     return {
       channel, states, stalled: this.teams.stalled(channel).map((member) => member.name), answering: this.answering(channel, states), ...this.host.countUnread(channel.id, channel.seenTo ?? 0),
-      ...(last ? { last: { from: last.from, text: messagePreview(last.text, 120), at: last.createdAt } } : {}),
+      ...(last ? { last: { from: last.from, text: messagePreview(messageWords(last), 120), at: last.createdAt } } : {}),
     };
   }
 
@@ -309,10 +311,10 @@ const newTask = (mentions: readonly string[]): TeamTask => {
   return { state: "open", ...(owner ? { owner } : {}) };
 };
 
-const toolMessage = ({ seq, thread, from, text, createdAt, task }: TeamMessage) => ({ number: seq, ...(thread ? { thread } : {}), from: sender(from), text, at: createdAt, ...(task ? { task } : {}) });
+const toolMessage = ({ seq, thread, from, text, files, createdAt, task }: TeamMessage) => ({ number: seq, ...(thread ? { thread } : {}), from: sender(from), text, ...(files ? { files: files.map(({ name, path }) => ({ name, path })) } : {}), at: createdAt, ...(task ? { task } : {}) });
 
 /** A task in one short row. The whole of it is in its thread. */
-const taskLine = ({ seq, thread, from, text, task }: TeamMessage) => ({
+const taskLine = ({ seq, thread, from, text, files, task }: TeamMessage) => ({
   number: seq, ...(thread ? { thread } : {}), from: sender(from), state: task?.state, ...(task?.owner ? { owner: task.owner } : {}),
-  text: messagePreview(text, TASK_EXCERPT), ...(task?.result ? { result: messagePreview(task.result, TASK_EXCERPT) } : {}),
+  text: messagePreview(messageWords({ text, files }), TASK_EXCERPT), ...(task?.result ? { result: messagePreview(task.result, TASK_EXCERPT) } : {}),
 });

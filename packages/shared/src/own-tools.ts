@@ -128,10 +128,11 @@ export function readChannelAnswer(title: string, output: string | undefined): Ch
   // Not a channel's own answer after all, so it is shown as it came.
   try { rows = (output.slice(at).match(ROW) ?? []).map((row) => JSON.parse(row) as Record<string, unknown>); } catch { return undefined; }
   const text = (value: unknown) => typeof value === "string" && value ? value : undefined;
+  const fileNames = (value: unknown) => Array.isArray(value) ? value.flatMap((file: { name?: unknown } | null) => text(file?.name) ?? []).join(", ") : "";
   const agent = (value: unknown) => { const id = text(value); return isHarnessId(id) ? id : undefined; };
   const people = rows.flatMap((row): ChannelPerson[] => text(row.name) ? [{ name: text(row.name)!, agent: agent(row.agent), project: text(row.project), role: text(row.role), state: text(row.state), limit: text(row.limit) }] : []);
   const lines = rows.flatMap((row): ChannelLine[] => typeof row.number === "number" && text(row.from) ? [{ number: row.number, thread: typeof row.thread === "number" ? row.thread : undefined,
-    from: text(row.from)!.replace(/^@/u, ""), text: text(row.text) ?? "", at: text(row.at), task: text((row.task as { state?: unknown } | undefined)?.state) ?? text(row.state), result: text(row.result) }] : []);
+    from: text(row.from)!.replace(/^@/u, ""), text: text(row.text) ?? fileNames(row.files), at: text(row.at), task: text((row.task as { state?: unknown } | undefined)?.state) ?? text(row.state), result: text(row.result) }] : []);
   const cut = !output.trimEnd().endsWith("]") || !output.slice(0, at).trimEnd().endsWith("[");
   return people.length ? { me: /^You are @(\S+) in #/u.exec(output)?.[1], people, cut } : lines.length ? { lines, cut } : undefined;
 }

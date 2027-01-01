@@ -1641,11 +1641,11 @@ async function announceRemoteAccess(): Promise<void> {
  * A phone's photo or text file. Arguments are already rebuilt and capped by
  * remoteControlArgs; here the bytes are checked against the declared type,
  * written under Capsule's own folder for that thread, and recorded so the
- * phone can attach it — by this path, and only to this thread.
+ * phone can attach it — by this path, and only to this thread or channel.
  */
 const remoteUploads = new RemoteUploads();
 async function saveRemoteUpload(sessionId: string, name: string, mimeType: string, data: string): Promise<MessageAttachment> {
-  requireRemoteThread(sessionId);
+  if (!requireEngine().listChannels().some(({ channel }) => channel.id === sessionId && !channel.endedAt)) requireRemoteThread(sessionId);
   const bytes = Buffer.from(data, "base64");
   if (!bytes.length || bytes.length > UPLOAD_LIMIT_BYTES) throw new Error("That file is empty or over 3 MB.");
   const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
@@ -2776,6 +2776,10 @@ function registerIpc(): void {
   handle(IPC_CHANNELS.readChannelThread, (channelId, root) =>
     requireEngine().readChannelThread(id(channelId, IPC_CHANNELS.readChannelThread, 0), Number.isSafeInteger(root) ? root as number : 0));
   handleArgs(IPC_CHANNELS.readTaskReport, [id, num], (channelId: string, seq: number) => requireEngine().readTaskReport(channelId, seq));
+  handleArgs(IPC_CHANNELS.channelPicture, [id, num, num, optBool], async (channelId: string, seq: number, index: number, full: boolean) => {
+    const file = requireEngine().channelPicturePath(channelId, seq, index);
+    return file && conversationPicture(await readBoundedFile(file, 20 * 1024 * 1024), file, Boolean(full));
+  });
   handle(IPC_CHANNELS.createChannel, (input) => {
     const parsed = readCreateChannel(input);
     if (!parsed) throw new Error("Give the channel a name and pick at least one agent.");

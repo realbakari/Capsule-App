@@ -18,7 +18,7 @@ function board(change: Partial<Team> = {}) {
     message: () => undefined, projectName: () => undefined, stopTurn: async (id) => { stopped.push(id); },
     createConversation: () => { throw new Error("unused"); }, createMember: () => { throw new Error("unused"); }, deleteSession: async () => undefined,
     session: (id) => ({ id }) as Session, latestRun: () => undefined, replyOf: () => "Added the tests.", send: async () => undefined,
-    queueWake: (id, content, release) => {
+    queueWake: (id, content, _files, release) => {
       if (full.has(id)) throw new Error("The queue is full.");
       queues.set(id, content);
       if (release) held.delete(id);

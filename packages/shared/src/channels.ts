@@ -1,10 +1,12 @@
+import { readAttachments } from "./follow-ups.js";
 import { ownWords } from "./quotes.js";
 import {
-  messagePreview, quoteMessage, readMentions, readTeamCandidate, readTeamText, TEAM_MESSAGE_LIMIT,
+  messagePreview, messageWords, quoteMessage, readMentions, readTeamCandidate, readTeamText, TEAM_MESSAGE_LIMIT,
   type ChannelSettings, type Team, type TeamCandidate, type TeamMemberState, type TeamMessage, type TeamTask,
 } from "./teams.js";
-export { messagePreview };
+export { messagePreview, messageWords };
 import type { HarnessId } from "./harness.js";
+import type { MessageAttachment } from "./types.js";
 import { readFindings } from "./second-opinion.js";
 
 /**
@@ -18,7 +20,7 @@ export const isChannel = (team: Team): team is Channel => team.name !== undefine
 export interface ChannelCandidate extends TeamCandidate { projectId: string }
 export interface CreateChannelInput { name: string; topic: string; members: ChannelCandidate[] }
 export type ChannelOp =
-  | { type: "post"; text: string; replyTo?: number; /** Ask for it as a task, for the first agent it names. */ task?: true }
+  | { type: "post"; /** May be empty when there are files. */ text: string; files?: MessageAttachment[]; replyTo?: number; /** Ask for it as a task, for the first agent it names. */ task?: true }
   | { type: "task"; seq: number; state: TeamTask["state"] }
   | { type: "add"; member: ChannelCandidate }
   | { type: "remove"; name: string }
@@ -138,9 +140,10 @@ export function readChannelOp(value: unknown): ChannelOp | undefined {
   switch (op.type) {
     case "seen": case "stop": case "continue": case "retry": case "archive": case "restore": return { type: op.type };
     case "post": {
-      const text = readTeamText(op.text, TEAM_MESSAGE_LIMIT), replyTo = seq(op.replyTo);
-      if (!text || op.replyTo !== undefined && !replyTo || op.task !== undefined && op.task !== true) return undefined;
-      return { type: "post", text, ...(replyTo ? { replyTo } : {}), ...(op.task ? { task: true } : {}) };
+      const files = readAttachments(op.files ?? []), replyTo = seq(op.replyTo);
+      const text = files?.length && typeof op.text === "string" && !op.text.trim() ? "" : readTeamText(op.text, TEAM_MESSAGE_LIMIT);
+      if (!files || text === undefined || op.replyTo !== undefined && !replyTo || op.task !== undefined && op.task !== true) return undefined;
+      return { type: "post", text, ...(files.length ? { files } : {}), ...(replyTo ? { replyTo } : {}), ...(op.task ? { task: true } : {}) };
     }
     case "task": {
       const at = seq(op.seq);

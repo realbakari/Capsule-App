@@ -106,6 +106,7 @@ const READ_CHANNELS: ChannelName[] = [
   "listChannels",
   "readChannel",
   "readChannelThread",
+  "channelPicture",
   "readTaskReport",
   "rendererReady",
   "windowBackground",

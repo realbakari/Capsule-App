@@ -2945,8 +2945,16 @@ export class CapsuleEngine {
     }, message ? this.repos.listTeamThread(id, message.thread ?? seq) : []);
   }
 
-  deleteChannel(id: string): void {
+  async deleteChannel(id: string): Promise<void> {
+    const files = this.attachmentFiles.saved(this.repos.listTeamFiles(id));
     this.channels.delete(id);
+    await this.attachmentFiles.removeUnused(files);
+  }
+
+  /** Where a picture put with a channel's message is, for the window that shows it. */
+  channelPicturePath(id: string, seq: number, index: number): string | undefined {
+    const file = this.repos.getTeamMessage(id, seq)?.files?.[index];
+    return file?.mimeType?.startsWith("image/") ? file.path : undefined;
   }
 
   /** The notes and board tools, called by an agent for the thread it runs in. Never reachable from the renderer. */
@@ -3063,8 +3071,14 @@ export class CapsuleEngine {
           if (ACTIVE_RUN_STATUSES.has(run.status) && (!channelOnly || hasChannelWork(sessionId, run))) await this.stopRun(run.id);
         }
       },
-      queueWake: (sessionId, content, release) => {
-        const prompt = { content, attachments: [], automatic: true as const };
+      checkFiles: (files) => {
+        const found = validateMessageAttachments(files);
+        const problem = directFilesProblem(found);
+        if (problem) throw new Error(problem);
+        return found;
+      },
+      queueWake: (sessionId, content, files, release) => {
+        const prompt = { content, attachments: filesForOneTurn(files), automatic: true as const };
         const item = waiting(sessionId);
         this.followUps.apply(sessionId, item ? { type: "replace", id: item.id, prompt } : { type: "add", prompt });
         if (!this.followUps.get(sessionId).held) return true;
@@ -3969,7 +3983,7 @@ export class CapsuleEngine {
     // Before the turn is on record, so whoever sent it, from any device, keeps the message and its files.
     // A picture is made smaller on its way out, and one that cannot be is refused there.
     const tooLarge = harnessId && this.harnessRoute(session, harnessId) === "direct"
-      ? directAttachmentProblem(attachments.map((file) => ({ ...file, thumbnail: file.thumbnail ?? "unknown" }))) : undefined;
+      ? directFilesProblem(attachments) : undefined;
     if (tooLarge) throw new Error(tooLarge);
     const skillId = input.skillId;
     const activeSkill = skillId ? await this.requireSkill(skillId, project.id, session.id) : undefined;
@@ -7949,6 +7963,20 @@ import { compactRunEvent, type RunEventCursor } from "@capsule/shared";
 const UNREAD_STEERS = "unread-steers:";
 const PENDING_STEERS = "channel-steers-sending:";
 const SETTLED_STEERS = "channel-steers-settled:";
+
+/** Only the window knows which pictures it can open, so here each is taken to be one it can. */
+const directFilesProblem = (files: readonly MessageAttachment[]) => directAttachmentProblem(files.map((file) => ({ ...file, thumbnail: file.thumbnail ?? "unknown" })));
+
+/** As many of these files as one turn can carry, the newest before the older. An agent reads where the rest are with `channel_read`. */
+function filesForOneTurn(files: readonly MessageAttachment[]): MessageAttachment[] {
+  return files.reduceRight<MessageAttachment[]>((kept, file) => {
+    if (kept.some((other) => other.path === file.path)) return kept;
+    try {
+      const more = validateMessageAttachments([file, ...kept]);
+      return directFilesProblem(more) ? kept : more;
+    } catch { return kept; /* Moved or deleted since, or one too many. The message itself still has to arrive. */ }
+  }, []);
+}
 
 /** A coding agent always runs in code mode; a profile's other mode is applied through the agent's own controls. */
 function profileMode(profile: AgentProfile | undefined): AgentMode | undefined {

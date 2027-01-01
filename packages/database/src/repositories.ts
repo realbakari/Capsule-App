@@ -3,6 +3,7 @@ import type {
   Team,
   TeamMessage,
   TeamTask,
+  MessageAttachment,
   ChannelPost,
   ThreadGroup,
   Agent,
@@ -23,7 +24,7 @@ import type {
   Skill,
   Workspace,
 } from "@capsule/shared";
-import { clearToolOutput, findTerm, isHarnessId, isTurnMode, promptStart, readPendingStart, readToolPictures, TextBudget, REPLY_BYTE_LIMIT } from "@capsule/shared";
+import { clearToolOutput, findTerm, isHarnessId, isTurnMode, messageWords, promptStart, readPendingStart, readToolPictures, TextBudget, REPLY_BYTE_LIMIT } from "@capsule/shared";
 
 const runTurnMode = (value: unknown) => isTurnMode(value) ? value : undefined;
 import type { CapsuleDatabase } from "./database.js";
@@ -449,8 +450,8 @@ export class CapsuleRepositories {
 
   appendTeamMessage(message: Omit<TeamMessage, "seq">): TeamMessage {
     const { lastInsertRowid } = this.db.sqlite
-      .prepare("INSERT INTO team_messages (team_id, author, text, mentions, created_at, thread, task, run_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(message.teamId, message.from, message.text, JSON.stringify(message.mentions), message.createdAt, message.thread ?? null, message.task ? JSON.stringify(message.task) : null, message.runId ?? null);
+      .prepare("INSERT INTO team_messages (team_id, author, text, mentions, created_at, thread, task, run_id, files) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(message.teamId, message.from, message.text, JSON.stringify(message.mentions), message.createdAt, message.thread ?? null, message.task ? JSON.stringify(message.task) : null, message.runId ?? null, message.files ? JSON.stringify(message.files) : null);
     return { ...message, seq: Number(lastInsertRowid) };
   }
 
@@ -466,6 +467,11 @@ export class CapsuleRepositories {
       UNION SELECT json_extract(task, '$.owner') FROM team_messages
         WHERE team_id = ? AND task IS NOT NULL AND json_type(task, '$.owner') = 'text'
     `).pluck().all(teamId, teamId, teamId) as string[]; // Each arm selects one stored member name.
+  }
+
+  /** Where the files put with a channel's messages are. */
+  listTeamFiles(teamId: string): string[] {
+    return this.teamMessages("team_id = ? AND files IS NOT NULL", teamId).flatMap((message) => message.files ?? []).map((file) => file.path);
   }
 
   /** The newest `limit` messages after `after`, oldest first. */
@@ -516,11 +522,11 @@ export class CapsuleRepositories {
   listTeamPosts(teamId: string, limit: number): ChannelPost[] {
     const posts = this.teamMessages("team_id = ? AND thread IS NULL ORDER BY seq DESC LIMIT ?", teamId, limit).reverse();
     const replies = new Map((this.db.sqlite
-      .prepare("SELECT thread, COUNT(*) AS count, MAX(seq) AS seq, created_at AS at, author, substr(text, 1, 1200) AS text, run_id AS runId FROM team_messages WHERE team_id = ? AND thread >= ? GROUP BY thread")
-      .all(teamId, posts[0]?.seq ?? 0) as Array<{ thread: number; count: number; seq: number; at: string; author: string; text: string; runId: string | null }>).map((row) => [row.thread, row]));
+      .prepare("SELECT thread, COUNT(*) AS count, MAX(seq) AS seq, created_at AS at, author, substr(text, 1, 1200) AS text, run_id AS runId, files FROM team_messages WHERE team_id = ? AND thread >= ? GROUP BY thread")
+      .all(teamId, posts[0]?.seq ?? 0) as Array<{ thread: number; count: number; seq: number; at: string; author: string; text: string; runId: string | null; files: string | null }>).map((row) => [row.thread, row]));
     return posts.map((post) => {
       const below = replies.get(post.seq);
-      return below ? { ...post, replies: below.count, lastReply: { seq: below.seq, at: below.at, from: below.author, text: below.text, ...(below.runId ? { runId: below.runId } : {}) } } : { ...post, replies: 0 };
+      return below ? { ...post, replies: below.count, lastReply: { seq: below.seq, at: below.at, from: below.author, text: messageWords({ text: below.text, files: below.files ? parseJson<MessageAttachment[]>(below.files, []) : undefined }), ...(below.runId ? { runId: below.runId } : {}) } } : { ...post, replies: 0 };
     });
   }
 
@@ -534,11 +540,12 @@ export class CapsuleRepositories {
 
   private teamMessages(where: string, teamId: string, ...values: Array<number | string>): TeamMessage[] {
     const rows = this.db.sqlite
-      .prepare(`SELECT seq, author, text, mentions, created_at AS createdAt, thread, task, run_id AS runId FROM team_messages WHERE ${where}`)
-      .all(teamId, ...values) as Array<{ seq: number; author: string; text: string; mentions: string; createdAt: string; thread: number | null; task: string | null; runId: string | null }>;
+      .prepare(`SELECT seq, author, text, mentions, created_at AS createdAt, thread, task, run_id AS runId, files FROM team_messages WHERE ${where}`)
+      .all(teamId, ...values) as Array<{ seq: number; author: string; text: string; mentions: string; createdAt: string; thread: number | null; task: string | null; runId: string | null; files: string | null }>;
     return rows.map((row) => {
       const task = row.task ? parseJson<TeamTask | undefined>(row.task, undefined) : undefined;
-      return { seq: row.seq, teamId, from: row.author, text: row.text, mentions: parseJson<string[]>(row.mentions, []), createdAt: row.createdAt, ...(row.thread ? { thread: row.thread } : {}), ...(task ? { task } : {}), ...(row.runId ? { runId: row.runId } : {}) };
+      const files = row.files ? parseJson<MessageAttachment[]>(row.files, []) : [];
+      return { seq: row.seq, teamId, from: row.author, text: row.text, mentions: parseJson<string[]>(row.mentions, []), createdAt: row.createdAt, ...(row.thread ? { thread: row.thread } : {}), ...(task ? { task } : {}), ...(row.runId ? { runId: row.runId } : {}), ...(files.length ? { files } : {}) };
     });
   }
 
@@ -1206,12 +1213,12 @@ export class CapsuleRepositories {
 
   /**
    * Where a file still appears: messages, saved settings such as queued
-   * prompts, turns parked for Redo, answers to an agent, and cards waiting to start. One entry per
+   * prompts, turns parked for Redo, answers to an agent, channels, and cards waiting to start. One entry per
    * place, so the lists of two stores can be joined.
    */
   attachmentReferences(token: string): string[] {
     const found = (table: string, column: string) => this.db.sqlite.prepare(`SELECT 1 FROM ${table} WHERE instr(${column}, ?) > 0 LIMIT 1`).get(token) ? [table] : [];
-    return [...found("messages", "attachments"), ...found("messages", "content"), ...found("settings", "value"), ...found("restore_points", "parked_rows"), ...found("sessions", "pending_start"),
+    return [...found("messages", "attachments"), ...found("messages", "content"), ...found("settings", "value"), ...found("restore_points", "parked_rows"), ...found("sessions", "pending_start"), ...found("team_messages", "files"),
       ...(this.db.sqlite.prepare("SELECT 1 FROM run_events WHERE type = 'question.answered' AND instr(data, ?) > 0 LIMIT 1").get(token) ? ["run_events"] : [])];
   }
 

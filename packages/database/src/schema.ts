@@ -664,4 +664,10 @@ export const MIGRATIONS: Migration[] = [
       addColumnIfMissing(db, "runs", "review", "TEXT");
     },
   },
+  {
+    // The pictures and files the person put with a message in a channel.
+    version: 155,
+    sql: "",
+    run: (db) => addColumnIfMissing(db, "team_messages", "files", "TEXT"),
+  },
 ];

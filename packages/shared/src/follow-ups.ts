@@ -134,7 +134,8 @@ export function applyFollowUpOp(state: FollowUps, op: FollowUpOp, now = new Date
   }
 }
 
-function attachments(value: unknown): MessageAttachment[] | undefined {
+/** At most 8 files, each with a name and a path. Whether they exist is for the host to check. Undefined for anything malformed. */
+export function readAttachments(value: unknown): MessageAttachment[] | undefined {
   if (!Array.isArray(value) || value.length > 8) return undefined;
   const out: MessageAttachment[] = [];
   for (const item of value) {
@@ -148,7 +149,7 @@ function attachments(value: unknown): MessageAttachment[] | undefined {
 function readPrompt(value: unknown): FollowUpPrompt | undefined {
   const prompt = value as Record<string, unknown> | null;
   const content = text(prompt?.content, 2_000_000);
-  const files = attachments(prompt?.attachments ?? []);
+  const files = readAttachments(prompt?.attachments ?? []);
   const skillId = prompt?.skillId === undefined ? undefined : text(prompt.skillId, 512);
   if (content === undefined || !files || (prompt?.skillId !== undefined && skillId === undefined)) return undefined;
   if (!content.trim() && files.length === 0) return undefined;
@@ -177,7 +178,7 @@ export function readFollowUpOp(value: unknown): FollowUpOp | undefined {
       const resume = op.resume as Record<string, unknown> | null;
       const runId = text(resume?.runId, 256);
       const prompt = text(resume?.prompt, 2_000_000);
-      const files = attachments(resume?.attachments ?? []);
+      const files = readAttachments(resume?.attachments ?? []);
       const skillId = text(resume?.skillId, 512);
       const at = resume?.at;
       if (!runId || !prompt?.trim() || !files || typeof at !== "number" || !Number.isFinite(at)) return undefined;

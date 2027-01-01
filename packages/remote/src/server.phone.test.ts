@@ -300,7 +300,7 @@ describe("a phone that was here before", () => {
     for (const session of handle.sessions()) handle.revoke(session.id);
     const first = await pair({ label: "iPhone", device: "phone-one" }), other = await pair({ label: "iPhone", device: "phone-two" });
     const { socket, greeting } = await connect(first.port, first.json.token);
-    expect(greeting).toMatchObject({ port: first.port, addresses: expect.any(Array), uploads: [] });
+    expect(greeting).toMatchObject({ port: first.port, addresses: expect.any(Array), uploads: [], channelFiles: true });
     expect(handle.sessions().map((session) => session.connected)).toEqual([true, false]);
     const ended = new Promise<number>((resolve) => { socket.on("close", resolve); });
     const again = await pair({ label: "iPhone", device: "phone-one" });

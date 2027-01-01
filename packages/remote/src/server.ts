@@ -486,8 +486,9 @@ export async function startRemoteServer(
           protocol: REMOTE_PROTOCOL, maxRequest: maxPayload,
           // A device with control may write in a channel. An older Capsule does not say so, and refuses.
           channelPosts: true,
+          // `channelFiles`: a message in a channel takes what the phone uploaded. An older Capsule drops it unsaid.
           // Every address it could be reached at, so a phone paired at home also finds it over a VPN.
-          ...(transport === "phone" ? { addresses: networkAddresses().slice(0, 8), port: phonePort, uploads: options.phoneUploads ?? [] } : {}),
+          ...(transport === "phone" ? { addresses: networkAddresses().slice(0, 8), port: phonePort, uploads: options.phoneUploads ?? [], channelFiles: true } : {}),
           ...(options.appVersion ? { version: options.appVersion } : {}) }));
         unsubscribe = options.subscribe((event, payload) => {
           send({ type: "event", event, payload });

@@ -117,6 +117,7 @@ const api = {
   listChannels: (): Promise<import("@capsule/shared").ChannelView[]> => ipcRenderer.invoke(IPC_CHANNELS.listChannels),
   readChannel: (id: string, limit?: number): Promise<import("@capsule/shared").ChannelPage> => ipcRenderer.invoke(IPC_CHANNELS.readChannel, id, limit),
   readChannelThread: (id: string, root: number): Promise<import("@capsule/shared").TeamMessage[]> => ipcRenderer.invoke(IPC_CHANNELS.readChannelThread, id, root),
+  channelPicture: (id: string, seq: number, index: number, full?: boolean): Promise<string | undefined> => ipcRenderer.invoke(IPC_CHANNELS.channelPicture, id, seq, index, full),
   readTaskReport: (id: string, seq: number): Promise<import("@capsule/shared").TaskReport> => ipcRenderer.invoke(IPC_CHANNELS.readTaskReport, id, seq),
   createChannel: (input: import("@capsule/shared").CreateChannelInput): Promise<import("@capsule/shared").ChannelView> => ipcRenderer.invoke(IPC_CHANNELS.createChannel, input),
   updateChannel: (id: string, op: import("@capsule/shared").ChannelOp): Promise<import("@capsule/shared").ChannelView> => ipcRenderer.invoke(IPC_CHANNELS.updateChannel, id, op),
