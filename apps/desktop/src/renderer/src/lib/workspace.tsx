@@ -3344,7 +3344,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         else if (findInPane(document.activeElement)) break;
         else {
           // From elsewhere the key returns to an open find; from its field it closes it.
-          const field = document.querySelector<HTMLInputElement>(".thread-find input");
+          const field = document.querySelector<HTMLInputElement>('input[aria-label="Find in conversation"]');
           if (panelShowing(view, threadFind) && field && document.activeElement !== field) { field.focus(); field.select(); }
           else setThreadFind(!panelShowing(view, threadFind));
           setView("chat");

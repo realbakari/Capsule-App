@@ -1,10 +1,9 @@
-import { keysText } from "../../lib/keybindings";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { ChatMessage } from "@capsule/shared";
 import type { Turn } from "../../lib/turns";
 import { highlightRegistry, type HighlightRegistry } from "../../lib/pane-find";
 import { useWorkspace } from "../../lib/workspace";
-import { SearchIcon, XIcon } from "../shell/icons";
+import { FindBar } from "../shell/FindBar";
 import { alignSegments, collectTextSegments, findInTurns, lastBefore, matchBounds, messageSegments, type FindMatch, targetIndex, type FindTarget } from "./thread-find";
 
 const ALL = "capsule-find";
@@ -131,10 +130,8 @@ export function ThreadFind({ initialQuery = "", initialMessage, turns, scroller,
   const [index, setIndex] = useState(0);
   const [target, setTarget] = useState<FindTarget | undefined>(initialMessage ? { messageId: initialMessage } : undefined);
   const [step, setStep] = useState(0);
-  const input = useRef<HTMLInputElement>(null);
   const matches = useMemo(() => findInTurns(turns, query), [turns, query]);
   const messages = useMemo(() => new Map(turns.flatMap((turn) => turn.messages.map((message) => [message.id, message] as const))), [turns]);
-  useEffect(() => { input.current?.focus(); }, []);
   const position = targetIndex(matches, target, index);
   const current = matches[position];
   /*
@@ -148,9 +145,6 @@ export function ThreadFind({ initialQuery = "", initialMessage, turns, scroller,
   useEffect(() => () => reveal.current(undefined), []);
   useFindHighlights(scroller, matches, current, step, messages);
   const select = (next: number, from = matches) => { setIndex(next); setTarget(from[next]); setStep((value) => value + 1); };
-  const move = (delta: number) => {
-    if (matches.length) select((position + delta + matches.length) % matches.length);
-  };
   /* Reading back page by page. Holds what was oldest when it began, and the page it last asked for. */
   const [seeking, setSeeking] = useState<{ from: string }>();
   const asked = useRef<string>(undefined);
@@ -167,38 +161,24 @@ export function ThreadFind({ initialQuery = "", initialMessage, turns, scroller,
     // `select` only sets state.
   }, [seeking, loadingOlder, hasOlderMessages, oldest, matches, turns, loadOlderMessages]);
   return (
-    <div className="thread-find" role="search" aria-label="Find in conversation">
-      <SearchIcon size={13} />
-      <input
-        ref={input}
-        type="search"
-        value={query}
-        placeholder="Find in conversation"
-        aria-label="Find in conversation"
-        onChange={(event) => {
-          const next = event.target.value;
-          setQuery(next);
-          setSeeking(undefined);
-          const found = findInTurns(turns, next);
-          select(nearestMatch(found, turns, scroller.current), found);
-        }}
-        onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-          if (event.key === "Enter") { event.preventDefault(); if (!matches.length && query.trim() && hasOlderMessages) { if (!seeking) seek(); } else move(event.shiftKey ? -1 : 1); }
-          if (event.key === "Escape") { event.preventDefault(); onClose(); }
-          if (event.key.toLowerCase() === "g" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); event.stopPropagation(); move(event.shiftKey ? -1 : 1); }
-        }}
-      />
-      <span className="thread-find-count" aria-live="polite">{query.trim() ? (matches.length ? `${position + 1} of ${matches.length}` : "No matches") : ""}</span>
+    <FindBar label="Find in conversation" query={query} summary={!query.trim() ? "" : matches.length ? `${position + 1} of ${matches.length}` : "No matches"}
+      onQuery={(next) => {
+        setQuery(next);
+        setSeeking(undefined);
+        const found = findInTurns(turns, next);
+        select(nearestMatch(found, turns, scroller.current), found);
+      }}
+      onStep={(delta) => {
+        if (matches.length) select((position + delta + matches.length) % matches.length);
+        else if (query.trim() && hasOlderMessages && !seeking) seek();
+      }}
+      onClose={onClose}>
       {hasOlderMessages && <>
-        <span className="thread-find-count" role="status">{seeking ? "Searching older messages…" : "Searching loaded messages"}</span>
+        <span className="browser-find-count" role="status">{seeking ? "Searching older messages…" : "Searching loaded messages"}</span>
         {seeking ? <button type="button" className="chip" onClick={() => setSeeking(undefined)}>Stop</button>
           : query.trim() ? <button type="button" className="chip" disabled={loadingOlder} title="Load older messages until one matches" onClick={seek}>Search older</button>
           : <button type="button" className="chip" disabled={loadingOlder} onClick={() => void loadOlderMessages()}>{loadingOlder ? "Loading…" : "Load older"}</button>}
       </>}
-      <button type="button" className="chip" disabled={matches.length === 0} onClick={() => move(-1)} aria-label="Previous match" title={`Previous match (${keysText("shift+enter")} or ${keysText("cmd+shift+g")})`}>Previous</button>
-      <button type="button" className="chip" disabled={matches.length === 0} onClick={() => move(1)} aria-label="Next match" title={`Next match (Enter or ${keysText("cmd+g")})`}>Next</button>
-      <button type="button" className="icon-btn" aria-label="Close find" onClick={onClose}><XIcon size={12} /></button>
-    </div>
+    </FindBar>
   );
 }

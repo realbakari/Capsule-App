@@ -9136,9 +9136,6 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
 .queued-prompt-actions .icon-btn:disabled { opacity: 0.35; }
 
 /* Find in conversation. */
-.thread-find { display: flex; align-items: center; gap: 0.4rem; padding: 0.35rem 0.75rem; border-bottom: 1px solid var(--border-color); background: var(--surface-0); font-size: var(--text-ui); flex-shrink: 0; }
-.thread-find input { flex: 1; min-width: 0; height: 1.75rem; padding: 0 0.5rem; border: 1px solid var(--border-color); border-radius: var(--control-radius); background: var(--bg); color: var(--text); font-size: var(--text-ui); }
-.thread-find-count { color: var(--text-muted); font-size: var(--text-xs); min-width: 5rem; }
 .turn-focus { outline: 2px solid color-mix(in srgb, var(--text) 25%, transparent); outline-offset: 2px; border-radius: var(--radius-md); }
 ::highlight(capsule-find) { background-color: color-mix(in srgb, var(--yellow) 30%, transparent); }
 ::highlight(capsule-find-current) { background-color: var(--yellow); color: var(--bg); }
@@ -9639,7 +9636,7 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
 .body > :last-child { margin-bottom: 0; }
 
 /* Counts that change in place keep their width. */
-.thread-find-count, .composer-branch-changes, .pr-diff-stat, .file-diff-chip, .context-card-stat, .usage-tile-value { font-variant-numeric: tabular-nums; }
+.composer-branch-changes, .pr-diff-stat, .file-diff-chip, .context-card-stat, .usage-tile-value { font-variant-numeric: tabular-nums; }
 
 /* A small remove button keeps its size and gains a wider place to press. */
 :is(.composer-attachment:not(.composer-attachment--image) button, .tag-chip-remove) { position: relative; }
