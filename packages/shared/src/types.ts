@@ -1337,6 +1337,12 @@ export interface ResourceHistoryPoint {
   agentCount: number;
 }
 
+/** This computer's own connection to the relay. `error` says why there is none, in words for a person. */
+export interface RelayStatus {
+  state: "connecting" | "online" | "offline";
+  error?: string;
+}
+
 /** What the Settings screen shows about devices reading this Capsule. */
 export interface RemoteAccessStatus {
   reach: "off" | "loopback" | "network";
@@ -1353,6 +1359,8 @@ export interface RemoteAccessStatus {
   controlAvailable?: boolean;
   /** Whether the encrypted phone listener is running, so a phone code can be made. */
   phoneAvailable?: boolean;
+  /** Absent while no relay is used. */
+  relay?: RelayStatus;
   devices: Array<{
     id: string;
     label: string;

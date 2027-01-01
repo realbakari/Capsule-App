@@ -101,6 +101,28 @@ export async function runWebAccessRegressions(host: HTMLElement) {
     await show({ remoteAccess: "loopback", remotePublicUrl: "https://capsule.example" }, { ...listening, fixedPublicUrl: "https://launch.example" });
     await until(() => field("HTTPS address").disabled && field("HTTPS address").value === "https://launch.example", "The launch environment did not win over the setting");
   }
+  /** Reaching this computer from another network: off until asked for, then how it is going. */
+  async function runRelaySettings() {
+    const show = async (remoteRelay: string | undefined, next: Partial<RemoteAccessStatus>) => {
+      status = { reach: "loopback", url: "http://127.0.0.1:5000", controlAvailable: true, devices: [], ...next }; root.render(null); await settle();
+      root.render(<RemoteAccessSettings settings={{ ...DEFAULT_CAPSULE_SETTINGS, remoteAccess: "loopback", remoteRelay }} patch={async (value) => { patches.push(value); }} />);
+      await settle(); await settle();
+      return host.textContent ?? "";
+    };
+    const name = "Reach it from anywhere", onlyHere = "only a simulator on this Mac can use the code";
+    await show(undefined, {});
+    assert(!field(name), "The relay was offered while no phone can connect");
+    assert((await show(undefined, { phoneAvailable: true })).includes("The relay cannot read what passes") && !field(name).checked && host.textContent!.includes(onlyHere), "The relay was on by default, or did not say what it can see");
+    field(name).click(); await settle();
+    assert(patches.at(-1)?.remoteRelay === "https://relay.cpcl.dev", "Turning the relay on did not save its address");
+    assert((await show("https://relay.example", { phoneAvailable: true, relay: { state: "connecting" } })).includes("through relay.example") && host.textContent!.includes("Connecting…"), "The relay in use, or that it is still connecting, was not shown");
+    const ready = await show("https://relay.example", { phoneAvailable: true, relay: { state: "online" } });
+    assert(ready.includes("Ready.") && !ready.includes(onlyHere) && !ready.includes("This computer only"), "A phone that can pair through the relay was told it cannot");
+    await show("https://relay.example", { phoneAvailable: true, relay: { state: "offline", error: "The relay at relay.example cannot be reached." } });
+    assert(host.querySelector('[role="alert"]')?.textContent?.includes("cannot be reached") && !host.textContent!.includes("Ready."), "A relay that does not answer was not reported");
+    field(name).click(); await settle();
+    assert("remoteRelay" in patches.at(-1)! && patches.at(-1)!.remoteRelay === undefined, "Turning the relay off did not clear it");
+  }
   /** The page at cpcl.dev/app: nothing sent before Connect, and an answer for each way it can fail. */
   async function runHostedPage() {
     const [fetchBefore, socketBefore, bridgeBefore] = [window.fetch, window.WebSocket, window.capsule];
@@ -234,6 +256,7 @@ export async function runWebAccessRegressions(host: HTMLElement) {
     assert(host.querySelector<HTMLOptionElement>('option[value="control"]')?.disabled && host.textContent?.includes("HTTP is read-only"), "Plaintext network offered control");
     await runTerminalSettings();
     await runHostedSettings();
+    await runRelaySettings();
     root.render(<AnalyticsSettings settings={DEFAULT_CAPSULE_SETTINGS} patch={patch} />); await settle();
     const consent = host.querySelector<HTMLInputElement>('[aria-label="Share usage reports"]')!;
     assert(!consent.checked, "Analytics was implicitly enabled");

@@ -95,6 +95,12 @@
       "maxLength": 300,
       "description": "HTTPS address of a proxy on this computer, without a path. Needs remoteAccess set to loopback. User settings only."
     },
+    "remoteRelay": {
+      "type": "string",
+      "format": "uri",
+      "maxLength": 300,
+      "description": "HTTPS address of the relay that lets paired phones reach this computer from another network. Left out, none is used. User settings only."
+    },
     "analyticsEnabled": {
       "type": "boolean",
       "description": "Send anonymous usage reports. User settings only."

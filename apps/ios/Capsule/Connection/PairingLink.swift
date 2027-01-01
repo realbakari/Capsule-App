@@ -5,11 +5,12 @@ import Foundation
  *
  * Two forms are accepted:
  *
- * - `capsule://pair?host=…&port=…&fp=…&token=…&name=…` — the code the
+ * - `capsule://pair?host=…&port=…&fp=…&token=…&name=…&relay=…` — the code the
  *   desktop shows for a phone. The connection is TLS, and `fp` is the
  *   SHA-256 of the desktop's own certificate: the app trusts that one
  *   certificate and nothing else, so no certificate authority is involved
- *   and nobody on the network can stand in for the computer.
+ *   and nobody on the network can stand in for the computer. `relay` is there
+ *   only when the computer can also be reached from another network.
  * - `http(s)://host:port/#pair=…` — the browser link. Over plain HTTP the
  *   desktop grants reading only; over its HTTPS address it decides by the
  *   pairing's own scope.
@@ -29,6 +30,7 @@ nonisolated struct PairingLink: Equatable, Sendable {
     var token: String
     var security: Security
     var hostName: String?
+    var relay: PairedHost.Place?
 
     /// The address names the device it is read on (127.0.0.1, ::1, localhost). Only a
     /// simulator on the same computer can follow it; a phone would be calling itself.
@@ -36,8 +38,6 @@ nonisolated struct PairingLink: Equatable, Sendable {
         let name = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
         return name == "localhost" || name == "::1" || name.hasPrefix("127.")
     }
-
-    var baseURL: URL? { HostAddress.url(scheme: security == .plaintext ? "http" : "https", host: host, port: port) }
 
     enum ParseError: LocalizedError, Equatable {
         case notAPairingLink, missingToken, badHost, badFingerprint
@@ -72,7 +72,8 @@ nonisolated struct PairingLink: Equatable, Sendable {
                   let port = value("port").flatMap(Int.init), (1...65535).contains(port) else { throw .badHost }
             guard let fp = value("fp")?.lowercased().replacingOccurrences(of: ":", with: ""),
                   fp.count == 64, fp.allSatisfy(\.isHexDigit) else { throw .badFingerprint }
-            return PairingLink(host: host, port: port, token: token, security: .pinned(fingerprint: fp), hostName: value("name"))
+            return PairingLink(host: host, port: port, token: token, security: .pinned(fingerprint: fp), hostName: value("name"),
+                               relay: value("relay").flatMap(HostAddress.relay))
         }
 
         guard scheme == "http" || scheme == "https" else { throw .notAPairingLink }

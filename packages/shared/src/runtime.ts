@@ -313,6 +313,8 @@ export interface CapsuleSettings {
   terminalCommand: boolean;
   /** The origin of an HTTPS proxy on this computer. */
   remotePublicUrl?: string;
+  /** The relay paired phones may use from another network. Absent: none. */
+  remoteRelay?: string;
   analyticsEnabled: boolean;
   appearanceTheme: AppearanceTheme;
   appearanceLight: AppearancePalette;
@@ -599,6 +601,7 @@ export function normalizeCapsuleSettings(input: Partial<CapsuleSettings> = {}): 
     remoteHostedApp: input.remoteHostedApp === true,
     terminalCommand: input.terminalCommand === true,
     remotePublicUrl: httpsAddress(input.remotePublicUrl),
+    remoteRelay: httpsAddress(input.remoteRelay),
     analyticsEnabled: input.analyticsEnabled === true,
     appearanceTheme: pick(input.appearanceTheme, THEMES, DEFAULT_CAPSULE_SETTINGS.appearanceTheme),
     appearanceLight: normalizeAppearancePalette(input.appearanceLight, DEFAULT_LIGHT_PALETTE),

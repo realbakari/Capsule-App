@@ -54,6 +54,11 @@ Revocation and absolute twelve-hour expiry disconnect existing sockets, not
 just future logins. Requests, events and delayed replies recheck access. Network
 mode is plain HTTP/WebSocket; pairing does not encrypt the transport.
 
+A paired phone uses TLS pinned to this computer's certificate. **Reach it from
+anywhere**, off by default, lets it do so through a relay. The relay joins two
+connections and holds no key, so a compromised relay can cut a connection or record
+when it was used, but cannot read it, change it or pretend to be either side.
+
 The host may explicitly issue conversation-control grants over loopback or a
 configured HTTPS proxy on the same host. Only new supervised conversations,
 text prompts, stopping runs, and once-only approvals are added. Administrative

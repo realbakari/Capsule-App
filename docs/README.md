@@ -91,6 +91,7 @@ Setup is in the [root README](../README.md), agent rules are in
 - [The terminal command](./internals/terminal.md)
 - [Customization and settings files](./internals/config.md)
 - [Mobile app and phone pairing](./internals/mobile.md)
+- [The relay, for phones on another network](./internals/relay.md)
 - [Archiving and uploading the mobile app](./internals/mobile-release.md)
 
 ## Where a change belongs

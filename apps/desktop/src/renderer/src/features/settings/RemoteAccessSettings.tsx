@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { httpsAddress, type CapsuleSettings, type RemoteAccessStatus, type TerminalCommandStatus } from "@capsule/shared";
+import { httpsAddress, RELAY_URL, type CapsuleSettings, type RemoteAccessStatus, type TerminalCommandStatus } from "@capsule/shared";
 import { encode } from "uqr";
 
 import { deviceLabel } from "../../lib/device-label";
@@ -65,7 +65,7 @@ export function RemoteAccessSettings({
       );
   }, [api]);
 
-  useEffect(load, [load, settings.remoteAccess, settings.remoteHostedApp, settings.remotePublicUrl]);
+  useEffect(load, [load, settings.remoteAccess, settings.remoteHostedApp, settings.remotePublicUrl, settings.remoteRelay]);
   /* Control chosen on This computer is not on offer once the reach is This network: fall back to read. */
   const controlAvailable = Boolean(status?.controlAvailable);
   useEffect(() => { if (!controlAvailable) setAccess("read"); }, [controlAvailable]);
@@ -106,7 +106,7 @@ export function RemoteAccessSettings({
         label="Who can reach it" setting="remoteAccess"
         hint={status?.heldByLaunch
           ? `${REACH_HINT[status.reach]} Capsule was started with remote access on, so this stays until Capsule quits.`
-          : REACH_HINT[settings.remoteAccess]}
+          : settings.remoteAccess === "loopback" && settings.remoteRelay ? "This computer, and paired phones through the relay." : REACH_HINT[settings.remoteAccess]}
       >
         <select
           className="field-select"
@@ -125,6 +125,19 @@ export function RemoteAccessSettings({
 
       {status?.error && <p className="settings-keybind-error" role="alert">{status.error}</p>}
       {error && <p className="settings-keybind-error" role="alert">{error}</p>}
+
+      {status?.phoneAvailable && (
+        <SettingRow
+          label="Reach it from anywhere" setting="remoteRelay"
+          hint={<>Lets a paired phone reach this computer over mobile data or another network, through {settings.remoteRelay ? new URL(settings.remoteRelay).host : "Capsule’s relay"}. The relay cannot read what passes: only your phone and this computer can.{" "}
+            {settings.remoteRelay && status.relay?.state === "online" && <span role="status">Ready.</span>}
+            {settings.remoteRelay && status.relay?.state === "connecting" && <span role="status">Connecting…</span>}</>}
+        >
+          <Switch label="Reach it from anywhere" checked={Boolean(settings.remoteRelay)}
+            onChange={(on) => void patch({ remoteRelay: on ? RELAY_URL : undefined })} />
+        </SettingRow>
+      )}
+      {status?.relay?.error && <p className="settings-keybind-error" role="alert">{status.relay.error}</p>}
 
       <SettingRow
         label="Allow the web app at cpcl.dev" setting="remoteHostedApp"
@@ -185,7 +198,7 @@ export function RemoteAccessSettings({
               </button>
             </div>
           </SettingRow>
-          {status.phoneAvailable && <PhonePairing local={status.reach !== "network"} devices={status.devices} create={() => api.remotePair("phone") as Promise<string>} />}
+          {status.phoneAvailable && <PhonePairing local={status.reach !== "network" && status.relay?.state !== "online"} devices={status.devices} create={() => api.remotePair("phone") as Promise<string>} />}
           {pairingUrl && !linkExpired && (
             <p className="faint remote-pairing-url">
               <span className="mono">{pairingUrl}</span>
@@ -362,8 +375,8 @@ function PhonePairing({ local, devices, create }: { local: boolean; devices: Pai
     <SettingRow
       label="Phone"
       hint={local
-        /* The phone listener answers only 127.0.0.1 here, which a real phone cannot reach. */
-        ? "On This computer, only a simulator on this Mac can use the code. To pair a real phone or tablet, choose This network above."
+        /* The phone listener answers only 127.0.0.1 here, which a real phone reaches through the relay alone. */
+        ? "On This computer, only a simulator on this Mac can use the code. To pair a real phone or tablet, choose This network or turn on Reach it from anywhere."
         : "Scan with the Capsule mobile app, or the camera, to pair a phone or tablet. The connection is encrypted and can send messages, stop runs, answer approvals once, and commit and push. Single use, valid for five minutes."}
     >
       <div className="remote-phone-pairing">

@@ -108,6 +108,9 @@ final class Workspace {
     @ObservationIgnored private var threadModels: [String: ThreadModel] = [:]
     @ObservationIgnored private var cachedMessages: [String: [ChatMessage]] = [:]
     @ObservationIgnored private let pathMonitor = NWPathMonitor()
+    /// The network this device is on, as far as finding a computer goes.
+    private struct Network: Equatable { var mobileData = false; var gateways: [NWEndpoint] = [] }
+    @ObservationIgnored private var network = Network()
     @ObservationIgnored private let savePacer = Pacer(pause: .seconds(2))
     /// When the lists were last read from this computer, since the app started.
     @ObservationIgnored private var lastRead: Date?
@@ -132,7 +135,8 @@ final class Workspace {
         restoreSnapshot()
         pathMonitor.pathUpdateHandler = { [weak self] path in
             guard path.status == .satisfied else { return }
-            Task { @MainActor in await self?.checkConnections() }
+            let now = Network(mobileData: path.usesInterfaceType(.cellular) && !path.usesInterfaceType(.wifi) && !path.usesInterfaceType(.wiredEthernet), gateways: path.gateways)
+            Task { @MainActor in await self?.networkIs(now) }
         }
         pathMonitor.start(queue: .global(qos: .utility))
     }
@@ -443,9 +447,10 @@ final class Workspace {
         for host in wanted where watchers[host.id] == nil {
             guard let token = Keychain.read(account: host.id.uuidString) else { continue }
             let id = host.id
-            let watcher = HostWatcher(host: host, token: token, notifier: notifier, lastRuns: Persistence.runsElsewhere(id))
+            let watcher = HostWatcher(host: host, token: token, notifier: notifier, mobileData: network.mobileData, lastRuns: Persistence.runsElsewhere(id))
             watcher.onRenewed = { [weak self] expires in self?.updateHost(id) { $0.expiresAt = expires } }
             watcher.onUnreachable = { [weak self] in self?.rediscover(id) }
+            watcher.onRelay = { [weak self] place in self?.updateHost(id) { $0.relay = place } }
             watcher.onReached = { [weak self] place, reports in self?.reached(id, at: place, reports: reports) }
             watcher.onChange = { [weak self] watcher, threadID in self?.updateActivity(threadID: threadID, from: watcher) }
             watchers[id] = watcher
@@ -512,7 +517,7 @@ final class Workspace {
             connectionState = .unauthorized
             return
         }
-        let connection = Connection(host: host, token: token)
+        let connection = Connection(host: host, token: token, mobileData: network.mobileData)
         self.connection = connection
         listener = Task { [weak self] in
             for await signal in connection.signals {
@@ -553,6 +558,15 @@ final class Workspace {
         await connection?.checkNow()
     }
 
+    /// The system reports a path again for small things, such as a weaker signal. Only another network
+    /// changes where a computer can be found.
+    private func networkIs(_ now: Network) async {
+        guard now != network else { return await checkConnections() }
+        network = now
+        for watcher in watchers.values { Task { await watcher.networkChanged(mobileData: now.mobileData) } }
+        await connection?.networkChanged(mobileData: now.mobileData)
+    }
+
     private func handle(_ signal: Signal) async {
         switch signal {
         case .renewed(let expires):
@@ -567,6 +581,8 @@ final class Workspace {
             computerUploads = uploads
         case .reached(let place, let reports):
             if let activeHostID { reached(activeHostID, at: place, reports: reports) }
+        case .relay(let place):
+            if let activeHostID { updateHost(activeHostID) { $0.relay = place } }
         case .state(let state):
             if isConnected, state != connectionState { lastSynced = .now }
             connectionState = state

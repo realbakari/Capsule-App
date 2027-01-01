@@ -30,6 +30,14 @@ nonisolated enum HostAddress {
         return address.split(separator: ".", omittingEmptySubsequences: false).count == 4 && IPv4Address(address) != nil ? address : nil
     }
 
+    /// A computer's name at the relay, as `<40 characters>.<relay>:<port>`. Anything else is no way there.
+    static func relay(_ raw: String) -> PairedHost.Place? {
+        let parts = raw.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 2, let port = Int(parts[1]), (1...65535).contains(port), let host = normalized(String(parts[0])),
+              let label = host.split(separator: ".").first, label.count == 40, label.allSatisfy(\.isHexDigit), host.count > 41 else { return nil }
+        return PairedHost.Place(host: host, port: port)
+    }
+
     static func url(scheme: String, host: String, port: Int, path: String = "") -> URL? {
         guard let host = normalized(host), (1...65535).contains(port) else { return nil }
         var components = URLComponents()

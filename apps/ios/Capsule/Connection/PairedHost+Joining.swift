@@ -16,6 +16,7 @@ nonisolated extension PairedHost {
                               pairedAt: pairedAt, expiresAt: expiresAt)
         // The address set by hand still leads there.
         kept.typed = same.typed
+        kept.relay = relay
         kept.learn(same.places)
         return (kept, gone.filter { $0.id != same.id })
     }

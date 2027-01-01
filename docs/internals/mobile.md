@@ -18,8 +18,8 @@ uses.
   `{type: "ready", scopes, protocol, version, expiresAt}`. A call is
   `{id, channel, args}`, answered by a `result` frame. Events arrive as
   `{type: "event", event, payload}`.
-- `ready` also carries `maxRequest`, and for a phone `addresses`, `port` and
-  `uploads` (the kinds of file it takes). They are extra fields rather than a new
+- `ready` also carries `maxRequest`, and for a phone `addresses`, `port`, `uploads` (the
+  kinds of file it takes) and `relay`. A `relay` frame follows when that changes. They are extra fields rather than a new
   protocol number, because the web page needs an exact match on the number.
 - `ready` carries `channelPosts` when a device with control may write in a channel, and for a
   phone `channelFiles` when such a message keeps its files.
@@ -79,7 +79,7 @@ phone pairs with that proxy's browser link and its scope.
   never replaces an address.
 - **Several places, one computer.** `PairedHost.places` is the address that
   answered last, the one typed by hand (`typed`) and up to four others from
-  `ready` and discovery (`known`). `Connection` tries each in turn, 6 s at most,
+  `ready` and discovery (`known`). `Connection` tries each in turn, 6 s at most, or 3 s when there is a [relay](./relay.md),
   and backs off only after a whole round. A pairing without a pinned certificate
   has only its own address, since nothing else would prove who answered.
 - **Addresses.** `HostAddress.normalized` checks an address typed by hand before

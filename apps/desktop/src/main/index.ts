@@ -182,7 +182,7 @@ import {
   type LogNote,
 } from "@capsule/shared";
 import { PROJECT_ICON_EXTENSIONS, readBoundedFile, readAgentProcesses } from "@capsule/filesystem";
-import { loadOrCreateTlsIdentity, phonePortFile, phoneSessionFile, startLocalAccess, startRemoteServer, type RemoteServerHandle } from "@capsule/remote";
+import { loadOrCreateTlsIdentity, phonePortFile, phoneSessionFile, relaySecretFile, startLocalAccess, startRemoteServer, type RemoteServerHandle } from "@capsule/remote";
 import { startPty, TerminalOutputFlow, type PtySession } from "@capsule/terminal";
 import { registerAgentStore } from "./agent-store";
 import { registerAgentSignIn } from "./agent-sign-in";
@@ -1411,6 +1411,7 @@ async function applyDesktopSettings(settings?: CapsuleSettings): Promise<void> {
     process.env.CAPSULE_REMOTE_PUBLIC_URL || settings?.remotePublicUrl);
   // A listener that was starting meanwhile took the value from before.
   remoteAccess.handle?.setHostedApp(hostedAppAllowed);
+  remoteAccess.handle?.setRelay(settings?.remoteRelay ? { url: settings.remoteRelay, secret: relaySecretFile(path.join(app.getPath("userData"), "remote")).load() } : undefined);
 }
 
 /** Whether the web app at cpcl.dev may reach this computer, as last saved. */
@@ -1514,6 +1515,7 @@ const remoteAccess = new RemoteAccessLifecycle<RemoteServerHandle>(
   () => {
     const phones = phoneSessionFile(path.join(app.getPath("userData"), "remote"));
     phones.clear();
+    relaySecretFile(path.join(app.getPath("userData"), "remote")).clear();
     // Off promises every pairing has ended, so a file that would bring one back is an error to show.
     if (phones.load().length > 0) throw new Error("Remote access is off, but the paired phones could not be forgotten. Turn it on and off again to retry.");
   },
@@ -2550,6 +2552,7 @@ function registerIpc(): void {
     ...(remoteReachFromArgs(process.argv, process.env) !== undefined ? { heldByLaunch: true } : {}),
     controlAvailable: remoteAccess.handle?.controlAvailable ?? false,
     phoneAvailable: remoteAccess.handle?.phoneAvailable ?? false,
+    relay: remoteAccess.handle?.relayStatus(),
     ...(remoteAccess.handle ? { url: remoteAccess.handle.url } : {}),
     ...(pairingUrl && pairingExpiresAt ? { pairingUrl, pairingExpiresAt, hostedPairingUrl: remoteAccess.handle?.hostedLink(pairingUrl) } : {}),
     ...(process.env.CAPSULE_REMOTE_PUBLIC_URL ? { fixedPublicUrl: process.env.CAPSULE_REMOTE_PUBLIC_URL } : {}),
@@ -3386,6 +3389,7 @@ app.whenReady().then(() => startup.run(async () => {
    * connected before — an app deliberately left offline stays offline.
    */
   powerMonitor.on("resume", () => {
+    remoteAccess.handle?.wakeRelay();
     // Half a minute, for the network to come back.
     if (!shutdown.started && Date.now() - updatesCheckedAt > UPDATE_CHECK_MS) scheduleUpdateCheck(30_000);
     void (async () => {

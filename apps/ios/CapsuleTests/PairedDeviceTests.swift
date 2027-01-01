@@ -82,6 +82,35 @@ struct AddressListTests {
         #expect(computer.places == [place("192.168.1.20")])
     }
 
+    @Test func theRelayIsLastAtHomeAndFirstAway() {
+        let relay = place(String(repeating: "0a", count: 20) + ".relay.example", 443)
+        var computer = host()
+        computer.relay = relay
+        computer.learn([place("10.0.0.5")])
+        #expect(computer.places == [place("192.168.1.20"), place("10.0.0.5"), relay])
+        #expect(relay.behindRelay == place(String(repeating: "0a", count: 20) + ".local", 443))
+        #expect(computer.places(relayFirst: true) == [relay, place("192.168.1.20"), place("10.0.0.5")])
+        // Answering there doesn't make it the computer's own address, and what it reports is still kept.
+        computer.reached(at: relay, reports: [place("10.0.0.9")])
+        #expect(computer.host == "192.168.1.20")
+        #expect(computer.places == [place("192.168.1.20"), place("10.0.0.9"), place("10.0.0.5"), relay])
+        computer.relay = nil
+        #expect(computer.places(relayFirst: true).first == place("192.168.1.20"))
+        // Nothing would prove who answers there.
+        var unpinned = host(pinned: false)
+        unpinned.relay = relay
+        #expect(unpinned.places(relayFirst: true) == [place("192.168.1.20")])
+    }
+
+    @Test func pairingAgainTakesTheRelayFromTheNewCode() {
+        var before = host()
+        before.relay = place("old.example", 443)
+        var again = host("10.0.0.5")
+        #expect(again.joining([before]).0.relay == nil)
+        again.relay = place("new.example", 443)
+        #expect(again.joining([before]).0.relay == place("new.example", 443))
+    }
+
     @Test func aSilentAddressGivesWayToOneThatAnswers() async throws {
         let computer = try await ReadyComputer(ready: #"{"type":"ready","protocol":3,"scopes":["control"],"addresses":["10.1.2.3"],"port":51102,"uploads":["application/pdf"]}"#)
         defer { computer.stop() }

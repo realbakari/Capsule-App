@@ -125,7 +125,7 @@ struct CatchUpTests {
         UNUserNotificationCenter.current().delegate = appDelegate
         var sent: [String] = []
         notifier.deliver = { sent.append($0.identifier) }
-        let watcher = HostWatcher(host: host, token: "t", notifier: notifier)
+        let watcher = HostWatcher(host: host, token: "t", notifier: notifier, mobileData: false)
         watcher.take(Lists(threads: [thread("b")], runs: [run(.running, thread: "b")]), asked: Asked(), notifyNew: true)
         watcher.take(Lists(threads: [thread("b")], runs: [run(.completed, thread: "b", updated: "2026-01-01T10:05:00Z")]),
                      asked: Asked(runs: watcher.latestRuns), notifyNew: true)

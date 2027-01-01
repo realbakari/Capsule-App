@@ -58,6 +58,8 @@ nonisolated enum Signal: Sendable {
     case hello(version: String?, protocolVersion: Int, uploads: [String]?, takesPosts: Bool, takesChannelFiles: Bool)
     /// It answered here, and can be reached at these too.
     case reached(PairedHost.Place, reports: [PairedHost.Place])
+    /// Its name at the relay, or nil when it uses none.
+    case relay(PairedHost.Place?)
 }
 
 nonisolated struct RemoteError: LocalizedError, Sendable {
@@ -104,10 +106,16 @@ actor Connection {
     private var turn = 0
     /// Something at one of the places in this round had another certificate.
     private var refusedInRound = false
-    private var place: PairedHost.Place { let places = host.places; return places[turn % places.count] }
+    private var place: PairedHost.Place
+    /// This device is on mobile data, where a home network can't be.
+    private var mobileData: Bool
+    /// The relay led there last, on the network this device is still on.
+    private var relayWorked = false
 
-    init(host: PairedHost, token: String) {
+    init(host: PairedHost, token: String, mobileData: Bool = false) {
         self.host = host
+        self.mobileData = mobileData
+        place = host.places[0]
         self.token = token
         self.trust = PinnedTrust(fingerprint: host.fingerprint)
         self.session = trust.makeSession()
@@ -159,6 +167,14 @@ actor Connection {
         reconnectNow()
     }
 
+    /// This device moved to another network, so what was learned about the last one no longer holds.
+    func networkChanged(mobileData: Bool) async {
+        self.mobileData = mobileData
+        relayWorked = false
+        // Perhaps home again, where its own address is the shorter way. Not while an answer is still awaited.
+        if isReady, place == host.relay, !mobileData, pending.isEmpty { startOver() } else { await checkNow() }
+    }
+
     /// Skips the backoff, for when the network or the app just came back.
     func reconnectNow() {
         guard !stopped, !isReady else { return }
@@ -176,14 +192,16 @@ actor Connection {
         _ = trust.takeRefusal()
         continuation.yield(.state(.connecting(attempt: failures + 1)))
 
-        guard let url = host.at(place).socketURL else { addressInvalid(); return }
+        let places = host.places(relayFirst: mobileData || relayWorked)
+        place = places[turn % places.count]
+        guard let url = host.at(place == host.relay ? place.behindRelay : place).socketURL else { addressInvalid(); return }
         var request = URLRequest(url: url)
         // With somewhere else to look, a silent address isn't worth a long wait.
-        request.timeoutInterval = host.places.count > 1 ? 6 : 15
+        request.timeoutInterval = place == host.relay ? 15 : host.relay != nil ? 3 : host.places.count > 1 ? 6 : 15
         if let origin = host.originHeader { request.setValue(origin, forHTTPHeaderField: "origin") }
         // A new session each time: one kept across a change of network can hold on to a route that is gone.
         session.finishTasksAndInvalidate()
-        session = trust.makeSession()
+        session = trust.makeSession(through: place == host.relay ? place : nil)
         let socket = session.webSocketTask(with: request)
         socket.maximumMessageSize = 32 * 1024 * 1024
         task = socket
@@ -265,14 +283,18 @@ actor Connection {
             }
             continuation.yield(.hello(version: object["version"] as? String, protocolVersion: (object["protocol"] as? NSNumber)?.intValue ?? 0,
                                       uploads: object["uploads"] as? [String], takesPosts: object["channelPosts"] as? Bool ?? false, takesChannelFiles: object["channelFiles"] as? Bool ?? false))
-            let answered = place, port = (object["port"] as? NSNumber)?.intValue
+            let answered = place, viaRelay = place == host.relay, port = (object["port"] as? NSNumber)?.intValue
             let reports = (object["addresses"] as? [String] ?? []).map { PairedHost.Place(host: $0, port: port ?? answered.port) }
             host.reached(at: answered, reports: reports)
+            learnRelay(object["relay"] as? String)
+            relayWorked = viaRelay
             turn = 0
             refusedInRound = false
             continuation.yield(.reached(answered, reports: reports))
             continuation.yield(.state(.ready(scopes: scopes)))
             startKeepAlive(generation: generation)
+        case "relay":
+            learnRelay(object["relay"] as? String)
         case "result":
             guard let id = (object["id"] as? NSNumber)?.intValue, let waiter = pending.removeValue(forKey: id) else { break }
             if let error = object["error"] as? String {
@@ -289,6 +311,11 @@ actor Connection {
             break
         }
         return true
+    }
+
+    private func learnRelay(_ name: String?) {
+        host.relay = host.fingerprint == nil ? nil : name.flatMap(HostAddress.relay)
+        continuation.yield(.relay(host.relay))
     }
 
     static func decodeEvent(name: String, payload: Any) -> ServerEvent? {

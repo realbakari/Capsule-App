@@ -64,6 +64,7 @@ export const SETTINGS_SCHEMA: Record<FileSettingKey, SettingSpec> = {
   remoteHostedApp: bool("Let the web app at cpcl.dev reach this computer. Its code then comes from cpcl.dev."),
   terminalCommand: bool("Let the capsule command use this workspace from a terminal on this computer."),
   remotePublicUrl: text("HTTPS address of a proxy on this computer, without a path. Needs remoteAccess set to loopback.", "user", "live", { format: "uri", maxLength: 300 }),
+  remoteRelay: text("HTTPS address of the relay that lets paired phones reach this computer from another network. Left out, none is used.", "user", "live", { format: "uri", maxLength: 300 }),
   analyticsEnabled: bool("Send anonymous usage reports."),
   appearanceTheme: oneOf(["system", "dark", "light"], "Light, dark, or follow the system."),
   appearanceLight: { scope: "user", apply: "live", description: "Colours and fonts for the light appearance.", schema: palette },

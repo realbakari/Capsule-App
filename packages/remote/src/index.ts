@@ -14,3 +14,4 @@ export {
   type TlsIdentity,
 } from "./tls.js";
 export { startLocalAccess } from "./local.js";
+export { relaySecretFile } from "./uplink.js";

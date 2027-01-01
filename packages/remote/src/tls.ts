@@ -103,7 +103,7 @@ export function createTlsIdentity(commonName = "Capsule"): TlsIdentity {
 }
 
 /** Whole or not at all: a write cut short would sign every phone out. */
-function replaceFile(file: string, text: string, mode: number): void {
+export function replaceFile(file: string, text: string, mode: number): void {
   const part = `${file}.part`;
   writeFileSync(part, text, { mode, flush: true });
   renameSync(part, file);

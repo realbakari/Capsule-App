@@ -13,7 +13,18 @@ struct PairingLinkTests {
         #expect(link.token == "tok123")
         #expect(link.hostName == "Studio")
         #expect(link.security == .pinned(fingerprint: fp))
-        #expect(link.baseURL?.absoluteString == "https://192.168.1.20:51102")
+        #expect(link.relay == nil)
+    }
+
+    @Test func aCodeMayNameTheComputerAtTheRelay() throws {
+        let label = String(repeating: "0a", count: 20)
+        func relay(_ text: String) throws -> PairedHost.Place? {
+            try PairingLink.parse("capsule://pair?host=192.168.1.20&port=51102&fp=\(fp)&token=t&relay=\(text)").relay
+        }
+        #expect(try relay("\(label).relay.example:443") == PairedHost.Place(host: "\(label).relay.example", port: 443))
+        for wrong in ["relay.example:443", "\(label).relay.example", "\(label).relay.example:0", "\(label):443", "\(label).relay.example/x:443", ""] {
+            #expect(try relay(wrong) == nil, "\(wrong)")
+        }
     }
 
     @Test func loopbackAddressesAreRecognised() throws {

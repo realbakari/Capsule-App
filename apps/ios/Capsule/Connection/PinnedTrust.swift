@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Network
 import Security
 import Synchronization
 
@@ -58,13 +59,19 @@ nonisolated final class PinnedTrust: NSObject, URLSessionDelegate, URLSessionTas
         return SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// A session that applies this trust to every request and socket it opens.
-    func makeSession() -> URLSession {
+    /// A session that applies this trust to every request and socket it opens. `relay` is the computer's
+    /// name there: the relay is asked for it as an HTTPS proxy, and proves itself with a public certificate.
+    /// This trust is then asked about what answers behind it, as on a local network.
+    func makeSession(through relay: PairedHost.Place? = nil) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 15
         config.waitsForConnectivity = false
         config.httpCookieStorage = nil
         config.urlCache = nil
+        if let relay, let port = NWEndpoint.Port(rawValue: UInt16(clamping: relay.port)), let dot = relay.host.firstIndex(of: ".") {
+            let proxy = NWEndpoint.hostPort(host: .init(String(relay.host[relay.host.index(after: dot)...])), port: port)
+            config.proxyConfigurations = [ProxyConfiguration(httpCONNECTProxy: proxy, tlsOptions: .init())]
+        }
         return URLSession(configuration: config, delegate: self, delegateQueue: nil)
     }
 }

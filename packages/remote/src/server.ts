@@ -4,12 +4,13 @@ import { createServer as createTlsServer } from "node:https";
 import { hostname, networkInterfaces } from "node:os";
 import path from "node:path";
 
-import { HOSTED_APP_URL, isChannelAllowed, isRecord, type IpcScope, type RemoteViewerRecord } from "@capsule/shared";
+import { HOSTED_APP_URL, isChannelAllowed, isRecord, type IpcScope, type RelayStatus, type RemoteViewerRecord } from "@capsule/shared";
 import { WebSocketServer, type WebSocket } from "ws";
 import { MAX_OUTBOUND_BYTES, outboundFrame } from "./outbound.js";
 import { hostedControl, hostedOrigin, publicOrigin, secureControl, trustedOrigin } from "./origin.js";
 import { attachShareViewer, type ShareAccess, type ShareViewerHandle } from "./share.js";
 import type { TlsIdentity } from "./tls.js";
+import { startUplink, type Uplink } from "./uplink.js";
 
 import {
   PHONE_SESSION_TTL_MS,
@@ -112,6 +113,15 @@ export interface RemoteServerHandle {
   hostedLink: (url: string) => string | undefined;
   /** Turning the web app off ends every session paired from it, at once. */
   setHostedApp: (allowed: boolean) => void;
+  /**
+   * Lets paired phones in through a relay too, or ends that. Without a phone
+   * listener there is nothing for the relay to lead to, and this does nothing.
+   */
+  setRelay: (relay: { url: string; secret: string } | undefined) => void;
+  /** Reaches for the relay again at once, after this computer slept. */
+  wakeRelay: () => void;
+  /** Nothing while no relay is used. */
+  relayStatus: () => RelayStatus | undefined;
   /** Every pairing, and whether that device is connected now. */
   sessions: () => Array<RemoteSession & { connected: boolean }>;
   revoke: (id: string) => void;
@@ -257,7 +267,11 @@ export async function startRemoteServer(
    * Origin on a cross-site request; refusing any Origin there means no web
    * page can reach it, even one a user was tricked into trusting.
    */
-  const phoneHosts = (): string[] => phoneServer ? [...ownAddresses(), "127.0.0.1"].map((address) => `${address}:${phonePort}`) : [];
+  let uplink: Uplink | undefined;
+  let relayUsed: { url: string; secret: string } | undefined;
+  const relayPlace = () => uplink ? `${uplink.place.host}:${uplink.place.port}` : undefined;
+  // Through the relay a phone calls this computer `<label>.local`; Host.swift says why.
+  const phoneHosts = (): string[] => phoneServer ? [...[...ownAddresses(), "127.0.0.1"].map((address) => `${address}:${phonePort}`), uplink ? `${uplink.place.host.split(".")[0]}.local:${uplink.place.port}` : []].flat() : [];
   const admitted = (request: IncomingMessage, transport: RemoteTransport): boolean => {
     const own = request.headers.host ?? "";
     if (transport === "phone") return phoneHosts().includes(own) && request.headers.origin === undefined;
@@ -488,7 +502,7 @@ export async function startRemoteServer(
           channelPosts: true,
           // `channelFiles`: a message in a channel takes what the phone uploaded. An older Capsule drops it unsaid.
           // Every address it could be reached at, so a phone paired at home also finds it over a VPN.
-          ...(transport === "phone" ? { addresses: networkAddresses().slice(0, 8), port: phonePort, uploads: options.phoneUploads ?? [], channelFiles: true } : {}),
+          ...(transport === "phone" ? { addresses: networkAddresses().slice(0, 8), port: phonePort, uploads: options.phoneUploads ?? [], channelFiles: true, relay: relayPlace() ?? null } : {}),
           ...(options.appVersion ? { version: options.appVersion } : {}) }));
         unsubscribe = options.subscribe((event, payload) => {
           send({ type: "event", event, payload });
@@ -625,6 +639,8 @@ export async function startRemoteServer(
         // Everything the phone needs to find this computer and know it is
         // this one: where to connect, and the certificate it must present.
         const query = new URLSearchParams({ host: ownAddresses()[0]!, port: String(phonePort), fp: options.tls!.fingerprint, token, name: computerName });
+        const relay = relayPlace();
+        if (relay) query.set("relay", relay);
         return `capsule://pair?${query.toString()}`;
       }
       // The secret rides in the fragment: a fragment is never sent to the
@@ -647,6 +663,21 @@ export async function startRemoteServer(
       }
       options.onChange?.();
     },
+    setRelay: (relay) => {
+      if (!phoneServer || relay?.url === relayUsed?.url && relay?.secret === relayUsed?.secret) return;
+      uplink?.stop();
+      relayUsed = relay;
+      uplink = relay && startUplink({ relay: relay.url, secret: relay.secret, phonePort, changed: () => options.onChange?.() });
+      // A phone that is connected now learns it now, before it leaves the house. An older app passes over the frame.
+      for (const [socket, { sessionId }] of disconnectBySocket) {
+        if (sessions.find((session) => session.id === sessionId)?.transport === "phone" && socket.readyState === socket.OPEN) {
+          socket.send(JSON.stringify({ type: "relay", relay: relayPlace() ?? null }));
+        }
+      }
+      options.onChange?.();
+    },
+    wakeRelay: () => uplink?.wake(),
+    relayStatus: () => uplink?.status(),
     pairingOpenUntil: (url) => {
       const token = linkToken(url);
       const grant = token ? pruneExpired(grants).find((candidate) => !candidate.consumedAt && tokenMatches(token, candidate.tokenHash)) : undefined;
@@ -672,6 +703,7 @@ export async function startRemoteServer(
     stop: async () => {
       clearInterval(heartbeat);
       withdrawAdvert?.();
+      uplink?.stop();
       for (const socket of sockets) socket.close(1001, "server stopping");
       // One that lost its network never answers, and turning access off must not wait for it.
       const farewell = setTimeout(() => { for (const socket of sockets) socket.terminate(); }, options.farewellMs ?? 1_000);

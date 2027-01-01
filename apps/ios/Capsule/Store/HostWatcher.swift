@@ -48,6 +48,7 @@ final class HostWatcher {
     @ObservationIgnored var onRenewed: ((Date) -> Void)?
     @ObservationIgnored var onUnreachable: (() -> Void)?
     @ObservationIgnored var onReached: ((PairedHost.Place, [PairedHost.Place]) -> Void)?
+    @ObservationIgnored var onRelay: ((PairedHost.Place?) -> Void)?
     @ObservationIgnored private let reading = OneAtATime()
     /// A turn or its approvals changed, by thread.
     @ObservationIgnored var onChange: ((HostWatcher, String) -> Void)?
@@ -57,11 +58,11 @@ final class HostWatcher {
     @ObservationIgnored private var settledApprovals: Set<String> = []
 
     /// `lastRuns`: how its turns stood when it was last connected.
-    init(host: PairedHost, token: String, notifier: Notifier, lastRuns: [String: Run] = [:]) {
+    init(host: PairedHost, token: String, notifier: Notifier, mobileData: Bool, lastRuns: [String: Run] = [:]) {
         hostID = host.id
         latestRuns = lastRuns
         self.notifier = notifier
-        connection = Connection(host: host, token: token)
+        connection = Connection(host: host, token: token, mobileData: mobileData)
     }
 
     var needsYou: Int { pendingApprovals.count }
@@ -86,6 +87,7 @@ final class HostWatcher {
     }
 
     func checkNow() async { await connection.checkNow() }
+    func networkChanged(mobileData: Bool) async { await connection.networkChanged(mobileData: mobileData) }
 
     func relocate(to host: PairedHost) async { await connection.relocate(to: host) }
 
@@ -124,6 +126,8 @@ final class HostWatcher {
             onUnreachable?()
         case .reached(let place, let reports):
             onReached?(place, reports)
+        case .relay(let place):
+            onRelay?(place)
         case .event(let event):
             apply(event)
         default:

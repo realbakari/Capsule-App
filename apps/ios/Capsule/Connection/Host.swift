@@ -10,6 +10,11 @@ nonisolated struct PairedHost: Codable, Identifiable, Hashable, Sendable {
     struct Place: Codable, Hashable, Sendable {
         var host: String
         var port: Int
+
+        /// What the computer is called once the relay has led there. The system turns away a certificate
+        /// of the computer's own under a public name before `PinnedTrust` is asked, but not under `.local`.
+        /// The relay goes by the first part alone.
+        var behindRelay: Place { Place(host: host.prefix(while: { $0 != "." }) + ".local", port: port) }
     }
 
     let id: UUID
@@ -21,6 +26,9 @@ nonisolated struct PairedHost: Codable, Identifiable, Hashable, Sendable {
     var typed: Place?
     /// Where else it was found, or said it could be reached.
     var known: [Place]?
+    /// Its name at the relay, for when this device is on another network. The relay passes sealed bytes
+    /// on; the certificate still says which computer answered.
+    var relay: Place?
     /// SHA-256 of the computer's certificate, for pinned pairings.
     var fingerprint: String?
     var usesTLS: Bool
@@ -31,12 +39,18 @@ nonisolated struct PairedHost: Codable, Identifiable, Hashable, Sendable {
     var canControl: Bool { scopes.contains("control") || scopes.contains("write") }
     var isExpired: Bool { expiresAt <= .now }
 
-    /// Every place to look, the last that worked first. Without a pinned certificate nothing
-    /// proves another address is the same computer, so only its own is used.
+    /// Every place to look, the last that worked first and the relay after them all. Without a pinned
+    /// certificate nothing proves another address is the same computer, so only its own is used.
     var places: [Place] {
         let here = Place(host: host, port: port)
         guard fingerprint != nil else { return [here] }
-        return ([here] + [typed].compactMap(\.self) + (known ?? [])).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+        return ([here] + [typed].compactMap(\.self) + (known ?? []) + [relay].compactMap(\.self)).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    }
+
+    /// Away from home no address of the computer's own answers, and each costs a wait.
+    func places(relayFirst: Bool) -> [Place] {
+        guard relayFirst, let relay, places.contains(relay) else { return places }
+        return [relay] + places.filter { $0 != relay }
     }
 
     /// The same computer, looked for at one of its places.
@@ -48,6 +62,8 @@ nonisolated struct PairedHost: Codable, Identifiable, Hashable, Sendable {
 
     /// It answered at `place`, and says where else it can be reached now.
     mutating func reached(at place: Place, reports: [Place] = []) {
+        // The relay is never the computer's own address: at home the way there is shorter.
+        guard place != relay else { learn(reports); return }
         let before = Place(host: host, port: port)
         (host, port) = (place.host, place.port)
         learn(reports + [before])
@@ -154,18 +170,32 @@ nonisolated enum Pairing {
     }
 
     static func exchange(_ link: PairingLink, label: String) async throws -> (PairedHost, String) {
+        do { return try await exchange(link, at: PairedHost.Place(host: link.host, port: link.port), label: label) } catch {
+            // Guests are often kept apart on one Wi-Fi, and then only the relay leads there.
+            guard let relay = link.relay else { throw error }
+            switch error {
+            case Failure.unreachable, Failure.loopback: return try await exchange(link, at: relay, label: label)
+            default: throw error
+            }
+        }
+    }
+
+    private static func exchange(_ link: PairingLink, at place: PairedHost.Place, label: String) async throws -> (PairedHost, String) {
         #if !targetEnvironment(simulator)
         // Say why up front: trying would only time out with "could not connect".
-        if link.isLoopback { throw Failure.loopback(link.host) }
+        if place != link.relay, link.isLoopback { throw Failure.loopback(link.host) }
         #endif
         let fingerprint: String? = if case .pinned(let fp) = link.security { fp } else { nil }
         let trust = PinnedTrust(fingerprint: fingerprint)
-        let session = trust.makeSession()
+        let session = trust.makeSession(through: place == link.relay ? place : nil)
         defer { session.finishTasksAndInvalidate() }
 
-        guard let base = link.baseURL else { throw PairingLink.ParseError.badHost }
+        let called = place == link.relay ? place.behindRelay : place
+        guard let base = HostAddress.url(scheme: link.security == .plaintext ? "http" : "https", host: called.host, port: called.port) else { throw PairingLink.ParseError.badHost }
         var request = URLRequest(url: base.appending(path: "pair"))
         request.httpMethod = "POST"
+        // With the relay left to ask, a silent address isn't worth a long wait.
+        if place != link.relay, link.relay != nil { request.timeoutInterval = 4 }
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         if fingerprint == nil {
             request.setValue(base.absoluteString, forHTTPHeaderField: "origin")
@@ -194,6 +224,7 @@ nonisolated enum Pairing {
             name: link.hostName ?? link.host,
             host: link.host,
             port: link.port,
+            relay: link.relay,
             fingerprint: fingerprint,
             usesTLS: link.security != .plaintext,
             scopes: body.scopes,

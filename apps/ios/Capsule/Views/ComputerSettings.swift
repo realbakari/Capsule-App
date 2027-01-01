@@ -193,19 +193,25 @@ struct ComputerDetail: View {
             Section {
                 LabeledContent("Security") { Text(current.securityShort) }
                 LabeledContent("Address") { Text(verbatim: "\(current.host):\(current.port)").font(.callout.monospaced()) }
-                if current.places.count > 1 {
+                let others = current.places.dropFirst().filter { $0 != current.relay }
+                if !others.isEmpty {
                     LabeledContent("Also tries") {
                         VStack(alignment: .trailing, spacing: 2) {
-                            ForEach(current.places.dropFirst(), id: \.self) { Text(verbatim: "\($0.host):\($0.port)").font(.callout.monospaced()) }
+                            ForEach(others, id: \.self) { Text(verbatim: "\($0.host):\($0.port)").font(.callout.monospaced()) }
                         }
                     }
                 }
+                if current.fingerprint != nil { LabeledContent("From anywhere", value: current.relay != nil ? String(localized: "On") : String(localized: "Off")) }
                 if isActive, let version = workspace.computerVersion { LabeledContent(workspace.isConnected ? "Capsule" : "Last known Capsule", value: version) }
                 Button("Edit address", action: onEditAddress)
             } header: {
                 Text("Connection").foregroundStyle(Color.textMuted)
             } footer: {
-                Text(current.securityDetail).foregroundStyle(Color.textMuted)
+                if current.fingerprint != nil, current.relay == nil {
+                    Text("\(Text(current.securityDetail)) To connect from another network, turn on Reach it from anywhere on your computer, under Devices & access.").foregroundStyle(Color.textMuted)
+                } else {
+                    Text(current.securityDetail).foregroundStyle(Color.textMuted)
+                }
             }
             Section(titled: "Pairing") {
                 LabeledContent("Paired", value: current.pairedAt.formatted(date: .abbreviated, time: .shortened))

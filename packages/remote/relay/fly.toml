@@ -1,0 +1,37 @@
+# docs/internals/relay.md has the steps. Nothing here deploys by itself.
+app = "capsule-relay"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+# Every computer and every phone has to meet on the same machine, so a second one is never started beside it.
+[deploy]
+  strategy = "immediate"
+
+[[services]]
+  internal_port = 8080
+  protocol = "tcp"
+  auto_stop_machines = "off"
+  auto_start_machines = false
+
+  [services.concurrency]
+    type = "connections"
+    soft_limit = 20000
+    hard_limit = 25000
+
+  # "tls" passes the bytes on as they are. "http" would answer a phone's CONNECT itself.
+  [[services.ports]]
+    handlers = ["tls"]
+    port = 443
+    tls_options = { "alpn" = ["http/1.1"], "versions" = ["TLSv1.2", "TLSv1.3"] }
+
+  [[services.http_checks]]
+    path = "/health"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
