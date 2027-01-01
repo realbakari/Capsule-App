@@ -81,7 +81,6 @@ describe("a conversation carried to another computer", { timeout: 60_000 }, () =
     const session = await talk(here);
     await here.engine.saveConversation(session.id, file);
     const other = repositoryFixture("capsule-carry-other-");
-    other.git("commit", "-q", "--amend", "-m", "Another beginning");
     const elsewhere = there.engine.createProject({ name: "Other", workingDirectory: other.repository });
     await expect(there.engine.openConversation(elsewhere.id, file)).rejects.toThrow("another repository");
 

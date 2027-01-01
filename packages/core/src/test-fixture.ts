@@ -51,7 +51,8 @@ export function repositoryFixture(prefix: string) {
   git("config", "user.name", "Capsule Test");
   writeFileSync(path.join(repository, "README.md"), "base\n");
   git("add", "README.md");
-  git("commit", "-qm", "initial");
+  // Two made in the same second would otherwise begin with one and the same commit.
+  git("commit", "-qm", "initial", "-m", prefix);
   return { dir, repository, git };
 }
 
