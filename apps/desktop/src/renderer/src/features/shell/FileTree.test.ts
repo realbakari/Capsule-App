@@ -1,14 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { indexGitMarks, searchTree, sortTreeEntries } from "./FileTree";
+import { changeStatus } from "../../lib/review-scope";
 
 describe("sortTreeEntries", () => {
   it("marks a changed file and the folders above it, the first status winning", () => {
     const marks = indexGitMarks([{ path: "src/a.ts", code: " M" }, { path: "src/b.ts", code: " D" }, { path: "nested/src/a.ts", code: " A" }]);
-    expect(marks.file.get("src/a.ts")).toBe("M");
-    expect(marks.directory.get("src")).toBe("M");
-    expect(marks.file.get("nested/src/a.ts")).toBe("A");
-    expect(marks.directory.get("nested")).toBe("A");
+    expect(marks.file.get("src/a.ts")?.letter).toBe("M");
+    expect(marks.directory.get("src")?.letter).toBe("M");
+    expect(marks.file.get("nested/src/a.ts")?.letter).toBe("A");
+    expect(marks.directory.get("nested")?.letter).toBe("A");
     expect(marks.file.get("not-changed.ts")).toBeUndefined();
+  });
+  it("marks a new file and a conflict as Review does", () => {
+    const marks = indexGitMarks([{ path: "new.ts", code: "??" }, { path: "both.ts", code: "UU" }]);
+    expect([marks.file.get("new.ts"), marks.file.get("both.ts")]).toEqual([changeStatus("??"), changeStatus("UU")]);
   });
   it("leaves unchanged files alone when a file or folder of the same name changed deeper down", () => {
     const marks = indexGitMarks([{ path: "docs/README.md", code: " M" }, { path: "app/src/index.ts", code: " M" }]);
@@ -18,8 +23,8 @@ describe("sortTreeEntries", () => {
   });
   it("matches a project folder inside a larger repository by its own place in it", () => {
     const marks = indexGitMarks([{ path: "apps/site/src/a.ts", code: " M" }, { path: "src/b.ts", code: " D" }], "apps/site/");
-    expect(marks.file.get("src/a.ts")).toBe("M");
-    expect(marks.directory.get("src")).toBe("M");
+    expect(marks.file.get("src/a.ts")?.letter).toBe("M");
+    expect(marks.directory.get("src")?.letter).toBe("M");
     expect(marks.file.has("src/b.ts")).toBe(false);
   });
   it("does not scan changed files again for each visible row", () => {
@@ -27,7 +32,7 @@ describe("sortTreeEntries", () => {
     const changes = Array.from({ length: 6_000 }, (_, index) => ({ get path() { reads++; return `src/${index}.ts`; }, code: "M" }));
     const marks = indexGitMarks(changes);
     const indexedReads = reads;
-    for (let index = 0; index < 6_000; index++) expect(marks.file.get(`src/${index}.ts`)).toBe("M");
+    for (let index = 0; index < 6_000; index++) expect(marks.file.get(`src/${index}.ts`)?.letter).toBe("M");
     expect(reads).toBe(indexedReads);
     expect(reads).toBeLessThan(20_000);
   });

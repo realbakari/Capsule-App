@@ -5,6 +5,7 @@ import { copyAnchor, type ActionMenuItem, type MenuAnchor } from "../../lib/acti
 import { showNativeContextMenu } from "../../lib/bridge";
 import type { DirectoryListing } from "../../lib/directory-listings";
 import { FILES_FIND_EVENT } from "../../lib/browser-find";
+import { changeStatus } from "../../lib/review-scope";
 import "./file-tree.css";
 import { ActionMenu } from "./ActionMenu";
 import { FileTypeIcon } from "./FileTypeIcon";
@@ -33,12 +34,12 @@ export function sortTreeEntries(entries: FileEntry[]): FileEntry[] {
 
 /** Marks by tree path. Git names files from the repository's root; `prefix` is where this folder sits in it. */
 export function indexGitMarks(files: readonly GitChange[] = [], prefix = "") {
-  const file = new Map<string, string>();
-  const directory = new Map<string, string>();
+  const file = new Map<string, ReturnType<typeof changeStatus>>();
+  const directory: typeof file = new Map();
   for (const change of files) {
     const name = change.path;
     if (!name.startsWith(prefix)) continue;
-    const mark = change.code.trim().charAt(0);
+    const mark = changeStatus(change.code);
     const path = name.slice(prefix.length);
     const parts = path.split("/");
     if (!file.has(path)) file.set(path, mark);
@@ -146,7 +147,7 @@ function TreeEntries({
         const gitMark = gitMarks[entry.type === "directory" ? "directory" : "file"].get(entry.path);
         const badge = !gitMark ? null : entry.type === "directory"
           ? <span className="panel-git-dot" role="img" aria-label="contains changes" />
-          : <span className="panel-git-badge" title="Changed in the working tree">{gitMark}</span>;
+          : <span className="panel-git-badge" title={gitMark.title}>{gitMark.letter}</span>;
         const { title, closed } = entryNote(entry);
         const ignored = entry.ignored || closed ? " ignored" : "";
         // A link that leaves the project cannot be opened from here, so a folder behind one shows as a plain row.

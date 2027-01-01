@@ -457,7 +457,7 @@ export function FileDiff({
           <p className="faint file-diff-binary">Binary file — no text to show.</p>
         ) : file.hunks.length === 0 ? (
           <p className="faint file-diff-binary">
-            {file.status === "renamed" ? "Renamed with no changes to its contents." : file.modeChange ? `${modeChangeText(file.modeChange)}. Its contents did not change.` : "No changes to show."}
+            {file.status === "renamed" ? "Renamed with no changes to its contents." : file.modeChange ? `${modeChangeText(file.modeChange)}. Its contents did not change.` : file.status === "added" || file.status === "deleted" ? "The file is empty." : "No changes to show."}
           </p>
         ) : (
           <>
