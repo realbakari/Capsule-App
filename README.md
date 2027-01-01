@@ -63,6 +63,7 @@ Muse Code, GitHub Copilot, Cursor, Gemini CLI, OpenCode, Cline, Qwen Code, Kiro 
 
 - **macOS (Apple Silicon).** Open the `.dmg` and drag **Capsule** to
   **Applications**. Releases are signed and notarized.
+  With Homebrew: `brew install --cask realbakari/tap/capsule`.
 - **Windows 10 and 11 (x64), preview.** Run `Capsule-<version>-x64-setup.exe`.
   The installer is **unsigned**, so Windows may warn about an unknown publisher.
   Its SHA-256 checksum verifies the file, not the publisher. Do not turn off

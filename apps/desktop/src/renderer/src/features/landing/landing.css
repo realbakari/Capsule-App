@@ -141,6 +141,7 @@ body { margin: 0; }
 
 /* ── Shared type and controls ───────────────────────────────────────────── */
 .site-fine { margin: 0; color: var(--site-text-3); font-size: 0.8125rem; line-height: 1.6; }
+.site-fine code { color: var(--site-text-2); font-size: 0.75rem; user-select: all; }
 .site-fine a, .site-section-head p a, .site-changelog-more a { color: var(--site-link); }
 .site-fine a:hover, .site-section-head p a:hover { color: var(--site-text); }
 .site-btn {

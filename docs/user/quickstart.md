@@ -4,7 +4,7 @@ Make your first change with a coding agent and review it. You need an account wi
 
 ## Install Capsule
 
-[Download Capsule](https://cpcl.dev/#download) for an Apple Silicon Mac, or try the [Windows preview](windows.md). On a Mac, open the disk image and drag Capsule to Applications. Capsule is free. Your agent's provider handles its own sign-in and charges.
+[Download Capsule](https://cpcl.dev/#download) for an Apple Silicon Mac, or try the [Windows preview](windows.md). On a Mac, open the disk image and drag Capsule to Applications, or run `brew install --cask realbakari/tap/capsule` if you use Homebrew. Capsule is free. Your agent's provider handles its own sign-in and charges.
 
 ## Choose an agent and folder
 

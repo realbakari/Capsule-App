@@ -65,7 +65,7 @@ export function LandingPage() {
         <article>
           <div><h3>macOS</h3><p>Apple Silicon. Signed and notarized.</p></div>
           <a className="site-btn site-btn-primary" href={MAC_DOWNLOAD}>Download for macOS</a>
-          <p className="site-fine">Open the disk image and drag Capsule to Applications.</p>
+          <p className="site-fine">Open the disk image and drag Capsule to Applications. Or use Homebrew: <code>brew install --cask realbakari/tap/capsule</code></p>
         </article>
         <article>
           <div><h3>Windows <span className="site-tag">Preview</span></h3><p>Windows 10 and 11, x64. Unsigned.</p></div>
