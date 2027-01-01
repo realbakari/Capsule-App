@@ -19,8 +19,8 @@ export function TurnChanges({ runId, member, busy }: { runId: string; member: Te
   if (!files.length) return null;
   const sum = (count: "added" | "removed") => files.reduce((total, file) => total + (file[count] ?? 0), 0);
   const names = files.slice(0, 6).map((file) => file.path);
-  return <button type="button" className="channel-changes" title={[...names, ...(files.length > names.length ? [`and ${files.length - names.length} more`] : [])].join("\n")} onClick={() => open(member, runId)}>
-    <DiffIcon size={13} />{files.length === 1 ? files[0]!.path.split("/").at(-1) : `${files.length} files`}<LineCounts added={sum("added")} removed={sum("removed")} />
+  return <button type="button" className="channel-changes" title={[...names, ...(files.length > names.length ? [`and ${files.length - names.length} more`] : [])].join("\n")} onClick={() => open(member, { kind: "turn", runId })}>
+    <DiffIcon size={13} /><span>{files.length === 1 ? files[0]!.path.split("/").at(-1) : `${files.length} files`}</span><LineCounts added={sum("added")} removed={sum("removed")} />
   </button>;
 }
 

@@ -83,8 +83,11 @@
 .channel-message:hover > .channel-aside-time { opacity: 1; }
 .channel-message-main { min-width: 0; }
 .channel-message-main > header:not(.sr-only) { display: flex; align-items: baseline; gap: 0.5rem; margin-bottom: 0.0625rem; font-size: var(--text-xs); }
-.channel-message-main > header strong { font-size: var(--text-message); font-weight: var(--weight-semibold); letter-spacing: -0.005em; }
+.channel-message-main > header strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-message); font-weight: var(--weight-semibold); letter-spacing: -0.005em; }
 .channel-message-main > header :is(span, time) { overflow: hidden; color: var(--text-faint); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+/* The project gives way first, then the name. The time and the pin are short and stay whole. */
+.channel-message-main > header > span:not(.channel-pinned) { flex-shrink: 99999; }
+.channel-message-main > header > :is(time, .channel-pinned) { flex: none; }
 .channel-message .body { font-size: var(--text-message); line-height: 1.55; }
 .channel-mention { padding: 0.0625rem 0.25rem; border-radius: var(--radius-xs); background: var(--bg-active); font-weight: var(--weight-medium); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .channel-mention[data-you] { background: color-mix(in srgb, var(--yellow) 20%, transparent); }
@@ -101,13 +104,51 @@
 .channel-message-actions .icon-btn { width: var(--control-h-xs); height: var(--control-h-xs); border-radius: var(--radius-sm); }
 .channel-message:hover > .channel-message-actions, .channel-message:has(:focus-visible) > .channel-message-actions { opacity: 1; pointer-events: auto; }
 
+.channel-message-main > .message-attachments { margin-top: 0.4375rem; }
+.channel-message-main > header + .message-attachments { margin-top: 0.25rem; }
+
+.channel-message-main > .message-attachments .message-attachment:not(.message-attachment-image) { height: 1.875rem; padding-block: 0; }
+
 /* What hangs from a message: its task, its thread, what it changed. */
 .channel-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; margin-top: 0.4375rem; }
 .channel-task, .channel-changes { display: inline-flex; align-items: center; gap: 0.5rem; min-width: 0; max-width: 100%; height: 1.875rem; border-radius: var(--radius-md); font-size: var(--text-xs); }
 .channel-task, .channel-changes { padding: 0 0.625rem; box-shadow: inset 0 0 0 1px var(--border-color); background: var(--surface-0); }
 .channel-task { color: var(--text-muted); }
 .channel-task b { color: var(--text); font-weight: var(--weight-medium); }
-.channel-task-state { padding-inline-start: 0.5rem; border-inline-start: 1px solid var(--border-color); color: var(--text); }
+/* A finished one grows into what came of it, in the same frame. */
+.channel-task[data-result] { display: grid; gap: 0.625rem; width: min(100%, 30rem); height: auto; padding: 0.4375rem 0.75rem 0.5rem 0.625rem; }
+.channel-task-head { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.channel-task-head .icon-btn { width: 1.25rem; height: 1.25rem; margin-inline: -0.25rem; border-radius: var(--radius-sm); }
+.channel-task-head .icon-btn svg { transition: rotate var(--motion-instant) var(--motion-ease); }
+.channel-task-head .icon-btn[aria-expanded="true"] svg { rotate: 180deg; }
+.channel-task[data-result] .channel-task-head .icon-btn { margin-inline-start: auto; }
+/* What it is on the left, what Capsule knows of it on the right. Only a failure has a colour. */
+.channel-result { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.5rem 1rem; margin: 0; padding-inline-start: 1.5rem; line-height: 1.5; }
+.channel-result dt { color: var(--text-faint); }
+.channel-result dd { display: grid; gap: 0.25rem; min-width: 0; margin: 0; color: var(--text); }
+.channel-result dd > * { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; min-width: 0; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; }
+.channel-result dd > button:hover:not(:disabled) > span { text-decoration: underline; text-decoration-color: var(--text-faint); text-underline-offset: 0.1875rem; }
+.channel-result code { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; padding: 0; background: none; color: inherit; font-size: 0.95em; white-space: normal; }
+.channels .channel-result dd > button:focus-visible { outline-offset: var(--focus-offset); border-radius: var(--radius-xs); }
+.channel-result :is(code, .line-counts, span) + span, .channel-result .line-counts { flex: none; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.channel-result [data-failed] > code + span { color: var(--red); }
+.channel-result-actions { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0.125rem 0 0 1.5rem; }
+.channel-result-actions button { height: var(--control-h-sm); padding: 0 0.625rem; border: 0; border-radius: var(--control-radius); background: none; color: var(--text); font: inherit; font-weight: var(--weight-medium); }
+/* The first is what to do before the others. */
+.channel-result-actions button:first-child { background: var(--bg-hover); }
+.channel-result-actions button:hover { background: var(--bg-active); }
+.channel-task-head > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.channel-task-head .channel-task-state { flex: none; color: var(--text-muted); }
+.channel-task-head .channel-task-state[data-failed] { color: var(--red); }
+.channel-changes > span:first-of-type { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.channel-changes .line-counts { flex: none; white-space: nowrap; }
+/* In a thread beside the channel, or a narrow window, a command needs the whole line. */
+.channel-foot { container: channel-foot / inline-size; }
+@container channel-foot (max-width: 26rem) {
+  .channel-result { grid-template-columns: minmax(0, 1fr); gap: 0.125rem; }
+  .channel-result dt:not(:first-child) { margin-top: 0.5rem; }
+  .channel-result dd > * { flex-wrap: wrap; gap: 0 1rem; }
+}
 .channel-check { display: grid; flex: none; place-items: center; width: 1rem; height: 1rem; padding: 0; border-radius: var(--radius-full); box-shadow: inset 0 0 0 1.5px var(--text-faint); }
 .channel-check svg { opacity: 0; transition: opacity var(--motion-instant) var(--motion-ease); }
 .channel-check:hover:not(:disabled) svg { opacity: 0.5; }
@@ -120,7 +161,9 @@
 .channel-below .channel-changes { margin: 0 0 0.25rem 0.5rem; }
 .channel-replies { display: grid; gap: 0.1875rem; max-width: 100%; padding: 0.3125rem 0.5rem; border-radius: var(--radius-md); }
 .channel-reply-from { display: flex; align-items: center; gap: 0.4375rem; font-size: var(--text-xs); }
-.channel-reply-from b { font-weight: var(--weight-semibold); }
+.channel-reply-from { min-width: 0; }
+.channel-reply-from :is(b, time) { white-space: nowrap; }
+.channel-reply-from b { overflow: hidden; text-overflow: ellipsis; font-weight: var(--weight-semibold); }
 .channel-reply-from time { color: var(--text-faint); font-variant-numeric: tabular-nums; }
 .channel-reply-text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; color: var(--text-muted); line-height: 1.5; overflow-wrap: anywhere; }
 .channel-reply-count { display: inline-flex; align-items: center; gap: 0.375rem; color: var(--text-faint); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
@@ -152,8 +195,8 @@
 .channel-work { display: inline-flex; align-items: center; gap: 0.4375rem; min-width: 0; max-width: 100%; height: var(--control-h-sm); padding: 0 0.5rem 0 0.25rem; border-radius: var(--control-radius); font-size: var(--text-xs); }
 .channel-below .channel-work { padding-inline-start: 0.5rem; }
 .channel-work:hover { background: var(--bg-hover); }
-.channel-work b { font-weight: var(--weight-medium); }
-.channel-work > span:last-child { min-width: 0; max-width: 24rem; overflow: hidden; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
+.channel-work b { min-width: 0; overflow: hidden; font-weight: var(--weight-medium); text-overflow: ellipsis; white-space: nowrap; }
+.channel-work > span:last-child { flex-shrink: 99999; min-width: 3.5rem; max-width: 24rem; overflow: hidden; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
 .channel-work[data-state="working"] .channel-face { animation: soft-pulse 1.8s ease-in-out infinite; }
 .channel-work[data-state="working"] > span:last-child { animation: channel-in var(--motion-standard) var(--motion-ease); }
 .channel-work[data-state="needs-you"] > span:last-child { color: var(--yellow); font-weight: var(--weight-medium); }
@@ -165,8 +208,12 @@
 .channel-composer:focus-within { box-shadow: inset 0 0 0 1px var(--border-strong), 0 6px 20px -16px rgb(0 0 0 / 35%); }
 .channel-composer textarea { display: block; width: 100%; min-height: 1.75rem; padding: 0; border: 0; outline: 0; background: none; color: var(--text); font: inherit; font-size: var(--text-message); line-height: 1.5; resize: none; }
 .channel-composer textarea::placeholder { color: var(--text-faint); }
+.channel-composer[data-dropping] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 28%, transparent); }
+.channel-composer .attached-files { margin: 0.125rem 0 0.625rem; }
 .channel-composer footer { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.25rem; }
-.channel-as-task { display: inline-flex; flex: none; align-items: center; gap: 0.375rem; height: var(--control-h-sm); margin-inline-start: -0.375rem; padding: 0 0.5rem; border-radius: var(--control-radius); color: var(--text-muted); font-size: var(--text-xs); }
+.channel-composer footer > :first-child { margin-inline-start: -0.375rem; }
+.channel-attach { width: var(--control-h-sm); height: var(--control-h-sm); margin-inline-end: -0.375rem; color: var(--text-muted); }
+.channel-as-task { display: inline-flex; flex: none; align-items: center; gap: 0.375rem; height: var(--control-h-sm); padding: 0 0.5rem; border-radius: var(--control-radius); color: var(--text-muted); font-size: var(--text-xs); }
 .channel-as-task:hover { background: var(--bg-hover); color: var(--text); }
 .channel-as-task[aria-pressed="true"] { background: var(--bg-active); color: var(--text); }
 .channel-starts { flex: 1; min-width: 0; overflow: hidden; color: var(--text-faint); font-size: var(--text-xs); text-align: end; text-overflow: ellipsis; white-space: nowrap; }

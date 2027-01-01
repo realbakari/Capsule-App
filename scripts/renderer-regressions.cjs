@@ -102,7 +102,7 @@ app.whenReady().then(async () => {
         await window.webContents.executeJavaScript(`window.renderWorktreeStoragePreview(${JSON.stringify(theme)})`);
         await capture(`worktree-storage-${theme}-${width}`);
       }
-      for (const surface of ["feed", "thread", "tasks", "agents", "asking", "paused", "naming", "create", "empty", "first", "pinned", "stalled", "settings", "adding"]) for (const [width, theme] of [[1180, "dark"], [1180, "light"], [380, "light"]]) {
+      for (const surface of ["feed", "thread", "tasks", "agents", "asking", "paused", "naming", "create", "empty", "first", "pinned", "stalled", "settings", "adding", "attached"]) for (const [width, theme] of [[1180, "dark"], [1180, "light"], [380, "light"]]) {
         window.setContentSize(width, 800);
         await window.webContents.executeJavaScript(`window.renderChannelPreview(${JSON.stringify(surface)}, ${JSON.stringify(theme)})`);
         await capture(`channels-${surface}-${theme}-${width}`);

@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ChannelOp, ChannelView, CreateChannelInput, TeamMember } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
-import { chooseReview, selectionValue } from "../../lib/review-scope";
+import { chooseReview, selectionValue, type ReviewSelection } from "../../lib/review-scope";
 import { useWorkspace } from "../../lib/workspace";
 import { useBoardReads } from "../teams/use-board-reads";
 
@@ -33,15 +33,15 @@ interface ChannelsValue {
 export const ChannelsContext = createContext<ChannelsValue>({ writable: false, manages: false, channels: undefined, openId: undefined, open: () => undefined, target: undefined, landed: () => undefined, create: async () => undefined, apply: async () => false, remove: async () => undefined });
 export const useChannels = () => useContext(ChannelsContext);
 
-/** Go to the conversation a member works in, and there to what one of its turns changed. */
-export function useOpenMember(): (member: TeamMember, runId?: string) => void {
+/** Go to the conversation a member works in, and there to some of its changes in Review. */
+export function useOpenMember(): (member: Pick<TeamMember, "projectId" | "sessionId">, changes?: ReviewSelection) => void {
   const { openInspector, setProjectId, setView } = useWorkspace();
-  return ({ projectId, sessionId }, runId) => {
+  return ({ projectId, sessionId }, changes) => {
     if (!projectId) return;
     setProjectId(projectId, sessionId);
     setView("chat");
-    if (!runId) return;
-    chooseReview(projectId, sessionId, selectionValue({ kind: "turn", runId }));
+    if (!changes) return;
+    chooseReview(projectId, sessionId, selectionValue(changes));
     openInspector("changes");
   };
 }

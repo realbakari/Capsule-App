@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from "react";
 import { MAX_ANSWER_FILES, type AgentQuestion, type AgentQuestionAnswers, type AgentQuestionFiles, type ApprovalRequest, type MessageAttachment } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
-import { pictureFileAsPng } from "../../lib/picture-export";
 import { harnessDisplayName } from "../../lib/harness";
 import { nobodyIsListening } from "../../lib/type-to-composer";
 import { useWorkspace } from "../../lib/workspace";
 import { QUIET_MS } from "../harness/use-arrival-guard";
-import { FileIcon, PaperclipIcon, XIcon } from "../shell/icons";
+import { AttachedFiles, useAttaching } from "../conversation/AttachedFiles";
+import { PaperclipIcon } from "../shell/icons";
 import { dropQuestionProgress, keepQuestionProgress, pruneQuestionProgress, questionProgress, type QuestionDraft as Draft } from "./drafts";
 import "./questions.css";
 
@@ -51,14 +51,13 @@ function isAnswered(draft: Draft | undefined): boolean {
  * agent carry on with its own judgement.
  */
 export function QuestionCard({ approval, sessionId, asker, about }: { approval: ApprovalRequest; sessionId?: string; asker?: string; about?: ReactNode }) {
-  const { api, approvals, harnesses, openPath, session } = useWorkspace();
+  const { api, approvals, harnesses, session } = useWorkspace();
   const questions = useMemo(() => approval.details?.questions ?? [], [approval.details?.questions]);
   const [index, setIndex] = useState(() => questionProgress(approval.id).index);
   const [drafts, setDrafts] = useState(() => questionProgress(approval.id).drafts);
   const sent = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [preparing, setPreparing] = useState(0);
   const latest = useRef(drafts);
   latest.current = drafts;
   const card = useRef<HTMLFormElement>(null);
@@ -125,36 +124,19 @@ export function QuestionCard({ approval, sessionId, asker, about }: { approval: 
 
   /* Attaching. The question is named, since moving on while a file is read must not hand it to the next one. */
   const attachable = takesFiles(question) && api.isDesktop !== false && !readOnly && !busy;
-  async function attach(id: string, paths: () => Promise<string[] | undefined>) {
-    setError(undefined);
-    setPreparing((count) => count + 1);
-    try {
-      const chosen = [...new Set(await paths() ?? [])];
-      if (!chosen.length) return;
-      const files = await api.validateAttachments(chosen.map((path) => ({ name: path.split(/[\\/]/).pop() || path, path }))) as MessageAttachment[];
-      const added = (current: Record<string, Draft>) => files.filter((file) => !current[id]?.files?.some((item) => item.path === file.path));
-      const room = (current: Record<string, Draft>) => MAX_ANSWER_FILES - Object.values(current).reduce((total, item) => total + (item.files?.length ?? 0), 0);
-      if (added(latest.current).length > room(latest.current)) { setError(`An answer can carry up to ${MAX_ANSWER_FILES} files.`); return; }
-      setDrafts((current) => {
-        const before = current[id] ?? { picked: [], other: "" };
-        return { ...current, [id]: { ...before, files: [...before.files ?? [], ...added(current)].slice(0, MAX_ANSWER_FILES) } };
-      });
-    } catch (failure) { setError(formatUserError(failure)); }
-    finally { setPreparing((count) => count - 1); }
-  }
-  /** Files and pictures from a paste or a drop. False when there is only text, which is left to the field. */
-  const take = (data: DataTransfer, pasted: boolean): boolean => {
-    if (!attachable) return false;
-    const files = Array.from(data.files);
-    const paths = files.map((file) => api.getPathForFile(file)).filter(Boolean);
-    if (paths.length) { void attach(question.id, async () => paths); return true; }
-    const picture = files.find((file) => file.type.startsWith("image/"));
-    if (!picture || data.getData("text/plain").trim()) return false;
-    // A picture with no file behind it: its own bytes, or for a paste the clipboard, which converts other formats.
-    void attach(question.id, async () => {
-      const saved = pasted && picture.type !== "image/png" ? await api.saveClipboardImage() as string | undefined : undefined;
-      return [saved ?? await api.saveImageAttachment(await pictureFileAsPng(picture))];
+  const { preparing, pick, take } = useAttaching((failure) => setError(formatUserError(failure)));
+  const addTo = (id: string) => (files: MessageAttachment[]) => {
+    const added = (current: Record<string, Draft>) => files.filter((file) => !current[id]?.files?.some((item) => item.path === file.path));
+    const room = (current: Record<string, Draft>) => MAX_ANSWER_FILES - Object.values(current).reduce((total, item) => total + (item.files?.length ?? 0), 0);
+    if (added(latest.current).length > room(latest.current)) throw new Error(`An answer can carry up to ${MAX_ANSWER_FILES} files.`);
+    setDrafts((current) => {
+      const before = current[id] ?? { picked: [], other: "" };
+      return { ...current, [id]: { ...before, files: [...before.files ?? [], ...added(current)].slice(0, MAX_ANSWER_FILES) } };
     });
+  };
+  const took = (data: DataTransfer, pasted: boolean) => {
+    if (!attachable || !take(data, pasted, addTo(question.id))) return false;
+    setError(undefined);
     return true;
   };
 
@@ -218,9 +200,9 @@ export function QuestionCard({ approval, sessionId, asker, about }: { approval: 
       className="question-card"
       aria-labelledby={`question-${approval.id}`}
       onSubmit={(event) => { event.preventDefault(); advance(); }}
-      onPaste={(event) => { if (take(event.clipboardData, true)) event.preventDefault(); }}
+      onPaste={(event) => { if (took(event.clipboardData, true)) event.preventDefault(); }}
       onDragOver={(event) => { if (attachable && event.dataTransfer.types.includes("Files")) { event.preventDefault(); event.stopPropagation(); } }}
-      onDrop={(event) => { if (take(event.dataTransfer, false)) { event.preventDefault(); event.stopPropagation(); } }}
+      onDrop={(event) => { if (took(event.dataTransfer, false)) { event.preventDefault(); event.stopPropagation(); } }}
       onKeyDown={(event) => {
         if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.metaKey || event.ctrlKey || event.altKey || busy || readOnly) return;
         const options = Array.from(card.current?.querySelectorAll<HTMLElement>("[data-option]") ?? []);
@@ -281,21 +263,14 @@ export function QuestionCard({ approval, sessionId, asker, about }: { approval: 
         {question.secret ? <input {...own} type="password" spellCheck={false} />
           : <textarea {...own} className={`field ${own.className}`} rows={1} />}
         {takesFiles(question) && api.isDesktop !== false && !readOnly && <button type="button" className="icon-btn" title="Attach files to this answer, or paste a screenshot" aria-label="Attach files to this answer" disabled={busy}
-          onClick={() => void attach(question.id, () => api.pickFiles() as Promise<string[] | undefined>)}><PaperclipIcon size={14} /></button>}
+          onClick={() => { setError(undefined); pick(addTo(question.id)); }}><PaperclipIcon size={14} /></button>}
       </div>}
-      {Boolean(draft.files?.length) && <div className="composer-attachments question-files" aria-label="Files with this answer">
-        {draft.files!.map((file) => <span key={file.path} title={file.path} className={`composer-attachment${file.thumbnail ? " composer-attachment--image" : ""}`}>
-          {file.thumbnail
-            ? <button type="button" className="composer-attachment-open" aria-label={`Open ${file.name}`} title={`Open ${file.name}`} onClick={() => void openPath(file.path)}><img className="composer-attachment-thumb" src={file.thumbnail} alt="" /></button>
-            : <><FileIcon size={12} /><span>{file.name}</span></>}
-          <button type="button" aria-label={`Remove ${file.name}`} disabled={busy} onClick={() => update((before) => ({ files: before.files?.filter((item) => item.path !== file.path) }))}><XIcon size={10} /></button>
-        </span>)}
-      </div>}
+      <AttachedFiles files={draft.files ?? []} label="Files with this answer" disabled={busy} onRemove={(path) => update((before) => ({ files: before.files?.filter((item) => item.path !== path) }))} />
       {error && <p className="question-error" role="alert">{error}</p>}
       <div className="question-actions">
         <button type="button" className="ghost question-decline" disabled={readOnly || busy} onClick={decline} title="The agent continues with its own judgement">Don’t answer</button>
         {index > 0 && <button type="button" className="ghost" disabled={busy} onClick={() => { setError(undefined); setIndex(index - 1); }}>Back</button>}
-        <button type="submit" className="send" disabled={readOnly || busy || preparing > 0}>{busy ? "Sending…" : preparing ? "Attaching…" : last ? "Send answer" : "Next"}</button>
+        <button type="submit" className="send" disabled={readOnly || busy || preparing}>{busy ? "Sending…" : preparing ? "Attaching…" : last ? "Send answer" : "Next"}</button>
       </div>
       {readOnly && <p className="question-note">Answering needs conversation control. This device can only read.</p>}
     </form>

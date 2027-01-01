@@ -5,11 +5,13 @@ import { formatClock, formatFullStamp, formatStamp } from "../../lib/display-pre
 import { useProfilePicture } from "../../lib/profile-picture";
 import { useWorkspace } from "../../lib/workspace";
 import { MarkdownBody } from "../conversation/MarkdownBody";
+import { SentFiles } from "../conversation/MessageAttachments";
 import { AgentGlyph } from "../shell/AgentGlyph";
 import { CheckIcon, CopyIcon, ListTodoIcon, MessageSquareIcon, PinIcon, UserIcon } from "../shell/icons";
 import { isBusyMember } from "../teams/TeamPane";
 import { useChannels } from "./Channels";
 import { WorkRow, type Work } from "./ChannelWork";
+import { TaskResult } from "./TaskResult";
 import { changesOf, TurnChanges } from "./TurnChanges";
 
 /** Only what is known of the task itself. Its owner may be busy with something else, which the line above the message box shows. */
@@ -63,7 +65,7 @@ export function continues(before: TeamMessage | undefined, message: TeamMessage)
     && Date.parse(message.createdAt) - Date.parse(before.createdAt) < GROUP_MS && new Date(before.createdAt).getDate() === new Date(message.createdAt).getDate());
 }
 
-export const ChannelMessage = memo(function ChannelMessage({ message, channel, states, joined, found, onThread, onRef, onYou, news, arrived, last = true, work = [] }: {
+export const ChannelMessage = memo(function ChannelMessage({ message, channel, states, joined, found, onThread, onSendBack, onRef, onYou, news, arrived, last = true, work = [] }: {
   message: TeamMessage & Partial<Pick<ChannelPost, "replies" | "lastReply">>;
   channel: Channel;
   states: Record<string, TeamMemberState>;
@@ -74,6 +76,8 @@ export const ChannelMessage = memo(function ChannelMessage({ message, channel, s
   onRef?: (ref: MessageRef) => void;
   /** In the feed, where a message opens its thread. */
   onThread?: (seq: number) => void;
+  /** A task was opened again: show its thread, with a message begun. */
+  onSendBack: (root: number, begin: string) => void;
   /** Where the person sets their picture. */
   onYou?: () => void;
   /** Its thread has replies the person has not seen. */
@@ -85,7 +89,7 @@ export const ChannelMessage = memo(function ChannelMessage({ message, channel, s
   /** Who is at work on its thread now. */
   work?: Work[];
 }) {
-  const { openFile, projects, setNotice } = useWorkspace();
+  const { api, openFile, openPath, projects, setNotice } = useWorkspace();
   const { apply, writable } = useChannels();
   const mentions = useMentions(channel.members, message.refs, onRef);
   if (message.from === "capsule") return <p className="channel-event" data-arrived={arrived || undefined}>{mentions(sanitizeUntrusted(message.text, { maxChars: 1_000 }))}</p>;
@@ -94,7 +98,8 @@ export const ChannelMessage = memo(function ChannelMessage({ message, channel, s
   const { task, replies = 0, lastReply } = message;
   const pinned = channel.pins?.includes(message.seq);
   const own = last ? changesOf(message, channel) : undefined;
-  const below = lastReply && lastReply.runId !== message.runId ? changesOf(lastReply, channel) : undefined;
+  // What a finished task changed is told with the task.
+  const below = task?.state !== "done" && lastReply && lastReply.runId !== message.runId ? changesOf(lastReply, channel) : undefined;
   const busy = (member: TeamMember) => isBusyMember(states[member.sessionId]);
   const face = <Face name={message.from} members={channel.members} size={16} />;
   return (
@@ -103,18 +108,15 @@ export const ChannelMessage = memo(function ChannelMessage({ message, channel, s
         : message.from === "you" && onYou ? <button type="button" className="channel-own" tabIndex={-1} aria-label="Your picture" title="Your picture" onClick={onYou}>{face}</button> : face}
       <div className="channel-message-main">
         <header className={joined ? "sr-only" : undefined}>
-          <strong>{message.from === "you" ? "You" : message.from}</strong>
-          {project ? <span>{project}</span> : null}
+          <strong title={author?.name}>{message.from === "you" ? "You" : message.from}</strong>
+          {project ? <span title={project}>{project}</span> : null}
           <time dateTime={message.createdAt} title={formatFullStamp(message.createdAt)}>{onThread ? formatClock(message.createdAt) : formatStamp(message.createdAt)}</time>
           {pinned ? <span className="channel-pinned"><PinIcon size={11} />Pinned</span> : null}
         </header>
-        <MarkdownBody content={sanitizeUntrusted(message.text, { maxChars: TEAM_MESSAGE_LIMIT })} onOpenFile={openFile} renderText={mentions} />
+        {message.text ? <MarkdownBody content={sanitizeUntrusted(message.text, { maxChars: TEAM_MESSAGE_LIMIT })} onOpenFile={openFile} renderText={mentions} /> : null}
+        {message.files ? <SentFiles id={`${channel.id}:${message.seq}`} files={message.files} read={(index, full) => api.channelPicture(channel.id, message.seq, index, full)} onOpen={(path) => void openPath(path)} /> : null}
         {task || own ? <div className="channel-foot">
-          {task ? <div className="channel-task" data-state={task.state}>
-            <TaskCheck message={message} channelId={channel.id} />
-            <span>{task.owner ? <>Task for <b>{task.owner}</b></> : "Task"}</span>
-            <span className="channel-task-state">{taskState(message)}</span>
-          </div> : null}
+          {task ? <TaskResult message={message} channel={channel} states={states} onSendBack={(begin) => onSendBack(message.thread ?? message.seq, begin)} /> : null}
           {own ? <TurnChanges {...own} busy={busy(own.member)} /> : null}
         </div> : null}
         {onThread && (replies || work.length) ? <div className="channel-below">
@@ -133,7 +135,7 @@ export const ChannelMessage = memo(function ChannelMessage({ message, channel, s
         {onThread ? <button type="button" className="icon-btn" aria-label="Reply in a thread" title="Reply in a thread" onClick={() => onThread(message.seq)}><MessageSquareIcon size={14} /></button> : null}
         {writable && !task ? <button type="button" className="icon-btn" aria-label="Make this a task" title="Make this a task" onClick={() => void apply(channel.id, { type: "task", seq: message.seq, state: "open" })}><ListTodoIcon size={14} /></button> : null}
         {writable ? <button type="button" className="icon-btn" aria-label={pinned ? "Unpin" : "Pin"} aria-pressed={pinned} title={pinned ? "Unpin" : "Pin"} onClick={() => void apply(channel.id, { type: "pin", seq: message.seq, pinned: !pinned })}><PinIcon size={14} /></button> : null}
-        <button type="button" className="icon-btn" aria-label="Copy message" title="Copy message" onClick={() => void Promise.resolve(copyText(message.text)).catch(() => setNotice("Couldn’t copy the message."))}><CopyIcon size={14} /></button>
+        {message.text ? <button type="button" className="icon-btn" aria-label="Copy message" title="Copy message" onClick={() => void Promise.resolve(copyText(message.text)).catch(() => setNotice("Couldn’t copy the message."))}><CopyIcon size={14} /></button> : null}
       </div>
     </article>
   );

@@ -16,6 +16,11 @@ that [teams](./harness.md#teams-project-notes-and-second-opinions) already have.
 - `run_id` is the turn a message was written in, so a message can show what that turn
   changed. `readChannel` returns posts that begin a thread, each with its last reply.
 
+- `files` are what the person put with a message: at most eight, checked as for a direct
+  conversation (`checkFiles`), with `text` empty when there are no words (`messageWords`). Only
+  the person attaches. A wake names them and gives the files to the turn, eight at most
+  (`filesForOneTurn`); `channel_read` gives the paths of the rest. Deleting a channel deletes
+  the copies that nothing else refers to.
 - `notify`, `wakeLimit` and `followUps` are what the person chose for one channel. A field
   left out means as everywhere else, so older records need no change.
 - `pins` holds message numbers. `refs` is not stored: `readChannel` finds the numbers in a
@@ -79,6 +84,29 @@ that [teams](./harness.md#teams-project-notes-and-second-opinions) already have.
   Two turns are noted once, however many files they share. It is known only from what agents
   report about their edits, so a file written by a shell command or a subagent is not seen.
 
+## What came of a task
+
+`readTaskReport` (`core/task-report.ts`) gathers it each time it is asked for, and nothing is
+stored but `notChecked`. It reads the turns in the task's thread that have ended.
+
+- **Changes** come from each turn's own checkpoint diff, so they are the same as in Review.
+  `turnDiff` waits for a snapshot that is still being saved. Without one, the change is `lost`.
+- **Checks** are commands recognized as a test, type check, lint or build, each by its latest
+  run. The result is the exit code. One that a pipe, `||` or `;` may have hidden is `unknown`. One that
+  ran before the last change is `stale`.
+- **Readers** opened another member's changes after the last of them. Whether they agreed is
+  not known, so the card says only that they read them.
+- **`not_checked`** on `channel_post`, sent with `finish_task`, is the only part in an agent's
+  own words.
+
+`TaskResult` draws it in the place of the task's chip, open while a change is uncommitted.
+**Commit…** opens Uncommitted in Review on this computer only. **Send back** opens the task again and begins a
+reply to its owner that names the checks that failed or are stale. The first button follows the
+evidence, and more than three passed checks are counted instead of named.
+
+The page has to hold any name, command or file. `spills` in `testing/control-harness.ts` finds what
+leaves its box or is cut without a tooltip, and the channel checks run it at four widths.
+
 ## Tools
 
 A member reaches the channel with `channel_read`, `channel_post`, `channel_tasks` and
@@ -131,13 +159,17 @@ the page and a conversation's origin agree.
 
 ## Paired devices
 
-`listChannels`, `readChannel` and `readChannelThread` are reads. A device with control may
+`listChannels`, `readChannel`, `readChannelThread`, `readTaskReport` and `channelPicture` are reads. A device with control may
 also call `updateChannel`, for what a person says and does there: `post`, `task`, `pin`,
 `seen`, `stop`, `continue` and `retry`. `remoteControlArgs` refuses the operations that
 change agents or settings, and `createChannel` and `deleteChannel` are refused by scope.
 
 An older Capsule refuses every write. `channelPosts` in the `ready` frame says that this one
 does not, so a newer page or phone draws no message box there.
+
+A phone uploads a file for a channel as it does for a conversation, with the channel's id, and
+may then attach only what it uploaded there. `channelFiles` in its `ready` frame says so,
+because an older Capsule would post the words and drop the files. A browser cannot upload.
 
 ## The earlier shared channels
 

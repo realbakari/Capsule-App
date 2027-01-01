@@ -28,6 +28,37 @@ export async function each(checks: Array<[string, () => Promise<void>]>, failure
     catch (error) { failures.push(`${name}: ${error instanceof Error ? error.message : String(error)}`); }
   }
 }
+const HANGING = 4;
+/**
+ * What runs out of the box it is in, and words cut short that nothing says in
+ * full. What scrolls is meant to hold more than it shows, so that is no fault.
+ * The browser lets the padding of a word in code hang over the end of its line.
+ */
+export function spills(scope: HTMLElement): string[] {
+  const found: string[] = [];
+  const name = (node: Element) => `${node.tagName.toLowerCase()}.${node.getAttribute("class") ?? ""} “${node.textContent?.trim().slice(0, 30)}”`;
+  for (const node of Array.from(scope.querySelectorAll<HTMLElement>("*"))) {
+    const style = getComputedStyle(node), box = node.getBoundingClientRect();
+    if (node.closest("svg, .sr-only") || !box.width || style.display === "contents" || node.closest('[aria-hidden="true"]')) continue;
+    if (style.display !== "inline" && style.overflowX === "visible" && node.scrollWidth > node.clientWidth + HANGING && Array.from(node.childNodes).some((child) => child.nodeType === Node.TEXT_NODE && child.textContent?.trim())) found.push(`${name(node)} is ${node.scrollWidth - node.clientWidth}px wider than its box`);
+    if (style.textOverflow === "ellipsis" && style.overflowX === "hidden" && node.scrollWidth > node.clientWidth + 1 && !node.closest("[title]")) found.push(`${name(node)} is cut, and nothing says it in full`);
+    if (style.position === "absolute" || style.position === "fixed") continue;
+    // A control set into the padding beside it, so that its picture lines up with the edge, is meant to be there.
+    const pull = ({ marginInlineStart: start, marginInlineEnd: end }: CSSStyleDeclaration) => Math.max(0, -Number.parseFloat(start), -Number.parseFloat(end));
+    let allowed = (style.display === "inline" ? HANGING : 1) + pull(style);
+    for (let parent = node.parentElement; parent && scope.contains(parent); parent = parent.parentElement) {
+      const around = getComputedStyle(parent);
+      if (around.overflowX !== "visible") break;
+      if (around.display !== "inline" && around.display !== "contents") {
+        const edge = parent.getBoundingClientRect(), past = Math.max(box.right - edge.right, edge.left - box.left);
+        if (past > allowed) { found.push(`${name(node)} leaves ${name(parent)} by ${Math.round(past)}px`); break; }
+      }
+      allowed += pull(around);
+    }
+  }
+  return found;
+}
+
 export const button = (scope: ParentNode, text: string) => Array.from(scope.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent?.trim() === text);
 /** Clicks the button with this text or accessible name. */
 export function click(label: string) {

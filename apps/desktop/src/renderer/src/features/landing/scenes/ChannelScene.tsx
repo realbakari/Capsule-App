@@ -79,7 +79,7 @@ function draw(state: ChannelState, layout: Layout) {
       </div>
       <div className="ch-composer">
         <div>{state.draft || <span className="sc-faint">Message #checkout</span>}</div>
-        <div><ListTodoIcon size={14} />Task<span>{state.draft ? "Starts claude" : "Name an agent with @ to start it"}</span><span className="sc-send" data-target="send" data-ready={Boolean(state.draft) || undefined}><ArrowUpIcon size={15} /></span></div>
+        <div><ListTodoIcon size={14} />Task<span>{state.draft ? "Starts claude" : "Type @ to start an agent"}</span><span className="sc-send" data-target="send" data-ready={Boolean(state.draft) || undefined}><ArrowUpIcon size={15} /></span></div>
       </div>
     </div>
   </div>;

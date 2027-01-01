@@ -1,38 +1,50 @@
 import { createRoot, type Root } from "react-dom/client";
-import { channelRecipients, type ApprovalRequest, type ChannelOp, type ChannelPage, type ChannelPost, type ChannelView, type CreateChannelInput, type HarnessId, type Run, type RunEvent, type Session, type TeamMemberState, type TeamMessage } from "@capsule/shared";
+import { channelRecipients, type ApprovalRequest, type ChannelOp, type ChannelPage, type ChannelPost, type ChannelView, type CreateChannelInput, type HarnessId, type Run, type RunEvent, type Session, type TaskReport, type TeamMemberState, type TeamMessage } from "@capsule/shared";
 import { likelyMember } from "../features/channels/ChannelComposer";
 import { ChannelsProvider } from "../features/channels/Channels";
 import { ChannelsView } from "../features/channels/ChannelsView";
 import { setDisplayPrefs } from "../lib/display-prefs";
 import { setProfilePicture } from "../lib/profile-picture";
-import { assert, fill, settle, until } from "./control-harness";
+import { assert, fill, settle, spills, until } from "./control-harness";
 
 const minutes = (ago: number) => new Date(Date.now() - ago * 60_000).toISOString();
 /** The same, but never before today: a new day starts a new block, so just after midnight the feed would read differently. */
 const today = (ago: number) => new Date(Math.max(Date.now() - ago * 60_000, new Date().setHours(0, 0, 0, 0))).toISOString();
-const projects = [{ id: "web", name: "Tidebook web", workingDirectory: "/work/web" }, { id: "api", name: "Tidebook API", workingDirectory: "/work/api" }];
-const people = [
+const shortProjects = [{ id: "web", name: "Tidebook web", workingDirectory: "/work/web" }, { id: "api", name: "Tidebook API", workingDirectory: "/work/api" }];
+const shortPeople = [
   { sessionId: "s-claude", name: "claude", harnessId: "claude" as HarnessId, projectId: "web", role: "Interface", readTo: 0 },
   { sessionId: "s-codex", name: "codex", harnessId: "codex" as HarnessId, projectId: "api", role: "Service and tests", readTo: 0 },
   { sessionId: "s-cursor", name: "cursor", harnessId: "cursor" as HarnessId, projectId: "web", role: "Docs", readTo: 0 },
 ];
 
+const longProjects = [{ ...shortProjects[0]!, name: "Tidebook web application and design system" }, { ...shortProjects[1]!, name: "Tidebook API and background workers" }];
+const longPeople = shortPeople.map((person, index) => ({ ...person, name: ["claude", "release-notes-writer-12", "antigravity-service-reviewer"][index]!, role: "Everything about how alerts are stored, sent and retried" }));
+const LONG_WORD = "aVeryLongIdentifierThatNothingCanBreakBecauseItHasNoSpaces".repeat(3);
+
 /** A channel that keeps what is written in it, with three agents in two projects. */
-function fixture(more: { empty?: boolean; none?: boolean; /** How many requests wait. */ asking?: number; busy?: boolean; paused?: boolean; /** One agent’s last turn failed. */ stalled?: boolean; /** Messages the person pinned. */ pins?: number[] } = {}) {
+function fixture(more: { empty?: boolean; none?: boolean; /** How many requests wait. */ asking?: number; busy?: boolean; paused?: boolean; /** One agent’s last turn failed. */ stalled?: boolean; /** Messages the person pinned. */ pins?: number[]; /** Every check passed, and nothing was left unchecked. */ proven?: boolean; /** Names, commands, files and words as long as they come. */ long?: boolean } = {}) {
+  const people = more.long ? longPeople : shortPeople, projects = more.long ? longProjects : shortProjects;
   let seq = 0;
   const say = (from: string, text: string, ago: number, extra: Partial<TeamMessage> = {}): TeamMessage => ({ seq: ++seq, teamId: "launch", from, text, mentions: [], createdAt: today(ago), ...extra });
   const messages: TeamMessage[] = more.empty ? [] : [
-    say("you", "Tide alerts ship on Friday. @codex add the alerts endpoint, and keep the old one working.", 1_500, { task: { state: "done", owner: "codex", result: "Done" } }),
+    say("you", "Tide alerts ship on Friday. @codex add the alerts endpoint, and keep the old one working.", 1_500, { task: { state: "done", owner: "codex", result: "Done", ...(more.proven ? {} : { notChecked: "How it behaves with more than a thousand harbors." }) } }),
     say("codex", "Added `POST /alerts`. The old route still answers, and all 48 tests pass.", 1_470, { thread: 1, runId: "run-endpoint" }),
-    say("you", "@claude build the settings page on top of it.", 42, { task: { state: "open", owner: "claude" } }),
+    say("you", "@claude build the settings page on top of it.", 42, { files: [{ name: "settings-page.png", path: "/work/shots/settings-page.png", size: 48_200, mimeType: "image/png" }, { name: "alert-copy.md", path: "/work/shots/alert-copy.md", size: 1_900, mimeType: "text/markdown" }], task: { state: "open", owner: "claude" } }),
     say("claude", "@codex does an alert keep its time zone, or do I send one?", 38, { thread: 3 }),
     say("codex", "Send one. I store it as given:\n\n```ts\n{ harbor: \"north\", before: 30, zone: \"Europe/Oslo\" }\n```", 35, { thread: 3, runId: "run-zone" }),
     say("claude", "The page is up behind the `alerts` flag. Three states are left: empty, saving and refused.", 12, { runId: "run-page" }),
     say("claude", "@you should a refused alert keep what was typed? I would keep it.", 11, { runId: "run-page" }),
     say("cursor", "I’m drafting the guide. It needs two pictures once the page is final, with the time zone as in #5.", 4, { refs: [{ seq: 5, root: 3, from: "codex", text: "Send one. I store it as given" }] }),
   ];
+  if (more.long) {
+    for (const message of messages) { if (message.from === "codex") message.from = people[1]!.name; if (message.from === "cursor") message.from = people[2]!.name; if (message.task?.owner === "codex") message.task.owner = people[1]!.name; }
+    messages[0]!.task!.notChecked = `How it behaves with more than a thousand harbors, and ${LONG_WORD}`;
+    messages[2]!.files = [["Screenshot 2026-12-31 at 14.05.33 of the settings page.png", "image/png"], ["long-page.png", "image/png"], ["banner.png", "image/png"], ["icon.png", "image/png"],
+      ["Alert copy for every language, second review with comments.final.md", "text/markdown"], [`${LONG_WORD}.json`, "application/json"], ["a.md", "text/markdown"]].map(([name, mimeType], index) => ({ name: name!, path: `/work/shots/${name}`, size: [48_200, 900, 12_400_000][index % 3]!, mimeType }));
+    messages[5]!.text = `The page is up: https://tidebook.example/settings/alerts/${LONG_WORD} and \`${LONG_WORD}\`.\n\n| Harbor | Before | Zone | Note |\n| - | - | - | - |\n| north | 30 | Europe/Oslo | ${LONG_WORD} |`;
+  }
   let view: ChannelView = {
-    channel: { id: "launch", projectId: "", name: "tide-alerts", goal: "Ship tide alerts on Friday, without breaking the current app", members: more.empty ? people.slice(0, 2) : people, wakes: 0, seenTo: more.empty ? undefined : 5, pins: more.pins, createdAt: minutes(2_000), ...(more.paused ? { paused: "You stopped everyone. Choose Continue to start that work again, or write what to do instead.", stopped: true as const } : {}) },
+    channel: { id: "launch", projectId: "", name: more.long ? "tide-alerts-for-every-harbor-in-the-north-and-the-south" : "tide-alerts", goal: "Ship tide alerts on Friday, without breaking the current app", members: more.empty ? people.slice(0, 2) : people, wakes: 0, seenTo: more.empty ? undefined : 5, pins: more.pins, createdAt: minutes(2_000), ...(more.paused ? { paused: "You stopped everyone. Choose Continue to start that work again, or write what to do instead.", stopped: true as const } : {}) },
     states: { "s-claude": more.asking ? "needs-you" : more.busy ? "working" : "idle", "s-codex": (more.asking ?? 0) > 1 ? "needs-you" : more.busy ? "working" : "idle", "s-cursor": "idle" }, unread: more.empty ? 0 : 3, asked: more.empty ? 0 : 1, stalled: more.stalled ? ["claude"] : [],
     answering: { "s-claude": 3, ...((more.asking ?? 0) > 1 ? { "s-codex": 1 } : {}) }, ...(more.empty ? {} : { last: { from: "cursor", text: "I’m drafting the guide. It needs two pictures once the page is final.", at: minutes(4) } }),
   };
@@ -67,7 +79,7 @@ function fixture(more: { empty?: boolean; none?: boolean; /** How many requests 
       const target = list.find((item) => item.channel.id === id)!;
       if (op.type === "post") {
         const thread = op.replyTo;
-        messages.push(say("you", op.text, 0, { ...(thread ? { thread } : {}), ...(op.task ? { task: { state: "open", owner: channelRecipients(op.text, view.channel)[0] } } : {}) }));
+        messages.push(say("you", op.text, 0, { ...(thread ? { thread } : {}), ...(op.files ? { files: op.files } : {}), ...(op.task ? { task: { state: "open", owner: channelRecipients(op.text, view.channel)[0] } } : {}) }));
       }
       if (op.type === "task") { const at = messages.findIndex((message) => message.seq === op.seq); messages[at] = { ...messages[at]!, task: { ...messages[at]!.task, state: op.state } }; }
       if (op.type === "pin") view = { ...view, channel: { ...view.channel, pins: [...(view.channel.pins ?? []).filter((seq) => seq !== op.seq), ...(op.pinned ? [op.seq] : [])] } };
@@ -82,6 +94,27 @@ function fixture(more: { empty?: boolean; none?: boolean; /** How many requests 
     deleteChannel: async (id: string) => { calls.push(`delete:${id}`); list = list.filter((item) => item.channel.id !== id); },
     turnDiff: async (runId: string) => ({ patch: "", files: changed[runId] ?? [], available: Boolean(changed[runId]) }),
     listRunEventPage: async (runId: string) => { const title = runId === "now-claude" ? "Edit src/settings/Alerts.tsx" : "pnpm test alerts"; return { hasMore: false, events: [{ id: runId, runId, type: "tool.started", timestamp: minutes(0), message: title, data: { streamKind: "tool", toolCallId: runId, title, status: "running" } }] as RunEvent[] }; },
+    channelPicture: async (_id: string, seq: number, index: number) => { calls.push(`picture:${seq}:${index}`); return more.long ? drawing(...([[640, 400], [300, 4_000], [2_400, 120], [16, 16]] as const)[index]!) : drawing(); },
+    readTaskReport: async (): Promise<TaskReport> => ({
+      changes: more.long ? people.map((person, index) => ({ member: person.name, sessionId: person.sessionId, projectId: person.projectId, runId: index ? "run-endpoint" : "run-page", turns: 1, files: 1_204, added: 128_400, removed: 96_310, uncommitted: 3, ...(index ? {} : { lost: true as const }) })) : [
+        { member: "codex", sessionId: "s-codex", projectId: "api", runId: "run-endpoint", turns: 1, files: 3, added: 151, removed: 4, uncommitted: 3 },
+        { member: "claude", sessionId: "s-claude", projectId: "web", runId: "run-page", turns: 2, files: 2, uncommitted: 0 },
+      ],
+      checks: more.long ? [
+        { command: `pnpm --filter @tidebook/service exec playwright test --project=chromium --grep "${LONG_WORD}"`, by: people[1]!.name, result: "failed" },
+        { command: "xcodebuild test -project apps/ios/Tidebook.xcodeproj -scheme Tidebook -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max'", by: "claude", result: "passed", stale: true },
+        ...Array.from({ length: 10 }, (_, index) => ({ command: `pnpm --filter @tidebook/package-${index} test`, by: "claude", result: "passed" as const })),
+      ] : more.proven ? [{ command: "pnpm test", by: "codex", result: "passed" }] : [
+        { command: "pnpm lint", by: "codex", result: "passed", stale: true }, { command: "pnpm test alerts", by: "codex", result: "passed" },
+        { command: "pnpm typecheck", by: "claude", result: "failed" }, { command: "pnpm --filter @tidebook/service build --mode production", by: "claude", result: "unknown" },
+      ],
+      readers: more.long ? [people[2]!.name, people[1]!.name] : ["cursor"],
+    }),
+    getPathForFile: (file: File) => `/files/${file.name}`,
+    validateAttachments: async (files: Array<{ name: string; path: string }>) => files.map((file) => {
+      if (file.name === "gone.png") throw new Error("gone.png no longer exists.");
+      return { ...file, size: 2_048, ...(file.name.endsWith(".png") ? { mimeType: "image/png", thumbnail: drawing() } : { mimeType: "text/plain" }) };
+    }),
     approvalReach: async () => undefined,
     resolveApproval: async (id: string, decision: string) => { calls.push(`${decision}:${id}`); },
   };
@@ -92,7 +125,7 @@ function fixture(more: { empty?: boolean; none?: boolean; /** How many requests 
   const workspace = {
     api, projects, projectId: "web", sessions: [session("s-claude", "web", "claude"), session("s-codex", "api", "codex"), session("s-cursor", "web", "cursor")],
     projectRuns: more.busy || more.asking ? [run("now-claude", "s-claude"), run("now-codex", "s-codex")] : [], approvals: Array.from({ length: more.asking ?? 0 }, (_, index) => index ? { ...approval, id: `ask-${index}`, createdAt: minutes(index), ...(index % 2 ? { runId: "now-codex", sessionId: "s-codex", agentId: "codex", agentName: "codex", action: "pnpm publish --dry-run", reason: "Checks what the package would contain.", target: "pnpm publish --dry-run", details: { kind: "execute", command: "pnpm publish --dry-run", locations: [], truncated: false, canApproveOnce: true, subject: { kind: "execute", title: "pnpm publish --dry-run", command: "pnpm publish --dry-run", paths: [] } } } : {}) } : approval), harnesses: [harness("claude", "Claude Code"), harness("codex", "Codex"), harness("cursor", "Cursor"), harness("grok", "Grok Build")],
-    status: { kind: "gateway" }, refresh: async () => undefined, setNotice: (text: string) => calls.push(`notice:${text}`), openFile: () => undefined,
+    status: { kind: "gateway" }, refresh: async () => undefined, setNotice: (text: string) => calls.push(`notice:${text}`), openFile: () => undefined, openPath: async (path: string) => { calls.push(`file:${path}`); },
     setView: (view: string) => calls.push(`view:${view}`), setProjectId: (_project: string, id: string) => calls.push(`open:${id}`), openInspector: (tab: string) => calls.push(`inspect:${tab}`),
     setConfirm: (confirm?: { title: string; onConfirm: () => void }) => { if (confirm) { calls.push(`confirm:${confirm.title}`); confirm.onConfirm(); } },
   };
@@ -109,6 +142,17 @@ const key = (target: EventTarget, name: string, more: KeyboardEventInit = {}) =>
 function mount(root: Root, fixed: ReturnType<typeof fixture>, name: string) {
   window.testWorkspace = fixed.workspace as never;
   root.render(<ChannelsProvider key={name}><div style={{ height: "100vh", display: "flex", minWidth: 0 }}><ChannelsView /></div></ChannelsProvider>);
+}
+
+/** A page of an app, as a screenshot of it would be. */
+function drawing(width = 640, height = 400): string {
+  const canvas = document.createElement("canvas"); canvas.width = width; canvas.height = height;
+  const draw = canvas.getContext("2d")!;
+  const box = (fill: string, ...at: [number, number, number, number]) => { draw.fillStyle = fill; draw.beginPath(); draw.roundRect(...at, 8); draw.fill(); };
+  draw.fillStyle = "#f5f4f1"; draw.fillRect(0, 0, width, height);
+  box("#26313b", 40, 36, 190, 20); box("#c9ccce", 40, 72, 320, 10);
+  for (const [index, on] of [true, false, true].entries()) { const y = 116 + index * 84; box("#ffffff", 40, y, 560, 68); box("#3c4954", 62, y + 20, 130 + index * 22, 10); box("#c9ccce", 62, y + 40, 220, 8); box(on ? "#3f7d5c" : "#c9ccce", 536, y + 24, 40, 20); }
+  return canvas.toDataURL("image/png");
 }
 
 /** A drawn portrait, wider than it is tall. */
@@ -140,8 +184,19 @@ export async function runChannelRegressions(host: HTMLElement) {
     assert(host.querySelectorAll(".channel-message[data-joined]").length === 1, "One author's messages a minute apart are not one block");
     assert(host.querySelector(".channel-new"), "Nothing marks where the new messages begin");
     assert(host.querySelector('.channel-mention[data-you]')?.textContent === "@you", "A name is not set apart");
-    await until(() => host.querySelectorAll(".channel-changes").length === 2, "What the turns changed is not shown once each");
-    assert(host.querySelector(".channel-changes")!.textContent?.includes("3 files"), "The changes are not counted");
+    await until(() => host.querySelectorAll(".channel-changes").length === 1, "What a turn changed is not shown once, or is told twice for a finished task");
+    assert(host.querySelector(".channel-changes")!.textContent?.includes("2 files"), "The changes are not counted");
+
+    // A finished task says what came of it while its changes wait for a commit, and leads to each of them.
+    const result = await until(() => host.querySelector<HTMLElement>('[data-seq="1"] .channel-task[data-result]'), "A finished task does not say what came of it");
+    const rows = Array.from(result.querySelectorAll("dd > *"), (row) => row.textContent!.replace(/\s+/gu, " "));
+    assert(rows[0]!.startsWith("codex 3 files in Tidebook API") && rows[1]!.startsWith("claude 2 files in Tidebook web"), `The card says ${rows.join(" | ")}`);
+    assert(rows[2] === "pnpm typecheckFailed" && rows[3] === "pnpm lintOut of date" && rows[4]!.endsWith("No result") && rows[5] === "pnpm test alertsPassed", `The checks say ${rows.join(" | ")}`);
+    assert(rows[6] === "cursor" && rows[7]!.startsWith("How it behaves"), `The card ends with ${rows.slice(6).join(" | ")}`);
+    assert(!host.querySelector('[data-seq="3"] .channel-task[data-result]'), "An open task has a result");
+    click(result, "Review"); assert(live.calls.includes("open:s-codex") && live.calls.includes("inspect:changes"), "Its changes do not open in Review");
+    click(result, "What came of it"); await until(() => !result.hasAttribute("data-result"), "The card does not fold"); click(result, "What came of it");
+    await until(() => result.hasAttribute("data-result"), "The card does not open again");
     // An agent's step is under the message that asked for it. What no message here asked for is above the box.
     await until(() => host.querySelector('[data-seq="3"] .channel-work')?.textContent?.includes("Alerts.tsx"), "The message does not say what its agent is doing");
     assert(host.querySelector(".channel-now")!.textContent?.includes("claudeWorking") && host.querySelector(".channel-now")!.textContent?.includes("pnpm test alerts"), `The line above the box says ${host.querySelector(".channel-now")!.textContent}`);
@@ -153,7 +208,7 @@ export async function runChannelRegressions(host: HTMLElement) {
     assert(starts() === "Starts no one", `Naming nobody says ${starts()}`);
     click(host, "Ask codex"); await settle();
     assert(field().value === "@codex The service tests are slow" && starts() === "Starts codex", `Asking codex says ${starts()}`);
-    assert(likelyMember("the interface of the service", people, () => undefined) === undefined, "A guess was made between two equal matches");
+    assert(likelyMember("the interface of the service", shortPeople, () => undefined) === undefined, "A guess was made between two equal matches");
     fill(field(), "@c"); field().setSelectionRange(2, 2); field().dispatchEvent(new Event("select", { bubbles: true }));
     await until(() => host.querySelectorAll('.channel-names [role="option"]').length === 3, "No agents are offered after @");
     key(field(), "ArrowDown"); await settle(); key(field(), "Enter"); await settle();
@@ -179,6 +234,38 @@ export async function runChannelRegressions(host: HTMLElement) {
     key(field(thread), "Escape");
     await until(() => !host.querySelector(".channel-aside") && document.activeElement === asked, "Closing the thread lost the place");
 
+    // Files go with a message, or are one. They wait in the draft, and a refusal leaves them there.
+    const paste = (...files: File[]) => { const data = new DataTransfer(); for (const file of files) data.items.add(file); field().dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })); };
+    const chips = () => Array.from(host.querySelectorAll(".channel-main .attached-files > span"), (chip) => chip.textContent || chip.querySelector("button")!.title);
+    const sendButton = () => host.querySelector<HTMLButtonElement>('.channel-main .channel-composer [type="submit"]')!;
+    assert(sendButton().disabled, "An empty message can be sent");
+    paste(new File(["x"], "tide-page.png", { type: "image/png" })); await until(() => chips().join() === "Open tide-page.png", `A pasted picture is not attached: ${chips().join()}`);
+    assert(!sendButton().disabled && starts() === "Starts no one", "A picture alone cannot be sent");
+    paste(new File(["x"], "gone.png", { type: "image/png" })); await until(() => live.calls.includes("notice:gone.png no longer exists."), "A file that cannot be added says nothing");
+    const main = host.querySelector(".channel-main")!, dragged = new DataTransfer(); for (let index = 0; index < 8; index += 1) dragged.items.add(new File(["x"], `log-${index}.txt`, { type: "text/plain" }));
+    main.dispatchEvent(new DragEvent("dragover", { dataTransfer: dragged, bubbles: true, cancelable: true })); await until(() => host.querySelector(".channel-composer[data-dropping]"), "A file held over the channel is not expected");
+    main.dispatchEvent(new DragEvent("drop", { dataTransfer: dragged, bubbles: true, cancelable: true })); await until(() => live.calls.includes("notice:A message can carry up to 8 files."), "Too many files say nothing");
+    assert(chips().length === 1 && !host.querySelector(".channel-composer[data-dropping]"), "A drop that was refused left something");
+    live.refuse("The disk is full."); fill(field(), "@claude this looks wrong"); await settle(); key(field(), "Enter"); await until(() => live.calls.filter((call) => call === "notice:The disk is full.").length === 2, "The refusal says nothing");
+    assert(chips().length === 1 && localStorage.getItem("capsule.channelDraftFiles")?.includes("tide-page.png"), "A refused message lost its picture"); live.refuse(); await settle();
+    key(field(), "Enter"); await until(() => !chips().length && !field().value, "The picture was not sent");
+    const sentFiles = live.ops.filter((op) => op.type === "post").at(-1)!;
+    assert(sentFiles.type === "post" && sentFiles.files?.length === 1 && sentFiles.files[0]!.path === "/files/tide-page.png" && !sentFiles.files[0]!.thumbnail, `What was sent is ${JSON.stringify(sentFiles)}`);
+    await until(() => Array.from(host.querySelectorAll(".channel-main .channel-message")).at(-1)?.querySelector('[aria-label="Open attachment tide-page.png"]'), "The message does not show its picture");
+    const picture = host.querySelector<HTMLElement>('.channel-main [data-seq="3"] .message-attachment-image')!; picture.scrollIntoView();
+    const image = await until(() => picture.querySelector("img"), "The picture does not load"); await image.decode();
+    const shown = image.getBoundingClientRect(), frame = picture.getBoundingClientRect();
+    assert(Math.abs(shown.width - frame.width) < 1 && Math.abs(shown.height - frame.height) < 1 && Math.abs(shown.width / shown.height - image.naturalWidth / image.naturalHeight) < 0.02, "A picture is cut, or has a frame around it");
+    click(host.querySelector('[data-seq="3"]')!, "Open attachment alert-copy.md"); assert(live.calls.includes("file:/work/shots/alert-copy.md"), "A file does not open");
+
+    // Sending a task back opens it again, with its owner named in its thread.
+    click(host.querySelector('[data-seq="1"] .channel-task')!, "Send back");
+    const back = await until(() => host.querySelector<HTMLElement>(".channel-aside .channel-composer"), "Sending back does not open the thread");
+    await until(() => field(back).value === "@codex `pnpm typecheck` failed." && document.activeElement === field(back), `Sending back wrote ${field(back).value}`);
+    await until(() => live.ops.some((op) => op.type === "task" && op.seq === 1 && op.state === "open") && !host.querySelector('[data-seq="1"] [data-result]'), "The task was not opened again");
+    fill(field(back), ""); await settle(); click(host.querySelector('.channel-main [data-seq="1"]')!, "Mark as done"); await until(() => host.querySelector('.channel-main [data-seq="1"] [data-result]'), "Finishing it again shows nothing");
+    click(host, "Close thread"); await until(() => !host.querySelector(".channel-aside"), "The thread did not close");
+
     // Reading back lets go of the end, and one press returns to it.
     const feed = host.querySelector<HTMLElement>(".channel-feed")!;
     // The box can shrink before the feed is told that what is in it got shorter, which moved it up.
@@ -190,12 +277,12 @@ export async function runChannelRegressions(host: HTMLElement) {
     feed.style.maxHeight = "12rem"; await until(() => feed.scrollHeight - feed.scrollTop - feed.clientHeight < 2, "The feed did not keep its end in view");
     assert(!host.querySelector(".channel-latest"), "The end is offered to someone who is there");
     feed.scrollTop = 0; await until(() => host.querySelector(".channel-latest")?.textContent === "Latest", "There is no way back to the end");
-    const told = () => live.ops.filter((op) => op.type === "seen").length, before = told();
+    const told = () => live.ops.filter((op) => op.type === "seen").length, heard = told();
     live.hear("codex", "Down to 11 seconds."); await until(() => host.querySelector(".channel-latest")?.textContent === "1 new", "What came meanwhile is not counted");
     assert(feed.scrollTop === 0, "A message moved what was being read");
-    await settle(); assert(told() === before, "A message below what is on screen was marked read");
+    await settle(); assert(told() === heard, "A message below what is on screen was marked read");
     click(host, "1 new"); await until(() => !host.querySelector(".channel-latest") && feed.scrollHeight - feed.scrollTop - feed.clientHeight < 2, "The end was not reached");
-    await until(() => told() > before, "Going to the end did not mark the message read");
+    await until(() => told() > heard, "Going to the end did not mark the message read");
     feed.style.maxHeight = "";
 
     // A number leads to the message it names, in its thread.
@@ -247,7 +334,7 @@ export async function runChannelRegressions(host: HTMLElement) {
     click(host.querySelector(".channel-main")!, "3 agents"); await until(() => host.querySelectorAll(".channel-agent").length === 3, "The agents are not listed");
     click(host, "Remove cursor"); await until(() => live.ops.some((op) => op.type === "remove"), "An agent cannot be removed");
     click(host, "codexTidebook API"); assert(live.calls.includes("open:s-codex"), "An agent does not open its conversation");
-    click(host, "3 files"); assert(live.calls.includes("inspect:changes"), "The changes do not open in Review");
+    click(host, "2 files"); assert(live.calls.includes("open:s-claude"), "The changes do not open in Review");
     click(host, "Stop everyone"); await until(() => host.querySelector(".channel-note")?.textContent?.includes("You stopped everyone") && !host.querySelector(".channel-now"), "Stop did not stop everyone");
     click(host, "Continue"); await until(() => !host.querySelector(".channel-note"), "Continue did not go on");
     live.hear("codex", "The tests take 9 seconds now.");
@@ -294,12 +381,42 @@ export async function runChannelRegressions(host: HTMLElement) {
     none.refuse(); dialog.requestSubmit(); await until(() => !document.querySelector(".channel-dialog") && none.created.length === 1, "The channel was not made");
     assert(none.created[0]!.name === "release-plan" && none.created[0]!.members.length === 2, `The form sent ${JSON.stringify(none.created[0])}`);
 
+    // Nothing runs out of its box or is cut without saying the rest, however long it is and however narrow the window.
+    localStorage.setItem("capsule.channel", "launch");
+    const long = fixture({ busy: true, long: true });
+    mount(root, long, "long");
+    const card = await until(() => host.querySelector<HTMLElement>('[data-seq="1"] [data-result]'), "The long channel has no card");
+    assert(card.querySelector(".channel-result-actions button")?.textContent === "Send back", "A failed check does not put sending back first");
+    assert(card.querySelector(".channel-result-more")?.textContent === "10 others passedShow" && card.querySelectorAll("dd code").length === 2, `Twelve checks read ${card.querySelectorAll("dd")[1]?.textContent}`);
+    click(card, "10 others passed"); await until(() => card.querySelectorAll("dd code").length === 12, "The passed checks cannot be read"); click(card, "10 others passed");
+    for (const picture of Array.from(host.querySelectorAll<HTMLElement>('.channel-main [data-seq="3"] .message-attachment-image'))) { picture.scrollIntoView(); await until(() => picture.querySelector("img")?.complete, "A picture does not load"); }
+    const before = host.style.width;
+    try {
+      for (const width of [340, 560, 760, 1_080]) {
+        host.style.width = `${width}px`; await settle();
+        const faults = spills(host); assert(!faults.length, `At ${width}px: ${faults.slice(0, 6).join("; ")}`);
+        const cut = Array.from(host.querySelectorAll<HTMLElement>(".channel-message-main > header strong")).find((name) => name.scrollWidth > name.clientWidth && (name.nextElementSibling as HTMLElement).clientWidth > 24 && name.nextElementSibling!.tagName === "SPAN");
+        assert(!cut, `At ${width}px the name ${cut?.textContent} is cut while its project has room`);
+        const slivers = Array.from(host.querySelectorAll(".message-attachment-image")).map((picture) => picture.getBoundingClientRect()).filter((box) => Math.min(box.width, box.height) < 40);
+        assert(!slivers.length, `At ${width}px a picture is ${slivers[0]?.width} by ${slivers[0]?.height}`);
+      }
+      host.querySelector<HTMLButtonElement>('[data-seq="3"] .channel-replies')!.click(); await until(() => host.querySelector(".channel-aside .channel-composer"), "The long thread did not open");
+      assert(!spills(host).length, `The thread: ${spills(host).slice(0, 6).join("; ")}`);
+    } finally { host.style.width = before; }
+    click(card, "What came of it"); await until(() => card.textContent?.includes("Done, 1 check failed"), "A folded card hides that a check failed");
+
+    // The next step is first: a look at the changes, unless every check passed and another agent read them.
+    const proven = fixture({ proven: true });
+    mount(root, proven, "proven");
+    await until(() => host.querySelector(".channel-result-actions button")?.textContent === "Commit…", "Proven work does not offer the commit first");
+
     // A paired device reads.
     localStorage.setItem("capsule.channel", "launch");
     const paired = fixture({ busy: true }); (paired.workspace.api as { isDesktop: boolean }).isDesktop = false;
     mount(root, paired, "paired");
     await until(() => host.querySelectorAll(".channel-message").length === 5, "A paired device cannot read");
     assert(!host.querySelector(".channel-composer, .channel-create, .channel-now .chip, [aria-label='Channel options'], [aria-label='Make this a task']") && !paired.ops.length, "A paired device is offered a change");
+    await until(() => host.querySelector('[data-seq="1"] [data-result]') && !Array.from(host.querySelectorAll(".channel-result-actions button")).some((button) => button.textContent !== "Review"), "A paired device cannot read what came of a task, or is offered a change to it");
     const talking = fixture({ busy: true }); Object.assign(talking.workspace.api as object, { isDesktop: false, remoteMode: "control", channelPosts: true });
     mount(root, talking, "talking");
     await until(() => host.querySelector(".channel-composer") && host.querySelector(".channel-now .chip"), "A paired device that may control cannot talk");
@@ -307,27 +424,29 @@ export async function runChannelRegressions(host: HTMLElement) {
     fill(host.querySelector<HTMLTextAreaElement>(".channel-composer textarea")!, "@grok check the tides"); await settle();
     assert(!host.querySelector(".channel-ask, .channel-own"), "A paired device is offered an agent to add or this computer's picture");
   } finally {
-    root.unmount(); window.testWorkspace = previous; for (const kept of ["channel", "channelDrafts", "profile-picture"]) localStorage.removeItem(`capsule.${kept}`);
+    root.unmount(); window.testWorkspace = previous; for (const kept of ["channel", "channelDrafts", "channelDraftFiles", "profile-picture"]) localStorage.removeItem(`capsule.${kept}`);
   }
 }
 
-export type ChannelPreview = "feed" | "thread" | "tasks" | "agents" | "asking" | "empty" | "first" | "naming" | "create" | "paused" | "pinned" | "stalled" | "settings" | "adding";
+export type ChannelPreview = "feed" | "thread" | "tasks" | "agents" | "asking" | "empty" | "first" | "naming" | "create" | "paused" | "pinned" | "stalled" | "settings" | "adding" | "attached" | "long" | "long-card" | "long-files" | "long-thread" | "long-tasks" | "long-agents";
 /** One state of the page, for a picture of it. */
 export async function renderChannelPreview(root: Root, host: HTMLElement, surface: ChannelPreview) {
   root.render(null); await settle();
   await setProfilePicture(surface === "empty" ? undefined : await portrait());
   document.querySelector<HTMLElement>(":focus")?.blur();
   if (surface === "first") localStorage.removeItem("capsule.channel"); else localStorage.setItem("capsule.channel", "launch");
-  mount(root, fixture({ busy: surface !== "asking" && surface !== "paused" && surface !== "stalled", stalled: surface === "stalled", pins: surface === "pinned" ? [1, 6] : undefined, asking: surface === "asking" ? 2 : 0, empty: surface === "empty", none: surface === "first", paused: surface === "paused" }), `${surface}-${Date.now()}`);
+  mount(root, fixture({ long: surface.startsWith("long"), busy: surface !== "asking" && surface !== "paused" && surface !== "stalled", stalled: surface === "stalled", pins: surface === "pinned" ? [1, 6] : undefined, asking: surface === "asking" ? 2 : 0, empty: surface === "empty", none: surface === "first", paused: surface === "paused" }), `${surface}-${Date.now()}`);
   await until(() => host.querySelector(surface === "first" ? ".channels-empty" : surface === "empty" ? ".channel-first" : ".channel-changes"));
-  if (surface === "thread") { host.querySelector<HTMLButtonElement>('[data-seq="3"] .channel-replies')!.click(); await until(() => host.querySelector(".channel-aside .channel-composer")); }
-  if (surface === "tasks") click(host, "Tasks");
-  if (surface === "agents") click(host.querySelector(".channel-main")!, "3 agents");
+  if (surface === "thread" || surface === "long-thread") { host.querySelector<HTMLButtonElement>('[data-seq="3"] .channel-replies')!.click(); await until(() => host.querySelector(".channel-aside .channel-composer")); }
+  if (surface === "tasks" || surface === "long-tasks") click(host, "Tasks");
+  if (surface === "agents" || surface === "long-agents") click(host.querySelector(".channel-main")!, "3 agents");
   if (surface === "create" ) { click(host, "New channel"); await until(() => document.querySelector(".channel-dialog")); }
   if (surface === "naming") { const field = host.querySelector<HTMLTextAreaElement>(".channel-composer textarea")!; field.focus(); fill(field, ""); await settle(); fill(field, "Is the service ready? @"); field.setSelectionRange(23, 23); field.dispatchEvent(new Event("select", { bubbles: true })); await until(() => host.querySelector(".channel-names")); }
   if (surface === "pinned") click(host.querySelector(".channel-head")!, "Pinned");
   if (surface === "adding") { const field = host.querySelector<HTMLTextAreaElement>(".channel-composer textarea")!; fill(field, "@grok check the tides"); }
+  if (surface === "attached") { const field = host.querySelector<HTMLTextAreaElement>(".channel-composer textarea")!, data = new DataTransfer(); for (const name of ["settings-page.png", "release-notes.md"]) data.items.add(new File(["x"], name)); fill(field, "@claude this looks wrong"); field.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })); await until(() => host.querySelectorAll(".attached-files > span").length === 2); host.querySelector(".channel-feed")!.scrollTop = 0; }
   if (surface === "settings") { click(host, "Channel options"); (await until(() => Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((item) => item.textContent?.includes("Settings")))).click(); await until(() => document.querySelector(".channel-dialog-settings")); }
+  if (surface === "long-card") host.querySelector('[data-seq="1"]')!.scrollIntoView(); if (surface === "long-files") host.querySelector('[data-seq="3"]')!.scrollIntoView();
   await settle();
   assert(host.scrollWidth <= host.clientWidth + 1, `The ${surface} page is wider than its window`);
   const box = Array.from(host.querySelectorAll<HTMLElement>(".channel-composer")).at(-1);

@@ -1356,6 +1356,8 @@ input[type="search"]::-webkit-search-cancel-button {
 .message-attachments {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-end;
+  max-width: 100%;
   gap: 0.4rem;
   margin-top: 0.55rem;
 }
@@ -1394,11 +1396,14 @@ input[type="search"]::-webkit-search-cancel-button {
 }
 .message-attachment-caption > span { flex: 1; }
 .message-attachment-caption > svg, .message-attachment-caption > small { flex-shrink: 0; }
-.message-attachment-image { width: min(20rem, 100%); max-width: 20rem; padding: 0; overflow: hidden; }
-.message-attachment-image .message-attachment-caption { padding: 0.45rem 0.65rem; }
-.message-image-preview { display: grid; place-items: center; min-height: 6rem; height: 11.25rem; background: var(--surface-1); }
-.message-image-preview img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
-.message-attachments { max-width: 100%; }
+/* A picture is shown as it is, at its own shape. Its name is in the tooltip and for a screen reader. */
+.message-attachment-image { position: relative; display: block; min-width: 0; max-width: min(24rem, 100%); padding: 0; overflow: hidden; border: 0; background: none; cursor: zoom-in; }
+.message-attachment-image::after { position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 12%, transparent); content: ""; }
+.message-image-preview { display: grid; place-items: center; }
+.message-image-preview:not(:has(img)) { width: 15rem; max-width: 100%; height: 12rem; background: var(--surface-1); }
+/* A whole page or a banner would be a sliver at its own shape, so its beginning is shown. An icon stays at its own size. */
+.message-image-preview img { display: block; min-width: 5rem; max-width: 100%; min-height: 3rem; max-height: 12rem; object-fit: cover; object-position: left top; }
+.message-image-preview img[data-small] { min-width: 3rem; background: var(--surface-1); object-fit: none; object-position: center; }
 .app-update-control { display: flex; flex-direction: column; align-items: center; gap: 0.6rem; min-width: 0; max-width: 100%; }
 .app-update-control p { font-size: var(--text-xs); color: var(--text-muted); max-width: 28rem; overflow-wrap: anywhere; margin: 0; }
 .app-update-control p:empty { display: none; }
