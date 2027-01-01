@@ -180,6 +180,7 @@ import {
   dictationWords,
   maybeRecord,
   type LogNote,
+  safeFileName,
 } from "@capsule/shared";
 import { PROJECT_ICON_EXTENSIONS, readBoundedFile, readAgentProcesses } from "@capsule/filesystem";
 import { loadOrCreateTlsIdentity, phonePortFile, phoneSessionFile, relaySecretFile, startLocalAccess, startRemoteServer, type RemoteServerHandle } from "@capsule/remote";
@@ -1530,17 +1531,7 @@ const shareContext: ShareContext = {
   remote: () => remoteAccess.handle,
   call: (channel, args) => forwardToHandler(channel, args),
   changed: () => send(IPC_EVENTS.state, { command: "remote-updated" }),
-  saveDialog: async (defaultName) => {
-    const win = desktopWindow.current ?? BrowserWindow.getFocusedWindow();
-    const options: Electron.SaveDialogOptions = {
-      title: "Export conversation",
-      defaultPath: path.join(app.getPath("documents"), defaultName),
-      buttonLabel: "Export",
-      filters: [{ name: "Markdown", extensions: ["md"] }],
-    };
-    const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
-    return result.canceled ? undefined : result.filePath;
-  },
+  saveDialog: (defaultName) => pickSavePath(defaultName, { title: "Export conversation", buttonLabel: "Export", filters: [{ name: "Markdown", extensions: ["md"] }] }),
 };
 
 /*
@@ -1697,6 +1688,16 @@ async function pickPaths(options: Electron.OpenDialogOptions): Promise<string[]>
   const picked = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
   return picked.canceled ? [] : picked.filePaths;
 }
+
+/** Asks where a new file goes, starting in Documents. */
+async function pickSavePath(name: string, options: Electron.SaveDialogOptions): Promise<string | undefined> {
+  const window = desktopWindow.current ?? BrowserWindow.getFocusedWindow();
+  const asked = { defaultPath: path.join(app.getPath("documents"), name), ...options };
+  const result = window ? await dialog.showSaveDialog(window, asked) : await dialog.showSaveDialog(asked);
+  return result.canceled ? undefined : result.filePath;
+}
+
+const CONVERSATION_FILES = [{ name: "Capsule conversation", extensions: ["capsule"] }];
 
 /** The project's folder to start in, or nothing: macOS then opens the last one used. */
 function startingIn(projectId: unknown): { defaultPath?: string } {
@@ -2707,6 +2708,17 @@ function registerIpc(): void {
     const value = input && typeof input === "object" ? input as { projectId?: unknown; agent?: unknown; nativeSessionId?: unknown } : {};
     if (!isImportAgentId(value.agent)) throw new Error("Choose an agent Capsule can import from.");
     return requireEngine().importSession({ projectId: id(value.projectId, channel, 0), agent: value.agent, nativeSessionId: str(value.nativeSessionId, channel, 0) });
+  });
+  handleArgs(IPC_CHANNELS.saveConversation, [id], async (sessionId: string) => {
+    const session = requireEngine().repos.getSession(sessionId);
+    if (!session) throw new Error("That conversation no longer exists.");
+    const name = `${safeFileName(session.title).slice(0, 80) || "Conversation"}.capsule`;
+    const file = await pickSavePath(name, { title: "Continue on another computer", buttonLabel: "Save", filters: CONVERSATION_FILES });
+    return file && { name: path.basename(file), ...await requireEngine().saveConversation(sessionId, file) };
+  });
+  handleArgs(IPC_CHANNELS.openConversation, [id], async (projectId: string) => {
+    const [file] = await pickPaths({ title: "Open a conversation from another computer", buttonLabel: "Open", properties: ["openFile"], filters: CONVERSATION_FILES });
+    return file && requireEngine().openConversation(projectId, file);
   });
   handleArgs(IPC_CHANNELS.getSideChat, [id], (sessionId: string) => requireEngine().getSideChat(sessionId));
   handleArgs(IPC_CHANNELS.startSideChat, [id], (sessionId: string) => requireEngine().startSideChat(sessionId));

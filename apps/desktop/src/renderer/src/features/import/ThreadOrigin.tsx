@@ -35,6 +35,9 @@ export function ThreadOrigin({ session }: { session: Session }) {
     const channel = channels?.find((view) => view.channel.id === origin.channelId)?.channel;
     return <Note lead={<>Works in {channel ? <button type="button" className="link-button" onClick={() => open(channel.id)}>#{channel.name}</button> : "a channel that no longer exists"}</>}>{channel ? <span>It starts a turn when you or another agent names it there.</span> : null}</Note>;
   }
+  if (origin.kind === "computer") {
+    return <Note lead="From another computer"><span>{session.worktreeBranch ? "It works in its own worktree. " : ""}Your next message starts a fresh agent session that is given this transcript as context. What the agent did in earlier turns stays with the original.</span></Note>;
+  }
   const source = sessions.find((item) => item.id === origin.sessionId);
   const from = source ? <button type="button" className="link-button" onClick={() => { setProjectId(source.projectId, source.id); setView("chat"); }}>{source.title}</button> : "a conversation that no longer exists";
   if (origin.kind === "task") return <Note lead={<>Created by {from}</>}><span>An agent in that conversation put this task on the board with its task tools.</span></Note>;

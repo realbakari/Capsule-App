@@ -165,6 +165,7 @@ export function buildSessionActionMenuItems(state: {
         }]
       : []),
     ...(state.handoff ? [{ id: "handoff" as const, label: "Hand off to a new conversation…", icon: "message" as const, separatorBefore: true }] : []),
+    ...(state.desktop ? [{ id: "elsewhere" as const, label: "Continue on another computer…", icon: "external" as const, separatorBefore: !state.handoff }] : []),
     { id: "archive", label: "Archive", icon: "archive", separatorBefore: true },
     { id: "delete", label: "Delete", icon: "trash", destructive: true },
   ];

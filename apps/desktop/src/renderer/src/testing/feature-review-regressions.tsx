@@ -41,6 +41,7 @@ export async function runFeatureReviewRegressions(host: HTMLElement) {
       automationsUpdate: async (input: AutomationUpdateInput) => { calls.push(`update:${JSON.stringify(input)}`); },
       automationsRemove: async (input: { key: string }) => { calls.push(`remove:${input.key}`); },
       configOpenFile: async () => undefined,
+      openConversation: async (id: string) => { calls.push(`file:${id}`); if (calls.filter((call) => call === "file:p").length === 1) throw new Error("This conversation worked in another repository."); return { id: "carried" }; },
       listImportableSessions: async () => { calls.push("list"); if (calls.filter((call) => call === "list").length === 1) throw new Error("Permission denied reading ~/.codex"); return { sessions: [], sources: [] }; },
     },
     approvals: [approval("a1", "s1"), approval("a2", "s2"), approval("a3", "s1")],
@@ -230,6 +231,10 @@ export async function runFeatureReviewRegressions(host: HTMLElement) {
     await until(() => document.querySelector(".import-dialog")?.textContent?.includes("Could not read agent history: Permission denied"), "An import listing error reads as an empty history");
     button(document.querySelector(".import-dialog")!, "Retry")!.click();
     await until(() => document.querySelector(".import-dialog")?.textContent?.includes("No Claude Code or Codex sessions ran in this folder."), "Retry does not read the history again");
+    button(document.querySelector(".import-dialog")!, "From a file…")!.click();
+    await until(() => document.querySelector(".import-error")?.textContent?.includes("worked in another repository"), "A file that does not belong here is refused without a word");
+    button(document.querySelector(".import-dialog")!, "From a file…")!.click();
+    await until(() => calls.includes("open:p:carried") && !document.querySelector(".import-dialog"), "A conversation from a file did not open");
     console.log("Feature review regressions passed");
   } finally {
     root.unmount();

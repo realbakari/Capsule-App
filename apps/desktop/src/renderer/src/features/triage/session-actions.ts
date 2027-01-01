@@ -73,6 +73,18 @@ export function useSessionActions() {
     }
   }
 
+  async function takeElsewhere(session: Session) {
+    try {
+      const saved = await api.saveConversation(session.id);
+      if (!saved) return;
+      const talkOnly = saved.work ? "" : " Its folder is not a Git repository, so only the conversation is in the file.";
+      const missing = saved.missing ? ` ${saved.missing === 1 ? "1 file sent in it is" : `${saved.missing} files sent in it are`} no longer on this computer and not included.` : "";
+      toasts.show({ key: "elsewhere", tone: "success", title: `Saved ${saved.name}`, detail: `On the other computer, open this project’s menu, choose Import sessions, then From a file.${talkOnly}${missing}` });
+    } catch (error) {
+      toasts.show({ key: "elsewhere", tone: "error", title: "Could not save the conversation", detail: formatUserError(error) });
+    }
+  }
+
   /** Runs an action; returns "rename" when the caller should start editing. */
   function run(session: Session, action: string): "rename" | undefined {
     const folder = folderOf(session);
@@ -95,6 +107,7 @@ export function useSessionActions() {
       case "export-markdown": share.openExport(session.id); break;
       case "share-link": share.openShare(session.id); break;
       case "apply-to-local": if (session.id === sessionId) applyToLocal.apply(); break;
+      case "elsewhere": void takeElsewhere(session); break;
       case "handoff": handoff.openHandoff(session.id); break;
       case "archive": void archiveSession(session.id); break;
       case "restore": void restoreSession(session.id); break;

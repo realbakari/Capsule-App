@@ -58,6 +58,11 @@ export type ThreadOrigin =
     channelId: string;
   }
   | {
+    kind: "computer";
+    /** The file that carried it here from another computer. Opening the same one again leads to this thread. */
+    fileId: string;
+  }
+  | {
     kind: "review";
     /** The conversation whose changes this one was asked to look at. */
     sessionId: string;

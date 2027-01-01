@@ -694,6 +694,17 @@ each route resumes is in
   once. A direct agent's messages are all saved, repeats included.
 - Listing sessions to import is a write channel, because it shows prompts that are
   not in Capsule yet.
+- **A conversation carried to another computer is a file** (`conversation-file.ts`
+  and `carried-work.ts`): gzipped JSON with the messages, the files sent with
+  them and a Git bundle of what no remote is known to have. There is no account or
+  server between two computers to keep it on. The runs stay behind, because their
+  checkpoints are refs in the other repository.
+  - Opening one is treated as opening a stranger's work: it takes no permission,
+    path or id from the file, runs no hook, and copies none of the person's private
+    files into the worktree. At most 200 MB goes in.
+  - Both channels open a file dialog, so they are never offered to a paired device.
+  - Opening the same file twice leads to the same conversation, by the id in
+    `origin`.
 - A handoff links the two conversations through their `origin`.
 - **An export names attachments and never includes their contents or paths.** Tool
   activity and changed files are left out until the person ticks them.

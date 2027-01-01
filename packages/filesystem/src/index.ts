@@ -100,6 +100,7 @@ export { detectSourceControlTools } from "./tooling.js";
 export { listLocalServers } from "./ports.js";
 export { readAgentProcesses } from "./process-tree.js";
 export { readProjectFile } from "./project-file.js";
+export { packWork, unpackWork, type CarriedWork } from "./carried-work.js";
 export { createWorktree, listWorktreeBases, rebaseFreshWorktree, removeWorktree, restoreWorktree, setAsideWorktree } from "./worktrees.js";
 export { readRemovalState, type MoveToTrash } from "./worktree-removal.js";
 export { restorePausedWorktree, savePausedWorktree } from "./pause-snapshot.js";

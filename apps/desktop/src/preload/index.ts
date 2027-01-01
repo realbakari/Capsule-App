@@ -94,6 +94,10 @@ const api = {
   forkBranches: (sessionId: string): Promise<import("@capsule/shared").ForkBranchGroup[]> => ipcRenderer.invoke(IPC_CHANNELS.forkBranches, sessionId),
   listImportableSessions: (projectId: string): Promise<import("@capsule/shared").ImportListing> => ipcRenderer.invoke(IPC_CHANNELS.listImportableSessions, projectId),
   importSession: (input: import("@capsule/shared").ImportSessionInput): Promise<import("@capsule/shared").Session> => ipcRenderer.invoke(IPC_CHANNELS.importSession, input),
+  /** Asks where to keep the file. Nothing when the person chose no place. */
+  saveConversation: (sessionId: string): Promise<{ name: string; missing: number; work: boolean } | undefined> => ipcRenderer.invoke(IPC_CHANNELS.saveConversation, sessionId),
+  /** Asks for the file. Nothing when the person chose none. */
+  openConversation: (projectId: string): Promise<import("@capsule/shared").Session | undefined> => ipcRenderer.invoke(IPC_CHANNELS.openConversation, projectId),
   suggestProjects: (): Promise<import("@capsule/shared").SuggestedProject[]> => ipcRenderer.invoke(IPC_CHANNELS.suggestProjects),
   getSideChat: (sessionId: string): Promise<import("@capsule/shared").Session | undefined> => ipcRenderer.invoke(IPC_CHANNELS.getSideChat, sessionId),
   startSideChat: (sessionId: string): Promise<import("@capsule/shared").Session> => ipcRenderer.invoke(IPC_CHANNELS.startSideChat, sessionId),

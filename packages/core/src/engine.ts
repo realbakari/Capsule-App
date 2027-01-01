@@ -20,6 +20,7 @@ import { AgentTasks, type AgentTaskResult } from "./agent-tasks.js";
 import { Branching, carryOverFor, carriedCount, transcriptContext } from "./branching.js";
 import { HistoryImport } from "./history-import.js";
 import { recentSessionSightings, repositoryRoot, suggestProjects, SUGGESTION_WINDOW_DAYS } from "./project-suggestions.js";
+import { ConversationFiles } from "./conversation-file.js";
 import { Handoff } from "./handoff.js";
 import { ProjectMemory, type ToolResult } from "./project-memory.js";
 import { SecondOpinion } from "./second-opinion.js";
@@ -861,6 +862,7 @@ export class CapsuleEngine {
   private readonly branching: Branching;
   private readonly historyImport: HistoryImport;
   private readonly handoff: Handoff;
+  private readonly conversationFiles: ConversationFiles;
   private readonly pauses: ThreadPauses;
   private readonly backgroundWork: BackgroundWork;
   private readonly toolPictures: ToolPictures;
@@ -954,6 +956,18 @@ export class CapsuleEngine {
       requireProject: (id) => this.requireProject(id),
       route: (agent) => this.usingMock ? "mock" : this.useDirectMode(agent) ? "direct" : "gateway",
       permissionProfile: (project) => this.outsidePermission(project),
+      emit: emitState,
+      log: (message) => this.log(message),
+    });
+    this.conversationFiles = new ConversationFiles({
+      repos: this.repos,
+      assertWorkAllowed: () => this.assertWorkAllowed(),
+      requireProject: (id) => this.requireProject(id),
+      working: (id) => this.sessionBusy(id),
+      permissionProfile: (project) => this.outsidePermission(project),
+      branchPrefix: (project) => this.branchPrefixFor(project),
+      worktreeFolder: (projectId, sessionId) => path.join(worktreesDirectory(this.settings.worktreesDirectory, this.options.userDataDir), projectId, sessionId),
+      attachmentsFolder: path.join(this.options.userDataDir, "attachments"),
       emit: emitState,
       log: (message) => this.log(message),
     });
@@ -7545,6 +7559,15 @@ export class CapsuleEngine {
 
   importSession(input: ImportSessionInput): Promise<Session> {
     return this.historyImport.import(input);
+  }
+
+  /** A conversation and its work in one file, to go on with on another computer. */
+  saveConversation(sessionId: string, file: string): Promise<{ missing: number; work: boolean }> {
+    return this.conversationFiles.save(sessionId, file);
+  }
+
+  openConversation(projectId: string, file: string): Promise<Session> {
+    return this.conversationFiles.open(projectId, file);
   }
 
   /*

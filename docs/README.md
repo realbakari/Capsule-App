@@ -61,6 +61,7 @@
 
 - [iPhone and iPad](./user/mobile-app.md)
 - [Another browser](./user/reading-from-another-device.md)
+- [Another computer](./user/another-computer.md)
 - [The capsule command](./user/terminal.md)
 
 **Reference**

@@ -223,6 +223,8 @@ export const IPC_CHANNELS = {
   /* First run: folders with recent sessions in the agents' own histories. Local only; a write scope because it names host folders. */
   suggestProjects: "capsule:suggestProjects",
   importSession: "capsule:importSession",
+  saveConversation: "capsule:saveConversation",
+  openConversation: "capsule:openConversation",
   getSideChat: "capsule:getSideChat",
   startSideChat: "capsule:startSideChat",
   endSideChat: "capsule:endSideChat",

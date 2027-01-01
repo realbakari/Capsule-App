@@ -20,6 +20,8 @@
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
 }
+/* A sentence needs no frame of its own. */
+.import-list:not(:has(.import-row)) { display: grid; align-items: center; border-color: transparent; }
 .import-row { display: flex; align-items: center; gap: 0.65rem; padding: 0.55rem 0.7rem; }
 .import-row + .import-row { border-top: 1px solid var(--border-color); }
 .import-row:hover { background: var(--bg-hover); }
@@ -28,9 +30,10 @@
 .import-row-meta { color: var(--text-muted); font-size: var(--text-sm); }
 .import-row .chip { flex-shrink: 0; }
 .import-empty { margin: 0; padding: 1.5rem 1rem; color: var(--text-muted); font-size: var(--text-sm); text-align: center; }
-.import-note { margin: 0.6rem 0 0; color: var(--text-muted); font-size: var(--text-sm); }
+.dialog .import-note { margin: 0.6rem 0 0; color: var(--text-muted); font-size: var(--text-sm); }
 .import-error, .dialog p.import-error { margin: 0.6rem 0 0; color: var(--red); font-size: var(--text-sm); }
 .import-dialog .actions { margin-top: 1rem; }
+.import-dialog .import-file { margin-right: auto; }
 
 .thread-origin {
   display: flex;

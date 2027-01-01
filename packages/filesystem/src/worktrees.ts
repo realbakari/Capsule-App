@@ -403,8 +403,8 @@ export async function setAsideWorktree(repository: string, destination: string, 
   });
 }
 
-/** Put a set-aside worktree back on its branch, with its saved files. Safe to repeat. */
-export async function restoreWorktree(repository: string, destination: string, branch: string, ref: string): Promise<WorktreeResult> {
+/** Put a set-aside worktree back on its branch, with its saved files. Safe to repeat. No hook runs on a stranger's. */
+export async function restoreWorktree(repository: string, destination: string, branch: string, ref: string, options: Pick<WorktreeOptions, "stranger"> = {}): Promise<WorktreeResult> {
   return inRepository(repository, async () => {
     const saved = await hasCheckpoint(repository, ref);
     const inPlace = fs.existsSync(destination) && fs.readdirSync(destination).length > 0;
@@ -419,7 +419,7 @@ export async function restoreWorktree(repository: string, destination: string, b
     } else {
       await git(repository, ["worktree", "prune"]);
       fs.mkdirSync(path.dirname(destination), { recursive: true });
-      const added = await addWorktree(repository, [destination, branch], destination, branch);
+      const added = await addWorktree(repository, [destination, branch], destination, branch, options.stranger);
       if (!added.ok) return { ok: false, detail: added.detail || "Could not recreate the worktree." };
       await fillSubmodules(await repositoryRoot(repository), destination);
     }

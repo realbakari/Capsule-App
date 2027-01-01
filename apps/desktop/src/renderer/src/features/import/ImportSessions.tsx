@@ -8,7 +8,8 @@ import { AgentGlyph } from "../shell/AgentGlyph";
 import "./import.css";
 
 /*
- * Import from the agents' own histories. One provider owns the dialog and a
+ * Import from the agents' own histories, or from a file another computer saved
+ * (packages/core/src/conversation-file.ts). One provider owns the dialog and a
  * per-project listing, so the project menu and the command palette open the
  * same thing.
  */
@@ -93,6 +94,21 @@ function ImportDialog({ projectId, read, onReload, onClose }: {
     onClose();
   };
 
+  const openFile = async () => {
+    setBusy("file");
+    setError(undefined);
+    try {
+      const opened = await api.openConversation(projectId);
+      if (!opened) return;
+      await refresh();
+      open(opened.id);
+    } catch (reason) {
+      setError(formatUserError(reason));
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
   const importOne = async (session: ImportableSession) => {
     if (session.importedAs) { open(session.importedAs); return; }
     const key = `${session.agent}:${session.nativeSessionId}`;
@@ -162,6 +178,7 @@ function ImportDialog({ projectId, read, onReload, onClose }: {
         <p className="import-note">Other agents keep no documented history on disk, so their sessions cannot be imported.</p>
         {error && <p role="alert" className="import-error">{error}</p>}
         <div className="actions">
+          <button type="button" className="ghost import-file" title="A conversation saved with Continue on another computer" disabled={busy !== undefined} onClick={() => void openFile()}>{busy === "file" ? "Opening…" : "From a file…"}</button>
           <button className="ghost" data-cancel onClick={onClose}>Close</button>
         </div>
       </div>
