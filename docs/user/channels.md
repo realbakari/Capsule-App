@@ -61,7 +61,7 @@ Choose **Pin** in a message's actions to keep it at hand. **Pinned** at the top 
 
 ## Stop
 
-**Stop** ends every turn that is running in the channel, and what was waiting does not start. The thread of each message says whose work was cut off. **Continue** starts that work again. To do something else instead, write it.
+**Stop** ends every turn that is running in the channel, and what was waiting does not start. A private turn in an agent's own conversation keeps running, unless a message from the channel joined it (a turn cannot be stopped by half). The thread of each message says whose work was cut off. **Continue** starts that work again. To do something else instead, write it.
 
 After 20 turns that agents started for each other, the channel waits for you. Choose **Continue**, or write a message, to go on.
 

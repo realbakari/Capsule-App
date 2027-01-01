@@ -2979,6 +2979,13 @@ export class CapsuleEngine {
 
   private boardHost(): import("./channels.js").ChannelHost {
     const waiting = (sessionId: string) => this.followUps.get(sessionId).queue.find((item) => readWake(item.content));
+    const steeredWakes = (sessionId: string, runId: string) => this.repos.listMessages(sessionId)
+      .filter((message) => message.kind === "steer" && message.runId === runId && readWake(message.content))
+      .map((message) => message.content);
+    const hasChannelWork = (sessionId: string, run: Pick<Run, "id" | "prompt">) =>
+      isChannelTurn(run.prompt)
+      || steeredWakes(sessionId, run.id).length > 0
+      || this.readPendingSteers(sessionId).some((item) => item.runId === run.id && Boolean(readWake(item.content)));
     const canSteer = (sessionId: string, followUps = this.settings.followUpBehavior) => {
       if (this.usingMock || followUps !== "steer") return false;
       const session = this.repos.getSession(sessionId);
@@ -3039,7 +3046,7 @@ export class CapsuleEngine {
       send: (sessionId, content) => this.sendMessage({ sessionId, content }),
       stopTurn: async (sessionId, channelOnly) => {
         for (const run of this.repos.listRunOutlines(sessionId)) {
-          if (ACTIVE_RUN_STATUSES.has(run.status) && (!channelOnly || isChannelTurn(run.prompt))) await this.stopRun(run.id);
+          if (ACTIVE_RUN_STATUSES.has(run.status) && (!channelOnly || hasChannelWork(sessionId, run))) await this.stopRun(run.id);
         }
       },
       queueWake: (sessionId, content, release) => {
@@ -3078,14 +3085,12 @@ export class CapsuleEngine {
           if (!this.stopped) this.savePendingSteers(sessionId, this.readPendingSteers(sessionId).filter((item) => item.id !== entry.id));
         }
       },
-      steeredWakes: (sessionId, runId) => this.repos.listMessages(sessionId)
-        .filter((message) => message.kind === "steer" && message.runId === runId && readWake(message.content))
-        .map((message) => message.content),
+      steeredWakes,
       activeSteerSeqs: (sessionId) => {
         const runId = this.speakingRun(sessionId)?.id;
         const texts = [
           ...this.readPendingSteers(sessionId).map((item) => item.content),
-          ...(runId ? this.repos.listMessages(sessionId).filter((m) => m.kind === "steer" && m.runId === runId && readWake(m.content)).map((m) => m.content) : []),
+          ...(runId ? steeredWakes(sessionId, runId) : []),
         ];
         return texts.flatMap(wakeMessageSeqs);
       },

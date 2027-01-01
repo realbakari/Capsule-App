@@ -428,6 +428,38 @@ describe("channels mid-turn steer", { timeout: 60_000 }, () => {
     expect(f.thread(tag2.seq)[1]).toMatchObject({ from: "claude", text: "Release notes are ready." });
   });
 
+  it.each(["stop", "archive"] as const)("ends a private turn that a channel message joined on %s, and leaves one that none joined", async (type) => {
+    const f = await openDirect();
+    const joined = f.attachBusy(f.claude, "Tidy my notes");
+    const alone = f.attachBusy(f.codex, "Tidy my notes");
+    await f.say("@claude check launch copy");
+    expect(joined.taken).toHaveLength(1);
+    joined.markRead();
+    const stopped = vi.spyOn(f.engine, "stopRun").mockImplementation(async (id) => f.engine.getRun(id)!);
+    await f.engine.updateChannel(f.channelId, { type });
+    expect(stopped.mock.calls.flat()).toEqual([joined.run.id]);
+    await joined.finish("cancelled");
+    await alone.finish();
+  });
+
+  it("ends a private turn while a channel message is still being delivered to it on stop", async () => {
+    const f = await openDirect();
+    let release!: () => void;
+    const joining = f.attachBusy(f.claude, "Tidy my notes", {
+      steerImpl: async () => new Promise<void>((yes) => { release = yes; }),
+    });
+    const alone = f.attachBusy(f.codex, "Tidy my notes");
+    const posting = f.say("@claude check launch copy");
+    await vi.waitFor(() => expect(release).toBeTruthy());
+    const stopped = vi.spyOn(f.engine, "stopRun").mockImplementation(async (id) => f.engine.getRun(id)!);
+    const stopping = f.engine.updateChannel(f.channelId, { type: "stop" });
+    await vi.waitFor(() => expect(stopped.mock.calls.flat()).toEqual([joining.run.id]));
+    release();
+    await Promise.all([posting, stopping]);
+    await joining.finish("cancelled");
+    await alone.finish();
+  });
+
   it("survives restart with A running, B queued by an agent, and C joined by the person (both unread and read, auto-continue off and on)", async () => {
     // Part 1: C is READ before quit (not in UNREAD_STEERS), still unanswered.
     const f1 = await openDirect();
