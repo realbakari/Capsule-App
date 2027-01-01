@@ -26,6 +26,10 @@ struct ChannelTests {
         #expect(to("@all begin") == ["claude", "codex", "codex-2"])
         #expect(to("me@claude.dev and @claude/sdk") == [])
         #expect(to("请@claude看看") == ["claude"])
+        #expect(to("`@codex` said so, and so does https://example.test/?u=@codex") == [])
+        #expect(to("```\n@codex\n```\n> @codex\n@claude, read it") == ["claude"])
+        #expect(to("```\nnever closed\n@claude") == ["claude"])
+        #expect(to("@codex/@claude look") == ["codex", "claude"])
         #expect(to("go on", [.sample(1, from: "you", "@codex do it"), .sample(2, from: "capsule", "Stopped")]) == ["codex"])
         #expect(to("go on", [.sample(1, from: "you", "@codex do it"), .sample(2, from: "claude", "I did")]) == ["claude"])
     }

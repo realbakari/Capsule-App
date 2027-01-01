@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { CHANNEL_MEMBER_MAX, channelRecipients, messagePreview, TEAM_MESSAGE_LIMIT, type Channel, type TeamMember, type TeamMessage } from "@capsule/shared";
+import { CHANNEL_MEMBER_MAX, channelRecipients, messagePreview, spokenText, TEAM_MESSAGE_LIMIT, type Channel, type TeamMember, type TeamMessage } from "@capsule/shared";
 import { KeptMap } from "../../lib/kept-map";
 import { useWorkspace } from "../../lib/workspace";
 import { ArrowUpIcon, ListTodoIcon, UsersIcon } from "../shell/icons";
@@ -67,7 +67,7 @@ export function ChannelComposer({ channel, thread, onSent }: { channel: Channel;
     : to.length ? `Starts ${list.format(to)}`
     : text.trim() ? "Starts no one" : root ? "" : "Name an agent with @ to start it";
   /* Someone named who could join: naming them does nothing until they have. */
-  const named = new Set(Array.from(text.matchAll(NAMED), (match) => match[1]!.toLowerCase()));
+  const named = new Set(Array.from(spokenText(text).matchAll(NAMED), (match) => match[1]!.toLowerCase()));
   const absent = choices.length || channel.members.length >= CHANNEL_MEMBER_MAX ? undefined : ableToJoin(harnesses, status?.kind === "mock").find((agent) => named.has(agent.id) && !channel.members.some((member) => member.name === agent.id));
   const next = useNextMember(channel.members), projectId = channel.members[0]?.projectId ?? next?.projectId;
   const ask = !absent && text.trim() && !to.length && !choices.length ? likelyMember(text, channel.members, projectOf) : undefined;

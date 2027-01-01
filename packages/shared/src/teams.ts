@@ -129,12 +129,18 @@ export function memberName(harnessId: string, taken: readonly string[]): string 
   }
 }
 
+/**
+ * A message without what it only shows: code, quoted lines and links. A code block that is never closed is
+ * kept, or it would hide every name after it. `ChannelNaming.shown` on the iPhone must match.
+ */
+export const spokenText = (text: string): string => text.replace(/```[\s\S]*?```|(`+)[^`\n]+\1|^[ \t]*>.*$|\bhttps?:\/\/\S+/gimu, " ");
+
 /** Who a message is for. `@all` is every member but its author; `@you` asks the person. */
 export function readMentions(text: string, members: readonly Pick<TeamMember, "name">[], from: string): string[] {
   const names = new Set(members.map((member) => member.name));
   const found = new Set<string>();
-  // Not inside an email address or a package name such as @scope/thing.
-  for (const match of text.matchAll(/(?<![\w@/.])@([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)(?![\w/-])/giu)) {
+  // Not inside an email address or a package name such as @scope/thing. In @one/@two both are named.
+  for (const match of spokenText(text).matchAll(/(?<![\w@.]|(?<!@[\w-]+)\/)@([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)(?![\w-]|\/(?!@))/giu)) {
     const name = match[1]!.toLowerCase();
     if (name === "all") for (const member of names) found.add(member);
     else if (names.has(name) || name === "you") found.add(name);

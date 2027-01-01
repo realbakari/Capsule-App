@@ -22,6 +22,20 @@ describe("teams", () => {
     expect(readMentions("@claude noted", members, "claude")).toEqual([]);
   });
 
+  it("ignores names in code, quotes and links, keeps names after an unclosed code block, and splits paired mentions", () => {
+    expect(readMentions("Code check `@codex` and ``@claude``.", members, "you")).toEqual([]);
+    expect(readMentions("Ignore `@codex`, ask @claude.", members, "you")).toEqual(["claude"]);
+    expect(readMentions("Example:\n```\n@codex run this\n```\nDone.", members, "you")).toEqual([]);
+    expect(readMentions("```ts\n// @codex\n```\n@claude check this", members, "you")).toEqual(["claude"]);
+    expect(readMentions("```\nno closing fence\n@claude please check", members, "you")).toEqual(["claude"]);
+    expect(readMentions("a stray ` before @claude", members, "you")).toEqual(["claude"]);
+    expect(readMentions("> @codex said this\n> and @claude too", members, "you")).toEqual([]);
+    expect(readMentions("> @codex wrote\n@claude please review", members, "you")).toEqual(["claude"]);
+    expect(readMentions("See https://example.test/@codex and https://example.test/?u=@codex", members, "you")).toEqual([]);
+    expect(readMentions("See [profile](https://example.test/?u=@codex) and ask @claude", members, "you")).toEqual(["claude"]);
+    expect(readMentions("@codex/@claude look at this", members, "you")).toEqual(["codex", "claude"]);
+  });
+
   it("refuses a team that is too small, too large or names no agent", () => {
     const member = { harnessId: "claude" };
     expect(readStartTeam({ projectId: "p", goal: " Go ", members: [member, { harnessId: "codex", role: " Tests " }] })).toEqual({ projectId: "p", goal: "Go", members: [member, { harnessId: "codex", role: "Tests" }] });

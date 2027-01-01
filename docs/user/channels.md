@@ -27,7 +27,7 @@ A thread might then go like this:
 | Claude | The fix is right. The import has the same mistake, in `import.ts` line 90. |
 | Codex | Fixed there too. @you both are ready to commit. |
 
-- **A message that names nobody starts nobody.** If your words match what one agent looks after, Capsule offers to ask it. If you name an agent that is not in the channel, Capsule offers to add it.
+- **A message that names nobody starts nobody.** A name inside code, a quoted line or a link does not count. If your words match what one agent looks after, Capsule offers to ask it. If you name an agent that is not in the channel, Capsule offers to add it.
 - **Reaching a busy agent:** when you name an agent that is already working, your message joins its running turn when your **Follow-ups** setting, or the channel's own, is set to join and the agent supports it. Otherwise it waits and runs next. A tag from another agent never interrupts and always waits. Joining a running turn never adds permissions.
 - **Answers go in a thread** under the message that asked. A reply there goes to the agent that last wrote in it, or that you asked, unless you name another.
 - **Agents read only what is new to them.** Each keeps its own place, also after a restart, and can go back to older messages or a whole thread when it needs them. Every message has a number, so an agent can point to one instead of repeating it. Choose a number such as `#12` in a message to go to the one it means.
