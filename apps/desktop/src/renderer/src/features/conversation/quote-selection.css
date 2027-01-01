@@ -7,8 +7,9 @@
   left: var(--x);
   width: max-content;
   flex-wrap: wrap;
-  /* Centred on the words, and never past the window's edge. */
-  transform: translateX(clamp(0.5rem - var(--x), -50%, 100vw - 0.5rem - 100% - var(--x)));
+  /* Centred on the words and kept over the conversation. One too narrow for it lets it out to the left, where no web page can cover it. */
+  --right-most: calc(var(--to) - 0.5rem - 100% - var(--x));
+  transform: translateX(clamp(min(var(--from) + 0.5rem - var(--x), var(--right-most)), -50%, var(--right-most)));
   -webkit-app-region: no-drag;
   max-width: calc(100vw - 1rem);
   padding: 0.1875rem;

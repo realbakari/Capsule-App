@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-import { ChevronDownIcon } from "./icons";
+import { CheckIcon, ChevronDownIcon } from "./icons";
 import { floatingPlacement, originToward } from "../../lib/floating-placement";
 import { picksWithEnter } from "../../lib/held-keys";
 import { filterMenuOptions } from "../../lib/worktree-base";
@@ -199,7 +199,6 @@ export function MenuSelect({
                 tabIndex={-1}
                 aria-selected={item.id === value}
                 aria-disabled={Boolean(item.disabledReason)}
-                className={item.id === value ? "active" : ""}
                 onClick={() => {
                   if (item.disabledReason) return;
                   onChange(item.id);
@@ -212,6 +211,7 @@ export function MenuSelect({
                   <span className="menu-option-label">{item.label}</span>
                   {(item.disabledReason || item.detail) && <span className="menu-option-detail">{item.disabledReason ?? item.detail}</span>}
                 </span>
+                {item.id === value && <CheckIcon size={14} />}
               </button>
               </div>
             ))}

@@ -51,7 +51,8 @@ export function ComposerMenu({
           aria-selected={itemIndex === index}
           tabIndex={-1}
           className={itemIndex === index ? "active" : ""}
-          onMouseEnter={() => onHover(itemIndex)}
+          // A list that opens or scrolls under a resting pointer keeps the row the keys chose.
+          onMouseMove={() => onHover(itemIndex)}
           onMouseDown={(event) => {
             event.preventDefault();
           }}

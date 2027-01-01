@@ -1796,7 +1796,7 @@ input[type="search"]::-webkit-search-cancel-button {
   color: var(--text-faint);
   font-size: var(--text-2xs);
 }
-.suggest-menu button:hover,
+/* Only the row that Enter takes is shaded, and a moving pointer makes its row that one. */
 .suggest-menu button.active {
   background: var(--bg-hover);
 }
@@ -2071,10 +2071,8 @@ input[type="search"]::-webkit-search-cancel-button {
   color: var(--text);
   line-height: 1.3;
 }
-.menu-select-pop button:hover,
-.menu-select-pop button.active {
-  background: var(--bg-hover);
-}
+.menu-select-pop button:hover { background: var(--bg-hover); }
+.menu-select-pop .menu-option-text + svg { color: var(--text-muted); }
 .menu-option-group { padding: .5rem .5rem .3rem; color: var(--text-faint); font-size: var(--text-2xs); font-weight: 500; }
 .menu-select-pop button[aria-disabled="true"] { color: var(--text-muted); cursor: help; }
 .menu-select-pop button:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
@@ -6422,7 +6420,7 @@ body:has(> #root .palette-backdrop > [role="alertdialog"]) > :is(.header-popover
 .search-dialog .search-dialog-close { width: 1.75rem; height: 1.75rem; padding: .35rem; flex-shrink: 0; }
 .search-dialog-section { color: var(--text-faint); font-size: var(--text-2xs); font-weight: 500; padding: .6rem .6rem .3rem; }
 .search-dialog .search-dialog-item { min-height: 2.35rem; align-items: center; padding: .45rem .6rem; color: var(--text); transition: none; }
-.search-dialog .search-dialog-item.active, .search-dialog button:hover { background: var(--bg-hover); color: var(--text); }
+.search-dialog .search-dialog-item.active, .search-dialog button:not(.search-dialog-item):hover { background: var(--bg-hover); color: var(--text); }
 .search-dialog .search-dialog-item[aria-disabled="true"] { color: var(--text-muted); }
 .search-dialog-icon { display: grid; place-items: center; flex: 0 0 1rem; color: var(--text-muted); }
 .search-dialog-copy { display: grid; gap: .12rem; min-width: 0; flex: 1; }
@@ -9176,7 +9174,8 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
 
 /* The panel's one header row: what the surface is, then the panel's own controls. */
 .inspector-head { padding-left: 0.9rem; }
-.inspector-title { font-size: var(--text-ui); color: var(--text-muted); }
+/* Clear of the switcher's hover and focus shape. */
+.inspector-title { margin-left: 0.35rem; font-size: var(--text-ui); color: var(--text-muted); }
 .inspector-title > span:first-child { color: var(--text); font-weight: 500; }
 .inspector-head .panel-chrome-actions { margin-left: auto; }
 
@@ -9620,7 +9619,7 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
  * marked by its fill gets a line instead. Focus keeps its own thicker ring.
  */
 @media (forced-colors: active) {
-  :is(.thread-row, .project-row, .list-item, .settings-nav button, .icon-btn, .menu-select-pop button, .search-dialog-item, .panel-tree-item, .terminal-tab).active:not(:focus-visible),
+  :is(.thread-row, .project-row, .list-item, .settings-nav button, .icon-btn, .search-dialog-item, .panel-tree-item, .terminal-tab).active:not(:focus-visible),
   [data-highlighted="true"]:not(:focus-visible),
   [aria-selected="true"]:not(:focus-visible),
   button[aria-pressed="true"]:not(:focus-visible),

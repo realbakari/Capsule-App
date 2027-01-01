@@ -7,6 +7,9 @@ import { Sidebar } from "../features/shell/Sidebar";
 import { fileDrafts } from "../lib/file-drafts";
 import { ToastProvider, useToasts, type Toast } from "../lib/toasts";
 import type { UpdateCheck } from "@capsule/shared";
+import { ComposerMenu } from "../features/conversation/ComposerMenu";
+import { ActionMenu } from "../features/shell/ActionMenu";
+import { MenuSelect } from "../features/shell/MenuSelect";
 import { CopyButton } from "../features/conversation/CopyButton";
 import { assert, fill, settle, until } from "./control-harness";
 
@@ -78,6 +81,34 @@ export async function runInterfaceRegressions(host: HTMLElement, base: Record<st
     await until(() => closed === 1);
     assert(selected === "39", "Keyboard search selected the wrong row");
     document.documentElement.style.removeProperty("font-size");
+
+    // Nor do the composer's suggestions and a button's menu take the row they happen to open under.
+    const Menus = () => {
+      const [index, setIndex] = useState(0);
+      return <>
+        <ComposerMenu id="suggestions" index={index} onHover={setIndex} onPick={() => {}} items={[{ id: "new", label: "/new" }, { id: "side", label: "/side" }]} />
+        <ActionMenu keyboard items={[{ id: "copy", label: "Copy" }, { id: "delete", label: "Delete" }]} point={{ x: 0, y: 0 }} onClose={() => {}} onSelect={() => {}} />
+      </>;
+    };
+    root.render(<Menus />);
+    await until(() => document.querySelector("#suggestions-1") && document.querySelectorAll('[role="menuitem"]').length === 2);
+    const under = [document.querySelector("#suggestions-1")!, document.querySelectorAll('[role="menuitem"]')[1]!];
+    const chosen = () => [document.querySelector('#suggestions [aria-selected="true"]'), document.querySelector('[role="menuitem"][data-highlighted]')].map((row) => row?.textContent).join();
+    for (const row of under) row.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    await settle();
+    assert(chosen() === "/new,Copy", `A resting pointer chose ${chosen()}`);
+    for (const row of under) row.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+    await settle();
+    assert(chosen() === "/side,Delete", `A moving pointer chose ${chosen()}`);
+
+    // A menu of choices ticks the current one, so a pointed-at row is the only shaded one.
+    root.render(<MenuSelect ariaLabel="View" value="tag" options={[{ id: "recent", label: "Recent" }, { id: "tag", label: "By tag" }]} onChange={() => {}} />);
+    await until(() => document.querySelector(".menu-select-trigger"));
+    document.querySelector<HTMLButtonElement>(".menu-select-trigger")!.click();
+    await until(() => document.querySelectorAll('.menu-select-pop [role="option"]').length === 2);
+    const choices = Array.from(document.querySelectorAll<HTMLElement>('.menu-select-pop [role="option"]'));
+    assert(choices.map((option) => Boolean(option.querySelector("svg"))).join() === "false,true", "The current choice had no tick of its own");
+    assert(getComputedStyle(choices[1]!).backgroundColor === getComputedStyle(choices[0]!).backgroundColor, "The current choice is shaded like a pointed-at row");
 
     // A clipboard rejection must not claim success, and retry must remain usable.
     let writes = 0;

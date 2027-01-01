@@ -41,7 +41,7 @@ export function TurnMenu({ onAction, onContinue, reply, title = "Turn actions" }
         aria-label="Turn actions"
         aria-haspopup="menu"
         aria-expanded={Boolean(anchor)}
-        onClick={(event) => setAnchor(anchor ? undefined : { ...copyAnchor(event.currentTarget.getBoundingClientRect()), keyboard: event.detail === 0 })}
+        onClick={(event) => setAnchor(anchor ? undefined : { ...copyAnchor(event.currentTarget.getBoundingClientRect()), align: reply && "start", keyboard: event.detail === 0 })}
       >
         <MoreHorizontalIcon size={13} />
       </button>

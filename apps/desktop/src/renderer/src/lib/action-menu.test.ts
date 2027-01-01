@@ -49,7 +49,8 @@ describe("buildSessionActionMenuItems", () => {
     expect(ids()).toContain("copy-markdown");
     expect(ids()).not.toContain("export-markdown");
     expect(ids()).not.toContain("copy-link");
-    expect(buildSessionActionMenuItems({ pinned: false, desktop: true }).map((item) => item.id)).toContain("copy-link");
+    expect(buildSessionActionMenuItems({ pinned: false, desktop: true }).map((item) => item.id)).toEqual(expect.arrayContaining(["copy-link", "elsewhere"]));
+    expect(ids()).not.toContain("elsewhere");
     expect(ids({ exportOffered: true, shareOffered: true })).toEqual(expect.arrayContaining(["export-markdown", "copy-markdown", "share-link"]));
     expect(ids({ exportOffered: false, shareOffered: false })).toEqual(expect.arrayContaining(["copy-markdown"]));
     expect(ids({ exportOffered: false, shareOffered: false })).not.toContain("share-link");
@@ -159,6 +160,14 @@ describe("placeActionMenu", () => {
     });
     expect(placed.top).toBeLessThan(56);
     expect(placed.left + 200).toBeLessThanOrEqual(1280 - 8);
+  });
+
+  it("keeps a menu beside the thing its button acts on", () => {
+    const at = { menuWidth: 200, menuHeight: 180, viewportWidth: 1000, viewportHeight: 800, pointerX: 360, pointerY: 580 };
+    const anchor = { left: 360, top: 560, right: 384, bottom: 584 };
+    expect(placeActionMenu({ ...at, anchor }).left).toBe(184);
+    expect(placeActionMenu({ ...at, anchor: { ...anchor, align: "start" } }).left).toBe(360);
+    expect(placeActionMenu({ ...at, anchor: { ...anchor, left: 900, right: 924, align: "start" } }).left).toBe(792);
   });
 
   it("flips a pointer menu into the viewport near the bottom-right", () => {

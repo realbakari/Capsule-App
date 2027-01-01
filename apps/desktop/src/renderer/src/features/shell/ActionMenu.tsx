@@ -243,7 +243,8 @@ export function ActionMenu({
                 data-highlighted={highlighted ? "true" : undefined}
                 disabled={item.enabled === false}
                 title={item.title}
-                onMouseEnter={() => {
+                // Not on entering: a menu that opens under a resting pointer has not been pointed at.
+                onMouseMove={() => {
                   if (item.enabled !== false) setActiveId(item.id);
                 }}
                 onClick={() => activate(item.id)}

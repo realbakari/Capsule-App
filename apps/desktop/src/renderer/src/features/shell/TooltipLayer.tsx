@@ -7,6 +7,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
  * the element's `title` is held aside so the native tip does not appear too,
  * and it is put back as soon as the tooltip goes. A screen reader reads the
  * tooltip in its place, or only its key when the rest is the control's name.
+ * Words that are already there in full get no tip, so a title can be set on
+ * any text that may be cut short.
  *
  * A trailing shortcut in parentheses, such as "Toggle terminal (⌘J)", is drawn
  * as a key.
@@ -53,6 +55,9 @@ function quietTip(element: HTMLElement): void {
   else element.removeAttribute("aria-describedby");
 }
 
+/** Whether none of an element's text is cut. Inline text has no size of its own to tell by. */
+const shownWhole = (element: HTMLElement) => element.clientWidth > 0 && element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight;
+
 export function TooltipLayer() {
   const [tip, setTip] = useState<Tip>();
   const tipRef = useRef<HTMLDivElement>(null);
@@ -81,7 +86,7 @@ export function TooltipLayer() {
     };
     const show = (element: HTMLElement, immediate: boolean) => {
       const title = element.getAttribute("title");
-      if (!title?.trim()) return;
+      if (!title?.trim() || (title === element.textContent && shownWhole(element))) return;
       window.clearTimeout(timer.current);
       const warm = Date.now() - lastHidden.current < WARM_MS;
       pending.current = element;
@@ -107,8 +112,12 @@ export function TooltipLayer() {
     };
     const target = (event: Event) => (event.target instanceof Element ? event.target.closest<HTMLElement>("[title]") : null);
 
+    /* A page that changes under a resting pointer enters elements too, and nobody pointed at those. */
+    let rested = "";
+    const place = (event: PointerEvent) => `${event.clientX},${event.clientY}`;
+    const onMove = (event: PointerEvent) => { rested = place(event); };
     const onOver = (event: PointerEvent) => {
-      if (event.pointerType === "touch") return;
+      if (event.pointerType === "touch" || (event.isTrusted && place(event) === rested)) return;
       const element = target(event);
       if (element && element !== owner.current) show(element, false);
     };
@@ -131,9 +140,12 @@ export function TooltipLayer() {
     };
     const onKey = (event: KeyboardEvent) => {
       closed = ["Enter", " ", "Escape"].includes(event.key);
-      if (event.key === "Escape") hide();
+      // Typing elsewhere is done with the control, and the tip may be over what is being typed.
+      const element = owner.current ?? pending.current;
+      if (event.key === "Escape" || (element && !(event.target instanceof Node && element.contains(event.target)))) hide();
     };
 
+    document.addEventListener("pointermove", onMove, { passive: true });
     document.addEventListener("pointerover", onOver);
     document.addEventListener("pointerout", onOut);
     document.addEventListener("pointerdown", hide, true);
@@ -144,6 +156,7 @@ export function TooltipLayer() {
     window.addEventListener("blur", hide);
     return () => {
       hide();
+      document.removeEventListener("pointermove", onMove);
       document.removeEventListener("pointerover", onOver);
       document.removeEventListener("pointerout", onOut);
       document.removeEventListener("pointerdown", hide, true);

@@ -102,7 +102,7 @@ export function AddProjectPicker({
               <button
                 key={source.id}
                 className={`palette-source${sourceIndex === active ? " active" : ""}`}
-                onMouseEnter={() => setIndex(sourceIndex)}
+                onMouseMove={() => setIndex(sourceIndex)}
                 onClick={() => pick(source.id)}
               >
                 <span className="palette-source-icon">

@@ -53,6 +53,8 @@ export interface MenuAnchor {
   top: number;
   right: number;
   bottom: number;
+  /** A menu lines up with the right of its button. "start" is for a button on the left of what it acts on. */
+  align?: "start";
 }
 
 export function copyAnchor(rect: MenuAnchor): MenuAnchor {
@@ -285,7 +287,7 @@ export function placeActionMenu(input: {
   const maxLeft = Math.max(margin, input.viewportWidth - input.menuWidth - margin);
   const maxTop = Math.max(margin, input.viewportHeight - input.menuHeight - margin);
   if (input.anchor) {
-    let left = input.anchor.right - input.menuWidth;
+    let left = input.anchor.align === "start" ? input.anchor.left : input.anchor.right - input.menuWidth;
     let top = input.anchor.bottom + 4;
     if (top + input.menuHeight > input.viewportHeight - margin) {
       top = input.anchor.top - input.menuHeight - 4;

@@ -130,10 +130,10 @@ export function QuoteSelection({ scroller }: { scroller: RefObject<HTMLDivElemen
 
   if (!picked) return null;
   const close = () => { document.getSelection()?.removeAllRanges(); setNote(undefined); setPicked(undefined); };
-  /* Over the words, or under them where the title bar would be. The style keeps it inside the window at any width. */
+  /* Over the words, or under them where the title bar would be. The style keeps it between the conversation's sides. */
   const box = scroller.current?.getBoundingClientRect();
   const top = !box || picked.top - ABOVE >= box.top ? picked.top - ABOVE : Math.min(picked.bottom + 8, box.bottom - ABOVE);
-  const place = { top, "--x": `${picked.left}px` } as CSSProperties;
+  const place = { top, "--x": `${picked.left}px`, "--from": `${box?.left ?? 0}px`, "--to": `${box?.right ?? window.innerWidth}px` } as CSSProperties;
 
   const comment = quotePart(picked.quote, note?.trim());
   if (note !== undefined) return <form className="quote-selection quote-selection-note" style={place}
