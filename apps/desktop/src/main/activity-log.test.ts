@@ -41,8 +41,18 @@ it("follows an update from found to restarted, without its progress", () => {
 it("tells when a device is paired or removed, and names what did not work in words", () => {
   const { activity, said } = log();
   const phone = { id: "d1", label: "iPhone" };
-  activity.devices({ reach: "off" }); activity.devices({ reach: "lan", devices: [] });
-  activity.devices({ reach: "lan", devices: [phone] }); activity.devices({ reach: "lan", devices: [phone] }); activity.devices({ reach: "off", devices: [] });
+  activity.devices({ reach: "off" }); activity.devices({ reach: "network", devices: [] });
+  activity.devices({ reach: "network", devices: [phone] }); activity.devices({ reach: "network", devices: [phone] }); activity.devices({ reach: "off", devices: [] });
   activity.refused("capsule:gitCreatePullRequest", new Error("No remote."));
-  expect(said()).toEqual(["Other devices can connect (lan)", "iPhone was paired", "Other devices can no longer connect", "iPhone was removed", "Did not work: git create pull request (No remote.)"]);
+  expect(said()).toEqual(["Remote access turned on (This network)", "iPhone was paired", "Remote access turned off", "iPhone was removed", "Did not work: git create pull request (No remote.)"]);
+});
+
+it("keeps a paired device through a quit, and says nothing of it on the next start", () => {
+  const phone = { id: "d1", label: "iPhone" };
+  const { activity, said } = log();
+  activity.devices({ reach: "off" });
+  activity.devices({ reach: "network", devices: [phone] });
+  activity.devices({ reach: "off" });
+  activity.devices({ reach: "network", devices: [phone] });
+  expect(said()).toEqual(["Remote access turned on (This network)", "Remote access turned off", "Remote access turned on (This network)"]);
 });

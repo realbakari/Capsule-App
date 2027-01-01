@@ -1,4 +1,4 @@
-.activity-log { margin-top: 2rem; }
+.activity-log { margin: 2rem var(--settings-edge) 0; }
 .activity-log > header { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1rem; }
 .activity-log > header > div { flex: 1; min-width: 0; }
 .activity-log > header h3, .activity-log > header p { margin: 0; }

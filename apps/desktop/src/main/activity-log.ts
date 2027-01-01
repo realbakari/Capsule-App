@@ -1,6 +1,8 @@
-import { formatDuration, type ApprovalRequest, type LogNote, type Run, type UpdateCheck } from "@capsule/shared";
+import { formatDuration, type ApprovalRequest, type LogNote, type RemoteAccess, type Run, type UpdateCheck } from "@capsule/shared";
 
-interface Devices { reach?: string; devices?: ReadonlyArray<{ id: string; label: string }> }
+interface Devices { reach?: RemoteAccess; devices?: ReadonlyArray<{ id: string; label: string }> }
+/** As Settings names them. */
+const REACH: Record<RemoteAccess, string | undefined> = { off: undefined, loopback: "This computer", network: "This network" };
 const APPROVAL_ENDED = { approved_once: "Allowed once", approved_session: "Allowed for the conversation", denied: "Denied", cancelled: "Withdrawn" } as const;
 const TURN_ENDED: Partial<Record<Run["status"], { said: string; level?: LogNote["level"] }>> = {
   completed: { said: "finished" }, failed: { said: "failed", level: "error" }, cancelled: { said: "was stopped" },
@@ -13,7 +15,8 @@ const TURN_ENDED: Partial<Record<Run["status"], { said: string; level?: LogNote[
 export class ActivityLog {
   private readonly turns = new Set<string>();
   private readonly approvals = new Set<string>();
-  private readonly known = new Map<string, string>();
+  /** Paired devices by id, once somebody has listed them. */
+  private known?: Map<string, string>;
   private updating = "";
   private reach: string | undefined;
 
@@ -58,13 +61,17 @@ export class ActivityLog {
     if (failed ?? text) this.write({ area: "update", ...(failed ?? { text: text! }) });
   }
 
-  devices({ reach = "off", devices = [] }: Devices): void {
+  /** Without `devices` nobody could say which are paired, as when other devices cannot connect. That removes none. */
+  devices({ reach = "off", devices }: Devices): void {
     const first = this.reach === undefined;
-    if (this.reach !== reach && !(first && reach === "off")) this.write({ area: "device", text: reach === "off" ? "Other devices can no longer connect" : "Other devices can connect", detail: reach === "off" ? undefined : reach });
+    if (this.reach !== reach && !(first && reach === "off")) this.write({ area: "device", text: reach === "off" ? "Remote access turned off" : "Remote access turned on", detail: REACH[reach] });
     this.reach = reach;
-    const present = new Set(devices.map(({ id }) => id));
-    for (const { id, label } of devices) if (!this.known.has(id)) { this.known.set(id, label); if (!first) this.write({ area: "device", text: `${label} was paired` }); }
-    for (const [id, label] of this.known) if (!present.has(id)) { this.known.delete(id); this.write({ area: "device", text: `${label} was removed` }); }
+    if (!devices) return;
+    const before = this.known;
+    this.known = new Map(devices.map(({ id, label }) => [id, label]));
+    if (!before) return;
+    for (const [id, label] of this.known) if (!before.has(id)) this.write({ area: "device", text: `${label} was paired` });
+    for (const [id, label] of before) if (!this.known.has(id)) this.write({ area: "device", text: `${label} was removed` });
   }
 
   /** Something the window asked for that did not work. `channel` is what it asked, as code. */
