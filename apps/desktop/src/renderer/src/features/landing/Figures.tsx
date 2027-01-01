@@ -23,7 +23,7 @@ const turn = <div className="fg-turn">
 
 const messageBox = <div className="fg-message">
   <div className="sc-composer">
-    <div className="sc-composer-text">The cart badge shows 1 for three copies of a book. Fix the count in <u>@src/cart/CartBadge.tsx</u></div>
+    <div className="sc-composer-text">The cart badge shows 1 for three of the same mug. Fix the count in <u>@src/cart/CartBadge.tsx</u></div>
     <div className="sc-composer-tools"><span><PaperclipIcon size={15} /><Mark n={1} /></span><span>@<Mark n={2} /></span><span>/<Mark n={3} /></span>
       <span className="sc-model"><AgentGlyph id="claude" name="" size={14} />Claude Code<Mark n={4} /></span><MicIcon size={15} /><span className="sc-send" data-ready=""><ArrowUpIcon size={15} /></span></div>
   </div>
@@ -95,7 +95,7 @@ const Candidate = ({ id, time, files, added, removed, reply }: { id: AgentId; ti
   <div className="cs-actions" data-on=""><span>View diff</span><span className="sc-button sc-button-main">Keep this one</span></div>
 </div>;
 const compare = <div className="cs-cards fg-compare">
-  <Candidate id="claude" time="3m 48s" files="2 files" added={14} removed={3} reply="The badge now adds up each book’s quantity. I changed the count and its test, and nothing else." />
+  <Candidate id="claude" time="3m 48s" files="2 files" added={14} removed={3} reply="The badge now adds up each item’s quantity. I changed the count and its test, and nothing else." />
   <Candidate id="codex" time="2m 10s" files="6 files" added={88} removed={41} reply="I moved the count into a new cart store and updated the five components that read it." />
 </div>;
 

@@ -22,14 +22,14 @@ const initial: CompareState = { sent: false, panel: "browser", tick: 0, finished
 const poster: CompareState = { ...initial, sent: true, panel: "compare", tick: 3, finished: 2, by: "file" };
 const ending: CompareState = { ...poster, by: "candidates", panel: "browser", choice: "kept" };
 
-const PROMPT = "The cart counts three copies of a book as one item. Fix the count.";
+const PROMPT = "The cart counts three of the same mug as one item. Fix the count.";
 /** What each has written so far: when, files, lines added and removed. */
 const READINGS = {
   claude: [["1m 05s", 0, 0, 0], ["1m 48s", 1, 6, 1], ["2m 31s", 1, 11, 3], ["3m 20s", 2, 13, 3]],
   codex: [["1m 05s", 2, 21, 9], ["1m 48s", 4, 57, 28], ["2m 10s", 6, 88, 41], ["2m 10s", 6, 88, 41]],
 } as const;
-const STEPS = ["Find where the badge gets its number", "Count copies instead of books", "Count copies instead of books", "Run the cart tests"] as const;
-const REPLY = "The badge now adds up each book’s quantity. I changed the count and its test, and nothing else.";
+const STEPS = ["Find where the badge gets its number", "Count pieces, not lines", "Count pieces, not lines", "Run the cart tests"] as const;
+const REPLY = "The badge now adds up each item’s quantity. I changed the count and its test, and nothing else.";
 const CANDIDATES = [
   { id: "claude", name: "Claude Code", order: 2, time: "3m 48s", files: 2, added: 14, removed: 3, tokens: "41k tokens", reply: REPLY, keep: true, code: [
     [1, " ", 'import { useCart } from "./useCart";'], [2, " ", ""],
@@ -119,5 +119,5 @@ const load = () => import("./scripts").then((module) => module.compare);
 
 export function CompareScene() {
   return <Stage name="comparing two agents" width={1152} height={548} compactHeight={626} initial={initial} poster={poster} ending={ending} load={load}
-    label="A bookshop’s cart holds three copies of a book, and its badge says 1. Claude Code and Codex are both asked to fix it. The Compare panel shows how each changed the same file: Claude Code corrected one line, and Codex moved the count into a new store. Claude Code’s change is kept, and the badge in the browser says 3.">{draw}</Stage>;
+    label="A shop’s cart holds three of the same mug, and its badge says 1. Claude Code and Codex are both asked to fix it. The Compare panel shows how each changed the same file: Claude Code corrected one line, and Codex moved the count into a new store. Claude Code’s change is kept, and the badge in the browser says 3.">{draw}</Stage>;
 }

@@ -92,7 +92,7 @@ MIT licence.
 - **A scene shows only what the app does.** Its labels and order match the real
   interface, so change the scene when the interface changes.
 - A scene ends on something finished: an email, a page, a corrected line. The page the
-  agents work on is the made-up bookshop in `shop.tsx`, which is light in both themes.
+  agents work on is a made-up shop in `shop.tsx`, which is light in both themes.
 - The document carries the scene's poster, the one frame that tells the story by
   itself. It is also what stays under reduced motion or if the script never arrives.
 - A scene plays once when 40% of it is visible, rests on its last frame and offers
