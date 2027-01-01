@@ -21,7 +21,7 @@
         { "key": "X-Frame-Options", "value": "DENY" }
       ]
     },
-    { "source": "/(.*).md", "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }] },
+    { "source": "/(.*).md", "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }, { "key": "Vary", "value": "Accept" }] },
     { "source": "/llms-full.txt", "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }] },
     { "source": "/((?:docs/|use/)?[a-z0-9-]*)", "headers": [{ "key": "Vary", "value": "Accept" }] }
   ],
@@ -33,6 +33,7 @@
     {
       "source": "/(privacy|security|terms|features|updates|faq|support)",
       "destination": "/$1/index.html"
-    }
+    },
+    { "source": "/(.*)", "has": [{ "type": "header", "key": "accept", "value": ".*text/markdown.*" }], "destination": "/api/missing" }
   ]
 }

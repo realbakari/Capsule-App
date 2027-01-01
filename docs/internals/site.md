@@ -61,6 +61,9 @@ web app is copied from the desktop renderer, so the whole script runs after
   `vercel.json` does this, so it works on the host and not in a local build. It has to
   be a redirect: the host reads a rewrite only when no file answers, and a page is one.
   Text copies are `noindex`, so a search finds the page.
+- Where there is no page, the same request gets a 404 in Markdown from `api/missing.js`,
+  the one function the host runs. A file cannot do it: the host sends `404.html` as HTML.
+- The site has no public API, so it publishes no OpenAPI description. `llms.txt` says so.
 - The build also writes the search index of the guides and `404.html`.
 - `sitemap.xml` gives a date only to the home page and the changelog, which change with
   a release. The host builds from a shallow clone, so Git cannot say when a guide

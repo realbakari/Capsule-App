@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import missing from "../apps/desktop/api/missing.js";
 import { buildPages } from "./build-site.mjs";
 import { runElectron } from "./run-regressions.mjs";
 
@@ -73,6 +75,27 @@ it("tells search engines about every page once, at the address the site is serve
   for (const { pathname } of listed.map((address) => new URL(address))) expect(sent(pathname)).toBe(pathname === "/" ? "/index.md" : `${pathname}.md`);
   for (const address of ["/app", "/docs/review.md", "/llms.txt"]) expect(sent(address), address).toBeUndefined();
   expect(await read("404.html")).toContain('name="robots" content="noindex"');
+  // A cache between the site and a reader keeps the page and its Markdown apart.
+  const varies = host.headers.filter(({ headers }) => headers.some(({ key, value }) => key === "Vary" && value === "Accept")).map(match);
+  for (const address of ["/", "/index.md", "/docs/review", "/docs/review.md"]) expect(varies.some((source) => source.test(address)), address).toBe(true);
+  // Whoever asks for Markdown where there is no page gets the answer in Markdown. It comes last, so no page is lost to it.
+  expect(host.rewrites.at(-1)).toEqual({ source: "/(.*)", has: [asked[0].has[0]], destination: "/api/missing" });
+});
+
+it("says in Markdown that a page does not exist", async () => {
+  const server = createServer(missing);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/docs/no-such-page`);
+    expect(response.status).toBe(404);
+    expect(response.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    expect(response.headers.get("vary")).toBe("Accept");
+    const text = await response.text();
+    expect(text).toMatch(/^# Page not found\n/);
+    // What it points to is there.
+    for (const [, address] of text.matchAll(/\]\(https:\/\/www\.cpcl\.dev\/([^)]+)\)/g)) expect((await readFile(path.join(directory, "site", address))).length).toBeGreaterThan(0);
+    expect(text).toContain("https://www.cpcl.dev/llms.txt");
+  } finally { server.close(); }
 });
 
 it("links only to pages and sections that exist", async () => {
