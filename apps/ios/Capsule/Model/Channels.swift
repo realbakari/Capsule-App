@@ -60,7 +60,11 @@ nonisolated struct ChannelMessage: Codable, Hashable, Sendable, Identifiable {
     struct Task: Codable, Hashable, Sendable {
         var state: String
         var owner: String?
+        /// What the agent that finished it says it did not check.
+        var notChecked: String?
         var isDone: Bool { state == "done" }
+        /// The message to begin with when it is sent back.
+        func opening(missing: String) -> String { (owner.map { "@\($0) " } ?? "") + missing }
     }
     /// Another message this one points to by number, and the message its thread began with.
     struct Ref: Codable, Hashable, Sendable { var seq, root: Int }
@@ -77,13 +81,52 @@ nonisolated struct ChannelMessage: Codable, Hashable, Sendable, Identifiable {
     var refs: [Ref]?
     /// A member's name, `you`, or `capsule` for what the app noticed.
     var from: String
+    /// Empty when only files were sent.
     var text: String
+    var files: [MessageAttachment]?
     var createdAt: String
     var replies: Int?
     var lastReply: Reply?
     var id: Int { seq }
     var isMine: Bool { from == "you" }
     var isNotice: Bool { from == "capsule" }
+    /// What it says, or the names of its files when it has no words.
+    var words: String { text.isEmpty ? (files ?? []).map(\.name).joined(separator: ", ") : text }
+}
+
+/// What the computer recorded of the work on a task.
+nonisolated struct TaskReport: Codable, Hashable, Sendable {
+    struct Change: Codable, Hashable, Sendable {
+        /// The agent, its conversation, and its latest turn that changed something.
+        var member, sessionId, runId: String
+        var files: Int
+        var added, removed: Int?
+        /// It also changed files that were not recorded.
+        var lost: Bool?
+    }
+    struct Check: Codable, Hashable, Sendable {
+        var command, by: String
+        /// "passed", "failed", "unknown" when it was not recorded, or "none" when it ran no test.
+        var result: String
+        /// Files were changed after it ran.
+        var stale: Bool?
+        var stands: Bool { result == "passed" && stale != true }
+    }
+    var changes: [Change]
+    var checks: [Check]
+    /// Who opened another agent's changes after the last of them was made.
+    var readers: [String]
+
+    /// The checks that failed, then those that prove nothing now.
+    var openChecks: [Check] { checks.filter { $0.result == "failed" } + checks.filter { $0.result != "failed" && !$0.stands } }
+
+    /// What to write to a task's owner when it is sent back: the checks that failed, or else the ones to run again.
+    var missing: String {
+        func names(_ checks: [Check]) -> String { checks.prefix(3).map { "`\($0.command)`" }.formatted(.list(type: .and)) }
+        let failed = checks.filter { $0.result == "failed" }, stale = checks.filter { $0.stale == true }
+        if !failed.isEmpty { return String(localized: "\(names(failed)) failed.") }
+        return stale.isEmpty ? "" : String(localized: "Run \(names(stale)) again. Files have changed since.")
+    }
 }
 
 nonisolated struct ChannelPage: Codable, Hashable, Sendable {
@@ -103,17 +146,19 @@ nonisolated struct ChannelPlace: Hashable, Sendable {
 
 /// What the person does in a channel. Its agents and settings are changed on the computer.
 nonisolated enum ChannelOp: Equatable, Sendable {
-    case post(String, replyTo: Int?, task: Bool)
+    case post(String, replyTo: Int?, task: Bool, files: [MessageAttachment] = [])
     case task(Int, done: Bool)
     case pin(Int, Bool)
     case seen, stop, proceed, retry
 
     var value: JSONValue {
         switch self {
-        case .post(let text, let root, let task):
+        case .post(let text, let root, let task, let files):
             var fields: [String: JSONValue] = ["type": .string("post"), "text": .string(text)]
             if let root { fields["replyTo"] = .number(Double(root)) }
             if task { fields["task"] = .bool(true) }
+            // The computer knows each by the path it gave; the rest it keeps itself.
+            if !files.isEmpty { fields["files"] = .array(files.map { .object(["name": .string($0.name), "path": .string($0.path ?? "")]) }) }
             return .object(fields)
         case .task(let seq, let done): return .object(["type": .string("task"), "seq": .number(Double(seq)), "state": .string(done ? "done" : "open")])
         case .pin(let seq, let on): return .object(["type": .string("pin"), "seq": .number(Double(seq)), "pinned": .bool(on)])

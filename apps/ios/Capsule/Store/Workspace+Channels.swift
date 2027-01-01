@@ -75,7 +75,14 @@ extension Workspace {
         }
     }
 
+    /// What came of a finished task. Nothing from a computer that does not say.
+    func taskReport(_ channelID: String, _ seq: Int) async -> TaskReport? {
+        isSample ? SampleData.taskReports[seq] : try? await live().call("readTaskReport", [.string(channelID), .number(Double(seq))], as: TaskReport.self)
+    }
+
     // MARK: Writing
+
+    var canAttachInChannels: Bool { canTalk && canAttach && (isSample || computerTakesChannelFiles) }
 
     func change(_ channelID: String, _ op: ChannelOp) async throws {
         if isSample { try await changeSample(op); return }
@@ -101,7 +108,7 @@ extension Workspace {
         for post in page.posts {
             channelThreads[ChannelPlace(channelID: SampleData.channelID, root: post.seq)] = messages.filter { $0.seq == post.seq || $0.thread == post.seq }
         }
-        channels[index].last = messages.last.map { .init(from: $0.from, text: $0.text, at: $0.createdAt) }
+        channels[index].last = messages.last.map { .init(from: $0.from, text: $0.words, at: $0.createdAt) }
         sampleMessages = messages
     }
 
@@ -118,9 +125,10 @@ extension Workspace {
         guard let index = channels.firstIndex(where: { $0.id == SampleData.channelID }) else { return }
         var messages = sampleMessages
         switch op {
-        case .post(let text, let root, let task):
+        case .post(let text, let root, let task, let files):
             let seq = messages.count + 1
             var message = ChannelMessage.sample(seq, from: "you", text, thread: root)
+            if !files.isEmpty { message.files = files }
             if task { message.task = .init(state: "open", owner: ChannelNaming.recipients(of: text, in: channels[index].channel, thread: []).first) }
             messages += [message, .sample(seq + 1, from: "capsule", SampleData.cannedReply, thread: root ?? seq)]
         case .task(let seq, let done):
@@ -151,7 +159,7 @@ extension ChannelPage {
             var post = post
             let below = messages.filter { $0.thread == post.seq }
             post.replies = below.count
-            post.lastReply = below.last.map { .init(seq: $0.seq, at: $0.createdAt, from: $0.from, text: $0.text) }
+            post.lastReply = below.last.map { .init(seq: $0.seq, at: $0.createdAt, from: $0.from, text: $0.words) }
             return post
         }
         more = false

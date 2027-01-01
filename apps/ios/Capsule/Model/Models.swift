@@ -148,6 +148,11 @@ nonisolated struct MessageAttachment: Codable, Hashable, Sendable {
     var isImage: Bool { mimeType?.hasPrefix("image/") == true || thumbnail != nil }
 }
 
+/// What a picture was sent with: a message of a conversation, or one in a channel.
+nonisolated enum PictureSource: Hashable, Sendable {
+    case message(String), channel(String, seq: Int)
+}
+
 nonisolated struct MessagePage: Codable, Sendable {
     var messages: [ChatMessage]
     var hasMore: Bool

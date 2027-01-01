@@ -56,7 +56,7 @@ struct MessageView: View {
                 Spacer(minLength: 56)
                 VStack(alignment: .trailing, spacing: 4) {
                     if let attachments = message.attachments, !attachments.isEmpty {
-                        AttachmentStrip(messageID: message.id, attachments: attachments)
+                        AttachmentStrip(source: .message(message.id), attachments: attachments)
                     }
                     if message.kind == "steer" {
                         Label("Joined the running turn", systemImage: "arrow.turn.down.right")
@@ -719,8 +719,10 @@ struct MarkdownTable: View {
 
 /// Images sent with a message: the computer's previews, tap for a closer look.
 struct AttachmentStrip: View {
-    let messageID: String
+    let source: PictureSource
     let attachments: [MessageAttachment]
+    /// Where one small image sits: over the edge of your bubble, or under the words of a channel's message.
+    var edge: UnitPoint = .trailing
     @State private var viewing: ImageViewer.Request?
 
     var body: some View {
@@ -729,7 +731,7 @@ struct AttachmentStrip: View {
                 ForEach(Array(attachments.enumerated()), id: \.offset) { index, file in
                     if file.isImage {
                         Button {
-                            viewing = ImageViewer.Request(messageID: messageID, index: index, preview: file.thumbnail, name: file.name)
+                            viewing = ImageViewer.Request(source: source, index: index, preview: file.thumbnail, name: file.name)
                         } label: {
                             Group {
                                 if let image = ProjectIconCache.image(for: file.thumbnail) {
@@ -761,8 +763,7 @@ struct AttachmentStrip: View {
                 }
             }
         }
-        // One small image sits over the bubble's edge, not at the start of the strip.
-        .defaultScrollAnchor(.trailing, for: .alignment)
+        .defaultScrollAnchor(edge, for: .alignment)
         .frame(maxWidth: 280)
         .sheet(item: $viewing) { request in ImageViewer(request: request) }
     }
@@ -772,11 +773,11 @@ struct AttachmentStrip: View {
 struct ImageViewer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     struct Request: Identifiable {
-        let messageID: String
+        let source: PictureSource
         let index: Int
         let preview: String?
         let name: String
-        var id: String { "\(messageID)-\(index)" }
+        var id: Int { index }
     }
     @Environment(Workspace.self) private var workspace
     @Environment(\.dismiss) private var dismiss
@@ -817,7 +818,7 @@ struct ImageViewer: View {
     private func load() async {
         error = nil
         do {
-            let fetched = try await workspace.messageImage(messageID: request.messageID, index: request.index)
+            let fetched = try await workspace.picture(request.source, index: request.index)
             if let better = ProjectIconCache.image(for: fetched) {
                 if (image?.size.width ?? 0) < better.size.width { image = better }
             } else if image == nil {

@@ -95,7 +95,7 @@ struct AddressListTests {
         for await signal in connection.signals {
             switch signal {
             case .state(.waiting): waited = true
-            case .hello(_, _, let kinds, _): uploads = kinds
+            case .hello(_, _, let kinds, _, _): uploads = kinds
             case .reached(let at, let more): (reached, reports) = (at, more)
             default: break
             }

@@ -21,7 +21,8 @@ uses.
 - `ready` also carries `maxRequest`, and for a phone `addresses`, `port` and
   `uploads` (the kinds of file it takes). They are extra fields rather than a new
   protocol number, because the web page needs an exact match on the number.
-- `ready` carries `channelPosts` when a device with control may write in a channel.
+- `ready` carries `channelPosts` when a device with control may write in a channel, and for a
+  phone `channelFiles` when such a message keeps its files.
 - Close code 4401 ends the pairing. The app stops retrying and asks the user to
   pair again.
 - Close code 4408 says the phone did not sign in within 10 s. It is still paired and tries
@@ -221,6 +222,10 @@ one to the scope table must come with its rules.
   unlocked.
 - **An agent's request in a channel is the ordinary card.** It is found by the
   member's conversation.
+- **Files waiting in the box** are in `Workspace.channelFiles`, so leaving the channel keeps
+  them. `sendUp` uploads them, as it does for the answer to a question.
+- **What came of a finished task** is read only at the head of its thread (`TaskResult`), not
+  for every task in the feed. There is no commit here: an agent's row opens what its latest turn changed.
 - **Feeds opened before are in the offline copy.** Threads are not.
 
 ## Theme

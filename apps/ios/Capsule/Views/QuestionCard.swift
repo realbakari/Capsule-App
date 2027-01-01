@@ -82,7 +82,7 @@ struct QuestionCard: View {
                 if !question.options.isEmpty { options(question) }
                 if question.allowOther { otherField(question) }
                 if drafts[question.id]?.photos.isEmpty == false {
-                    PendingStrip(items: photos(question.id)) { photo in Task { await upload(photo.id, for: question.id) } }
+                    PendingStrip(items: photos(question.id)) { photo in Task { await workspace.sendUp(photo.id, in: photos(question.id), threadID: model.threadID) } }
                         // The strip insets itself for the message box; here the card already does.
                         .padding(.horizontal, -16)
                         .disabled(busy)
@@ -102,7 +102,7 @@ struct QuestionCard: View {
                 error = nil
                 let places = PendingAttachment.places(for: items, room: room)
                 drafts[question.id, default: Draft()].photos += places
-                for place in places { Task { await read(place, for: question.id) } }
+                for place in places { Task { await workspace.sendUp(place.id, in: photos(question.id), threadID: model.threadID) } }
             }
         }
     }
@@ -113,39 +113,6 @@ struct QuestionCard: View {
 
     private func photos(_ questionID: String) -> Binding<[PendingAttachment]> {
         Binding(get: { drafts[questionID]?.photos ?? [] }, set: { drafts[questionID, default: Draft()].photos = $0 })
-    }
-
-    private func change(_ id: UUID, for questionID: String, _ change: (inout PendingAttachment) -> Void) {
-        guard let index = drafts[questionID]?.photos.firstIndex(where: { $0.id == id }) else { return }
-        change(&drafts[questionID]!.photos[index])
-    }
-
-    private func read(_ place: PendingAttachment, for questionID: String) async {
-        let fetched = await place.fetched()
-        change(place.id, for: questionID) { $0.fill(with: fetched) }
-        await upload(place.id, for: questionID)
-    }
-
-    /// Also what a tap on a failed photo does: fetches it again when it never arrived, then sends it up.
-    private func upload(_ id: UUID, for questionID: String) async {
-        guard let photo = drafts[questionID]?.photos.first(where: { $0.id == id }) else { return }
-        guard !photo.data.isEmpty else {
-            guard photo.error != nil, !photo.reading else { return }
-            change(id, for: questionID) { $0.error = nil; $0.reading = true }
-            let fetched = await photo.fetched()
-            change(id, for: questionID) { $0.fill(with: fetched) }
-            guard drafts[questionID]?.photos.first(where: { $0.id == id })?.error == nil else { return }
-            await upload(id, for: questionID)
-            return
-        }
-        guard photo.data.count <= SharedInbox.maxFileSize else { return }
-        change(id, for: questionID) { $0.error = nil; $0.uploaded = nil }
-        do {
-            let stored = try await workspace.upload(photo.data, name: photo.name, mimeType: photo.mimeType, threadID: model.threadID)
-            change(id, for: questionID) { $0.uploaded = stored }
-        } catch {
-            change(id, for: questionID) { $0.error = error.localizedDescription }
-        }
     }
 
     static func files(_ questions: [AgentQuestion], _ drafts: [String: Draft]) -> [String: [MessageAttachment]] {
@@ -328,7 +295,7 @@ struct QuestionCard: View {
             do {
                 do { try await send() } catch where Uploads.wereForgotten(error) {
                     // The computer restarted and no longer knows them. Nothing was answered yet, so hand them over again.
-                    for question in questions { for photo in drafts[question.id]?.photos ?? [] { await upload(photo.id, for: question.id) } }
+                    for question in questions { for photo in drafts[question.id]?.photos ?? [] { await workspace.sendUp(photo.id, in: photos(question.id), threadID: model.threadID) } }
                     if uploading { throw error }
                     try await send()
                 }

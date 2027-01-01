@@ -15,9 +15,30 @@ struct ChannelTests {
         #expect(summary.working().map(\.name) == ["claude"])
         #expect(summary.working(in: 3).count == 1)
         #expect(summary.working(in: 2).isEmpty)
-        let page = try JSONDecoder().decode(ChannelPage.self, from: Data(#"{"posts":[{"seq":3,"teamId":"c","from":"you","text":"Hi","mentions":[],"createdAt":"2026-01-01T10:00:00.000Z","task":{"state":"open","owner":"claude"},"refs":[{"seq":1,"root":1,"from":"you","text":"A"}],"replies":1,"lastReply":{"seq":4,"at":"2026-01-01T10:00:00.000Z","from":"claude","text":"Done","runId":"r"}}],"more":false,"tasks":[],"pinned":[]}"#.utf8))
+        let page = try JSONDecoder().decode(ChannelPage.self, from: Data(#"{"posts":[{"seq":3,"teamId":"c","from":"you","text":"Hi","mentions":[],"createdAt":"2026-01-01T10:00:00.000Z","task":{"state":"open","owner":"claude","notChecked":"The print view"},"refs":[{"seq":1,"root":1,"from":"you","text":"A"}],"replies":1,"lastReply":{"seq":4,"at":"2026-01-01T10:00:00.000Z","from":"claude","text":"Done","runId":"r"}}],"more":false,"tasks":[],"pinned":[]}"#.utf8))
         #expect(page.posts.first?.task?.isDone == false)
         #expect(page.posts.first?.lastReply?.seq == 4)
+        #expect(page.posts.first?.task?.notChecked == "The print view")
+    }
+
+    @Test func aMessageWithoutWordsIsNamedAfterItsFiles() throws {
+        let sent = try JSONDecoder().decode(ChannelMessage.self, from: Data(#"{"seq":3,"teamId":"c","from":"you","text":"","files":[{"name":"page.png","path":"/p/page.png","size":9,"mimeType":"image/png"},{"name":"copy.md","path":"/p/copy.md"}],"mentions":[],"createdAt":"2026-01-01T10:00:00.000Z"}"#.utf8))
+        #expect(sent.words == "page.png, copy.md")
+        #expect(sent.files?.map(\.isImage) == [true, false])
+        #expect(ChannelMessage.sample(1, from: "you", "Look").words == "Look")
+    }
+
+    @Test func readsWhatCameOfATask() throws {
+        let report = try JSONDecoder().decode(TaskReport.self, from: Data(#"{"changes":[{"member":"codex","sessionId":"s2","projectId":"p","runId":"r","turns":2,"files":3,"uncommitted":3,"lost":true}],"checks":[{"command":"npm test","by":"codex","result":"passed","stale":true},{"command":"npm run lint","by":"capsule","result":"passed"}],"readers":["claude"]}"#.utf8))
+        #expect(report.changes.first?.lost == true)
+        #expect(report.checks.map(\.stands) == [false, true])
+        #expect(report.openChecks.map(\.command) == ["npm test"])
+        let task = ChannelMessage.Task(state: "done", owner: "codex")
+        #expect(task.opening(missing: report.missing) == "@codex Run `npm test` again. Files have changed since.")
+        #expect(task.opening(missing: "") == "@codex ")
+        let failing = TaskReport(changes: [], checks: [.init(command: "npm test", by: "codex", result: "passed", stale: true), .init(command: "npm run lint", by: "codex", result: "failed")], readers: [])
+        #expect(failing.missing == "`npm run lint` failed.")
+        #expect(failing.openChecks.map(\.result) == ["failed", "passed"])
     }
 
     @Test func saysWhoAMessageStarts() {
@@ -94,6 +115,10 @@ struct ChannelTests {
 
     @Test func sendsWhatTheComputerAccepts() throws {
         #expect(ChannelOp.post("Hi", replyTo: 3, task: true).value == .object(["type": .string("post"), "text": .string("Hi"), "replyTo": .number(3), "task": .bool(true)]))
+        // Only what the computer knows a file by: it keeps the rest itself.
+        let files = [MessageAttachment(name: "a.jpg", path: "/p/a.jpg", size: 9, mimeType: "image/jpeg", thumbnail: "data:")]
+        #expect(ChannelOp.post("", replyTo: nil, task: false, files: files).value
+            == .object(["type": .string("post"), "text": .string(""), "files": .array([.object(["name": .string("a.jpg"), "path": .string("/p/a.jpg")])])]))
         #expect(ChannelOp.proceed.value == .object(["type": .string("continue")]))
         // A number has no decimals on the wire, or the computer would not take it for a message.
         #expect(String(decoding: try JSONEncoder().encode(ChannelOp.pin(2, true).value), as: UTF8.self).contains("\"seq\":2"))

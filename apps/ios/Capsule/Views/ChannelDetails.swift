@@ -79,7 +79,7 @@ struct ChannelDetails: View {
     private func said(_ message: ChannelMessage, _ channel: Channel) -> some View {
         Button { openMessage(message.thread ?? message.seq) } label: {
             VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: ChannelNaming.preview(message.text)).lineLimit(3).foregroundStyle(Color.textPrimary).multilineTextAlignment(.leading)
+                Text(verbatim: ChannelNaming.preview(message.words)).lineLimit(3).foregroundStyle(Color.textPrimary).multilineTextAlignment(.leading)
                 Text(verbatim: "\(ChannelWords.author(message.from)) · \(message.createdAt.messageTime)").font(.footnote).foregroundStyle(Color.textMuted)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -25,6 +25,8 @@ struct ChannelScreen: View {
     /// The message at the top when earlier ones were asked for.
     @State private var reading: Int?
     @State private var openedFile: OpenedFile?
+    /// Whose task was opened again, until the message box has the name.
+    @State private var beginning: String?
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var nearBottom = true
     @State private var dragging = false
@@ -73,7 +75,7 @@ struct ChannelScreen: View {
                             if row.isFirstNew { FeedDivider(text: Text("New"), tint: .attention) }
                             ChannelMessageView(message: row.message, channel: channel, joined: row.joined, isRoot: row.message.seq == place.root,
                                                news: hasNews(row.message), openReplies: place.root == nil ? { openRoot(row.message.seq) } : nil,
-                                               openChanges: { changes = TurnChoice(id: $0, threadID: $1) }, openFile: openFile, openThread: openThread, act: act)
+                                               openChanges: { changes = TurnChoice(id: $0, threadID: $1) }, openFile: openFile, openThread: openThread, sendBack: sendBack, act: act)
                         }
                     }
                     if messages.isEmpty { start(channel) }
@@ -233,7 +235,7 @@ struct ChannelScreen: View {
                          place.root != nil ? nil : working.count > 1 ? "Stop everyone" : "Stop", pulse: busy) { act(.stop) }
                 }
                 if workspace.mayTalk {
-                    ChannelComposer(channel: summary.channel, place: place, thread: place.root == nil ? [] : messages ?? []) {
+                    ChannelComposer(channel: summary.channel, place: place, thread: place.root == nil ? [] : messages ?? [], beginning: $beginning) {
                         readTo = .max
                         jumpToEnd()
                     } failed: { error = $0 }
@@ -275,12 +277,16 @@ struct ChannelScreen: View {
         .frame(minHeight: 28)
     }
 
-    private func act(_ op: ChannelOp) {
+    private func act(_ op: ChannelOp) { Task { await apply(op) } }
+
+    @discardableResult private func apply(_ op: ChannelOp) async -> Bool {
         error = nil
-        Task {
-            do { try await workspace.change(place.channelID, op); Haptics.selection() }
-            catch { self.error = error.localizedDescription; Haptics.warning() }
-        }
+        do { try await workspace.change(place.channelID, op); Haptics.selection(); return true }
+        catch { self.error = error.localizedDescription; Haptics.warning(); return false }
+    }
+
+    private func sendBack(_ message: ChannelMessage, begin: String) {
+        Task { if await apply(.task(message.seq, done: false)) { beginning = begin } }
     }
 }
 

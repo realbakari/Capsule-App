@@ -27,6 +27,8 @@ final class Workspace {
     /// The feeds and threads opened since the app started, by place.
     var channelPages: [String: ChannelPage] = [:]
     var channelThreads: [ChannelPlace: [ChannelMessage]] = [:]
+    /// What is attached to a message not sent yet. Its words are in `Drafts`.
+    var channelFiles: [ChannelPlace: [PendingAttachment]] = [:]
     var channelError: String?
     /// What is on screen of them, and how far back.
     @ObservationIgnored var watchedPlaces: [ChannelPlace: Watched] = [:]
@@ -557,8 +559,9 @@ final class Workspace {
             if let activeHostID { updateHost(activeHostID) { $0.expiresAt = expires } }
         case .unreachable:
             if let activeHostID { rediscover(activeHostID) }
-        case .hello(let version, let protocolVersion, let uploads, let takesPosts):
+        case .hello(let version, let protocolVersion, let uploads, let takesPosts, let takesChannelFiles):
             computerTakesPosts = takesPosts
+            computerTakesChannelFiles = takesChannelFiles
             computerVersion = version
             computerProtocol = protocolVersion
             computerUploads = uploads
@@ -610,6 +613,8 @@ final class Workspace {
     private var computerUploads: [String]?
     /// It lets a paired device write in a channel.
     private(set) var computerTakesPosts = false
+    /// It keeps the files of a message in a channel. An older one would send the words alone.
+    private(set) var computerTakesChannelFiles = false
     /// Offered until the computer is known not to take them.
     var takesPDF: Bool { isSample || !isConnected || computerUploads?.contains("application/pdf") == true }
     /// The protocol this app speaks; a computer below it may lack what the app needs.
@@ -1097,8 +1102,11 @@ final class Workspace {
     }
 
     /// A sent image, as the computer's preview of it.
-    func messageImage(messageID: String, index: Int) async throws -> String? {
-        try await live().call("messageImage", [.string(messageID), .number(Double(index))], as: String?.self)
+    func picture(_ source: PictureSource, index: Int) async throws -> String? {
+        switch source {
+        case .message(let id): try await live().call("messageImage", [.string(id), .number(Double(index))], as: String?.self)
+        case .channel(let id, let seq): try await live().call("channelPicture", [.string(id), .number(Double(seq)), .number(Double(index))], as: String?.self)
+        }
     }
 
     /// A message to scroll to when its thread next opens (from search).
@@ -1659,7 +1667,7 @@ final class Workspace {
         lastRead = nil; settledApprovals = []; lostCreation = nil; recentlyOpen = []
         pendingJump = nil
         projects = []; threads = []; latestRuns = [:]; pendingApprovals = []
-        channels = []; channelPages = [:]; channelThreads = [:]; channelError = nil; channelsLoaded = false; sampleMessages = []
+        channels = []; channelPages = [:]; channelThreads = [:]; channelFiles = [:]; channelError = nil; channelsLoaded = false; sampleMessages = []
         threadModels = [:]; cachedMessages = [:]; lastSynced = nil; grantedScopes = []
         syncError = nil; actionError = nil; undo = nil; liveSteps = [:]
         modelCatalogs = [:]; steersByDefault = true; defaultAgentID = nil; sampleGit = nil

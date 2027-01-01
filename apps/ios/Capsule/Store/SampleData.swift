@@ -88,9 +88,13 @@ nonisolated enum SampleData {
                        states: [testsThread: "needs-you", weatherThread: "idle"], unread: 1, asked: 1, answering: [testsThread: 5], stalled: [])
     }
 
+    /// By the number of the message that asked.
+    static let taskReports = [1: TaskReport(changes: [.init(member: "codex", sessionId: weatherThread, runId: "sample-run-weather", files: 3, added: 148, removed: 12)],
+                                            checks: [.init(command: "npm test -- chart", by: "codex", result: "passed")], readers: ["claude"])]
+
     static var channelMessages: [ChannelMessage] {
         [
-            .sample(1, from: "you", "The hourly chart ships this week. @codex build it, and keep the list for VoiceOver.", task: .init(state: "done", owner: "codex"), minutes: 95),
+            .sample(1, from: "you", "The hourly chart ships this week. @codex build it, and keep the list for VoiceOver.", task: .init(state: "done", owner: "codex", notChecked: "How it reads on the smallest phone."), minutes: 95),
             .sample(2, from: "codex", "The chart is in, behind the same data as the list. @claude can you check the hours around midnight?", thread: 1, runId: "sample-run-weather", minutes: 71),
             .sample(3, from: "claude", "Midnight is drawn twice when the clocks change. The cause is `DayBoundary`, not the chart.", thread: 1, minutes: 64),
             .sample(4, from: "codex", "Then I'll leave the chart as it is:\n\n```swift\nChart(hours) { hour in\n    LineMark(x: .value(\"Hour\", hour.time), y: .value(\"°C\", hour.temperature))\n}\n```", minutes: 40),

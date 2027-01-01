@@ -53,8 +53,9 @@ nonisolated enum Signal: Sendable {
     /// The address didn't answer at all (not a refusal or a bad certificate).
     case unreachable
     /// What the computer said about itself when it accepted the connection. `uploads` is the kinds of
-    /// file it takes; nil from a computer that doesn't say. `takesPosts` is whether it lets a paired device write in a channel.
-    case hello(version: String?, protocolVersion: Int, uploads: [String]?, takesPosts: Bool)
+    /// file it takes; nil from a computer that doesn't say. `takesPosts` is whether it lets a paired device write in a channel,
+    /// and `takesChannelFiles` whether such a message keeps its files.
+    case hello(version: String?, protocolVersion: Int, uploads: [String]?, takesPosts: Bool, takesChannelFiles: Bool)
     /// It answered here, and can be reached at these too.
     case reached(PairedHost.Place, reports: [PairedHost.Place])
 }
@@ -263,7 +264,7 @@ actor Connection {
                 continuation.yield(.renewed(Date(timeIntervalSince1970: expires / 1000)))
             }
             continuation.yield(.hello(version: object["version"] as? String, protocolVersion: (object["protocol"] as? NSNumber)?.intValue ?? 0,
-                                      uploads: object["uploads"] as? [String], takesPosts: object["channelPosts"] as? Bool ?? false))
+                                      uploads: object["uploads"] as? [String], takesPosts: object["channelPosts"] as? Bool ?? false, takesChannelFiles: object["channelFiles"] as? Bool ?? false))
             let answered = place, port = (object["port"] as? NSNumber)?.intValue
             let reports = (object["addresses"] as? [String] ?? []).map { PairedHost.Place(host: $0, port: port ?? answered.port) }
             host.reached(at: answered, reports: reports)
