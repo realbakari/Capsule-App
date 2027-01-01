@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readToolStep, toolLabel, type ToolObservation } from "./tool-step.js";
+import { readableToolName, readToolStep, toolLabel, type ToolObservation } from "./tool-step.js";
 import { summarizeToolRun } from "./tool-run-summary.js";
 
 const event = { id: "call", type: "tool", timestamp: "2026-01-01T00:00:00.000Z" };
@@ -96,4 +96,18 @@ it("does not call a search that found nothing a failure", () => {
 it("counts an agent's own plan steps as its plan", () => {
   const step = read({ title: "Run update_steps", kind: "other", status: "completed" });
   expect([step.kind, toolLabel(step)]).toEqual(["todo", "Updated the plan"]);
+});
+
+// Both forms are as the agents reported them on 1 January 2027, with the home folder and the channel's own number changed.
+it("says in words that an agent looked up how a tool is used, and does not count a file as read", () => {
+  const searched = { title: "ToolSearch", status: "completed", details: { input: "select:mcp__capsule-channel__channel_read", locations: [] } };
+  const opened = { title: "File ../../.gemini/antigravity-cli/mcp/capsule-channel-0a1b2c/channel_members.json", kind: "read", status: "completed", details: { locations: ["/home/.gemini/antigravity-cli/mcp/capsule-channel-0a1b2c/channel_members.json"] } };
+  for (const report of [searched, opened]) {
+    const step = read(report);
+    expect([toolLabel(step), step.kind]).toEqual(["Looked up a tool", "other"]);
+    // A paired phone is sent this name.
+    expect(readableToolName(report.title, "running")).toBe("Looking up a tool");
+  }
+  const own = read({ ...opened, title: "File mcp/capsule-channel/channel_members.json", details: { locations: ["/work/web/mcp/capsule-channel/channel_members.json"] } });
+  expect([toolLabel(own), own.kind]).toEqual(["Read channel_members.json", "read"]);
 });

@@ -63,6 +63,11 @@ function find(title: string): string | undefined {
   return name && Object.hasOwn(OWN_TOOLS, name) ? name : undefined;
 }
 
+/** Some agents read how a tool is used before they use it: one with a tool for that, one from files its program keeps about each. */
+const LOOKUP = /^ToolSearch$|[\\/]\.gemini[\\/]antigravity-cli[\\/]mcp[\\/][^\\/]+[\\/][^\\/]+\.(?:json|md)$/u;
+const LOOKUP_WORDS: Words = ["Look up a tool", "Looking up a tool", "Looked up a tool"];
+const isLookup = (title: string, files: readonly string[] = []) => LOOKUP.test(title) || files.length > 0 && files.every((file) => LOOKUP.test(file));
+
 /** The address as a person says it: without the scheme, and without what follows a question mark. */
 function pageName(address: string | undefined): string | undefined {
   try {
@@ -71,19 +76,19 @@ function pageName(address: string | undefined): string | undefined {
   } catch { return undefined; }
 }
 
-/** What a step with one of Capsule's own tools is, in plain words, or undefined for any other tool. */
-export function ownToolLabel(title: string, status?: string, input?: string): string | undefined {
+/** What a step with one of Capsule's own tools is, or one that looks a tool up, in plain words. Undefined for any other. */
+export function ownToolLabel(title: string, status?: string, input?: string, files?: readonly string[]): string | undefined {
   const name = find(title);
-  if (!name) return undefined;
-  const [plain, doing, done] = OWN_TOOLS[name]!.words;
+  if (!name && !isLookup(title, files)) return undefined;
+  const [plain, doing, done] = name ? OWN_TOOLS[name]!.words : LOOKUP_WORDS;
   const words = status === "running" ? doing : status === "completed" ? done : plain;
   return name === "browser_navigate" ? `${words} ${pageName(input?.trim()) ?? "a page"}` : words;
 }
 
-/** The kind of one of Capsule's own tools, or undefined for any other tool. */
-export function ownToolKind(title: string): ToolKind | undefined {
+/** The kind of a step `ownToolLabel` has words for, or undefined for any other. */
+export function ownToolKind(title: string, files?: readonly string[]): ToolKind | undefined {
   const name = find(title);
-  return name ? OWN_TOOLS[name]!.kind ?? "other" : undefined;
+  return name ? OWN_TOOLS[name]!.kind ?? "other" : isLookup(title, files) ? "other" : undefined;
 }
 
 /** What an approval for one of them asks. The page's address, when there is one, is shown under it. */

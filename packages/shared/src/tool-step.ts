@@ -75,7 +75,7 @@ export function toolLabel({ title, details, status, delegation, command }: Pick<
     const name = delegation.title ?? delegation.role ?? title;
     return status === "failed" && delegation.error ? `${name}: ${delegation.error}` : name;
   }
-  const own = ownToolLabel(title, status, details?.input);
+  const own = ownToolLabel(title, status, details?.input, details?.locations);
   if (own) return own;
   if (details?.purpose) return details.purpose;
   const given = details?.input?.split("\n").find((line) => line.trim())?.trim();
@@ -111,7 +111,7 @@ export function readToolStep(data: Record<string, unknown>, event: { id: string;
     : /^(completed|done)$/u.test(status) ? "completed"
       : /^(in_progress|running)$/u.test(status) ? "running"
         : status === "pending" ? "waiting" : previous?.status ?? "reported";
-  const own = ownToolKind(title);
+  const own = ownToolKind(title, next.locations ?? previous?.details?.locations);
   const command = !own && (data.kind === "execute" || stream === "command" || previous?.command === true
     // Only a guess from the title, for an agent that does not say.
     || data.kind === undefined && /^(execute|run|ran|exec|bash|powershell|shell|sh|git|gh|ls|rg|grep)\b/iu.test(title));
