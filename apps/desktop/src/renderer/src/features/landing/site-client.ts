@@ -36,6 +36,15 @@ if (download && /Windows/u.test(navigator.userAgent)) {
   download.querySelector("span")!.textContent = "Download for Windows";
 }
 
+/*
+ * A name for each system, since Google Analytics shows an event's details only
+ * after someone sets them up there. Only the home page has `gtag` (site.tsx).
+ */
+const { gtag } = window as { gtag?: (command: "event", name: string) => void };
+if (gtag) document.querySelectorAll<HTMLAnchorElement>('a[href*="/releases/download/"]').forEach((link) => {
+  link.addEventListener("click", () => gtag("event", link.href.endsWith(".exe") ? "download_windows" : "download_mac"));
+});
+
 const copy = document.querySelector<HTMLButtonElement>(".site-copy");
 if (copy) {
   const swap = copy.querySelector<HTMLElement>(".site-icon-swap")!;

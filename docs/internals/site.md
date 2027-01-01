@@ -70,6 +70,9 @@ web app is copied from the desktop renderer, so the whole script runs after
   An inline script added anywhere else does not run. The home page also allows
   Google Tag Manager and Analytics. A Custom HTML tag or Custom JavaScript variable
   made in Tag Manager is refused.
+- A click on a home page download button is the event `download_mac` or
+  `download_windows` in Google Analytics. Downloads from the other pages are in
+  GitHub's totals only, because Google is not loaded there.
 - `downloads.yml` writes GitHub's totals to the `stats` branch each day, with a chart.
   GitHub keeps only the current number, so a day that is missed cannot be filled in.
   The Windows number includes updates, because the updater fetches the installer.

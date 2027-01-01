@@ -69,6 +69,12 @@ app.whenReady().then(async () => {
       assert.match(downloads[1], /\/releases\/download\/v0\.26\.0\/Capsule-0\.26\.0-x64-setup\.exe$/);
       assert.equal(await evaluate("document.querySelector('.site-hero .site-btn-primary').href"), downloads[/Windows/.test(await evaluate("navigator.userAgent")) ? 1 : 0]);
       assert.equal(await evaluate("Boolean(document.querySelector('.app')) || 'capsule' in window"), false, "The app reached the public page");
+      // Each download counts once, under its own system, and following any other link counts nothing.
+      assert.deepEqual(await evaluate(`(() => {
+        addEventListener("click", (event) => event.preventDefault());
+        for (const link of document.querySelectorAll(".site-download-grid a.site-btn, .site-header-download")) link.click();
+        return dataLayer.filter(([command]) => command === "event").map(([, name]) => name);
+      })()`), ["download_mac", "download_windows"]);
 
       // Light and dark follow the system until the reader chooses, and the choice is kept.
       const ground = () => evaluate("getComputedStyle(document.documentElement).backgroundColor");
