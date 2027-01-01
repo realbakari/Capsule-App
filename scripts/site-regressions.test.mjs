@@ -34,6 +34,9 @@ it("tells search engines about every page once, at the address the site is serve
     expect(address).toMatch(/^https:\/\/www\.cpcl\.dev\//);
     expect(html).toContain(`<link rel="canonical" href="${address}"/>`);
     expect(html.match(/<h1[ >]/g), address).toHaveLength(1);
+    // A reader that moves by headings loses its place where a level is skipped. A menu has its own, before the title.
+    const levels = [...html.replace(/<nav\b.*?<\/nav>/gs, "").matchAll(/<h([1-6])[ >]/g)].map(([, level]) => Number(level));
+    expect(levels.filter((level, place) => level > (levels[place - 1] ?? 0) + 1), address).toEqual([]);
     expect(heads[index].description?.length, address).toBeLessThanOrEqual(170);
     // A result cuts a longer title off.
     expect(heads[index].title.replace(/ · Capsule$/, "").length, address).toBeLessThanOrEqual(60);

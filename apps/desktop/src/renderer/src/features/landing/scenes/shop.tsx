@@ -47,13 +47,13 @@ export function CartPage({ counted }: { counted: boolean }) {
   return <>
     <div className="shop-top"><b>Harbour</b><span>Kitchen</span><span>Travel</span><span>Desk</span><span className="shop-cart">Cart<i data-counted={counted || undefined}><Swap show={counted ? 1 : 0} items={["1", "3"]} /></i></span></div>
     <div className="shop-page">
-      <h4>Your cart</h4>
+      <div className="shop-title">Your cart</div>
       <div className="shop-columns">
         <div className="shop-line"><Picture good="mug" width={96} />
           <div><b>Enamel mug</b><small>Blue, $18</small><span className="shop-count"><i>−</i>3<i>+</i></span></div><b>$54</b></div>
         <div className="shop-total"><div>Subtotal<span>$54</span></div><div>Shipping<span>Free</span></div><div><b>Total</b><b>$54</b></div><span className="shop-button">Check out</span></div>
       </div>
-      <h5>Goes well with it</h5>
+      <div className="shop-subtitle">Goes well with it</div>
       <div className="shop-shelf">{(["bottle", "tote", "notebook"] as const).map((good) => <div key={good}><Picture good={good} width={84} /><span><b>{GOODS[good].name}</b><small>{GOODS[good].price}</small></span></div>)}</div>
     </div>
   </>;
@@ -68,7 +68,7 @@ const BOXES: ReadonlyArray<{ goods: readonly Good[]; day: string }> = [
 export function ShippedEmail({ built }: { built: number }) {
   return <div className="shop-mail">
     <div className="shop-sender"><b>Harbour</b><small><Swap show={built > 0 ? 1 : 0} items={[<span key="raw">Order <code>{"{{number}}"}</code></span>, "Order 1042"]} /></small></div>
-    <h4>Your order is on its way</h4>
+    <div className="shop-title">Your order is on its way</div>
     <p><Swap show={built > 0 ? 1 : 0} items={[<span key="raw">Hi <code>{"{{name}}"}</code>, it left us this morning.</span>, "Hi Maya, it left us this morning in two boxes."]} /></p>
     <Reveal open={built < 2}><div className="shop-gap"><code>{"{{boxes}}"}</code></div></Reveal>
     {BOXES.map(({ goods, day }, index) => <Reveal key={day} open={built > index + 1}><div className="shop-box">
