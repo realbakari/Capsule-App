@@ -232,7 +232,7 @@ export class Teams {
     if (name === "post_message") {
       const text = typeof args.text === "string" ? args.text.trim() : "";
       if (!text) return { ok: false, detail: "Write the message in text." };
-      if (text.length > TEAM_MESSAGE_LIMIT) return { ok: false, detail: `Keep a message under ${TEAM_MESSAGE_LIMIT} characters. Put long results in a file and name it.` };
+      if (text.length > TEAM_MESSAGE_LIMIT) return { ok: false, detail: `This message has ${text.length} characters, and ${TEAM_MESSAGE_LIMIT} is the most. Put long results in a file and name it.` };
       const mentions = readMentions(text, team.members, me.name);
       const { stuck } = this.post(team.id, me.name, text, mentions);
       this.settle(team.id, sessionId);

@@ -217,6 +217,11 @@ describe("reading a channel", { timeout: 60_000 }, () => {
     const { engine, claude } = await open();
     expect((await engine.callTeamTool(claude, "channel_post", { text: "@codex check this" })).detail).toContain("by number");
     expect((await engine.callTeamTool(claude, "channel_post", { text: "Done" })).detail).not.toContain("by number");
+  });
+
+  it("tells an agent how long its refused message was", async () => {
+    const { engine, claude } = await open();
+    expect(await engine.callTeamTool(claude, "channel_post", { text: "x".repeat(4321) })).toMatchObject({ ok: false, detail: expect.stringContaining("has 4321 characters, and 4000 is the most") });
     await engine.stop();
   });
 });

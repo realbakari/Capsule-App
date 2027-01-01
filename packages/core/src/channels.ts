@@ -152,7 +152,7 @@ export class Channels {
       case "channel_post": {
         const text = typeof args.text === "string" ? args.text.trim() : "";
         if (!text) return { ok: false, detail: "Write the message in text." };
-        if (text.length > TEAM_MESSAGE_LIMIT) return { ok: false, detail: `Keep a message under ${TEAM_MESSAGE_LIMIT} characters. Put long results in a file and name it.` };
+        if (text.length > TEAM_MESSAGE_LIMIT) return { ok: false, detail: `This message has ${text.length} characters, and ${TEAM_MESSAGE_LIMIT} is the most. Put long results in a file and name it.` };
         if (args.task === true && args.finish_task !== undefined) return { ok: false, detail: "Post a new task or finish one, not both." };
         const finishing = typeof args.finish_task === "number" ? this.host.message(channel.id, args.finish_task) : undefined;
         if (args.finish_task !== undefined) {
