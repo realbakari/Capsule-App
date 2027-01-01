@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 # Pushing the `stats` branch needs a token that can write. So nothing here runs
-# code from outside the repository, apart from GitHub's own checkout.
+# code from outside the repository, apart from GitHub's own checkout and Node.
 permissions:
   contents: write
 
@@ -25,6 +25,10 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # The Node that came with the machine crashed on this script, twice out of two.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
       - name: Open the stats branch, or begin it
         run: |
           if [ -n "$(git ls-remote origin refs/heads/stats)" ]; then
