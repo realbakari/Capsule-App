@@ -37,8 +37,8 @@ export interface TeamHost {
   latestRun(sessionId: string): Run | undefined;
   replyOf(run: Run): string | undefined;
   send(sessionId: string, content: string): Promise<unknown>;
-  /** Stop the turn running in this conversation, if there is one. */
-  stopTurn(sessionId: string): Promise<unknown>;
+  /** Stop the turn running in this conversation, if there is one. When `channelOnly`, leave private turns running. */
+  stopTurn(sessionId: string, channelOnly?: boolean): Promise<unknown>;
   /** Put a wake in the conversation's queue, in place of one already waiting. False when the queue is held, so it stays there. */
   queueWake(sessionId: string, content: string, /** The person is behind it, so a queue held after a failure goes too. */ release: boolean): boolean;
   dropWake(sessionId: string): void;
@@ -208,7 +208,7 @@ export class Teams {
     this.save({ ...team, paused: `You stopped everyone. ${isChannel(team) ? "Choose Continue to start that work again, or write what to do instead." : "Nothing starts until you write or choose Continue."}`, stopped: true });
     for (const { name, sessionId } of team.members) {
       this.host.dropWake(sessionId);
-      void this.host.stopTurn(sessionId).catch((error: unknown) => this.note(team.id, `@${name} could not be stopped: ${error instanceof Error ? error.message : String(error)}`));
+      void this.host.stopTurn(sessionId, isChannel(team)).catch((error: unknown) => this.note(team.id, `@${name} could not be stopped: ${error instanceof Error ? error.message : String(error)}`));
     }
   }
 

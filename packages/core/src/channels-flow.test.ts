@@ -118,6 +118,25 @@ describe("channels", { timeout: 60_000 }, () => {
     expect(engine.listChannels()[0]!.channel.paused).toBeUndefined();
   });
 
+  it.each(["stop", "archive", "delete"] as const)("%s cancels channel work but lets a member's private turn finish", async (action) => {
+    const { engine, channel, claude, codex, say } = await open();
+    await say("@claude draft the page [long]");
+    await vi.waitFor(() => expect(engine.listRuns(claude)[0]?.status).toBe("running"), { timeout: 15_000 });
+    const { run: privateRun } = await engine.sendMessage({ sessionId: codex, content: "Private notes [long]" });
+    // A queued channel request does not make the private turn ahead of it channel work.
+    await say("@codex review the page");
+    expect(engine.getFollowUps(codex).queue).toHaveLength(1);
+    expect(engine.listRuns(claude)[0]?.status).toBe("running");
+    expect(engine.getRun(privateRun.id)?.status).toBe("running");
+
+    if (action === "delete") engine.deleteChannel(channel.id);
+    else await engine.updateChannel(channel.id, { type: action });
+    await quiet(engine, [claude, codex]);
+    expect(engine.listRuns(claude).map((run) => run.status)).toEqual(["cancelled"]);
+    expect(engine.listRuns(codex)).toHaveLength(1);
+    expect(engine.getRun(privateRun.id)?.status).toBe("completed");
+  });
+
   it("picks up what Stop cut off on Continue, and drops it once the person writes instead", async () => {
     const { engine, channel, claude, codex, say, posts, thread } = await open();
     const stopWork = async (text: string) => {
