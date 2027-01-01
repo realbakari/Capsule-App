@@ -2,7 +2,7 @@
 export const SITE = "https://www.cpcl.dev";
 export const REPO = "https://github.com/realbakari/Capsule-App";
 export const guidePath = (file: string) => "/docs/" + file.replace(/\.md$/, "");
-export const RELEASE = "0.26.0";
+export const RELEASE = "0.27.0";
 export const releaseUrl = (version: string) => `${REPO}/releases/tag/v${version}`;
 export const ASSETS = `${REPO}/releases/download/v${RELEASE}`;
 export const MAC_DOWNLOAD = `${ASSETS}/Capsule-${RELEASE}-arm64.dmg`;
@@ -10,7 +10,16 @@ export const WINDOWS_DOWNLOAD = `${ASSETS}/Capsule-${RELEASE}-x64-setup.exe`;
 
 /** The changelog, newest first. A release that only repairs is left to its own notes. */
 export const RELEASES: ReadonlyArray<{ version: string; date: string; title: string; points: readonly string[] }> = [
-  { version: RELEASE, date: "2026-12-31", title: "Agents that check each other", points: [
+  { version: RELEASE, date: "2027-01-01", title: "Channels for you and your agents", points: [
+    "Put up to eight agents in one channel, from different makers and projects. Name one with @ to start it, and get asked when they need you.",
+    "Write in a channel from a paired browser, and stop or continue the work from there.",
+    "Allow a kind of request once for the whole conversation. It ends when you quit Capsule.",
+    "34 built-in skills, and a .capsule/skills folder for your own that every agent can read.",
+    "An agent’s steps fold into one line that says what was done and whether anything failed.",
+    "See the newest usage limits of every agent that reports them.",
+    "A project whose own Git settings start programs now waits for your yes, and lists each program. Projects you trusted before may ask once.",
+  ] },
+  { version: "0.26.0", date: "2026-12-31", title: "Agents that check each other", points: [
     "Pick an agent to read every turn that changes files. What it finds goes back to be fixed.",
     "28 built-in skills cover design, planning, testing, security, releases and more, for any agent.",
     "Sign in to a tool server once in Settings, and every agent Capsule starts on this computer can use it.",
