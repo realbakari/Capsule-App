@@ -94,6 +94,8 @@ it("gives every page as text, to a model or a person who asks for it", async () 
   const read = (file) => readFile(path.join(directory, "site", file), "utf8");
   const listed = [...(await read("sitemap.xml")).matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, address]) => address);
   const [index, whole] = await Promise.all([read("llms.txt"), read("llms-full.txt")]);
+  expect(index).toContain("\nWhen to use Capsule:\n");
+  expect(index).toContain("\nWhen not to:\n");
   const plain = (html) => html.replace(/<svg.*?<\/svg>|<[^>]+>/gs, "").replaceAll("&#x27;", "'").replaceAll("&quot;", '"').replaceAll("&amp;", "&").trim();
   for (const address of listed) {
     const { pathname } = new URL(address);
